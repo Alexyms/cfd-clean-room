@@ -29,7 +29,7 @@ import yaml
 
 from src.boundary_staggered import StaggeredBoundary
 from src.config import (
-    CORE_BACKEND,
+    COMPILED_BACKENDS,
     PRESSURE_PRECONDITIONERS,
     VELOCITY_STEP,
     SimConfig,
@@ -728,11 +728,13 @@ def with_backend(config: SimConfig, backend: str) -> SimConfig:
     Raises
     ------
     ValueError
-        If the backend is not one of ``BACKENDS``, or is ``core`` where the
-        core cannot run the case (``SimConfig.check_backend``: a tier-2 case;
-        ``check_core_module``: no ``_cfdcore``, since the copy is made to run).
+        If the backend is not one of ``BACKENDS``, or is ``core`` or ``cuda``
+        where the core cannot run the case (``SimConfig.check_backend``: a
+        tier-2 case; ``check_core_module``: no ``_cfdcore``, or under ``cuda``
+        one built without ``CFD_CORE_CUDA`` or finding no device, since the
+        copy is made to run).
     """
     out = config.with_backend(backend)
-    if backend == CORE_BACKEND:
-        check_core_module()
+    if backend in COMPILED_BACKENDS:
+        check_core_module(backend)
     return out

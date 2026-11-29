@@ -30,6 +30,12 @@
 #include "cfdcore/turbulence.hpp"
 #include "cfdcore/walls.hpp"
 
+// CFDCORE_CUDA is defined by core/CMakeLists.txt when the module is built with
+// CFD_CORE_CUDA, which links the CUDA module of core/cuda/ into it (ADR-018 J).
+#ifdef CFDCORE_CUDA
+#include "cfdcore/cuda/device.hpp"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -3856,8 +3862,40 @@ nb::dict flow_fields(const Flow2& self) {
     return out;
 }
 
+// Whether this module was built with CUDA and the device it finds, for
+// solver.backend: cuda (ADR-018 J). A dict: built (bool), available (bool),
+// reason (str, empty when a device was found), name (str), major and minor (the
+// compute capability). Never throws: no driver or no device is returned as the
+// reason, as cfdcore::cuda::first_device() returns it.
+nb::dict cuda_device() {
+    nb::dict out;
+#ifdef CFDCORE_CUDA
+    const cfdcore::cuda::device_info info = cfdcore::cuda::first_device();
+    out["built"] = true;
+    out["available"] = info.available;
+    out["reason"] = info.reason;
+    out["name"] = info.name;
+    out["major"] = info.major;
+    out["minor"] = info.minor;
+#else
+    out["built"] = false;
+    out["available"] = false;
+    out["reason"] = std::string("built without CFD_CORE_CUDA");
+    out["name"] = std::string();
+    out["major"] = 0;
+    out["minor"] = 0;
+#endif
+    return out;
+}
+
 NB_MODULE(_cfdcore, m) {
     m.doc() = "The compiled core of the clean room simulation (ADR-017).";
+
+    m.def("cuda_device", &cuda_device,
+          "Whether this module was built with CFD_CORE_CUDA, and the device it finds.\n\n"
+          "A dict: built, available, reason (empty when a device was found), name,\n"
+          "major and minor (the compute capability). solver.backend: cuda is refused\n"
+          "unless built and available are both true (ADR-018 J).");
 
     m.def("pairwise_sum", &pairwise_sum, nb::arg("values").noconvert(),
           "The sum of a C-contiguous 1-D float64 array in NumPy's pairwise order.\n\n"

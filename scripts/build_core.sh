@@ -19,7 +19,10 @@
 # this machine (/usr/local/cuda-13.3/bin/nvcc), called by its full path
 # whenever CUDA is on, because a non-interactive shell may not read the profile
 # that puts it on PATH. CI builds without it (ADR-017 A). The Python module is
-# built without CUDA in either case: no kernel of the solver is on the device yet.
+# built with the same value and compiler (prompt 99), so that under ON it links
+# the device module and answers _cfdcore.cuda_device() from it, which
+# solver.backend: cuda reads (ADR-018 J); no kernel of the solver is on the
+# device yet.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,13 +41,18 @@ case "$(printf '%s' "${CFD_CORE_CUDA:-OFF}" | tr '[:lower:]' '[:upper:]')" in
 esac
 
 CUDA_ARGS=(-DCFD_CORE_CUDA="$CUDA")
+# The same two definitions for the Python module's build, as scikit-build-core
+# takes them from pip.
+PIP_ARGS=(--config-settings=cmake.define.CFD_CORE_CUDA="$CUDA")
 if [ "$CUDA" = ON ]; then
-    CUDA_ARGS+=(-DCMAKE_CUDA_COMPILER="${CFD_CORE_NVCC:-/usr/local/cuda-13.3/bin/nvcc}")
+    NVCC=${CFD_CORE_NVCC:-/usr/local/cuda-13.3/bin/nvcc}
+    CUDA_ARGS+=(-DCMAKE_CUDA_COMPILER="$NVCC")
+    PIP_ARGS+=(--config-settings=cmake.define.CMAKE_CUDA_COMPILER="$NVCC")
 fi
 
 cmake -S "$ROOT/core" -B "$BUILD" -G Ninja \
     -DPython_EXECUTABLE="$PYTHON" -DCFD_CORE_WERROR=ON "${CUDA_ARGS[@]}"
 cmake --build "$BUILD"
 ctest --test-dir "$BUILD" --output-on-failure --output-junit "$BUILD/ctest.xml"
-"$PYTHON" -m pip install --no-build-isolation "$ROOT/core"
+"$PYTHON" -m pip install --no-build-isolation "${PIP_ARGS[@]}" "$ROOT/core"
 "$PYTHON" -c "import _cfdcore; print('_cfdcore from', _cfdcore.__file__)"

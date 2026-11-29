@@ -37,6 +37,14 @@ which the parity tests and the probe use to show that the two give the same aler
 
 Moved here from ``tests/core_mapping.py`` and ``tests/core_driver.py`` (prompt 96),
 where prompts 90 to 95 built them.
+
+``solver.backend: cuda`` (prompt 99, ADR-018 J) builds the same run and solver:
+the stages ported to the device so far (``DEVICE_STAGES``, none yet) run there,
+the rest on the CPU core, so a cuda run is the core's run bit for bit. It is
+refused where the module was built without ``CFD_CORE_CUDA`` or finds no device
+(``require_core``); the run file records the stages, and the restart hash covers
+them. Either march hands ``flush`` each step's sweep counts and cap flags
+(ADR-018 I), the core's as ``march(n)`` returns them.
 """
 
 import dataclasses
@@ -54,7 +62,9 @@ from src.boundary_concentration import (
 from src.boundary_registry import VELOCITY_INLET, BoundaryRegistry
 from src.boundary_staggered import StaggeredBoundary
 from src.config import (
+    COMPILED_BACKENDS,
     CORE_BACKEND,
+    CUDA_BACKEND,
     ERROR_ESTIMATE,
     UPWIND,
     BoundarySpec,
@@ -123,19 +133,41 @@ if TYPE_CHECKING:
     import _cfdcore
 
 
-def require_core() -> None:
-    """Refuse to build a core solver or march where ``_cfdcore`` cannot be imported.
+# The stages a cuda run runs on the device (ADR-018 J, option 1), in the order
+# ADR-018 K ports them; the rest run on the CPU core. Empty until the class step
+# is ported (K, step 4), so that a cuda run is the core's run bit for bit. The
+# run file records the list (``RunFile.write_config``) and the restart hash
+# covers it, so a run does not continue on another set of stages.
+DEVICE_STAGES: tuple[str, ...] = ()
+
+
+def device_stages(config: SimConfig) -> tuple[str, ...] | None:
+    """The stages a run of CONFIG runs on the device: ``DEVICE_STAGES`` under cuda, else None."""
+    return DEVICE_STAGES if config.backend == CUDA_BACKEND else None
+
+
+def require_core(config: SimConfig) -> None:
+    """Refuse to build a core solver or march where the backend cannot run.
 
     Called first by ``CoreSolver`` and ``CoreRun``, so a run that names the core
-    where it is not built is refused before it writes a file, with the reason
-    and where it is built.
+    where it is not built, or ``cuda`` where the module was built without
+    ``CFD_CORE_CUDA`` or finds no device, is refused before it writes a file,
+    with the reason and where it is built.
+
+    Parameters
+    ----------
+    config : SimConfig
+        The run's configuration: under ``solver.backend: cuda`` the device is
+        looked for too; under any other the module alone, so that a test may
+        build a core solver from a reference configuration.
 
     Raises
     ------
     ValueError
-        Naming ``scripts/build_core.sh`` (ADR-017 A); Windows has no build.
+        Naming ``scripts/build_core.sh`` (ADR-017 A; Windows has no build), or
+        why there is no device (``check_core_module``, ADR-018 J).
     """
-    check_core_module()
+    check_core_module(CUDA_BACKEND if config.backend == CUDA_BACKEND else CORE_BACKEND)
 
 
 def budget_from_terms(terms: Mapping[str, float | None]) -> MassBudget:
@@ -1240,9 +1272,11 @@ class CoreMarch:
     -----
     The members of the run it is mixed into: ``config``, ``run``, ``on_step``,
     ``mesh``, ``manager``, ``intervals``, ``n_classes``, ``live``, ``cells``,
-    ``events``, ``states``, ``arrival``, ``tracker``, ``monitor`` and the methods
-    ``faces``, ``observe``, ``noted``, ``carried``, ``arrival_record`` and
-    ``flush``.
+    ``events``, ``states``, ``arrival``, ``tracker``, ``monitor``,
+    ``sweep_rows`` and the methods ``faces``, ``observe``, ``noted``,
+    ``carried``, ``arrival_record`` and ``flush``. Each step's sweep counts and
+    cap flags, as ``march(n)`` returns them (``sweeps`` and ``converged``), join
+    ``sweep_rows``, which ``flush`` writes with the readings (ADR-018 I).
 
     ``monitor_reads_fields`` (class attribute, False) puts the monitor on the
     readings and channels the core returns per step
@@ -1272,6 +1306,7 @@ class CoreMarch:
     arrival: ArrivalTracker
     tracker: RecoveryTrackerView | None
     monitor: AlertMonitor | None
+    sweep_rows: list[tuple[int, np.ndarray, np.ndarray]]
 
     def __init__(
         self,
@@ -1279,7 +1314,7 @@ class CoreMarch:
         run: RunFile,
         on_step: Callable[[MarchStep], None] | None,
     ) -> None:
-        require_core()
+        require_core(config)
         super().__init__(config, run, on_step)
         recovery = None
         if self.tracker is not None:
@@ -1445,6 +1480,11 @@ class CoreMarch:
                 stopped = self._stop_of(core, result, rows)
                 for r in range(rows):
                     step, t = int(result["step"][r]), float(result["t"][r])
+                    # The implicit solve's counts (ADR-018 I), as the reference's
+                    # march holds them for ``flush``.
+                    self.sweep_rows.append(
+                        (step, result["sweeps"][r].copy(), ~result["converged"][r])
+                    )
                     current = tuple(budgets_of_row(result["budgets"][r]))
                     held = stopped == "held" and r == rows - 1
                     last = held or (
@@ -1562,7 +1602,7 @@ class CoreSolver(StaggeredSolver):
     def __init__(
         self, mesh: Mesh, config: SimConfig, boundary: StaggeredBoundary
     ) -> None:
-        require_core()
+        require_core(config)
         super().__init__(mesh, config, boundary)
         self._config = config
         self._modules = flow_modules(mesh, config, boundary, self._corrector)
@@ -1928,8 +1968,9 @@ def steady_solver(
     Returns
     -------
     StaggeredSolver
-        A ``CoreSolver`` under ``core``, else ``reference``'s instance.
+        A ``CoreSolver`` under ``core`` and ``cuda`` (no stage of the flow solve
+        is on the device yet, ADR-018 K), else ``reference``'s instance.
     """
-    if config.backend == CORE_BACKEND:
+    if config.backend in COMPILED_BACKENDS:
         return CoreSolver(mesh, config, boundary)
     return reference(mesh, config, boundary)

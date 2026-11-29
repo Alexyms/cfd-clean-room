@@ -35,9 +35,11 @@ from compare_runs import (  # noqa: E402 -- follows sys.path.insert
     BEYOND,
     BUDGET,
     CLOSED,
+    CONCENTRATION,
     DECISION,
     FIELD,
     INSIDE,
+    LEFTOVER,
     POINTWISE,
     STOP,
     Comparison,
@@ -57,6 +59,7 @@ from src.config import SimConfig  # noqa: E402 -- follows sys.path.insert
 from src.io_manager import (  # noqa: E402 -- follows sys.path.insert
     ArrivalRecord,
     RunFile,
+    SweepCounts,
     config_text,
 )
 from src.mesh import Mesh  # noqa: E402 -- follows sys.path.insert
@@ -579,7 +582,13 @@ def test_a_class_field_in_the_middle_tier_is_not_explained_by_the_outer_count(
     assert item.detail["tier"] == BETWEEN
     assert not item.passed
     assert item.detail["explained by the stops"] is False
-    assert item.detail["note"] == compare_runs.MIDDLE_TIER_NOTE
+    if plant is _scaled_sensor_channels:
+        assert item.detail["note"] == compare_runs.MIDDLE_TIER_NOTE
+    else:
+        # A class field says why the counts do not explain it: 80x30 has no
+        # measured effect of one flipped stop (prompt 99).
+        assert item.detail["note"].startswith(compare_runs.MIDDLE_TIER_NOTE)
+        assert compare_runs.GRID_UNMEASURED in item.detail["note"]
     assert FIELD in comparison.failures
     # The stop is within one: it is the field that fails, not the stop.
     assert STOP not in comparison.failures
@@ -1617,3 +1626,305 @@ def test_every_decision_reports_how_many_each_run_reached(clean: Path) -> None:
         detail = _item(comparison, prefix).detail
         assert detail["reached, ref"] == detail["reached, other"] >= minimum, prefix
     assert _item(comparison, "alerts'").detail["reached, ref"] == 20
+
+
+# ---- The sweep counts (prompt 99, ADR-018 I) -----------------------------------
+
+
+def _counts(
+    sweeps: list[list[int]], capped: list[list[bool]] | None = None
+) -> SweepCounts:
+    """Planted counts: one row per step from 1 on, one column per class."""
+    array = np.array(sweeps, dtype=np.int32)
+    flags = np.zeros(array.shape, bool) if capped is None else np.array(capped)
+    return SweepCounts(np.arange(1, array.shape[0] + 1), array, flags)
+
+
+@pytest.mark.unit
+def test_count_flips_counts_only_the_steps_that_differ_class_by_class() -> None:
+    """Per class, the steps whose counts differ, which way, by how much, and the caps.
+
+    Defects caught: the count taken over the steps that agree; the classes'
+    counts summed or read under another class; more and fewer swapped.
+    """
+    ref = _counts([[3, 5], [3, 5], [4, 5], [4, 6]], [[0, 0], [0, 0], [0, 1], [0, 1]])
+    other = _counts([[3, 5], [4, 5], [4, 7], [2, 6]], [[0, 0], [0, 0], [1, 0], [0, 0]])
+    flips, why = compare_runs.count_flips(ref, other)
+    assert why == ""
+    assert flips is not None
+    assert flips.steps == 4
+    assert flips.differ == (2, 1)
+    assert flips.more == (1, 1) and flips.fewer == (1, 0)
+    assert flips.largest == (2, 2)
+    assert flips.capped_ref == (0, 2) and flips.capped_other == (1, 0)
+    assert flips.total == 3
+    same, _ = compare_runs.count_flips(ref, ref)
+    assert same is not None and same.differ == (0, 0) and same.total == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("ref", "other", "words"),
+    [
+        (None, _counts([[1]]), "the reference's run file holds none"),
+        (_counts([[1]]), None, "the other run's file holds none"),
+        (None, None, "neither run file holds any"),
+        (_counts([[1], [1]]), _counts([[1]]), "of other steps"),
+        (_counts([[1, 1]]), _counts([[1]]), "classes"),
+    ],
+    ids=["reference unknown", "other unknown", "both unknown", "steps", "classes"],
+)
+def test_count_flips_is_unknown_where_the_counts_cannot_be_matched(
+    ref: SweepCounts | None, other: SweepCounts | None, words: str
+) -> None:
+    """No counts, or counts of other steps or classes: unknown, with the reason."""
+    flips, why = compare_runs.count_flips(ref, other)
+    assert flips is None
+    assert why.startswith(compare_runs.COUNTS_UNKNOWN) and words in why
+
+
+# The effects the run-file tests plant for 80x30, which has none of record: one
+# flip moves each class field by a tenth of the plants' 3e-7 (3e-9 for the
+# leftover), so that four flips explain them and two do not.
+PLANTED_ONE_FLIP = {CONCENTRATION: 1.0e-7, POINTWISE: 1.0e-7, LEFTOVER: 1.0e-9}
+
+
+def _flip(
+    classes: Sequence[int], steps: int, by: int = 1
+) -> Callable[[h5py.File], None]:
+    """A plant: the other run's counts raised by BY at its first STEPS steps, per class."""
+
+    def change(handle: h5py.File) -> None:
+        data = handle["transport/sweeps/sweeps"]
+        values = data[...]
+        for k in classes:
+            values[:steps, k] += by
+        data[...] = values
+
+    return change
+
+
+def _class_plant(
+    plant: Callable[[h5py.File, float], None], flips: Callable[[h5py.File], None]
+) -> Callable[[h5py.File], None]:
+    """The class field moved into its middle tier, and the counts planted."""
+
+    def change(handle: h5py.File) -> None:
+        plant(handle, 3.0e-9 if plant is _moved_leftover else 3.0e-7)
+        flips(handle)
+
+    return change
+
+
+CLASS_PLANTS = [
+    (_scaled_class_frames, "concentration, every"),
+    (_scaled_class_frames, "concentration, pointwise"),
+    (_moved_leftover, "leftover / supplied"),
+]
+CLASS_IDS = ["frames", "pointwise", "leftover"]
+EVERY_CLASS = range(5)
+
+
+@pytest.mark.integration
+def test_a_copy_reports_no_flipped_stop_and_its_counts_bitwise(
+    dust: Path, tmp_path: Path
+) -> None:
+    """The run file holds counts, and against its copy none differs."""
+    comparison = compare(dust, _copy(dust, tmp_path, "copy"))
+    assert comparison.flips is not None and comparison.flips_unknown == ""
+    assert comparison.flips.total == 0
+    assert comparison.flips.steps == _counted_steps(dust)
+    assert comparison.bitwise["sweep counts"]
+    lines = compare_runs.report(comparison)
+    assert any(line.startswith("  flipped stops: 0 class-steps") for line in lines)
+    assert comparison.as_dict()["flips"]["differ"] == [0, 0, 0, 0, 0]
+
+
+def _counted_steps(path: Path) -> int:
+    """The steps a run file's counts cover."""
+    counts = RunFile(path).read_sweep_counts()
+    assert counts is not None
+    return int(counts.steps.size)
+
+
+@pytest.mark.integration
+def test_the_comparator_counts_the_planted_flips_per_class(
+    dust: Path, tmp_path: Path
+) -> None:
+    """Class 1 flipped at three steps by one more, class 3 at five by one fewer.
+
+    Defects caught: the count taken over the steps that agree; a class's
+    flips read under another class; the bitwise flag not reading the counts.
+    """
+    other = _planted(
+        dust,
+        tmp_path,
+        "flips",
+        lambda h: (_flip([1], 3)(h), _flip([3], 5, by=-1)(h)),
+    )
+    comparison = compare(dust, other)
+    flips = comparison.flips
+    assert flips is not None
+    assert flips.differ == (0, 3, 0, 5, 0)
+    assert flips.more == (0, 3, 0, 0, 0) and flips.fewer == (0, 0, 0, 5, 0)
+    assert flips.total == 8
+    assert not comparison.bitwise["sweep counts"]
+    # The counts are reported, not judged: every item still passes.
+    assert comparison.verdict == "PASS"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("plant", "prefix"), CLASS_PLANTS, ids=CLASS_IDS)
+def test_a_class_field_in_the_middle_tier_is_explained_by_enough_flips(
+    dust: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    plant: Callable,
+    prefix: str,
+) -> None:
+    """Four flips per class and a measured effect: the middle tier passes, explained.
+
+    Each class's difference (3e-7, or 3e-9 for the leftover) is at most four
+    times one flip's planted effect (1e-7, 1e-9). The item names each class
+    above the spread with its flips and bound.
+    """
+    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    other = _planted(
+        dust, tmp_path, "explained", _class_plant(plant, _flip(EVERY_CLASS, 4))
+    )
+    comparison = compare(dust, other)
+    item = _item(comparison, prefix)
+    assert item.detail["tier"] == BETWEEN
+    assert item.passed and item.detail["explained by the stops"] is True
+    assert item.detail["note"] == compare_runs.EXPLAINED_NOTE
+    rows = item.detail["per class"]
+    assert rows and all(r["differing steps"] == 4 for r in rows)
+    assert all(r["difference"] <= r["bound"] for r in rows)
+    assert comparison.verdict == "PASS"
+    assert not comparison.first_tier
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("plant", "prefix"), CLASS_PLANTS, ids=CLASS_IDS)
+@pytest.mark.parametrize(
+    ("case", "words"),
+    [
+        ("count zero", compare_runs.NO_FLIP),
+        ("effect exceeded", compare_runs.EFFECT_EXCEEDED),
+        ("grid unmeasured", compare_runs.GRID_UNMEASURED),
+        ("counts unknown", compare_runs.COUNTS_UNKNOWN),
+        ("another class flipped", compare_runs.NO_FLIP),
+    ],
+)
+def test_a_class_field_in_the_middle_tier_stays_unexplained(
+    dust: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    plant: Callable,
+    prefix: str,
+    case: str,
+    words: str,
+) -> None:
+    """Each reading that leaves the middle tier unexplained, on a planted pair.
+
+    - count zero: no count differs;
+    - effect exceeded: two flips per class, whose bound (2e-7) the 3e-7 exceeds;
+    - grid unmeasured: four flips, and no effect of record on 80x30;
+    - counts unknown: four flips, and the other file's counts removed (a file
+      written before prompt 99);
+    - another class flipped: class 0 moved alone, the flips in class 1.
+
+    Defects caught: a middle tier explained with the counts unknown; the effect
+    of the wrong grid (320x120's, which would explain these); a class's field
+    explained by another class's flips; the bound not read.
+    """
+    if case != "grid unmeasured":
+        monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    # 320x120's effects are larger than the plants: read on the wrong grid
+    # they would explain all of these.
+    monkeypatch.setitem(
+        compare_runs.ONE_FLIP,
+        (320, 120),
+        {CONCENTRATION: 1.0, POINTWISE: 1.0, LEFTOVER: 1.0},
+    )
+
+    def remove(handle: h5py.File) -> None:
+        del handle["transport/sweeps"]
+
+    def class_zero_alone(handle: h5py.File, factor: float) -> None:
+        if plant is _moved_leftover:
+            # Class 0's leftover alone already, by the leftover's own size.
+            plant(handle, 3.0e-9)
+            return
+        data = handle["transport/C_0"]
+        data[...] = data[...] * (1.0 + factor)
+
+    flips = {
+        "count zero": _flip(EVERY_CLASS, 0),
+        "effect exceeded": _flip(EVERY_CLASS, 2),
+        "grid unmeasured": _flip(EVERY_CLASS, 4),
+        "counts unknown": lambda h: (_flip(EVERY_CLASS, 4)(h), remove(h)),
+        "another class flipped": _flip([1], 4),
+    }[case]
+    moved = class_zero_alone if case == "another class flipped" else plant
+    other = _planted(dust, tmp_path, "unexplained", _class_plant(moved, flips))
+    comparison = compare(dust, other)
+    item = _item(comparison, prefix)
+    assert item.detail["tier"] == BETWEEN
+    assert not item.passed and item.detail["explained by the stops"] is False
+    assert item.detail["note"].startswith(compare_runs.MIDDLE_TIER_NOTE)
+    assert words in item.detail["note"]
+    assert FIELD in comparison.failures
+    if case == "counts unknown":
+        assert comparison.flips is None
+        assert comparison.flips_unknown.startswith(compare_runs.COUNTS_UNKNOWN)
+        assert any(
+            line.startswith(f"  flipped stops: {compare_runs.COUNTS_UNKNOWN}")
+            for line in compare_runs.report(comparison)
+        )
+
+
+@pytest.mark.integration
+def test_the_sensor_channels_are_not_explained_by_the_flips(
+    dust: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The channels keep their rule: flips and an effect leave their middle tier failing."""
+    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+
+    def change(handle: h5py.File) -> None:
+        _scaled_sensor_channels(handle, 3.0e-7)
+        _flip(EVERY_CLASS, 4)(handle)
+
+    comparison = compare(dust, _planted(dust, tmp_path, "sensors", change))
+    item = _item(comparison, "sensor channels")
+    assert item.detail["tier"] == BETWEEN and not item.passed
+    assert item.detail["note"] == compare_runs.MIDDLE_TIER_NOTE
+
+
+@pytest.mark.unit
+def test_the_effects_of_record_are_the_measured_ones_rounded_up() -> None:
+    """ONE_FLIP holds T17a's largest of one sweep more and one fewer, on two grids.
+
+    The measured values (prompt 97b's flips files at fd24efb) are pinned here
+    with the constants; each constant is at or above its measurement and within
+    a part in a hundred of it.
+    """
+    measured = {
+        (320, 120): (
+            2.5724882461954447e-08,
+            6.807436652025977e-08,
+            7.153511273953051e-10,
+        ),
+        (160, 60): (
+            4.9143255072270086e-08,
+            1.100569366465953e-07,
+            2.267061899798156e-09,
+        ),
+    }
+    assert set(compare_runs.ONE_FLIP) == set(measured)
+    for grid, values in measured.items():
+        for band, value in zip(
+            (CONCENTRATION, POINTWISE, LEFTOVER), values, strict=True
+        ):
+            constant = compare_runs.ONE_FLIP[grid][band]
+            assert value <= constant <= value * 1.01, (grid, band)

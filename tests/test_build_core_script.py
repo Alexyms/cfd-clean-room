@@ -117,6 +117,34 @@ def test_an_unset_option_turns_cuda_off(tmp_path: Path) -> None:
     assert "-DCFD_CORE_CUDA=OFF" in _configure_line(log).split()
 
 
+def _install_line(log: list[str]) -> str:
+    """The pip install of the Python module, the one call the Python stand-in logs."""
+    install = [line for line in log if line.startswith("python -m pip install")]
+    assert len(install) == 1
+    return install[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("value", "option"), [("ON", "ON"), ("0", "OFF"), (None, "OFF")]
+)
+def test_the_python_module_is_built_with_the_same_option(
+    tmp_path: Path, value: str | None, option: str
+) -> None:
+    """pip hands scikit-build-core CTest's option, and under ON the same compiler.
+
+    Prompt 99: solver.backend: cuda reads _cfdcore.cuda_device(), which answers
+    from the device module only when the Python module is built with
+    CFD_CORE_CUDA, so the two builds cannot disagree.
+    """
+    done, log = _run(tmp_path, value, nvcc="/toolkit/bin/nvcc")
+    assert done.returncode == 0, done.stderr
+    words = _install_line(log).split()
+    assert f"--config-settings=cmake.define.CFD_CORE_CUDA={option}" in words
+    compiler = "--config-settings=cmake.define.CMAKE_CUDA_COMPILER=/toolkit/bin/nvcc"
+    assert (compiler in words) == (option == "ON")
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("value", REFUSED_VALUES)
 def test_any_other_value_is_refused_by_name_before_cmake_runs(
