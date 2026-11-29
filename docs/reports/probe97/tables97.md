@@ -186,7 +186,7 @@ The records were made at 69744ab0a31e (43 records), 77e9b3d4c551 (26 records), f
 
 `compare_placement` took 240 s.
 
-### T9. The steady harness rows of record (the latest reference row per case and method) against the same row on the core
+### T9. The steady harness rows of record (the latest reference row per case and method that `scripts/benchmark.py` still runs, the retired methods' rows left out) against the same row on the core
 
 | case | method | stored: passed / stop | core: passed / stop | verdict kept | outer, stored / core | max_simple_iter, stored / core | value, stored / core | value's relative change | wall s (processes), stored / core | stored at |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -251,11 +251,11 @@ The stored rows were made on Windows (`environment.os`), the core's under WSL2 o
 
 | run | diffusion_tol | flow states from | run of record | steps | class-steps | flips measured | exit | wall (s) | solver processes beside |
 |---|---|---|---|---|---|---|---|---|---|
-| dust_320x120.base | 1e-08 | /home/tomat/scratch97/runs/reference/dust_320x120.h5 | results/builder97/runs/reference/dust_320x120.h5 | 33,119 | 165,595 | 6,068 | 0 | 2,499 | 1 |
-| dust_320x120.var | 9.9e-09 | /home/tomat/scratch97/runs/diffusion_tol_0.99/dust_320x120.h5 | results/builder97/runs/diffusion_tol_0.99/dust_320x120.h5 | 33,119 | 165,595 | - | 0 | 2,476 | 1 |
-| door_320x120.base | 1e-08 | /home/tomat/scratch97/runs/reference/door_320x120.h5 | results/builder97/runs/reference/door_320x120.h5 | 16,599 | 82,995 | - | 0 | 1,092 | 0 |
-| dust_160x60.base | 1e-08 | /home/tomat/scratch97/runs/reference/dust_160x60.h5 | results/builder97/runs/reference/dust_160x60.h5 | 15,167 | 75,835 | 5 | 0 | 366 | 2 |
-| dust_160x60.var | 9.9e-09 | /home/tomat/scratch97/runs/reference/dust_160x60.h5 | none | 15,167 | 75,835 | - | 0 | 392 | 2 |
+| dust_320x120.base | 1e-08 | ~/scratch97/runs/reference/dust_320x120.h5 | results/builder97/runs/reference/dust_320x120.h5 | 33,119 | 165,595 | 6,068 | 0 | 2,499 | 1 |
+| dust_320x120.var | 9.9e-09 | ~/scratch97/runs/diffusion_tol_0.99/dust_320x120.h5 | results/builder97/runs/diffusion_tol_0.99/dust_320x120.h5 | 33,119 | 165,595 | - | 0 | 2,476 | 1 |
+| door_320x120.base | 1e-08 | ~/scratch97/runs/reference/door_320x120.h5 | results/builder97/runs/reference/door_320x120.h5 | 16,599 | 82,995 | - | 0 | 1,092 | 0 |
+| dust_160x60.base | 1e-08 | ~/scratch97/runs/reference/dust_160x60.h5 | results/builder97/runs/reference/dust_160x60.h5 | 15,167 | 75,835 | 5 | 0 | 366 | 2 |
+| dust_160x60.var | 9.9e-09 | ~/scratch97/runs/reference/dust_160x60.h5 | none | 15,167 | 75,835 | - | 0 | 392 | 2 |
 
 ### T14. Each instrumented run against its run of record, bit for bit per record (prediction (f) reads the frames, the budgets and the sensors)
 

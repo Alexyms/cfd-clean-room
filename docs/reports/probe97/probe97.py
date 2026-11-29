@@ -475,7 +475,7 @@ def band_key(item_name: str) -> str:
 
 
 # The fields a 320x120 pair of the backends reads against the probe's spread, as
-# on the coarser grids (Alex, 2026-11-27): their 320x120 spread lies above their
+# on the coarser grids (Alex, 2026-11-28): their 320x120 spread lies above their
 # limits for the concentration pointwise and the leftover, and a first tier above
 # a limit would override it. The flow fields and the sensor channels take the
 # 320x120 spread.
