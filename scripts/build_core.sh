@@ -12,18 +12,30 @@
 #
 # CFD_CORE_CUDA=ON (Phase 6 step 7) also builds the CUDA module of core/cuda/
 # and its test, labelled `cuda`, which CTest runs with the rest; each of its
-# tests skips with its reason where no device is found. nvcc is
-# $CFD_CORE_NVCC, by default the toolkit of record on this machine
-# (/usr/local/cuda-13.3/bin/nvcc), called by its full path because a
-# non-interactive shell may not read the profile that puts it on PATH. CI
-# builds without it (ADR-017 A). The Python module is built without CUDA in
-# either case: no kernel of the solver is on the device yet.
+# tests skips with its reason where no device is found, or fails under
+# CFD_REQUIRE_CUDA=1. The option is read as CMake reads it: ON, 1, TRUE, YES
+# and Y turn it on, OFF, 0, FALSE, NO and N off, in either case; any other value
+# is refused by name. nvcc is $CFD_CORE_NVCC, by default the toolkit of record on
+# this machine (/usr/local/cuda-13.3/bin/nvcc), called by its full path
+# whenever CUDA is on, because a non-interactive shell may not read the profile
+# that puts it on PATH. CI builds without it (ADR-017 A). The Python module is
+# built without CUDA in either case: no kernel of the solver is on the device yet.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PYTHON=${1:-${CFD_LINUX_VENV:-$HOME/.venvs/cfd_clean_room}/bin/python}
 BUILD=${CFD_CORE_BUILD:-$HOME/build/cfd-core}
-CUDA=${CFD_CORE_CUDA:-OFF}
+
+# The value goes to CMake as ON or OFF, and the compiler's path goes with every
+# value CMake would read as true, so that the two cannot disagree.
+case "$(printf '%s' "${CFD_CORE_CUDA:-OFF}" | tr '[:lower:]' '[:upper:]')" in
+    ON | 1 | TRUE | YES | Y) CUDA=ON ;;
+    OFF | 0 | FALSE | NO | N) CUDA=OFF ;;
+    *)
+        echo "build_core.sh: CFD_CORE_CUDA='$CFD_CORE_CUDA' is not a value of the option: use ON or OFF" >&2
+        exit 1
+        ;;
+esac
 
 CUDA_ARGS=(-DCFD_CORE_CUDA="$CUDA")
 if [ "$CUDA" = ON ]; then
