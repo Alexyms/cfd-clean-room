@@ -360,6 +360,8 @@ A test never asserts a hash or bitwise value recorded on another machine (BLAS a
 
 The parity tests of the blocks that call `log` or `pow` (the turbulence model and the wall functions) run with `NPY_DISABLE_CPU_FEATURES=X86_V4`, as CI's core job sets it, so that NumPy calls the C library as the core does; without it they skip, or fail under `CFD_CORE_REQUIRED=1` (ADR-017 G).
 
+The CUDA module's tests (CTest label `cuda`, built with `CFD_CORE_CUDA=ON` and run on the machine of record, not in CI) skip where no device is found; under `CFD_REQUIRE_CUDA=1` that skip is a failure, so a device wrongly reported absent cannot leave CTest green (ADR-018).
+
 ### Tier 1: Unit Tests
 
 Every module gets unit tests that verify individual functions and classes in isolation. These test correctness of logic, error handling, edge cases, and interface compliance. They do not require a running simulation or interaction between modules.

@@ -1,20 +1,28 @@
 // The CUDA toolchain's test (CTest label `cuda`; ADR-017 D: the CUDA tests run
-// locally, not in CI). Each test skips, with the runtime's reason, where no
-// device is found.
+// locally, not in CI). Each test that needs the device skips, with the runtime's
+// reason, where none is found, unless CFD_REQUIRE_CUDA=1 is set: the missing
+// device is then a failure, as on the machine of record, where a device wrongly
+// reported absent would otherwise leave CTest green with nothing run.
 //
 // The flags that decide parity (core/CMakeLists.txt, CFD_CORE_CUDA) are tested
 // by their effect: the device's result of each operation against the host's,
 // which this file computes under the host's -ffp-contract=off, bit for bit.
-// Each input set is chosen so that the flag's other setting would give a
-// different result on some element, and each test asserts that it would, so a
-// test that cannot tell the settings apart fails rather than passes.
+// The input sets of the fused multiply-add and of the subnormal products are
+// chosen so that the flag's other setting would give a different result on some
+// element, and those tests assert that it would. The division's and the square
+// root's inputs are random over many decades and no assertion shows that
+// --prec-div or --prec-sqrt would change them (the host has no approximate
+// division to compare with); the planted flags of the report's T2 show it.
 
 #include <gtest/gtest.h>
 
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <random>
+#include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include "cfdcore/cuda/device.hpp"
@@ -23,13 +31,25 @@ namespace {
 
 using cfdcore::cuda::operation;
 
-// Skips the calling test, with the reason, when no device is found.
-#define REQUIRE_DEVICE()                                     \
-    do {                                                     \
-        const auto device = cfdcore::cuda::first_device();   \
-        if (!device.available) {                             \
-            GTEST_SKIP() << device.reason;                   \
-        }                                                    \
+// True when CFD_REQUIRE_CUDA=1: a test that needs the device fails, not skips,
+// where none is found (the counterpart of CFD_CORE_REQUIRED=1 for the core's
+// parity tests).
+bool device_required() {
+    const char* value = std::getenv("CFD_REQUIRE_CUDA");
+    return value != nullptr && std::string_view(value) == "1";
+}
+
+// Skips the calling test, with the reason, when no device is found; fails it
+// instead under CFD_REQUIRE_CUDA=1.
+#define REQUIRE_DEVICE()                                              \
+    do {                                                              \
+        const auto device = cfdcore::cuda::first_device();            \
+        if (!device.available) {                                      \
+            if (device_required()) {                                  \
+                FAIL() << "CFD_REQUIRE_CUDA=1 and " << device.reason; \
+            }                                                         \
+            GTEST_SKIP() << device.reason;                            \
+        }                                                             \
     } while (false)
 
 // Random doubles of mixed sign over many decades.
@@ -63,10 +83,8 @@ std::vector<double> on_device(operation op, const std::vector<double>& a,
 constexpr std::size_t count = 1 << 16;
 
 TEST(CudaDevice, FirstDeviceIsTheBuildsTarget) {
+    REQUIRE_DEVICE();
     const auto device = cfdcore::cuda::first_device();
-    if (!device.available) {
-        GTEST_SKIP() << device.reason;
-    }
     EXPECT_TRUE(device.reason.empty());
     EXPECT_GE(device.major * 10 + device.minor, 89);
     EXPECT_GT(device.multiprocessors, 0);
@@ -169,12 +187,32 @@ TEST(CudaDevice, SingleArithmeticIsTheHostsUnderTheBuildsFlags) {
               0u);
 }
 
+// The output's length is the call's; each of the three inputs, when shorter,
+// would be read past its end by the copy, so each is refused, and so is an
+// output that is shorter than the inputs. No device is needed: the refusal
+// comes before the first call into the runtime.
 TEST(CudaDevice, ElementwiseRefusesArraysOfDifferentLengths) {
     const std::vector<double> three(3);
     const std::vector<double> two(2);
     std::vector<double> out(3);
+    std::vector<double> short_out(2);
+    EXPECT_THROW(cfdcore::cuda::elementwise(operation::divide, two, three, three, out),
+                 std::invalid_argument);
     EXPECT_THROW(cfdcore::cuda::elementwise(operation::divide, three, two, three, out),
                  std::invalid_argument);
+    EXPECT_THROW(cfdcore::cuda::elementwise(operation::divide, three, three, two, out),
+                 std::invalid_argument);
+    EXPECT_THROW(cfdcore::cuda::elementwise(operation::divide, three, three, three, short_out),
+                 std::invalid_argument);
+}
+
+// Arrays of no elements are a call that does nothing: a launch of no blocks is
+// an error of the runtime's, so the module returns before it.
+TEST(CudaDevice, ElementwiseOfNothingIsNothing) {
+    const std::vector<double> none;
+    std::vector<double> out;
+    EXPECT_NO_THROW(cfdcore::cuda::elementwise(operation::divide, none, none, none, out));
+    EXPECT_TRUE(out.empty());
 }
 
 }  // namespace
