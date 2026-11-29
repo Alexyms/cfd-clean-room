@@ -78,7 +78,7 @@ DUST_SCENARIO = ROOT / "configs" / "scenario_equipment_dust.yaml"
 FACE_T_END = 15.0
 FACE_CALLS = 20
 # The profile (prediction (e)): each grid's dust release from rest to 20 s,
-# the stages timed from the first march chunk at or after the onset.
+# the stages timed from the first march step that starts at or after the onset.
 PROFILE_T_END = 20.0
 ONSET = 10.0
 GRIDS = {
@@ -229,8 +229,10 @@ def timed_patches() -> dict[str, list[tuple[str, str]]]:
     Each pair replaces one text, found exactly once. The timers read
     ``std::chrono::steady_clock`` around each stage of ``transport::solver::step``
     and around the march's ``observe`` and whole ``march`` call, into
-    ``probe98.hpp``'s counters, which every ``march`` call that starts before the
-    onset zeroes. The arithmetic is untouched.
+    ``probe98.hpp``'s counters, which every march step that starts before the
+    onset zeroes when it ends, so that the counters hold the steps that start at
+    or after it, whether or not a ``march`` call straddles the onset. The
+    arithmetic is untouched.
     """
     return {
         "src/transport.cpp": [
@@ -278,11 +280,13 @@ def timed_patches() -> dict[str, list[tuple[str, str]]]:
             ),
             (
                 "    result r;\n    if (held()) {\n",
-                "    if (t_ < probe98::onset) {\n"
-                "        probe98::reset();\n"
-                "    }\n"
                 "    const probe98::scope probe_call;\n"
                 "    result r;\n    if (held()) {\n",
+            ),
+            (
+                "        // Every class in class order, each field advanced in place.\n",
+                "        const bool probe_before_onset = t_ < probe98::onset;\n"
+                "        // Every class in class order, each field advanced in place.\n",
             ),
             (
                 "        observe(row, out);\n",
@@ -291,6 +295,9 @@ def timed_patches() -> dict[str, list[tuple[str, str]]]:
                 "            observe(row, out);\n"
                 "            probe98::lap(5, probe_t);\n"
                 "            probe98::counts[2] += 1;\n"
+                "        }\n"
+                "        if (probe_before_onset) {\n"
+                "            probe98::reset();\n"
                 "        }\n",
             ),
         ],
@@ -317,6 +324,7 @@ def timed_patches() -> dict[str, list[tuple[str, str]]]:
 PROBE_HEADER = """// Prompt 98's stage timers, in the timed copy of the core only.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 
 namespace cfdcore::probe98 {
@@ -335,14 +343,26 @@ inline void lap(int stage, clock::time_point& t) {
     t = now;
 }
 
+// The counters hold the march steps that start at or after the onset: a step that
+// starts before it zeroes them when it ends (march.cpp), and the time of a call
+// is counted from its start or from the last zeroing inside it.
+inline clock::time_point last_reset = clock::now();
+
 inline void reset() {
     for (double& s : seconds) s = 0.0;
     for (long long& c : counts) c = 0;
+    last_reset = clock::now();
 }
 
+// A call adds its seconds only when a step has been timed since the last zeroing,
+// so that a call whose steps all start before the onset adds none.
 struct scope {
     clock::time_point t = clock::now();
-    ~scope() { seconds[6] += std::chrono::duration<double>(clock::now() - t).count(); }
+    ~scope() {
+        if (counts[2] > 0) {
+            seconds[6] += std::chrono::duration<double>(clock::now() - std::max(t, last_reset)).count();
+        }
+    }
 };
 
 }  // namespace cfdcore::probe98

@@ -6,7 +6,9 @@
 // with the CPU core, compares each device result with the CPU core's on the same
 // inputs, bit for bit. The device side (kernels98.cu) is linked in one of two
 // builds, named in the output: the core's CUDA flags (--fmad=false) or nvcc's
-// default contraction (--fmad=true).
+// default contraction (--fmad=true). Two values are the same only when their bits
+// are; the sign of a zero and the payload of a NaN count as differences, and the
+// comparison checks that it sees each kind of difference before it compares a set.
 //
 // MANIFEST has one set per line, its arrays raw little-endian float64 files:
 //
@@ -20,6 +22,7 @@
 // by rows, whose terms cancel. The four grids' reductions are also timed: the
 // fixed order, CUB's DeviceReduce::Sum and a tree of warp shuffles.
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -53,27 +56,60 @@ bool same_bits(double a, double b) {
     return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
 }
 
-// A difference in units in the last place of the CPU core's value: the gap to
-// the next double above its magnitude.
-double ulps(double device, double host) {
+// How a device value differs from the CPU core's. Two values are the same only
+// when their bits are: the sign of a zero and the payload of a NaN are differences
+// (core/include/cfdcore/scalar.hpp: the sign of a zero psi reaches the face value,
+// so a tie rule written the other way shows only there). A size in units in the
+// last place has a meaning only where the core's value is a normal number and the
+// device's is finite, so every other difference is counted under its own kind.
+enum class kind {
+    same,
+    units,          // both finite, the core's value normal: counted by size
+    zero_sign,      // both zero, of opposite sign
+    nan_bits,       // both NaN, with different bits
+    non_finite,     // a NaN or an infinity against another kind of value, or the other infinity
+    not_in_units    // both finite, the core's value zero or subnormal: no spacing to divide by
+};
+
+kind classify(double device, double host) {
     if (same_bits(device, host)) {
-        return 0.0;
+        return kind::same;
+    }
+    if (std::isnan(device) && std::isnan(host)) {
+        return kind::nan_bits;
+    }
+    if (device == 0.0 && host == 0.0) {
+        return kind::zero_sign;
     }
     if (!std::isfinite(device) || !std::isfinite(host)) {
-        return std::numeric_limits<double>::infinity();
+        return kind::non_finite;
     }
-    const double magnitude = std::fabs(host);
-    const double gap = std::nextafter(magnitude, std::numeric_limits<double>::infinity()) - magnitude;
-    return std::fabs(device - host) / gap;
+    if (std::fpclassify(host) != FP_NORMAL) {
+        return kind::not_in_units;
+    }
+    return kind::units;
 }
 
-// The comparison of two arrays: how many differ in any bit, and by how many units.
+// The difference in units in the last place of the core's value, the spacing of
+// the doubles in its binade; for kind::units only.
+double ulps(double device, double host) {
+    int exponent = 0;
+    std::frexp(host, &exponent);
+    return std::fabs(device - host) / std::ldexp(1.0, exponent - 53);
+}
+
+// The comparison of two arrays: how many differ in any bit, and of what kind.
+// differ is the sum of the five kinds that follow it.
 struct comparison {
     std::size_t values = 0;
     std::size_t differ = 0;
     std::size_t one_ulp = 0;
     std::size_t two_ulps = 0;
     std::size_t more = 0;
+    std::size_t zero_sign = 0;
+    std::size_t nan_bits = 0;
+    std::size_t non_finite = 0;
+    std::size_t not_in_units = 0;
     double largest_ulps = 0.0;
     std::size_t first_index = 0;
     double first_device = 0.0;
@@ -84,8 +120,8 @@ comparison compare(const std::vector<double>& device, const std::vector<double>&
     comparison c;
     c.values = host.size();
     for (std::size_t i = 0; i < host.size(); ++i) {
-        const double u = ulps(device[i], host[i]);
-        if (u == 0.0) {
+        const kind k = classify(device[i], host[i]);
+        if (k == kind::same) {
             continue;
         }
         if (c.differ == 0) {
@@ -94,16 +130,64 @@ comparison compare(const std::vector<double>& device, const std::vector<double>&
             c.first_host = host[i];
         }
         ++c.differ;
-        if (u <= 1.0) {
-            ++c.one_ulp;
-        } else if (u <= 2.0) {
-            ++c.two_ulps;
-        } else {
-            ++c.more;
+        switch (k) {
+            case kind::zero_sign:
+                ++c.zero_sign;
+                break;
+            case kind::nan_bits:
+                ++c.nan_bits;
+                break;
+            case kind::non_finite:
+                ++c.non_finite;
+                break;
+            case kind::not_in_units:
+                ++c.not_in_units;
+                break;
+            default: {
+                const double u = ulps(device[i], host[i]);
+                if (u <= 1.0) {
+                    ++c.one_ulp;
+                } else if (u <= 2.0) {
+                    ++c.two_ulps;
+                } else {
+                    ++c.more;
+                }
+                c.largest_ulps = std::max(c.largest_ulps, u);
+            }
         }
-        c.largest_ulps = std::max(c.largest_ulps, u);
     }
     return c;
+}
+
+// The comparison's own check, run before any set is compared: a pair of each kind
+// of difference, and a pair of values that are the same, must be counted as the
+// kind says. A comparison that cannot see a difference reports none, so this one
+// is shown to see each kind before its zeros are believed.
+bool comparison_sees_each_kind() {
+    const double nan1 = std::bit_cast<double>(std::uint64_t{0x7ff8000000000001});
+    const double nan2 = std::bit_cast<double>(std::uint64_t{0x7ff8000000000002});
+    const double inf = std::numeric_limits<double>::infinity();
+    const double denormal = std::numeric_limits<double>::denorm_min();
+    const double next = std::nextafter(1.0, 2.0);
+    const double next_next = std::nextafter(next, 2.0);
+    const double far = 1.0 + 8.0 * std::numeric_limits<double>::epsilon();
+    const auto one = [](const comparison& c, std::size_t comparison::*kind_count) {
+        return c.values == 1 && c.differ == 1 && c.*kind_count == 1;
+    };
+    return compare({1.0, nan1, 0.0, inf}, {1.0, nan1, 0.0, inf}).differ == 0 &&
+           one(compare({0.0}, {-0.0}), &comparison::zero_sign) &&
+           one(compare({-0.0}, {0.0}), &comparison::zero_sign) &&
+           one(compare({nan1}, {nan2}), &comparison::nan_bits) &&
+           one(compare({-nan1}, {nan1}), &comparison::nan_bits) &&
+           one(compare({nan1}, {1.0}), &comparison::non_finite) &&
+           one(compare({inf}, {-inf}), &comparison::non_finite) &&
+           one(compare({inf}, {1.0}), &comparison::non_finite) &&
+           one(compare({2.7755575615628914e-17}, {0.0}), &comparison::not_in_units) &&
+           one(compare({2.0 * denormal}, {denormal}), &comparison::not_in_units) &&
+           one(compare({next}, {1.0}), &comparison::one_ulp) &&
+           one(compare({next_next}, {1.0}), &comparison::two_ulps) &&
+           one(compare({far}, {1.0}), &comparison::more) &&
+           compare({next}, {1.0}).largest_ulps == 1.0 && compare({next_next}, {1.0}).largest_ulps == 2.0;
 }
 
 std::string number(double x) {
@@ -122,6 +206,8 @@ std::string json(const comparison& c) {
     std::ostringstream s;
     s << "\"values\": " << c.values << ", \"differ\": " << c.differ << ", \"one_ulp\": " << c.one_ulp
       << ", \"two_ulps\": " << c.two_ulps << ", \"more\": " << c.more
+      << ", \"zero_sign\": " << c.zero_sign << ", \"nan_bits\": " << c.nan_bits
+      << ", \"non_finite\": " << c.non_finite << ", \"not_in_units\": " << c.not_in_units
       << ", \"largest_ulps\": " << number(c.largest_ulps);
     if (c.differ > 0) {
         s << ", \"first\": {\"index\": " << c.first_index << ", \"device\": " << number(c.first_device)
@@ -283,6 +369,10 @@ void planted_reductions() {
 int main(int argc, char** argv) {
     if (argc != 3) {
         std::fprintf(stderr, "usage: parity98 MANIFEST OUT.json\n");
+        return 1;
+    }
+    if (!comparison_sees_each_kind()) {
+        std::fprintf(stderr, "parity98: the comparison does not see every kind of difference\n");
         return 1;
     }
     std::ifstream manifest(argv[1]);
