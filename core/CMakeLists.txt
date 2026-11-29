@@ -8,6 +8,13 @@
 # Python reaches the module through `pip install --no-build-isolation ./core`,
 # which scikit-build-core runs through this file with CFD_CORE_TESTS OFF
 # (core/pyproject.toml). Builds go out of source, never into the checkout.
+#
+# CFD_CORE_CUDA (OFF by default; Phase 6 step 7, prompt 98) adds the CUDA
+# module of core/cuda/ and its test, labelled `cuda`, which skips where no
+# device is found. CI builds without it (ADR-017 A and D):
+#
+#   cmake -S core -B ~/build/cfd-core-cuda -G Ninja -DCFD_CORE_CUDA=ON \
+#       -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.3/bin/nvcc
 
 cmake_minimum_required(VERSION 3.26)
 project(cfdcore VERSION 0.1.0 LANGUAGES CXX)
@@ -16,10 +23,6 @@ option(CFD_CORE_TESTS "Build the GoogleTest tests" ON)
 option(CFD_CORE_PYTHON "Build the nanobind module _cfdcore" ON)
 option(CFD_CORE_CUDA "Build the CUDA kernels (Phase 6 step 7)" OFF)
 option(CFD_CORE_WERROR "Treat the project's warnings as errors" OFF)
-
-if(CFD_CORE_CUDA)
-    message(FATAL_ERROR "CFD_CORE_CUDA: the CUDA kernels are built at Phase 6 step 7")
-endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "Build out of source: cmake -S core -B ~/build/cfd-core")
@@ -47,6 +50,59 @@ target_compile_options(cfdcore_flags INTERFACE
     -Wall -Wextra -Wpedantic -O2 -ffp-contract=off -march=x86-64-v3)
 if(CFD_CORE_WERROR)
     target_compile_options(cfdcore_flags INTERFACE -Werror)
+endif()
+
+# The CUDA language (ADR-017 A, the CUDA step): the device of record is the RTX
+# 4070 Laptop GPU, compute capability 8.9, and the toolkit 13.3 for WSL-Ubuntu.
+# nvcc compiles the host side of a .cu file with the C++ compiler above, so that
+# both sides of the core are built by one GCC; 13.3 accepts GCC up to 15 (its
+# crt/host_config.h refuses a later one), and C++20 needs CUDA 12 or later.
+if(CFD_CORE_CUDA)
+    if(NOT DEFINED CMAKE_CUDA_HOST_COMPILER)
+        set(CMAKE_CUDA_HOST_COMPILER "${CMAKE_CXX_COMPILER}")
+    endif()
+    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES 89)
+    endif()
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 12.0)
+        message(FATAL_ERROR "CFD_CORE_CUDA: CUDA ${CMAKE_CUDA_COMPILER_VERSION} has no C++20; 12 or later")
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
+        message(FATAL_ERROR "CFD_CORE_CUDA: GCC ${CMAKE_CXX_COMPILER_VERSION} is above the toolkit's supported range (up to 15)")
+    endif()
+    set(CMAKE_CUDA_STANDARD 20)
+    set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+    set(CMAKE_CUDA_EXTENSIONS OFF)
+    set(CMAKE_CUDA_FLAGS_RELEASE "-DNDEBUG")
+
+    # The flags that decide parity, each the device's counterpart of a host flag:
+    # --fmad=false: no multiply and add contracted into one rounding, as
+    #   -ffp-contract=off on the host; nvcc's default is to contract.
+    # --prec-div=true, --prec-sqrt=true: IEEE round-to-nearest division and square
+    #   root in single precision (double precision is IEEE always); nvcc's
+    #   default, written so that no later flag silently changes it.
+    # --ftz=false: single-precision subnormals kept (double precision keeps them
+    #   always); nvcc's default, written for the same reason.
+    # No --use_fast_math, which implies the opposite of all four.
+    # The host side of a .cu file takes the project's host flags but -Wpedantic:
+    # nvcc's generated host source carries GCC-style line markers, which
+    # -Wpedantic reports as an extension. The module's .cpp files keep it.
+    set(cuda_flags -O2 --fmad=false --prec-div=true --prec-sqrt=true --ftz=false
+        "SHELL:-Xcompiler -Wall,-Wextra,-O2,-ffp-contract=off,-march=x86-64-v3")
+    add_library(cfdcore_cuda_flags INTERFACE)
+    target_compile_options(cfdcore_cuda_flags INTERFACE
+        "$<$<COMPILE_LANGUAGE:CUDA>:${cuda_flags}>")
+    if(CFD_CORE_WERROR)
+        target_compile_options(cfdcore_cuda_flags INTERFACE
+            $<$<COMPILE_LANGUAGE:CUDA>:--Werror=all-warnings>)
+    endif()
+
+    add_library(cfdcore_cuda STATIC cuda/src/device.cu)
+    target_include_directories(cfdcore_cuda PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cuda/include>)
+    target_link_libraries(cfdcore_cuda PRIVATE cfdcore_cuda_flags PUBLIC CUDA::cudart)
 endif()
 
 add_library(cfdcore STATIC
@@ -112,6 +168,15 @@ if(CFD_CORE_TESTS)
     # GCC warns of an included file's anonymous namespace as it would of a header's.
     target_compile_options(cfdcore_three_directions_tests PRIVATE -Wno-subobject-linkage)
     gtest_discover_tests(cfdcore_three_directions_tests)
+
+    # The CUDA module's test: built by the host compiler against cfdcore_cuda,
+    # labelled `cuda` (ctest -L cuda), each test skipping with its reason where no
+    # device is found (ADR-017 D).
+    if(CFD_CORE_CUDA)
+        add_executable(cfdcore_cuda_tests cuda/tests/test_device.cpp)
+        target_link_libraries(cfdcore_cuda_tests PRIVATE cfdcore_cuda cfdcore_flags GTest::gtest_main)
+        gtest_discover_tests(cfdcore_cuda_tests PROPERTIES LABELS cuda)
+    endif()
 endif()
 
 if(CFD_CORE_PYTHON)
