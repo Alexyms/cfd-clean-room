@@ -440,6 +440,20 @@ does not continue on another backend. `monitor.AlertMonitor` gains an update fro
 beside its update from fields, the one interface change outside the new module; SYSTEM.md
 section 4 records it at that step.
 
+**The `cuda` value, as built (prompt 99, 2026-11-29; ADR-018 J, Alex's answer 3).**
+`solver.backend: cuda` is accepted by `config.py` and is the core's run with the stages ported
+to the device so far on it (`core_backend.DEVICE_STAGES`, empty until the class step is ported),
+so a `cuda` run is the core's run bit for bit. A configuration naming it loads wherever it is
+read, as one naming `core` does; it is refused where a solver or march is built
+(`check_core_module`, through `core_backend.require_core`) when `_cfdcore` cannot be imported, was
+built without `CFD_CORE_CUDA`, or finds no device, each with its reason. The module answers
+`cuda_device()` from the device module when built with `CFD_CORE_CUDA`, which
+`scripts/build_core.sh` now hands the Python module's build as it hands CTest's. The run file
+records the stages on the device in `/config` (`device_stages`, empty), and the restart hash
+covers them, so a run continues neither on another backend nor on another set of stages; a run on
+any other backend records none, and its hash is the one it had before
+(`docs/reports/phase6_sweep_counts.md`).
+
 ## F. What the core must carry exactly
 
 These are the contracts whose order of operations decides a stop, a refusal or a recorded
@@ -686,6 +700,21 @@ against the 320x120 spread. `scripts/compare_runs.py` refuses a band whose sprea
 limit (`check_band`, tested in `tests/test_compare_runs.py`). Every comparison of step 6b was
 made again on this reading, and no verdict moved (`docs/reports/phase6_end_to_end.md`, T6 and
 T12).
+
+**The middle tier read by the sweep counts, as built (prompt 99, 2026-11-29; ADR-018 I,
+option 1).** A run file now records the march's Jacobi sweep counts and cap flags per step and
+class (`/transport/sweeps/`), from either backend, and the comparator counts, per class, the
+steps whose counts differ between the two runs, reporting the counts for every pair. A class
+field (the concentration over the stored frames, its pointwise reading, the leftover's change) in
+the middle tier is explained when, for every class whose difference lies above the spread, that
+class's count of differing steps is above zero and its difference is at most that count times the
+largest effect of one flipped stop measured on the grid: on 320x120 T22's, on 160x60 T17a's, the
+larger of one sweep more and one fewer (`scripts/compare_runs.py`, `ONE_FLIP`, the constants
+carried with their provenance and rounded up at the third digit). On 80x30, which has no measured
+effect (its variant flipped no stop), and wherever either file holds no counts (every file before
+prompt 99), the middle tier stays unexplained and fails, as before. The sensor channels and the
+flow fields keep their rules. The limits are not changed, and a field beyond its limit fails
+whatever the counts (`docs/reports/phase6_sweep_counts.md`).
 
 **What a result outside the band means.**
 
