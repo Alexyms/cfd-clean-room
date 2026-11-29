@@ -173,6 +173,34 @@ def test_check_band_refuses_a_spread_above_its_limit(name: str, spread: float) -
 
 
 @pytest.mark.unit
+def test_check_band_names_every_field_above_its_limit() -> None:
+    """A band with every field's spread above its limit is refused naming each one.
+
+    Defect caught: a refusal that stops at, or names only, the first wrong
+    field (test 97 S3), so a band read against several grids' spreads shows one
+    fault per run.
+    """
+    band = {name: (2.0 * limit, limit) for name, (_, limit) in BAND.items()}
+    with pytest.raises(ValueError, match="spread exceeds its limit") as refused:
+        check_band(band)
+    message = str(refused.value)
+    for name in BAND:
+        assert f"{name} (spread" in message
+    assert message.count("(spread") == len(BAND)
+
+
+@pytest.mark.unit
+def test_check_band_accepts_a_spread_of_zero() -> None:
+    """A measured spread of exactly zero is a band, and is accepted.
+
+    Defect caught: the lower bound written ``0.0 < spread`` (review 97 S10),
+    which refuses a field that no variant moved.
+    """
+    check_band({name: (0.0, limit) for name, (_, limit) in BAND.items()})
+    check_band({name: (-0.0, limit) for name, (_, limit) in BAND.items()})
+
+
+@pytest.mark.unit
 def test_check_band_refuses_a_limit_that_is_not_finite() -> None:
     """An infinite limit bounds nothing and is refused."""
     band = dict(BAND)

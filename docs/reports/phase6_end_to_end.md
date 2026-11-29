@@ -73,7 +73,9 @@ from another run's file (`--flows-from`) is named in the report's table of runs,
   latencies are reported beside.
 - **(d).** Every harness row of record whose solve is steady, that is the latest stored row of
   each case and method made on the reference (`benchmark.row_backend`) in
-  `benchmarks/results.jsonl` that is not a tier-2 run (`val022_*`), run
+  `benchmarks/results.jsonl` that is not a tier-2 run (`val022_*`) and whose method
+  `scripts/benchmark.py` still runs (`benchmark.METHODS`: the retired methods' rows, which
+  `benchmark.run_case` refuses by name, are left out), run
   once through `scripts/benchmark.py --backend core` with the same case and method. Holds when,
   for every row, the core row's `passed` equals the stored row's and its stop reason equals the
   stored row's. A row whose `passed` is None (the laminar rows, scored in the suite, and the
@@ -208,8 +210,12 @@ That is a change of the configuration, not of the solve. The tier-2 rows stay on
 ### 6. The wall time (T11)
 
 The timing ran last, each session alone, three sessions on 80x30 and on 160x60 with the order of
-the backends alternated, and the one session (e) asks for on 320x120. Every session was on mains
-power with no model server running.
+the backends alternated, and the one session (e) asks for on 320x120. T11 records each
+session's state before and after: every session on mains power with no model server running,
+the processor's performance, and the busiest processes. A `javaw` process ran beside the 80x30
+and 160x60 sessions, at up to 198% of one logical processor before the third 80x30 session; the
+records do not say which program it was, and no Java process ran when this was checked on
+2026-11-28. The scored 320x120 session lists none before it.
 
 The ratio falls as the grid is refined: about thirteen on 80x30, about nine on 160x60, and on
 320x120 below the eight (e) asks, in the flow solve and in the march alike (T11). The sessions on
@@ -355,9 +361,10 @@ distance below the threshold. Those within 1e-2 are the stops the variant flips.
 run no stop lies within 1e-6 of its threshold; the closest is listed. A port whose rounding
 moves the residual by much less than that flips none of them. The core's runs agree. On the
 320x120 dust release, whose flips T17a measures, the core's fields stay five decades or more
-below one flip's effect (T6), so no Jacobi stop flipped under the core there. On the other four
-320x120 scenarios the core's fields stay more than two decades below it. On this grid the
-variant measures thousands of flipped stops; the core, on the dust release, none.
+below one flip's effect (T6), so no flipped Jacobi stop is visible in the core's fields there
+(the core's run file records no sweep counts). On the other four 320x120 scenarios the core's
+fields stay more than two decades below it. On this grid the variant measures thousands of
+flipped stops; the core's fields on the dust release show none.
 
 #### 12. H1's verdict
 
@@ -386,9 +393,11 @@ note nor the comparator's limits:
    would pass.
 2. **A limit per flipped stop (T22).** Ten times the largest effect of one flipped stop, rounded
    up to a decade. That gives the current limits exactly: 1e-6 for the concentration and its
-   pointwise reading, 1e-8 for the leftover. Read this way, the current limits already allow
-   one flipped stop per class, and the variant's 320x120 run exceeds them because it flipped
-   up to 1,385 per class (T15). A limit that scales with the flips needs the comparator to count them.
+   pointwise reading, 1e-8 for the leftover. Read this way, each current limit is 14 to 38 times
+   the largest effect of one flipped stop on 320x120 (T22: 38 and 15 for the concentration and
+   its pointwise reading, 14 for the leftover; ten is the rule's factor before it is rounded up
+   to a decade), and the variant's 320x120 run exceeds them because it flipped up to 1,385 stops
+   per class (T15). A limit that scales with the flips needs the comparator to count them.
    A run file does not record the Jacobi counts (ADR-017 H, the comparator as built), and
    recording them is a change under `src/` that this step does not make. The leftover adds
    exactly over its flips (T20), so a per-flip limit would be exact for it. The fields carry

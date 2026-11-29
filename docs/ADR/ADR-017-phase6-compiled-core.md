@@ -670,7 +670,11 @@ them: a run file does not record the Jacobi sweep counts. Recording the per-step
 so that a spread can be read against the flips that made it, is carried to step 7. The 320x120
 spread of the four variant runs (T2) is a measured record dated 2026-11-27, not a limit. The
 diffusion variant's spread lies beyond the limits because that variant flips up to 1,385 stops
-per class (T15), not one.
+per class (T15), not one. *The orchestrator, 2026-11-28:* on 160x60 one flipped stop moves the
+pointwise concentration by 1.1e-7 and the leftover by 2.3e-9 of the supply (T17a), so the
+current limits hold about nine flips' worth and four on that grid, against 14 to 38 on 320x120
+(T22: 38 and 15 for the concentration and its pointwise reading, 14 for the leftover; the rule's
+ten is the factor before it is rounded up to a decade).
 
 **The first tier on 320x120 (2026-11-28).** A spread is the first tier, and a field inside it
 passes whatever its limit, so a spread above its limit would override the limit. The 320x120

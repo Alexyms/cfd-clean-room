@@ -64,6 +64,7 @@ COMPUTED_BY = (
     "scripts/",
     "configs/",
     "core/",
+    "validation/",
     "docs/reports/probe85/",
     "docs/reports/probe97/probe97.py",
 )
@@ -290,8 +291,14 @@ def changed_outside(commit: str, newest: str, extra: tuple[str, ...]) -> list[st
     out = []
     for name in git_diff(commit, newest, COMPUTED_BY + extra):
         allowed = COMPARISON_ONLY.get(name)
+        # A file COMPARISON_ONLY does not name is refused by name before it is read,
+        # so that a file that is not Python (a header, a configuration) is refused
+        # rather than handed to the parser (test 97 S1).
+        if allowed is None:
+            out.append(name)
+            continue
         before, after = definitions(commit, name), definitions(newest, name)
-        if allowed is None or before is None or after is None:
+        if before is None or after is None:
             out.append(name)
             continue
         changed = {
@@ -696,7 +703,7 @@ def rows_table(r: Records) -> tuple[list[str], bool]:
         )
     return (
         [
-            "### T9. The steady harness rows of record (the latest reference row per case and method) against the same row on the core",
+            "### T9. The steady harness rows of record (the latest reference row per case and method that `scripts/benchmark.py` still runs, the retired methods' rows left out) against the same row on the core",
             "",
             *table(
                 [
@@ -916,6 +923,22 @@ def two_limits_table(r: Records) -> tuple[list[str], bool]:
     )
 
 
+def home_relative(path: str) -> str:
+    """PATH with a leading home folder written ``~``, whichever platform reads it.
+
+    The records hold the Linux paths the runs wrote (``/home/<name>/...``). The
+    home folder is recognised from the path itself, not from the platform the
+    tables are made on, so both make the same table, and the table carries no
+    user name (review 97 S1). A path outside a home folder is returned unchanged.
+    """
+    parts = path.replace("\\", "/").split("/")
+    if len(parts) > 3 and parts[0] == "" and parts[1] == "home":
+        return "/".join(["~", *parts[3:]])
+    if len(parts) > 3 and parts[0].endswith(":") and parts[1].lower() == "users":
+        return "/".join(["~", *parts[3:]])
+    return path
+
+
 def sweep_runs_table(r: Records) -> list[str]:
     """T13: the instrumented runs."""
     rows = []
@@ -925,7 +948,7 @@ def sweep_runs_table(r: Records) -> list[str]:
             [
                 tag,
                 f"{rec['diffusion_tol']:g}",
-                rec["flows_from"].replace(str(Path.home()), "~"),
+                home_relative(rec["flows_from"]),
                 rec["of_record"] or "none",
                 f"{rec['steps']:,}",
                 f"{sum(rec['class_steps'].values()):,}",
