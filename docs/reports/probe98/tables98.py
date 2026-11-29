@@ -175,6 +175,15 @@ def differing(commits: list[str]) -> list[str]:
     return out
 
 
+def plant_verdict(failed: list[str]) -> str:
+    """How a planted defect of the device module fared, from the tests it failed."""
+    if failed == ["ABSENT"]:
+        return "pattern absent"
+    if failed == ["BUILD FAILED"]:
+        return "build failed"
+    return "caught" if failed else "not caught"
+
+
 def table(header: list[str], rows: list[list[str]]) -> list[str]:
     """A Markdown table."""
     out = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
@@ -237,7 +246,7 @@ def predictions(r: Records) -> list[str]:
         [
             "a",
             f"--fmad=false: {sum(s['differ'] for s in faces['parity98'])} of "
-            f"{sum(s['values'] for s in faces['parity98']):,} face values differ; "
+            f"{sum(s['values'] for s in faces['parity98']):,} face values differ in any bit; "
             f"--fmad=true: {a_fused:,} differ (T7)",
             "HOLDS" if a_unfused and a_fused > 0 else "FAILS",
         ]
@@ -353,21 +362,47 @@ def toolchain(r: Records) -> list[str]:
                 p["name"],
                 p["change"],
                 ", ".join(p["failed"]) or "none",
-                "pattern absent"
-                if p["failed"] == ["ABSENT"]
-                else ("caught" if p["failed"] else "not caught"),
+                str(p["skipped"]),
+                plant_verdict(p["failed"]),
             ]
         )
     out += [
         "",
-        "### T2. The toolchain's test (CTest label `cuda`) and each flag of the parity set "
-        "planted wrong in a copy of `core/`",
+        "### T2. The toolchain's test (CTest label `cuda`), each flag of the parity set planted "
+        "wrong, and the device module's refusal and device query planted wrong, in a copy of "
+        "`core/`",
         "",
         f"CTest, label `cuda`: {r.plants['ctest']}. With no device visible "
-        f"(`CUDA_VISIBLE_DEVICES` empty): {r.plants['no_device']}.",
+        f"(`CUDA_VISIBLE_DEVICES` empty): {r.plants['no_device']}; the same with "
+        f"`CFD_REQUIRE_CUDA=1`: {r.plants['no_device_required']}.",
         "",
     ]
-    out += table(["plant", "change", "tests failed", "verdict"], plant_rows)
+    out += table(
+        ["plant", "change", "tests failed", "tests skipped", "verdict"], plant_rows
+    )
+    probe_rows = []
+    for p in r.plants["probe_plants"]:
+        base = p["name"].startswith("unplanted")
+        ran = p["outcome"] in ("exit 0", "exit 1")
+        seen = p["outcome"] != "exit 0" or p["differ"] not in ("0",)
+        if not ran:
+            verdict = p["outcome"].lower()
+        elif base:
+            verdict = "baseline" if not seen else "BASELINE FAILS"
+        else:
+            verdict = "caught" if seen else "not caught"
+        probe_rows.append([p["name"], p["change"], p["outcome"], p["differ"], verdict])
+    out += [
+        "",
+        "### T2b. The parity probe's comparison against defects planted in a copy of the probe "
+        "(`parity98`, `--fmad=false` build, its own planted sets): how the program ended and "
+        "how many of the 20,736 planted special values it counts as differing",
+        "",
+    ]
+    out += table(
+        ["plant", "change", "program", "planted special values differing", "verdict"],
+        probe_rows,
+    )
     return out
 
 
@@ -560,6 +595,13 @@ def device_tables(r: Records) -> list[str]:
 # Parity
 
 
+def not_in_units(s: dict) -> str:
+    """A set's differences that have no size in units, by kind, as a / b / c / d."""
+    return (
+        f"{s['zero_sign']} / {s['nan_bits']} / {s['non_finite']} / {s['not_in_units']}"
+    )
+
+
 def parity_tables(r: Records) -> list[str]:
     """T7 to T10: parity on the device."""
     builds = ("parity98", "parity98_fused")
@@ -575,6 +617,8 @@ def parity_tables(r: Records) -> list[str]:
                 f"{s['values']:,}",
                 f"{s['differ']:,}",
                 f"{fused['differ']:,}",
+                f"{fused['one_ulp']:,} / {fused['two_ulps']:,} / {fused['more']:,}",
+                not_in_units(fused),
                 g(fused["largest_ulps"]),
                 str(s.get("core_against_reference_differ", "-")),
             ]
@@ -582,6 +626,11 @@ def parity_tables(r: Records) -> list[str]:
     fc = r.faces
     out = [
         "### T7. The limited face values on the device against the CPU core's, bit for bit",
+        "",
+        "Two values are the same only when their bits are: the sign of a zero and the payload of "
+        "a NaN count as differences. A difference has a size in units in the last place only "
+        "where the CPU core's value is a normal number; the others are counted under their own "
+        "kind.",
         "",
         f"The captured set: the reference's `limited_face_values` on the 320x120 dust release "
         f"run to {fc['t_end']:g} s from its run of record's flow state, the last "
@@ -596,7 +645,10 @@ def parity_tables(r: Records) -> list[str]:
             "values",
             f"differ, {labels['parity98']}",
             f"differ, {labels['parity98_fused']}",
-            "largest difference, units in the last place, --fmad=true",
+            "of those, by 1 unit / 2 / more, --fmad=true",
+            "and not in units: sign of a zero / NaN bits / non-finite / zero or "
+            "subnormal value, --fmad=true",
+            "largest difference in units, --fmad=true",
             "CPU core against the reference's result",
         ],
         rows,
@@ -614,6 +666,7 @@ def parity_tables(r: Records) -> list[str]:
                 f"{s['one_ulp']:,}",
                 f"{s['two_ulps']:,}",
                 f"{s['more']:,}",
+                not_in_units(s),
                 g(s["largest_ulps"]),
                 "same"
                 if fused["differ"] == s["differ"]
@@ -644,6 +697,7 @@ def parity_tables(r: Records) -> list[str]:
             "by 1 unit",
             "by 2",
             "by more",
+            "not in units: sign of a zero / NaN bits / non-finite / zero or subnormal value",
             "largest, units",
             "--fmad=true build",
         ],
@@ -823,8 +877,8 @@ def profile_tables(r: Records) -> list[str]:
             )
         out += [
             f"### T11.{s}. Session {s}: the march's stages under the timed core, nanoseconds per cell "
-            "and class step (observe: per cell and step), from the first march call at or after "
-            "the onset (10 s) to 20 s, and each stage's share of the timed seconds",
+            "and class step (observe: per cell and step), from the first march step that starts at "
+            "or after the onset (10 s) to 20 s, and each stage's share of the timed seconds",
             "",
         ]
         out += table(

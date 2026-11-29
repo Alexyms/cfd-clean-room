@@ -393,9 +393,11 @@ note nor the comparator's limits:
    would pass.
 2. **A limit per flipped stop (T22).** Ten times the largest effect of one flipped stop, rounded
    up to a decade. That gives the current limits exactly: 1e-6 for the concentration and its
-   pointwise reading, 1e-8 for the leftover. Read this way, each current limit is ten times the
-   largest effect of one flipped stop on 320x120 (T22), and the variant's 320x120 run exceeds
-   them because it flipped up to 1,385 stops per class (T15). A limit that scales with the flips needs the comparator to count them.
+   pointwise reading, 1e-8 for the leftover. Read this way, each current limit is 14 to 38 times
+   the largest effect of one flipped stop on 320x120 (T22: 38 and 15 for the concentration and
+   its pointwise reading, 14 for the leftover; ten is the rule's factor before it is rounded up
+   to a decade), and the variant's 320x120 run exceeds them because it flipped up to 1,385 stops
+   per class (T15). A limit that scales with the flips needs the comparator to count them.
    A run file does not record the Jacobi counts (ADR-017 H, the comparator as built), and
    recording them is a change under `src/` that this step does not make. The leftover adds
    exactly over its flips (T20), so a per-flip limit would be exact for it. The fields carry
