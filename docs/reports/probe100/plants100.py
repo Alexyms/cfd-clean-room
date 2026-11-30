@@ -16,7 +16,11 @@ Windows: section 0's plants of the comparator. The checkout's tracked
 test fails.
 
 A plant whose text is not found exactly once is refused, so that a plant
-cannot pass by not applying.
+cannot pass by not applying. A plant must still build under the core's
+-Werror: one that would leave a name unused uses it (a ``(void)`` cast, or a
+clause that never decides), so that the tests, not a warning, catch it. A
+plant meant to fail the build (a shared mark dropped) is recorded as caught
+by the build.
 """
 
 import json
@@ -80,7 +84,7 @@ LINUX = [
         "the maximum returning the NaN it met, not the quiet NaN",
         RED,
         "        *result = m != m ? CFDCORE_BIT_CAST(double, quiet_nan_bits) : m;\n",
-        "        *result = m;\n",
+        "        (void)quiet_nan_bits;\n        *result = m;\n",
     ),
     (
         "flag_one_late",
@@ -103,7 +107,7 @@ LINUX = [
         "a graph replayed on its old arrays when its key changed",
         RUN,
         "    return slot.exec != nullptr && slot.key == key;\n",
-        "    return slot.exec != nullptr;\n",
+        "    return slot.exec != nullptr || key.empty();\n",
     ),
     (
         "arena_not_freed",
