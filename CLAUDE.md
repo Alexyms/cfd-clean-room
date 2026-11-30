@@ -13,6 +13,7 @@ Computational Fluid Dynamics engine built from scratch in Python (with a compile
 - **Primary language:** Python 3.12+
 - **Performance-critical code:** C++20 (the core library, `core/`), called through a nanobind module; CUDA C++ at the Phase 6 CUDA step (ADR-017)
 - **Virtual environment:** `.venv/` in project root on Windows; under WSL2 for the compiled core, `~/.venvs/cfd_clean_room` on the Linux file system (`CFD_LINUX_VENV` overrides it), built by `scripts/setup_linux_env.sh`, because the `C:` mount has no file modes (ADR-017 A). WSL2 runs write their run files on the Linux file system and copy each finished file into `results/`, where the reports read it. Always activate before running or installing anything.
+  After pulling a change under `core/`, rebuild with `bash scripts/build_core.sh` (with `CFD_CORE_CUDA=ON` where the device is wanted) before a run: the installed `_cfdcore` is the last build's, and a run or a test reads that one, not the sources.
 - **Package management:** pip with `requirements.txt` for runtime dependencies, `requirements-dev.txt` for dev/test dependencies.
 
 ---

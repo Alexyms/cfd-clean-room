@@ -628,8 +628,9 @@ the reference's when:
 one apart explains a flow field only. An outer count one apart moved the class fields (the
 concentration per frame and pointwise, the sensor channels, the leftover's change) by 2.7e-11 at
 most in the probe, inside their first tier, and what moved them further was a Jacobi sweep, whose
-count a run file does not record; so a class field between its spread and its limit is read as
-beyond the limit, its line says so, and it goes to the step's report. A decision is equal only
+count a run file did not record when this was built (it does from prompt 99, and a class field is
+read by it in the paragraph on the sweep counts below); so a class field between its spread and its
+limit was read as beyond the limit, its line said so, and it went to the step's report. A decision is equal only
 when it falls at the same step or the same frame: a time in steps and a clear time are compared
 by the index of the step or frame each falls on, and a move across the last two frames, which lie
 closer together than the rest, is one.
@@ -675,7 +676,8 @@ this section's rule on the 320x120 spread (pointwise 1e-4, the leftover 1e-6), a
 flipped stop, and the current limits kept with the spread recorded. None changes a verdict of
 the seven pairs of the backends.
 
-**Alex's decision (2026-11-27): a limit per flipped stop.** The limits stay as they are on
+**Alex's decision (2026-11-27): the limits unchanged, resting on one flipped stop's
+measured effect.** The limits stay as they are on
 every grid, 320x120 included. Their basis on 320x120 is one flipped Jacobi stop's measured
 effect there, the largest of one sweep more and one fewer, times ten and rounded up to a
 decade, which gives the current limits on the concentration, its pointwise reading and the
@@ -710,11 +712,21 @@ the middle tier is explained when, for every class whose difference lies above t
 class's count of differing steps is above zero and its difference is at most that count times the
 largest effect of one flipped stop measured on the grid: on 320x120 T22's, on 160x60 T17a's, the
 larger of one sweep more and one fewer (`scripts/compare_runs.py`, `ONE_FLIP`, the constants
-carried with their provenance and rounded up at the third digit). On 80x30, which has no measured
-effect (its variant flipped no stop), and wherever either file holds no counts (every file before
-prompt 99), the middle tier stays unexplained and fails, as before. The sensor channels and the
-flow fields keep their rules. The limits are not changed, and a field beyond its limit fails
-whatever the counts (`docs/reports/phase6_sweep_counts.md`).
+carried with their provenance and rounded up at the third digit). *Round 1 (prompt 99b, Alex,
+2026-11-29):* the effects were measured in one room, the product room of
+`configs/clean_room_default.yaml`, and apply to a pair both of whose run files hold that room. The
+comparator reads the room from the configuration the file stores: the domain's width and height
+and the `mesh`, `obstacles` and `boundaries` sections, hashed (`room_fingerprint`, `PRODUCT_ROOM`);
+the cell counts are the grid, the other part of the key. The fluid, particles, solver, transport
+and scenario sections are the run's, not the room's. Another room at 320x120 is unexplained,
+saying the room, until its effect is measured. On 80x30, which has no measured effect (its variant
+flipped no stop), and wherever either file holds no counts (every file before prompt 99), the
+middle tier stays unexplained and fails, as before. The sensor channels and the flow fields keep
+their rules. The limits are not changed, and a field beyond its limit fails whatever the counts
+(`docs/reports/phase6_sweep_counts.md`). A restart of a file that holds no counts up to its
+checkpoint does not start the group: its counts stay unknown, since counts from the checkpoint on
+would read as the run's. Two files that hold no counts compare as `bitwise: sweep counts unknown`,
+not as equal.
 
 **What a result outside the band means.**
 

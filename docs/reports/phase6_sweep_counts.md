@@ -3,7 +3,10 @@
 **Date:** 2026-11-29
 **Prompt:** 99 (`docs/prompts/cc-prompt-99-sweep-counts.md`)
 **Branch:** `phase6/sweep-counts`
-**Status:** done. (a), (b), (c) and (d) hold; every planted defect is caught.
+**Status:** done. (a), (b), (c) and (d) hold; every planted defect is caught. Round 1
+(prompt 99b, `docs/prompts/cc-prompt-99b-round1-fixes.md`) is section 8.
+**Requirements:** REQ-N03, level 2 (the comparator's reading of two run files, ADR-017 H) and
+REQ-S06 (the compiled implementation, which `solver.backend` names); neither text changes.
 
 This is ADR-018 K's second item: the march's per-step Jacobi sweep counts in the run file from
 both backends (ADR-018 I, Alex's answer 4), the comparator's count of flipped stops and its
@@ -74,8 +77,9 @@ Every number is in `docs/reports/probe99/tables99.md` (T0 to T11), which
 `docs/reports/probe99/tables99.py` generates from the records in `results/builder99/`;
 `tables99.py --check` refuses a table the records do not generate and a record of a commit whose
 files it was computed by differ from HEAD's. The probe's runs, their comparison and the planted
-defects are of daed930; the suites ran on 00f7ad4, the code and its tests, and nothing they read
-changed after it.
+defects are of 67a6b40, the last commit of code, tests and probe scripts, and the suites ran on
+it too; nothing they read changed after it. The first records, of daed930 and 00f7ad4, were made
+again after round 1 (section 8).
 
 ### The predictions scored (T0)
 
@@ -139,7 +143,11 @@ their rules, and a field beyond its limit fails whatever the counts.
 
 On the 320x120 pair the concentration's middle tier is now explained, and the pointwise
 concentration and the leftover's change stay beyond their limits, as prompt 97 found: the limits
-are Alex's of 2026-11-27, and the pair fails on them (T7). The bound a class's flips give is far
+are Alex's of 2026-11-27, and the pair fails on them (T7). A field beyond its limit fails whatever
+the counts: the 320x120 diffusion pair fails by the limits Alex kept, flips or none. A limit that
+grew with the flips would admit both fields; that is not what he decided, and ADR-017 H's heading
+now says the limits are unchanged and rest on one flipped stop's measured effect. The bound a
+class's flips give is far
 above the field's difference, the looseness T22's sixth column showed for the fields, which carry
 each flip's difference away rather than add it up.
 
@@ -175,11 +183,16 @@ none and hashes as before, so no stored hash moves.
 | `cuda` accepted at load without module or device; refused with a transient section, without the module, by a module of an earlier build, by one built without CUDA, where no device is found; the reference refused as a compiled backend; the harness's copy checked | `tests/test_config.py`, `TestCudaBackend` |
 | The count per class on planted counts (which way, the largest, the caps); unknown for a missing file, other steps, other classes | `tests/test_compare_runs.py` |
 | On a planted pair: the count reported; the middle tier explained by enough flips; unexplained with no flip, its bound exceeded, the grid unmeasured, the counts unknown, the flips in another class; the sensor channels unexplained by flips; `ONE_FLIP` at or above its measurements | `tests/test_compare_runs.py` |
+| Round 1: a second class above the spread with no flip beside a larger class that has them (unexplained), a class inside the spread (needs none), the concentration and the pointwise reading read by their own effect and their own spread, counts of other steps in equal number (unknown), two files with no counts (bitwise unknown, one file with none no) | `tests/test_compare_runs.py` |
+| Round 1: the product room's fingerprint at three grids for the base and the five scenarios, another room's (each part of the room, and what is not the room's), the effect of a pair in the product room, in another room at 320x120 and across rooms, and a pair of another room through `compare` | `tests/test_compare_runs.py` |
+| Round 1: a capped solve flagged, read on each file and not by the count reaching the cap: the reference at a cap of 2, the reference and the core at a cap of 3 (REQ-T05's limit out of reach, so the run is read and not refused) | `tests/test_time_integration.py`, `TestSweepCounts`; `tests/test_core_backend.py` |
+| Round 1: a restart of a file with no counts leaves them unknown (its frames equal a restart that keeps them) | `tests/test_time_integration.py`, `TestSweepCounts` |
+| Round 1: `run` under cuda, with the device query and the march replaced, writes the stage list to its file and checks a restart by it; a cuda harness row names its stages | `tests/test_time_integration.py`, `TestBackendKeyInTheRun`; `tests/test_benchmark.py` |
 | The Python module built with CTest's `CFD_CORE_CUDA` and compiler | `tests/test_build_core_script.py` |
 
-The `cuda` tests ran on this machine with `CFD_REQUIRE_CUDA=1` and none skipped; the WSL2
-suite's skips (T10) are all `tests/test_core_parity.py`'s, which were there before. Every test
-that asserts a stored hash is unchanged: the branch changes six test modules, and the five
+The `cuda` tests ran on this machine with `CFD_REQUIRE_CUDA=1` and none skipped; T10 lists every
+suite's skipped tests by module and reason. Every test
+that asserts a stored hash is unchanged: the branch changes seven test modules, and the five
 functions among them that hold a stored hash at the base are the same at the head
 (`results/builder99/hash_tests.json`, `docs/reports/probe99/hash99.py`).
 
@@ -190,7 +203,8 @@ tests that should catch it. The first seven are the prompt's list: a class's cou
 another class, a chunk's counts left untrimmed on a restart, the count taken over the steps that
 agree, the effect of the wrong grid, a middle tier explained with the counts unknown, `cuda` built
 where no device is found, and the stage list left out of the restart hash. The rest are the
-builder's, one per rule of the step the list does not reach.
+builder's, one per rule of the step the list does not reach, and from round 1 one for each rule
+its new tests pin.
 
 ### 6. The suites (T10)
 
@@ -198,10 +212,10 @@ The Windows suite, the WSL2 suite with the core and the device required, and CTe
 `CFD_CORE_CUDA=ON`, each with no failure. `ruff format`, `ruff check` and
 `scripts/gen_system_map.py --check` pass.
 
-Every plant is caught (T9): fourteen on Windows, four under WSL2 with the core and the device.
-The two Linux plants of the stage list are caught by the `cuda` fixture's restart, which refuses
-the stages it is handed against the ones the file holds; they show as an error of the fixture
-rather than a failed assertion. The same tests pass on the unchanged tree on both platforms.
+Every plant is caught (T9). The two plants of the stage list at `run`'s call sites are caught on
+Windows, where CI runs, by the test that runs `run` under `cuda` with the device query replaced
+(round 1, review 99 S6); before it they were caught only by the `cuda` fixture under WSL2, which
+needs the device. The same tests pass on the unchanged tree on both platforms.
 
 ### 7. How the records were made
 
@@ -215,9 +229,63 @@ the first records were moved to `results/builder99/superseded_2b3bd89/`, and eve
 comparison and the plants were made again at daed930. All 23 remade run files hold the first
 set's datasets bit for bit, and the remade comparison equals the dry run's item for item.
 
+### 8. Round 1 (prompt 99b)
+
+Review 99 found one Bug (the cap flag's true value untested) and test 99 one (two clauses of the
+middle tier's reading untested); both are answered, with the suggestions taken.
+
+- **The cap flag (review 99 B1, test 99 S1).** The reference's test no longer skips when the run
+  breaches: a cap of 2 sweeps with `transport.conservation_limit` raised out of reach stops a few
+  solves at the cap, and the test reads the flags, that the flagged rows hold the cap's count and
+  that solves holding the count without the flag exist (the stop held at the cap). A test on both
+  backends at a cap of 3 reads the flags of each file and then compares the two bit for bit.
+  The plants "the flag never set" are caught on the reference and on the core (T9).
+- **The middle tier's clauses (test 99 B1).** Planted pairs in which a class without flips is
+  the smaller of two above the spread, in which a class inside the spread needs none, and in
+  which the concentration's and the pointwise reading's constants differ by 2.6 times, as
+  320x120's do. The tester's two plants are caught, and the three that read a field with
+  another's constant or spread.
+- **The room (Alex, 2026-11-29).** `ONE_FLIP` is keyed by the room as well as the grid. A run file
+  holds the configuration it ran under (`/config`), and the room is what that says of the room:
+  the domain's width and height and the `mesh`, `obstacles` and `boundaries` sections, hashed
+  (`room_fingerprint`, `PRODUCT_ROOM`); the cell counts are the grid, and the fluid, particles,
+  solver, transport and scenario sections are the run's. A run file stores its mapping with the
+  keys sorted, so the order of the boundaries in the configuration file is not something it
+  holds. The base file and the five scenario files are the product room at 320x120, 160x60 and
+  80x30; the three other base files (vented, closed return, left supply) are other rooms. Another
+  room's middle tier, at 320x120 too, is unexplained and the note says the room.
+- **A continued file (review 99 S2, test 99 S3).** A restart whose file holds every step from 1 to
+  its checkpoint's carries on; one that does not (a file from before prompt 99) leaves the group
+  unwritten, so its counts stay unknown, and the log says so.
+- **Review 99 S1, S3, S5, S6, S7 and test 99 S2, S4, S6.** Two files with no counts read
+  `bitwise["sweep counts"]` as None, printed unknown; the stale texts and the unused
+  `_leftover_change` are gone; a harness row under `cuda` records `params.device_stages`; the
+  stage list at `run`'s two call sites is tested without a device; this report names the
+  requirements and T10 the skipped tests by module; counts of other steps in equal number are
+  unknown (a test, the code already matched by step); CLAUDE.md says to rebuild with
+  `scripts/build_core.sh` after pulling a change under `core/`; and the deferred table of the
+  plan holds the `/mnt/c` base path of a WSL2 run file. ADR-017 H's heading (review 99 S4) and its
+  two sentences, and ADR-018 J's as-built note, are corrected.
+- **What was run again.** The code that makes the probe's runs and its comparison changed (the
+  restart's gate in `time_integration.run`, the comparator), so every run, the comparison and the
+  plants were made again at 67a6b40, with the Windows and WSL2 suites and CTest; the first records
+  are in `results/builder99/superseded_7d9e72f/`. Each remade 80x30 run file holds the first
+  set's datasets bit for bit, and the two 320x120 files do too.
+- **The tester's plants.** The 45 plants of test 99 (`results/tester99/plants.py`, two of its
+  texts adapted to the lines that moved) ran again on the fix commit: 41 of 45 are caught. B1's
+  four are among them (the largest class alone; the concentration read with the pointwise
+  reading's effect, the reverse, and the pointwise reading against the concentration's band) and
+  so are five of S2's nine (the counts matched by number, one file's counts read as equal,
+  every class required to flip, the two that read a field tighter). Four are not caught:
+  the bitwise flag not reading the cap flags, nor the steps, the bound read as strict, and a count
+  of fewer sweeps not read as a flip. They are four of the eight S2 said cannot pass a field
+  wrongly, and the prompt did not take them. The tester's Linux plant of a `cuda` run marched by
+  the reference passes the WSL2 tests, as in test 99, and is caught on Windows by the refusal
+  test.
+
 ## For Alex
 
-Nothing blocks. Three readings of the step as built, for the record:
+Nothing blocks. Four readings of the step as built, for the record:
 
 1. **The bound is loose on 320x120.** One flipped stop's effect times a class's flips is far
    above the field's difference (T7), as T22's sixth column found for the fields. Read with
@@ -226,8 +294,12 @@ Nothing blocks. Three readings of the step as built, for the record:
    the leftover's change. On the diffusion variant every class has hundreds, so the rule there
    reduces to "some flip in each class above the spread". The leftover, which adds exactly over
    its flips (97b's T20), is the field the bound is tight for.
-2. **`ONE_FLIP` is keyed by the grid's cell counts alone.** The effects were measured on the
-   product room's dust release; another room meshed 320x120 would be read with them. Only the
-   product room runs on these grids now.
-3. **The constants are rounded up at the third digit** (T11), so that none lies below its
+2. **`ONE_FLIP` is keyed by the room and the grid (your decision of 2026-11-29).** The room is
+   its width and height and its mesh, obstacles and boundaries, read from the run file's
+   configuration. The fluid, particles, transport and solver sections are not in it, so a run of
+   the product room with another transport time step (the dust scenario already raises
+   `cfl_number` to 0.4) is read with the effects measured there. Say if the room should hold more.
+3. **The 160x60 constants rest on five replayed flips** (T11, `flips replayed`), against 6,068
+   on 320x120: a largest of five is a thin bound for the grid a reader would take as measured.
+4. **The constants are rounded up at the third digit** (T11), so that none lies below its
    measurement; the tables of prompt 97b show two digits, rounded to the nearest.

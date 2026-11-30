@@ -325,6 +325,13 @@ runner, as steps 3 to 6 did.
 *Alex, 2026-11-29 (question 3).* Option (1): the stages ported so far on the device and the rest
 on the CPU core, the run file recording which.
 
+*As built (prompt 99, 2026-11-29).* The refusal is not at load. A configuration naming `cuda` loads
+wherever it is read, as one naming `core` does, so that a finished `cuda` run file can be analysed
+where there is no device; it is refused where a solver or a march is built (`check_core_module`,
+through `core_backend.require_core`) when the module cannot be imported, was built without
+`CFD_CORE_CUDA`, or finds no device (ADR-017 E, as built). The harness's rows under `cuda` name the
+stages on the device in `params.device_stages` (prompt 99b).
+
 ## K. The step's prompts, in order
 
 1. Prompt 98 (this pass): the toolchain, the device measured, parity measured, this record.
