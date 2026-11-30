@@ -172,7 +172,9 @@ public:
     // (a field moved, another output) is recorded again, since a graph holds
     // the addresses it was recorded with. While `enqueue` runs the stream is
     // being captured: it enqueues, and must not synchronise. Throws
-    // std::invalid_argument for a slot that was not added.
+    // std::invalid_argument for a slot that was not added. An exception thrown
+    // out of `enqueue` (a plan's refusal of its arrays, say) ends the capture
+    // before it goes on, so that the stream is usable and the slot is as it was.
     status record(std::size_t slot, std::span<const device_span> key,
                   const std::function<status()>& enqueue);
     // Launches the slot's graph on the stream, without waiting. Throws

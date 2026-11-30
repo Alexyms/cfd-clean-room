@@ -342,6 +342,49 @@ TEST(CudaRun, AGraphIsRecordedAgainWhenOnlyOneOfItsArraysMoves) {
     EXPECT_EQ(got, (std::vector<double>{-1.0, 1200.0}));
 }
 
+// An exception thrown inside a recording, the work's own or a plan's refusal,
+// ends the capture: the stream is usable, no graph is held, and the slot
+// records on the next call. Without the end the next wait returns the runtime's
+// error 900 (the stream is capturing).
+TEST(CudaRun, AnExceptionInsideARecordingEndsTheCapture) {
+    REQUIRE_DEVICE();
+    const cfdcore::layout::layout<2> fields({40, 30});
+    auto run = run_on(fields, 4 * mib);
+    ASSERT_NE(run, nullptr);
+    const device_span a = run->cell_field();
+    const device_span out = run->carve(1);
+    status s;
+    const cfdcore::cuda::reduction_plan plan(*run, cfdcore::cuda::reduction::pairwise_sum,
+                                             fields.cell_count(), 0, s);
+    ASSERT_TRUE(s.ok());
+    ASSERT_TRUE(run->upload(a, std::vector<double>(fields.cell_count(), 1.0)).ok());
+    const std::size_t slot = run->add_graph();
+    const device_span key[] = {a, out};
+    // A plan's refusal: an array of another length.
+    const device_span short_a{a.data, a.size - 1};
+    EXPECT_THROW(run->record(slot, key, [&] { return plan.enqueue(*run, short_a, {}, out); }),
+                 std::invalid_argument);
+    EXPECT_TRUE(run->synchronize().ok());
+    EXPECT_EQ(run->recordings(slot), 0);
+    EXPECT_THROW(run->replay(slot), std::invalid_argument);
+    // Another kind of exception, after the work enqueued a kernel.
+    EXPECT_THROW(run->record(slot, key,
+                             [&]() -> status {
+                                 EXPECT_TRUE(plan.enqueue(*run, a, {}, out).ok());
+                                 throw std::runtime_error("the work failed");
+                             }),
+                 std::runtime_error);
+    EXPECT_TRUE(run->synchronize().ok());
+    EXPECT_EQ(run->recordings(slot), 0);
+    // The run goes on: the same slot records and replays.
+    ASSERT_TRUE(run->record(slot, key, [&] { return plan.enqueue(*run, a, {}, out); }).ok());
+    EXPECT_EQ(run->recordings(slot), 1);
+    ASSERT_TRUE(run->replay(slot).ok());
+    std::vector<double> got(1);
+    ASSERT_TRUE(run->download(out, got).ok());
+    EXPECT_EQ(got[0], 1200.0);
+}
+
 double host_seconds_of(const std::function<void()>& work) {
     const auto t0 = std::chrono::steady_clock::now();
     work();

@@ -14,6 +14,12 @@ in ``~/build/probe100``, the CPU timer on the checkout's core in
 ``~/build/cpu100-base``. ``parity`` runs on the module ``scripts/build_core.sh``
 installed in the Linux environment, with ``NPY_DISABLE_CPU_FEATURES=X86_V4`` and
 ``CFD_CORE_REQUIRED=1``.
+
+``device solve`` runs the probe ``SOLVE_PROCESSES`` times, each process a
+record of its own inside ``solve.json``: the first fraction of a second after
+the device has idled runs the graph slower than the steady state, so the probe
+holds the device busy before it times anything, and the processes show whether
+the reading depends on the process (prompt 100b, test 100's B2).
 """
 
 import json
@@ -21,6 +27,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -38,6 +45,24 @@ LIBS = {
     "base": HOME / "build" / "cpu100-base" / "core" / "libcfdcore.a",
     "head": HOME / "build" / "cpu100-head" / "core" / "libcfdcore.a",
 }
+# The two trees of the core the libraries were built from, and the host flags
+# the core's CMakeLists gives its C++ (cfdcore_host_flags).
+CORES = {"base": RESULTS / "base_core" / "core", "head": ROOT / "core"}
+HOST_FLAGS = (
+    "-std=c++20",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-O2",
+    "-ffp-contract=off",
+    "-march=x86-64-v3",
+)
+# Processes of ``device solve``: each starts on a device that has idled for the
+# few seconds between them, holds it busy, and times the three ways in rounds.
+SOLVE_PROCESSES = 7
+# The device is left idle this long before each process, so that each one meets
+# the state the first record met (its first blocks are read separately).
+SOLVE_IDLE_SECONDS = 20
 PARITY = (
     "tests/test_core_parity.py",
     "tests/test_core_momentum.py",
@@ -128,16 +153,36 @@ def write(name: str, record: dict) -> None:
 
 
 def device(name: str) -> None:
-    """One command of the device probe, its JSON wrapped with the commit and state."""
+    """One command of the device probe, its JSON wrapped with the commit and state.
+
+    ``solve`` runs the probe ``SOLVE_PROCESSES`` times and records each
+    process's JSON, the device's clocks before it, under ``processes``.
+    """
     before = state()
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "out.json"
-        args = [str(PROBE), name]
-        if name == "faces":
-            args.append(str(FACES))
-        args.append(str(out))
-        subprocess.run(args, check=True)
-        result = json.loads(out.read_text(encoding="utf-8"))
+        if name == "solve":
+            processes = []
+            for k in range(SOLVE_PROCESSES):
+                time.sleep(SOLVE_IDLE_SECONDS)
+                gpu = gpu_state()
+                subprocess.run([str(PROBE), name, str(out)], check=True)
+                processes.append(
+                    {
+                        "process": k,
+                        "idle_seconds": SOLVE_IDLE_SECONDS,
+                        "gpu_before": gpu,
+                        **json.loads(out.read_text(encoding="utf-8")),
+                    }
+                )
+            result = {"kind": "solve", "processes": processes}
+        else:
+            args = [str(PROBE), name]
+            if name == "faces":
+                args.append(str(FACES))
+            args.append(str(out))
+            subprocess.run(args, check=True)
+            result = json.loads(out.read_text(encoding="utf-8"))
     write(
         f"{name}.json",
         {"commit": commit(), "before": before, "after": state(), **result},
@@ -160,8 +205,41 @@ def cpu(rounds: int) -> None:
     )
 
 
+def vectorised(core: Path) -> dict:
+    """The loops GCC vectorises in a core's reduce.cpp under the core's host flags.
+
+    The report is counted by loop, a source line, not by report line: one loop
+    reports once for its body and once for its remainder (CLAUDE.md, Kernels).
+    """
+    done = subprocess.run(
+        [
+            "g++",
+            *HOST_FLAGS,
+            "-fopt-info-vec-optimized",
+            "-I",
+            str(core / "include"),
+            "-c",
+            str(core / "src" / "reduce.cpp"),
+            "-o",
+            os.devnull,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    reported = [line for line in done.stderr.splitlines() if "loop vectorized" in line]
+    loops = sorted(
+        {
+            f"{Path(line.split(':')[0]).relative_to(core).as_posix()}:{line.split(':')[1]}"
+            for line in reported
+        }
+    )
+    return {"report_lines": len(reported), "loops": loops}
+
+
 def objects() -> None:
-    """The two builds' object code compared function by function."""
+    """The two builds' object code compared function by function, and the
+    loops each build's reduce.cpp vectorises."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "objects.json"
         subprocess.run(
@@ -175,7 +253,14 @@ def objects() -> None:
             check=True,
         )
         result = json.loads(out.read_text(encoding="utf-8"))
-    write("objects.json", {"commit": commit(), **result})
+    write(
+        "objects.json",
+        {
+            "commit": commit(),
+            **result,
+            "vectorised": {side: vectorised(core) for side, core in CORES.items()},
+        },
+    )
 
 
 def parity() -> None:

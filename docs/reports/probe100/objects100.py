@@ -4,10 +4,14 @@
 
 BASE_LIB and HEAD_LIB are two builds of ``libcfdcore.a`` under the same flags
 (``docs/reports/probe100/CMakeLists.txt`` with ``CPU100_ONLY``): main's core and
-the checkout's. Each object's functions are disassembled by ``objdump -d
+the checkout's. Each object's functions are disassembled by ``objdump -dr
 --no-show-raw-insn`` and compared function by function, the instructions with
-their addresses and relocation targets' offsets taken out, so that a function
-moved within its object reads the same. Run under WSL2, where binutils is.
+their addresses taken out, so that a function moved within its object reads the
+same. In a relocatable object a call or a load from the constants carries a
+placeholder, and what it refers to is in the relocation record that ``-r``
+prints after the instruction; each relocation's type, target and addend stay in
+the compared text, so that a changed callee or constant shows (review 100's S2).
+Run under WSL2, where binutils is.
 """
 
 import json
@@ -17,7 +21,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-ADDRESS = re.compile(r"^\s*[0-9a-f]+:\s*")
+ADDRESS = re.compile(
+    r"^\s*[0-9a-f]+:\s*"
+)  # an instruction's address, or a relocation's offset
 TARGET = re.compile(r"\b[0-9a-f]+ <([^>+]+)(\+0x[0-9a-f]+)?>")
 SYMBOL = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 
@@ -29,7 +35,7 @@ def functions(library: Path) -> dict[str, dict[str, list[str]]]:
         out: dict[str, dict[str, list[str]]] = {}
         for obj in sorted(Path(tmp).glob("*.o")):
             text = subprocess.run(
-                ["objdump", "-d", "--no-show-raw-insn", str(obj)],
+                ["objdump", "-d", "-r", "--no-show-raw-insn", str(obj)],
                 capture_output=True,
                 text=True,
                 check=True,

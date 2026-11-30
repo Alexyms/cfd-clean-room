@@ -3,7 +3,12 @@
 // set-up and enqueues on its stream, inside a CUDA graph or out of one, the
 // result left in a device double.
 //
-// Each plan is the host's `reduce` bit for bit (ADR-017 G):
+// Each plan is the host's `reduce` bit for bit (ADR-017 G), with one exception:
+// on an array that holds NaNs of more than one payload, the NaN a sum, a dot
+// product or a norm returns may carry another payload than the host's (test
+// 100's S6); that it is a NaN, and every other value, are the host's. The
+// maximum returns the quiet NaN always, and an array with a single NaN gives the
+// host's bits in every plan. No stop or refusal reads a NaN's payload.
 //
 //   pairwise_sum: NumPy's pairwise sum of a contiguous array, the first kind, a
 //                 sum a stop, a refusal or a budget reads: reduce::pairwise_sum,

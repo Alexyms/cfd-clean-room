@@ -65,8 +65,11 @@
 // that the CPU build reads the same text with the mark removed and the device
 // calls the same expression, one cell per thread. Written after
 // CFDCORE_INLINE: `CFDCORE_INLINE CFDCORE_SHARED double f(...)`. A helper
-// marked so may call only helpers marked so; nvcc refuses a device call of an
-// unmarked function, so a mark dropped is a failed build, not a silent copy.
+// marked so may call only helpers marked so. nvcc refuses a device call of an
+// unmarked function as an error where a kernel makes it, and only as a warning
+// (#20011-D, #20014-D) where another marked helper does; the warning is a failed
+// build under the core's -Werror (CFD_CORE_WERROR=ON, which scripts/build_core.sh
+// and CI use), and without it the build passes and the `cuda` tests fail.
 #if defined(__CUDACC__)
 #define CFDCORE_SHARED __host__ __device__
 #else

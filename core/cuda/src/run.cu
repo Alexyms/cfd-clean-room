@@ -271,7 +271,14 @@ status device_resources::record(std::size_t slot, std::span<const device_span> k
     if (!s.ok()) {
         return s;
     }
-    const status work = enqueue();
+    status work;
+    {
+        // A throw out of the work ends the capture too (prompt 100b, test 100's S4):
+        // the guard ends it on the way out and the exception goes on.
+        detail::capture_guard guard(state_->stream, true);
+        work = enqueue();
+        guard.release();
+    }
     cudaGraph_t graph = nullptr;
     // The capture is ended whatever the work met, so that the stream is usable.
     s = detail::status_of(cudaStreamEndCapture(state_->stream, &graph), "cudaStreamEndCapture");

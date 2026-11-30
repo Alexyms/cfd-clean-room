@@ -168,29 +168,31 @@ EXPLAINED_NOTE = "middle tier, explained by the flipped stops"
 # The room and the settings the effects of ONE_FLIP were measured at (Alex,
 # 2026-11-29; prompt 100, section 0): the product room of
 # configs/clean_room_default.yaml, which every scenario file takes as its base,
-# at the five product scenarios' transport and particle sections. A run file
-# holds the configuration it ran under, and the fingerprint reads what that
+# at the five product scenarios' fluid, transport and particle sections. A run
+# file holds the configuration it ran under, and the fingerprint reads what that
 # configuration says of the room (its width and height, its mesh section, its
 # obstacles and its boundaries) and of what sets a class step and its stop: the
 # whole transport section (cfl_number, diffusion_tol, max_diffusion_iter,
-# leftover_share and conservation_limit among its keys) and the whole particles
-# section (the classes' sizes and the properties their physics reads). The
+# leftover_share and conservation_limit among its keys), the whole particles
+# section (the classes' sizes and the properties their physics reads) and the
+# whole fluid section (prompt 100b: the particle physics reads its viscosity and
+# its temperature for each class's settling velocity and diffusivity). The
 # effects were measured on the dust release at the scenarios' cfl_number of 0.4
 # (prompt 97b); the base file's transport steps at 0.1, so a run of the base file
-# reads unmeasured, as does any other setting of either section. The reading
-# errs strict: a key that does not change one flip's effect still makes another
-# fingerprint, and the middle tier then fails and goes to the step's report,
-# where a wrongly explained one would pass silently. The cell counts are the
-# grid, the other part of ONE_FLIP's key; the fluid, solver and scenario
-# sections are the run's. The fingerprint is a hash, so that an edit of the
-# product room's file or of the scenarios' settings moves it and the effects stop
-# applying until they are measured again; tests/test_compare_runs.py pins it to
-# the five scenarios. A run file stores the mapping with its keys sorted, so the
-# order of the boundaries in the configuration file is not something it holds.
+# reads unmeasured, as does any other setting of any of the three sections. The
+# reading errs strict: a key that does not change one flip's effect still makes
+# another fingerprint, and the middle tier then fails and goes to the step's
+# report, where a wrongly explained one would pass silently. The cell counts are
+# the grid, the other part of ONE_FLIP's key; the solver and scenario sections
+# are the run's. The fingerprint is a hash, so that an edit of the product room's
+# file or of the scenarios' settings moves it and the effects stop applying until
+# they are measured again; tests/test_compare_runs.py pins it to the five
+# scenarios. A run file stores the mapping with its keys sorted, so the order of
+# the boundaries in the configuration file is not something it holds.
 ROOM_SIZE_KEYS = ("width", "height")
 ROOM_SECTIONS = ("mesh", "obstacles", "boundaries")
-SETTING_SECTIONS = ("transport", "particles")
-PRODUCT_ROOM = "90096dba871221b5"
+SETTING_SECTIONS = ("fluid", "transport", "particles")
+PRODUCT_ROOM = "b04c9c50f80eee39"
 # One flipped Jacobi stop's largest effect per room and grid (room, nx, ny), the
 # larger of one sweep more and one fewer at every flipped class-step of the base
 # run (ADR-018 I, option 1; Alex's limit per flipped stop, ADR-017 H,
@@ -589,7 +591,7 @@ def room_fingerprint(mapping: Mapping[str, object]) -> str:
         room and the settings of the step and the stop, its keys sorted: the
         domain's ``ROOM_SIZE_KEYS``, the ``ROOM_SECTIONS`` (``mesh``,
         ``obstacles``, ``boundaries``) and the ``SETTING_SECTIONS``
-        (``transport``, ``particles``), each whole. Equal for two mappings of
+        (``fluid``, ``transport``, ``particles``), each whole. Equal for two mappings of
         one room at one setting at any grid (``PRODUCT_ROOM`` for the five
         product scenarios); a section absent hashes as None.
     """

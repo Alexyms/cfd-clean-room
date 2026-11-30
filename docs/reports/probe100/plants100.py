@@ -15,6 +15,10 @@ Windows: section 0's plants of the comparator. The checkout's tracked
 ``tests/test_compare_runs.py`` run with the copy first on the path. Caught: a
 test fails.
 
+The list holds prompt 100's plants and the plants of prompt 100b's round 1: the
+tester's graph-key, memory, refusal and stop plants of test 100, each of which
+a test now catches.
+
 A plant whose text is not found exactly once is refused, so that a plant
 cannot pass by not applying. A plant must still build under the core's
 -Werror: one that would leave a name unused uses it (a ``(void)`` cast, or a
@@ -38,9 +42,27 @@ RUN = "core/cuda/src/run.cu"
 RUN_H = "core/cuda/include/cfdcore/cuda/run.hpp"
 RED = "core/cuda/src/reductions.cu"
 PLANTED = "core/cuda/src/planted.cu"
+PLANTED_CPP = "core/cuda/src/planted.cpp"
+PLANTED_H = "core/cuda/include/cfdcore/cuda/planted.hpp"
 SCALAR = "core/include/cfdcore/scalar.hpp"
 LANES = "core/include/cfdcore/lanes.hpp"
 CMP = "scripts/compare_runs.py"
+
+# The key's loop in run.cu (detail::key_of).
+KEY_LOOP = (
+    "    for (const device_span& a : arrays) {\n"
+    "        key.push_back(reinterpret_cast<std::uintptr_t>(a.data));\n"
+    "        key.push_back(a.size);\n"
+    "    }\n"
+)
+# The planted solve's device guard of a refusal of its host arrays, by the array.
+NEED = '    need(s.{0}.size(), {1}, "{0}");\n'
+
+
+def need(array: str, size: str) -> tuple[str, str]:
+    """The removal of one of solve_on_host's length checks."""
+    return NEED.format(array, size), ""
+
 
 # (name, what the plant does, file, old, new)
 LINUX = [
@@ -138,6 +160,229 @@ LINUX = [
         "CFDCORE_INLINE CFDCORE_SHARED double keep(mask m, double value) {",
         "CFDCORE_INLINE double keep(mask m, double value) {",
     ),
+    # ---- round 1 (prompt 100b): the graphs' key
+    (
+        "key_last_array_only",
+        "a graph's key holding its last array alone, so another input into the same output is not recorded again",
+        RUN,
+        KEY_LOOP,
+        "    if (!arrays.empty()) {\n"
+        "        const device_span& a = arrays.back();\n"
+        "        key.push_back(reinterpret_cast<std::uintptr_t>(a.data));\n"
+        "        key.push_back(a.size);\n"
+        "    }\n",
+    ),
+    (
+        "key_first_array_only",
+        "a graph's key holding its first array alone",
+        RUN,
+        KEY_LOOP,
+        "    if (!arrays.empty()) {\n"
+        "        const device_span& a = arrays.front();\n"
+        "        key.push_back(reinterpret_cast<std::uintptr_t>(a.data));\n"
+        "        key.push_back(a.size);\n"
+        "    }\n",
+    ),
+    (
+        "key_addresses_only",
+        "a graph's key holding the arrays' addresses without their lengths",
+        RUN,
+        KEY_LOOP,
+        "    for (const device_span& a : arrays) {\n"
+        "        key.push_back(reinterpret_cast<std::uintptr_t>(a.data));\n"
+        "    }\n",
+    ),
+    (
+        "solve_key_without_start",
+        "the planted solve's graph keyed on its output alone, so another start field is not recorded again",
+        PLANTED,
+        "    const device_span key[] = {start, out};\n",
+        "    const device_span key[] = {out, out};\n",
+    ),
+    (
+        "solve_key_without_out",
+        "the planted solve's graph keyed on its start alone",
+        PLANTED,
+        "    const device_span key[] = {start, out};\n",
+        "    const device_span key[] = {start, start};\n",
+    ),
+    # ---- the stop at equality
+    (
+        "stop_strict",
+        "the device's stop met only by a maximum under the stop, not one equal to it",
+        PLANTED,
+        "    const bool met = *largest <= parameters[stop_at];\n",
+        "    const bool met = *largest < parameters[stop_at];\n",
+    ),
+    (
+        "cap_clause_first",
+        "the device's cap read before the stop, so a stop met on the cap's last sweep reads capped",
+        PLANTED,
+        "    if (met) {\n"
+        "        state[converged_word] = 1;\n"
+        "    } else if (sweeps < cap) {\n"
+        "        state[sweeps_word] = sweeps + 1;\n"
+        "        go = true;\n"
+        "    }\n",
+        "    if (sweeps >= cap) {\n"
+        "        go = false;\n"
+        "    } else if (met) {\n"
+        "        state[converged_word] = 1;\n"
+        "    } else {\n"
+        "        state[sweeps_word] = sweeps + 1;\n"
+        "        go = true;\n"
+        "    }\n",
+    ),
+    (
+        "host_stop_strict",
+        "the CPU core's stop met only by a residual under it, not one equal to it",
+        PLANTED_H,
+        "    return lanes::mask_of(!(std::fabs(r) <= stop));\n",
+        "    return lanes::mask_of(!(std::fabs(r) < stop));\n",
+    ),
+    (
+        "host_cap_clause_first",
+        "the CPU core's cap read before the stop, so a stop met on the cap's last sweep reads capped",
+        PLANTED_CPP,
+        "        if (out == lanes::none) {\n"
+        "            result.converged = true;\n"
+        "            break;\n"
+        "        }\n"
+        "        if (result.sweeps >= s.cap) {\n"
+        "            break;\n"
+        "        }\n",
+        "        if (result.sweeps >= s.cap) {\n"
+        "            break;\n"
+        "        }\n"
+        "        if (out == lanes::none) {\n"
+        "            result.converged = true;\n"
+        "            break;\n"
+        "        }\n",
+    ),
+    # ---- what a run frees, over many runs
+    (
+        "old_graph_not_freed",
+        "a slot's earlier graph not freed when it is recorded again",
+        RUN,
+        "    slot.clear();\n    slot.graph = graph;\n",
+        "    slot.key.clear();\n    slot.graph = graph;\n",
+    ),
+    (
+        "graphs_not_destroyed",
+        "the graphs not destroyed when the run ends",
+        RUN,
+        "graph_slot::~graph_slot() { clear(); }\n",
+        "graph_slot::~graph_slot() {}\n",
+    ),
+    (
+        "stream_not_destroyed",
+        "the stream not destroyed when the run ends",
+        RUN,
+        "    if (stream != nullptr) {\n        cudaStreamDestroy(stream);\n    }\n",
+        "    (void)stream;\n",
+    ),
+    # ---- the refusals
+    (
+        "refusal_upload_words_length",
+        "upload_words not refusing arrays of different lengths",
+        RUN,
+        "    if (to.size != from.size()) {\n"
+        '        throw std::invalid_argument("upload_words: the device array and the host\'s differ in length");\n'
+        "    }\n",
+        "",
+    ),
+    (
+        "refusal_download_words_length",
+        "download_words not refusing arrays of different lengths",
+        RUN,
+        "    if (from.size != to.size()) {\n"
+        "        throw std::invalid_argument(\n"
+        '            "download_words: the device array and the host\'s differ in length");\n'
+        "    }\n",
+        "",
+    ),
+    (
+        "refusal_face_field_bytes",
+        "face_field_bytes not refusing a direction outside 0 to D - 1",
+        RUN,
+        "    if (d < 0 || d >= D) {\n"
+        '        throw std::invalid_argument("face_field_bytes: the direction is outside 0 to D - 1");\n'
+        "    }\n",
+        "",
+    ),
+    (
+        "refusal_out_size",
+        "the planted solve not refusing an output of another length",
+        PLANTED,
+        "    if (start.size != fields.cell_count || out.size != fields.cell_count) {\n",
+        "    if (start.size != fields.cell_count) {\n",
+    ),
+    (
+        "refusal_fluid_size",
+        "the device's upload not refusing a fluid field of another length",
+        PLANTED,
+        "    if (s.fluid.size() != n) {\n"
+        '        throw std::invalid_argument("planted solve: fluid does not have the layout\'s length");\n'
+        "    }\n",
+        "",
+    ),
+    *[
+        (
+            f"refusal_host_{array}",
+            f"the CPU solve not refusing {array} of another length",
+            PLANTED_CPP,
+            *need(array, size),
+        )
+        for array, size in (
+            ("a", "n"),
+            ("fluid", "n"),
+            ("start", "n"),
+            ("g_x", "fields.face_count(0)"),
+            ("g_y", "fields.face_count(1)"),
+        )
+    ],
+    *[
+        (
+            f"refusal_host_{array}",
+            f"the CPU solve not refusing {array} of another length",
+            PLANTED_CPP,
+            f'    need({array}.size(), n, "{array}");\n',
+            "",
+        )
+        for array in ("x", "r", "spare")
+    ],
+    # ---- an exception inside a recording
+    (
+        "exception_leaves_the_capture",
+        "a throw out of the work of a recording leaving the stream capturing",
+        RUN,
+        "        detail::capture_guard guard(state_->stream, true);\n"
+        "        work = enqueue();\n"
+        "        guard.release();\n",
+        "        work = enqueue();\n",
+    ),
+    # ---- device_seconds
+    (
+        "seconds_in_microseconds",
+        "device_seconds reading the events' milliseconds as microseconds",
+        RUN,
+        "        seconds = static_cast<double>(ms) * 1e-3;\n",
+        "        seconds = static_cast<double>(ms) * 1e-6;\n",
+    ),
+    (
+        "seconds_events_swapped",
+        "device_seconds taking the interval from the stop to the start",
+        RUN,
+        "cudaEventElapsedTime(&ms, start, stop)",
+        "cudaEventElapsedTime(&ms, stop, start)",
+    ),
+    (
+        "seconds_set_on_failure",
+        "device_seconds writing its result whether or not the work failed",
+        RUN,
+        "    if (s.ok()) {\n        s = work();\n    }\n",
+        "    if (s.ok()) {\n        s = work();\n        seconds = 0.0;\n    }\n",
+    ),
 ]
 
 WINDOWS = [
@@ -152,15 +397,22 @@ WINDOWS = [
         "s0_transport_dropped",
         "the fingerprint without the transport section",
         CMP,
-        'SETTING_SECTIONS = ("transport", "particles")\n',
-        'SETTING_SECTIONS = ("particles",)\n',
+        'SETTING_SECTIONS = ("fluid", "transport", "particles")\n',
+        'SETTING_SECTIONS = ("fluid", "particles")\n',
     ),
     (
         "s0_particles_dropped",
         "the fingerprint without the particles section",
         CMP,
+        'SETTING_SECTIONS = ("fluid", "transport", "particles")\n',
+        'SETTING_SECTIONS = ("fluid", "transport")\n',
+    ),
+    (
+        "s0_fluid_dropped",
+        "the fingerprint without the fluid section (prompt 100b)",
+        CMP,
+        'SETTING_SECTIONS = ("fluid", "transport", "particles")\n',
         'SETTING_SECTIONS = ("transport", "particles")\n',
-        'SETTING_SECTIONS = ("transport",)\n',
     ),
     (
         "cmp_bitwise_capped_self",
@@ -269,7 +521,15 @@ def linux(names: list[str]) -> list[dict]:
             text=True,
         )
         if made.returncode != 0:
-            errors = [line for line in made.stdout.splitlines() if "error" in line]
+            # The compiler's own error lines, not its command line, which holds
+            # "--Werror" and would be taken for one (test 100's S5).
+            errors = [
+                line.strip()
+                for line in (made.stdout + made.stderr).splitlines()
+                if ("error:" in line or "error #" in line or "Error:" in line)
+                and "nvcc -forward" not in line
+                and "/usr/bin/c++ " not in line
+            ]
             return False, [], errors[0][:300] if errors else "the build failed"
         ran = subprocess.run(
             [str(build / "cfdcore_cuda_tests")],

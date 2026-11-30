@@ -9,8 +9,11 @@
 //
 // Every comparison is by bits: the sign of a zero and a NaN's payload count.
 // Device times are CUDA events on the run's stream (device_resources::
-// device_seconds), the median of repeats after a warm-up, the least and the
-// largest beside it.
+// device_seconds), the median of repeats, the least and the largest beside it,
+// read on a device that has been busy: after the device has idled, the first
+// fraction of a second runs the graph about 1.5 times slower (prompt 100b), so
+// every timing is preceded by a busy spell, and the solve's by two seconds of
+// all three ways in turn.
 
 #include <cuda_runtime.h>
 
@@ -399,6 +402,14 @@ std::vector<double> graph_seconds(device_resources& run, std::size_t slot,
         need(run.replay(slot), "warm-up");
     }
     need(run.synchronize(), "warm-up");
+    // Hold the device busy before reading it (prompt 100b): the first fraction of
+    // a second after it has idled runs slower than the steady state.
+    const auto busy_from = std::chrono::steady_clock::now();
+    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - busy_from).count() <
+           0.25) {
+        need(run.replay(slot), "warm-up");
+        need(run.synchronize(), "warm-up");
+    }
     std::vector<double> out;
     for (int r = 0; r < 11; ++r) {
         double seconds = 0.0;
@@ -534,6 +545,18 @@ int reductions(const char* out) {
 // ---------------------------------------------------------------------------
 // (b), (c) The planted solve
 
+// The device is held busy this long before any time is read. After it has
+// idled, its first fraction of a second runs the graph's solve at about 1.5
+// times its steady time per iteration (prompt 100b, test 100's B2: 38.8 us in
+// the first record, which timed inside that window, against 25 us after it).
+// Every timing of the device is read on a device that has been busy.
+constexpr double warm_seconds = 2.0;
+// The rounds of the timed solves: each round times a batch of every way, the
+// three ways in an order rotated from round to round, so that no way is always
+// first or last after the device has been busy.
+constexpr int rounds = 9;
+constexpr int batch = 11;
+
 int solve(const char* out) {
     const cfdcore::layout::layout<2> fields({320, 120});
     const std::size_t n = fields.cell_count();
@@ -564,40 +587,105 @@ int solve(const char* out) {
     const device_span into = run->cell_field();
     need(device.upload(s), "upload");
     need(run->upload(start, s.start), "upload");
-    // Each way: its outcome and bits against the CPU's, and its seconds per
-    // iteration (a residual formed) over the whole solve.
-    std::ostringstream rows;
     const char* names[] = {"graph", "host each iteration", "host launches, one wait"};
-    for (int way = 0; way < 3; ++way) {
-        cfdcore::cuda::planted::outcome result{};
-        const auto once = [&]() -> status {
-            switch (way) {
-                case 0:
-                    return device.solve_graph(start, into, result);
-                case 1:
-                    return device.solve_host(start, into, result);
-                default:
-                    return device.solve_launched(start, into, cpu.sweeps + 1, result);
+    const auto once = [&](int way, cfdcore::cuda::planted::outcome& result) -> status {
+        switch (way) {
+            case 0:
+                return device.solve_graph(start, into, result);
+            case 1:
+                return device.solve_host(start, into, result);
+            default:
+                return device.solve_launched(start, into, cpu.sweeps + 1, result);
+        }
+    };
+    // The device's first fraction of a second, read as the first record read it:
+    // blocks of the graph's solves from the first call on, before the device is
+    // held busy. The idle state's cost is the first blocks against the busy
+    // median below.
+    std::vector<double> cold_medians;
+    std::vector<double> cold_starts;
+    {
+        const auto begin = std::chrono::steady_clock::now();
+        for (int block = 0; block < 5; ++block) {
+            cold_starts.push_back(
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count());
+            std::vector<double> times;
+            for (int k = 0; k < batch; ++k) {
+                double seconds = 0.0;
+                cfdcore::cuda::planted::outcome result{};
+                need(run->device_seconds([&] { return once(0, result); }, seconds), "cold");
+                times.push_back(seconds / evaluations);
             }
-        };
-        for (int k = 0; k < 3; ++k) {
-            need(once(), "warm-up");
+            std::sort(times.begin(), times.end());
+            cold_medians.push_back(times[times.size() / 2]);
         }
-        std::vector<double> times;
-        for (int k = 0; k < 11; ++k) {
-            double seconds = 0.0;
-            need(run->device_seconds(once, seconds), "time");
-            times.push_back(seconds / evaluations);
+    }
+    // Hold the device busy, all three ways in turn, before anything else is timed.
+    const auto warm_begin = std::chrono::steady_clock::now();
+    int warm_solves = 0;
+    double warmed = 0.0;
+    while (warmed < warm_seconds) {
+        for (int way = 0; way < 3; ++way) {
+            cfdcore::cuda::planted::outcome result{};
+            need(once(way, result), "warm-up");
+            ++warm_solves;
         }
-        std::vector<double> field(n), residual(n);
-        need(run->download(into, field), "download");
-        need(run->download(device.residual(), residual), "download");
+        warmed =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - warm_begin).count();
+    }
+    // Each way's seconds per iteration (a residual formed) over a whole solve, by
+    // the device's clock, in rounds; its outcome and bits against the CPU's after
+    // each batch.
+    std::vector<double> solves[3];
+    std::vector<double> round_medians[3];
+    std::vector<int> positions[3];
+    std::size_t field_differ[3] = {};
+    std::size_t residual_differ[3] = {};
+    cfdcore::cuda::planted::outcome last[3] = {};
+    for (int round = 0; round < rounds; ++round) {
+        for (int position = 0; position < 3; ++position) {
+            const int way = (round + position) % 3;
+            std::vector<double> times;
+            for (int k = 0; k < batch; ++k) {
+                double seconds = 0.0;
+                cfdcore::cuda::planted::outcome result{};
+                need(run->device_seconds([&] { return once(way, result); }, seconds), "time");
+                times.push_back(seconds / evaluations);
+                last[way] = result;
+            }
+            std::vector<double> field(n), residual(n);
+            need(run->download(into, field), "download");
+            need(run->download(device.residual(), residual), "download");
+            field_differ[way] += differing(field, x);
+            residual_differ[way] += differing(residual, r);
+            solves[way].insert(solves[way].end(), times.begin(), times.end());
+            std::sort(times.begin(), times.end());
+            round_medians[way].push_back(times[times.size() / 2]);
+            positions[way].push_back(position);
+        }
+    }
+    const auto list = [](const auto& values) {
+        std::ostringstream text;
+        text.precision(6);
+        text << "[";
+        for (std::size_t k = 0; k < values.size(); ++k) {
+            text << (k ? ", " : "") << values[k];
+        }
+        text << "]";
+        return text.str();
+    };
+    std::ostringstream rows;
+    for (int way = 0; way < 3; ++way) {
         rows << (way ? ",\n " : " ") << "{\"way\": \"" << names[way]
-             << "\", \"sweeps\": " << result.sweeps << ", \"evaluations\": " << result.evaluations
-             << ", \"converged\": " << (result.converged ? "true" : "false")
-             << ", \"field_differ\": " << differing(field, x)
-             << ", \"residual_differ\": " << differing(residual, r)
-             << ", \"seconds_per_iteration\": " << spread(times) << "}";
+             << "\", \"sweeps\": " << last[way].sweeps
+             << ", \"evaluations\": " << last[way].evaluations
+             << ", \"converged\": " << (last[way].converged ? "true" : "false")
+             << ", \"field_differ\": " << field_differ[way]
+             << ", \"residual_differ\": " << residual_differ[way]
+             << ", \"seconds_per_iteration\": " << spread(solves[way])
+             << ", \"round_medians\": " << list(round_medians[way])
+             << ", \"positions\": " << list(positions[way])
+             << ", \"solves\": " << list(solves[way]) << "}";
     }
     for (double& t : cpu_times) {
         t /= evaluations;
@@ -608,6 +696,10 @@ int solve(const char* out) {
          << ", \"cpu_converged\": " << (cpu.converged ? "true" : "false")
          << ", \"cpu_evaluations\": " << cpu.evaluations
          << ", \"recordings\": " << device.recordings()
+         << ", \"cold\": {\"block_medians\": " << list(cold_medians)
+         << ", \"block_starts\": " << list(cold_starts) << "}"
+         << ", \"warm\": {\"seconds\": " << number(warmed) << ", \"solves\": " << warm_solves
+         << "}, \"rounds\": " << rounds << ", \"batch\": " << batch
          << ", \"cpu_seconds_per_iteration\": " << spread(cpu_times) << ", \"ways\": [\n"
          << rows.str() << "\n]}\n";
     write(out, text.str());

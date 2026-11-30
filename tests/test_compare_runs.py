@@ -2131,9 +2131,9 @@ def test_every_scenario_is_the_product_room_at_every_grid(
     """The five scenarios that take the base file, at three grids: PRODUCT_ROOM.
 
     The constant is the fingerprint of ``configs/clean_room_default.yaml``'s
-    room at the scenarios' transport and particle sections (prompt 100), so an
-    edit of the room there or of those settings moves it, the effects of
-    ``ONE_FLIP`` stop applying, and this test says so.
+    room at the scenarios' fluid, transport and particle sections (prompts 100
+    and 100b), so an edit of the room there or of those settings moves it, the
+    effects of ``ONE_FLIP`` stop applying, and this test says so.
 
     Defect caught: a fingerprint that reads the grid or a section of the run.
     """
@@ -2200,9 +2200,12 @@ def test_another_room_is_not_the_product_room() -> None:
     class step and its stop (prompt 100, section 0): ``cfl_number``,
     ``diffusion_tol``, ``max_diffusion_iter``, ``leftover_share``,
     ``conservation_limit``, the advection scheme and the turbulent Schmidt
-    number, a particle class's size, a class more, and the particles'
-    density. The grid, the fluid, the solver and the scenario do not, and a
-    width of 8 is the one of 8.0.
+    number, a particle class's size, a class more, and each of the particles'
+    other keys (density, mean free path, boundary layer thickness, the HEPA
+    reference). The fluid's keys do too (prompt 100b: the particle physics
+    reads the viscosity and the temperature, and the key errs strict). The
+    grid, the solver and the scenario do not, and a width of 8 is the one of
+    8.0.
 
     Defects caught: a fingerprint that leaves a part of the room or a setting
     out; one that reads the run's sections.
@@ -2246,12 +2249,28 @@ def test_another_room_is_not_the_product_room() -> None:
             emission = event["source"]["emission"]
             event["source"]["emission"] = [*emission, emission[-1]]
 
-    def denser(mapping: dict) -> None:
-        mapping["particles"]["density"] = 1100.0
+    def particles(key: str, value: object) -> Callable[[dict], None]:
+        def change(mapping: dict) -> None:
+            mapping["particles"][key] = value
+
+        change.__name__ = f"particles.{key}"
+        return change
+
+    def other_efficiency(mapping: dict) -> None:
+        mapping["particles"]["hepa_reference"]["efficiencies"][0] = 0.9999
+
+    def other_diameters(mapping: dict) -> None:
+        mapping["particles"]["hepa_reference"]["diameters"][0] = 0.11e-6
+
+    def fluid(key: str, value: float) -> Callable[[dict], None]:
+        def change(mapping: dict) -> None:
+            mapping["fluid"][key] = value
+
+        change.__name__ = f"fluid.{key}"
+        return change
 
     def not_the_rooms(mapping: dict) -> None:
         mapping["domain"]["width"] = 8
-        mapping["fluid"]["viscosity"] = 2.0e-5
         mapping["solver"]["t_end"] = 61.0
         mapping["scenario"]["events"] = mapping["scenario"]["events"][:1]
 
@@ -2265,7 +2284,14 @@ def test_another_room_is_not_the_product_room() -> None:
         transport("turbulent_schmidt", 0.8),
         larger_class,
         another_class,
-        denser,
+        particles("density", 1100.0),
+        particles("mean_free_path", 70.0e-9),
+        particles("boundary_layer_thickness", 1.1e-3),
+        other_efficiency,
+        other_diameters,
+        fluid("viscosity", 2.0e-5),
+        fluid("temperature", 295.0),
+        fluid("density", 1.3),
     )
     for change in (_obstacle_wider, narrower, stretched, faster, *settings):
         edited = _edited(config, change)

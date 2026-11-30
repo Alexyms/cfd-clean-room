@@ -112,7 +112,11 @@ __global__ void decide_kernel(const double* largest, const double* parameters,
     }
 }
 
-// The returned iterate into `out`: the one copy of the call.
+// The copy out: the returned iterate into `out`. With begin_kernel's copy of
+// `start` into x0, the copy in, these are the solve's two field copies, one
+// each per solve and none per sweep. The CPU core's solve has no copy in, since
+// it reads `start` as its first iterate; a port that does the same reads `start`
+// in the first sweep (ADR-018 K, 4).
 __global__ void finish_kernel(const double* x0, const double* x1, const std::int64_t* state,
                               double* out, std::size_t n) {
     const std::size_t cell = blockIdx.x * static_cast<std::size_t>(blockDim.x) + threadIdx.x;
@@ -143,8 +147,8 @@ device_solve::device_solve(device_run<2>& run, status& out)
       x1_(run.cell_field()),
       r_(run.cell_field()),
       largest_(run.carve(1)),
-      fluid_(run.carve_words(run.indexing().cell_count)),
       parameters_(run.carve(parameters)),
+      fluid_(run.carve_words(run.indexing().cell_count)),
       state_(run.carve_words(words)),
       cap_(run.carve_words(1)),
       maximum_(run, reduction::max_norm, run.indexing().cell_count, 0, out) {}
@@ -242,6 +246,7 @@ status device_solve::solve_graph(device_span start, device_span out, outcome& re
         if (!s.ok()) {
             return s;
         }
+        detail::graph_owner owner(graph);
         const auto capture_into = [&](cudaGraph_t into, const cudaGraphNode_t* after,
                                       std::size_t count, const auto& work) {
             status c = detail::status_of(
@@ -251,7 +256,14 @@ status device_solve::solve_graph(device_span start, device_span out, outcome& re
             if (!c.ok()) {
                 return c;
             }
-            const status w = work();
+            status w;
+            {
+                // A throw out of the work ends the capture, which adds to the
+                // caller's graph and does not own it (see record in run.cu).
+                detail::capture_guard guard(stream, false);
+                w = work();
+                guard.release();
+            }
             cudaGraph_t captured = nullptr;
             c = detail::status_of(cudaStreamEndCapture(stream, &captured),
                                   "cudaStreamEndCapture");
@@ -310,10 +322,9 @@ status device_solve::solve_graph(device_span start, device_span out, outcome& re
             s = capture_into(graph, &loop, 1, [&] { return finish_enqueue(out); });
         }
         if (!s.ok()) {
-            cudaGraphDestroy(graph);
             return s;
         }
-        s = detail::instantiate(slot, graph, std::move(wanted));
+        s = detail::instantiate(slot, owner.release(), std::move(wanted));
         if (!s.ok()) {
             return s;
         }
