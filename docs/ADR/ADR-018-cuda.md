@@ -116,6 +116,19 @@ device's arithmetic for it.
 *Recommendation.* (1), reached through (2): the march first, the flow solve after it, the
 interface of ADR-017 B unchanged throughout.
 
+*As built (prompt 100, 2026-11-29; `docs/reports/phase6_device_run.md`).* The run object is
+`cuda::device_run<D>` (`core/cuda/include/cfdcore/cuda/run.hpp`): a CUDA stream, one arena of
+device memory from one `cudaMalloc`, from which every array of the run is carved at set-up on a
+256-byte line, a pinned host buffer of 64 words through which the host reads a stop's state, and
+the graph slots; the destructor frees all of it, and the device's free memory returns to the
+byte (the report's T5). `device_layout<D>` carries `layout<D>`'s strides per direction to a
+kernel, with the cell's position and low face as shared helpers, so that an index means the same
+cell or face on both sides; a cell field and each face field cross both ways bit for bit. A
+caller's programming error throws `std::invalid_argument`; a CUDA error is a `status`
+(`out_of_memory`, or `device_error` with the runtime's number and message), a kernel's fault
+reported at the next synchronisation. No binding reaches the run object yet, so no exception of
+the core's own is raised from a status; that comes with the first stage on the device (K, 4).
+
 ## B. The order of the stages
 
 *Picture.* On the CPU core's 320x120 dust release the march is about seven tenths of the run and
@@ -217,6 +230,21 @@ stop and the budget's terms would read other bits than the CPU core's; ruled out
 that the device's solves are bit for bit the CPU core's, and the tree reduction in a fixed
 launch shape is measured against the band afterwards as an option beside them (C).
 
+*As built (prompt 100, 2026-11-29).* `cuda::reduction_plan` (`core/cuda/include/cfdcore/cuda/
+reductions.hpp`) has four plans: NumPy's pairwise sum (`reduce::pairwise_sum`), the dot product
+in fixed blocks (`reduce::blocked_dot`), the norm, the square root of a vector's blocked dot
+product with itself, and the maximum, the largest magnitude, the quiet NaN where any value is a
+NaN, for which the CPU core gains `reduce::max_norm` as the reference (a running maximum per cell
+of a block and a NaN flag, as the core's stops form theirs). A plan is built on the host from
+`reduce.cpp`'s recursion, carved from the run's arena at set-up, enqueued on the run's stream
+without a wait, so that it records into a graph, and leaves its result in a device double. The
+sum and the dot product keep prompt 98's first form (a thread per leaf of the pairwise tree, the
+inner nodes in one block, the blocks' sums in order by one thread). The maximum, exact in any
+order, is a tree of 256 blocks and then one: the first form, one block over the whole array,
+cost about three tree reductions on 320x120 and made the planted solve's graph slower than the
+host's launches in the builder's smoke run, before the records. Every plan is the host's bit for
+bit on the planted arrays (T1); their cost against a tree is T2.
+
 ## F. Launches and the host's waits
 
 *Picture.* Point 3: a launch on a stream costs about 19 microseconds under WSL2, a launch the host
@@ -242,6 +270,23 @@ that uses them confirms it on 13.3.
 *Alex, 2026-11-29 (question 6).* WSL2 stays the platform of record for the device: the launches
 are not measured on native Linux.
 
+*As built (prompt 100, 2026-11-29).* The conditional while node works on CUDA 13.3 under WSL2,
+so no self-looping kernel was built. The run object records a graph into a slot on a key, the
+device arrays its work reads and writes, and records it again when the key changes, since a
+graph holds the addresses it was recorded with (`device_resources::record`, `replay`). The
+planted solve (`core/cuda/include/cfdcore/cuda/planted.hpp`, damped Jacobi on a 2D five-point
+system) is the graph's demonstration: a start kernel, a while node whose body is a sweep, the
+maximum plan and the stop's kernel, which sets the node's flag from the maximum on the device,
+then the one copy into the output. The two iterates alternate by the sweep count read on the
+device, so one recording serves every sweep. A graph takes kernel arguments by value at its
+recording, so the solve's omega, stop and cap are read from device memory: the first form passed
+them as arguments, and its test at the cap, which uploads a second system to a graph recorded on
+the first, caught it. The same solve driven by the host reads the stop's state after each sweep;
+both stop at the CPU core's sweep count with every bit equal, and their times per iteration are
+the report's T3. The stop's kernel counts its runs, so that a flag read late, which leaves the
+field's bits as they are (the stop holds again on the same iterate), shows as residuals formed
+beyond sweeps + 1.
+
 ## G. The kernels' form, and the source they share with the CPU core
 
 *Picture.* The CPU core's blocks are written once as functions of their operands
@@ -257,6 +302,26 @@ kernel's parity test compares it with the CPU core's block on the same inputs, a
 block: two copies of every expression, kept equal by the tests.
 *Recommendation.* (1) where the helper compiles for the device (the first port step checks
 `std::bit_cast` and the masks in device code), (2) where it does not.
+
+*As built (prompt 100, 2026-11-29).* `CFDCORE_SHARED` (`lanes.hpp`) is `__host__ __device__`
+under nvcc and empty otherwise. It marks `lanes::mask_of`, `keep` and `select`,
+`scalar::np_minimum`, `np_maximum` and `limited_face_value`, `device_layout`'s `position` and
+`low_face`, and the planted solve's `residual`, `update` and `outside`. `std::bit_cast` is a
+constexpr host function, which nvcc refuses in device code without its experimental
+`--expt-relaxed-constexpr`; `keep` and `select` reinterpret their bits through
+`CFDCORE_BIT_CAST`, which is `std::bit_cast` on the host, as before, and the builtin it is made
+of in nvcc's device pass. A wrapper function in its place, always inlined, moved GCC's register
+allocation in 64 of the CPU core's 811 functions; with the macro the CPU build's object code is
+main's in every function but the new `reduce::max_norm`, and one padding instruction before it
+(the report's T6). `std::fabs` compiles in device code as it is. Prompt 98's transcription of
+the limited face value is replaced by `cuda::limited_face_values`, which calls
+`scalar::limited_face_value` one face per thread, bit for bit the transcription on T7's 763,600
+captured faces (T4); the transcription stays in `docs/reports/probe98/` as prompt 98's record.
+Not shared: `lanes::masks_where_not`, which throws `std::invalid_argument` and is set-up code on
+spans, and `lanes::for_each_block`, the host's walker (the device has its own indexing, as (1)
+says). The class step's own helpers (`residual_at`, `outside_stop`, the flux's face values) are
+in `scalar.cpp`'s anonymous namespace, where no other file can call them; moving them to a header
+with the mark is the class step's port (K, 4), not this pass's.
 
 ## H. Single precision (ADR-017 decision 5)
 
