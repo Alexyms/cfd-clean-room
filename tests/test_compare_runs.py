@@ -2123,42 +2123,89 @@ def _obstacle_wider(mapping: dict) -> None:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("name", ["clean_room_default.yaml", *SCENARIO_FILES])
+@pytest.mark.parametrize("name", SCENARIO_FILES)
 @pytest.mark.parametrize("grid", GRIDS, ids=lambda g: f"{g[0]}x{g[1]}")
 def test_every_scenario_is_the_product_room_at_every_grid(
     name: str, grid: tuple[int, int]
 ) -> None:
-    """The base file and the five scenarios that take it, at three grids: PRODUCT_ROOM.
+    """The five scenarios that take the base file, at three grids: PRODUCT_ROOM.
 
     The constant is the fingerprint of ``configs/clean_room_default.yaml``'s
-    room, so an edit of the room there moves it, the effects of ``ONE_FLIP``
-    stop applying, and this test says so.
+    room at the scenarios' transport and particle sections (prompt 100), so an
+    edit of the room there or of those settings moves it, the effects of
+    ``ONE_FLIP`` stop applying, and this test says so.
 
     Defect caught: a fingerprint that reads the grid or a section of the run.
     """
-    if name == "clean_room_default.yaml":
-        raw = yaml.safe_load(PRODUCT_BASE.read_text(encoding="utf-8"))
-        raw["domain"] = {**raw["domain"], "nx": grid[0], "ny": grid[1]}
-        config = SimConfig.from_dict(raw)
-    else:
-        config = _scenario(name, grid)
+    config = _scenario(name, grid)
     assert (config.nx, config.ny) == grid
     assert compare_runs.room_fingerprint(config.merged_mapping()) == (
         compare_runs.PRODUCT_ROOM
     )
 
 
+def _base_file(grid: tuple[int, int], cfl_number: float | None = None) -> SimConfig:
+    """The base file on GRID, at its own cfl_number or at CFL_NUMBER."""
+    raw = yaml.safe_load(PRODUCT_BASE.read_text(encoding="utf-8"))
+    raw["domain"] = {**raw["domain"], "nx": grid[0], "ny": grid[1]}
+    if cfl_number is not None:
+        raw["transport"]["cfl_number"] = cfl_number
+    return SimConfig.from_dict(raw)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("grid", GRIDS[:2], ids=lambda g: f"{g[0]}x{g[1]}")
+def test_the_base_file_at_its_own_cfl_number_reads_unmeasured(
+    grid: tuple[int, int],
+) -> None:
+    """The base file steps its transport at 0.1, the scenarios at 0.4: unmeasured.
+
+    The effects of one flip were measured on the dust release at 0.4 (prompt
+    97b). At a measured grid the base file has no effect, and the reason names
+    the room's reading; set to the scenarios' 0.4 it is the product setting, so
+    the transport's step is what moved it (check 99b, carried to prompt 100).
+
+    Defect caught: a fingerprint of the room's geometry alone, which explains a
+    middle tier at a step the effects were not measured at.
+    """
+    base = _base_file(grid)
+    assert base.transport.cfl_number == 0.1
+    assert compare_runs.room_fingerprint(base.merged_mapping()) != (
+        compare_runs.PRODUCT_ROOM
+    )
+    effect, why = compare_runs.one_flip_effect(base, base)
+    assert effect is None and why.startswith(compare_runs.ROOM_UNMEASURED)
+    scenario = _scenario("scenario_equipment_dust.yaml", grid)
+    for ref, other in ((base, scenario), (scenario, base)):
+        effect, why = compare_runs.one_flip_effect(ref, other)
+        assert effect is None and why.startswith(compare_runs.ROOM_UNMEASURED)
+    at_scenarios = _base_file(grid, cfl_number=0.4)
+    assert compare_runs.room_fingerprint(at_scenarios.merged_mapping()) == (
+        compare_runs.PRODUCT_ROOM
+    )
+    effect, why = compare_runs.one_flip_effect(at_scenarios, scenario)
+    assert (
+        why == ""
+        and effect == compare_runs.ONE_FLIP[(compare_runs.PRODUCT_ROOM, *grid)]
+    )
+
+
 @pytest.mark.unit
 def test_another_room_is_not_the_product_room() -> None:
-    """Each part of the room moves the fingerprint; what is not the room's does not.
+    """Each part of the room and of the settings moves the fingerprint; the rest does not.
 
     The other base files of the repository (a vented room, a closed return, a
     supply on the left) are other rooms. A width, an obstacle, the mesh and a
-    boundary's value each make another. The grid, the fluid, the particles, the
-    solver and the scenario do not, and a width of 8 is the one of 8.0.
+    boundary's value each make another, and so does each key of what sets a
+    class step and its stop (prompt 100, section 0): ``cfl_number``,
+    ``diffusion_tol``, ``max_diffusion_iter``, ``leftover_share``,
+    ``conservation_limit``, the advection scheme and the turbulent Schmidt
+    number, a particle class's size, a class more, and the particles'
+    density. The grid, the fluid, the solver and the scenario do not, and a
+    width of 8 is the one of 8.0.
 
-    Defects caught: a fingerprint that leaves a part of the room out; one that
-    reads the run's sections.
+    Defects caught: a fingerprint that leaves a part of the room or a setting
+    out; one that reads the run's sections.
     """
     config = _scenario("scenario_equipment_dust.yaml", (320, 120))
     product = compare_runs.room_fingerprint(config.merged_mapping())
@@ -2183,15 +2230,44 @@ def test_another_room_is_not_the_product_room() -> None:
     def faster(mapping: dict) -> None:
         mapping["boundaries"]["hepa_supply"]["velocity"] = 0.46
 
+    def transport(key: str, value: object) -> Callable[[dict], None]:
+        def change(mapping: dict) -> None:
+            mapping["transport"][key] = value
+
+        change.__name__ = f"transport.{key}"
+        return change
+
+    def larger_class(mapping: dict) -> None:
+        mapping["particles"]["sizes"][0] = 0.11e-6
+
+    def another_class(mapping: dict) -> None:
+        mapping["particles"]["sizes"] = [*mapping["particles"]["sizes"], 2.0e-6]
+        for event in mapping["scenario"]["events"]:
+            emission = event["source"]["emission"]
+            event["source"]["emission"] = [*emission, emission[-1]]
+
+    def denser(mapping: dict) -> None:
+        mapping["particles"]["density"] = 1100.0
+
     def not_the_rooms(mapping: dict) -> None:
         mapping["domain"]["width"] = 8
         mapping["fluid"]["viscosity"] = 2.0e-5
-        mapping["particles"]["density"] = 1100.0
         mapping["solver"]["t_end"] = 61.0
-        mapping["transport"]["cfl_number"] = 0.3
         mapping["scenario"]["events"] = mapping["scenario"]["events"][:1]
 
-    for change in (_obstacle_wider, narrower, stretched, faster):
+    settings = (
+        transport("cfl_number", 0.3),
+        transport("diffusion_tol", 0.99e-8),
+        transport("max_diffusion_iter", 199),
+        transport("leftover_share", 0.2),
+        transport("conservation_limit", 2.0e-4),
+        transport("advection_scheme", "upwind"),
+        transport("turbulent_schmidt", 0.8),
+        larger_class,
+        another_class,
+        denser,
+    )
+    for change in (_obstacle_wider, narrower, stretched, faster, *settings):
         edited = _edited(config, change)
         assert compare_runs.room_fingerprint(edited.merged_mapping()) != product, (
             change.__name__
@@ -2337,6 +2413,79 @@ def test_two_files_without_counts_are_not_known_to_be_bitwise_in_them(
         one = compare(ref, other)
         assert one.bitwise["sweep counts"] is False
     assert compare(dust, dust).bitwise["sweep counts"] is True
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("dataset", ["sweeps", "capped", "steps"])
+def test_the_bitwise_flag_of_the_counts_reads_each_of_their_datasets(
+    dust: Path, tmp_path: Path, dataset: str
+) -> None:
+    """One dataset of the other run's counts changed, the others equal: not bitwise.
+
+    The sweep counts at one step; a solve's cap flag at one step, the counts
+    unchanged; and the step numbers moved on by one, the counts and flags
+    unchanged. Under the device's bit-for-bit path the flag is a verdict, so
+    each must read False (check 99b, test 99 S2).
+
+    Defects caught: the flag not reading the cap flags, or the counts' steps
+    (test 99 S2's ``cmp_bitwise_capped_self`` and ``cmp_bitwise_steps_self``).
+    """
+
+    def change(handle: h5py.File) -> None:
+        data = handle[f"transport/sweeps/{dataset}"]
+        values = data[...]
+        if dataset == "sweeps":
+            values[0, 0] += 1
+        elif dataset == "capped":
+            values[0, 0] = not values[0, 0]
+        else:
+            values = values + 1
+        data[...] = values
+
+    other = _planted(dust, tmp_path, f"bitwise_{dataset}", change)
+    comparison = compare(dust, other)
+    assert comparison.bitwise["sweep counts"] is False
+    assert all(v for k, v in comparison.bitwise.items() if k != "sweep counts")
+
+
+@pytest.mark.unit
+def test_a_difference_equal_to_its_bound_is_explained() -> None:
+    """Four flips and a difference of exactly four times one flip's effect: explained.
+
+    The rule is "at most that count times the largest effect" (the module's
+    docstring), so the bound itself is inside it; a hair above is not.
+
+    Defect caught: the bound read as strict (test 99 S2's ``cmp_bound_strict``).
+    """
+    one = 2.5e-8
+    ref = _counts([[3, 3, 3, 3, 3]] * 6)
+    shifted = [[4, 3, 3, 3, 3]] * 4 + [[3, 3, 3, 3, 3]] * 2
+    flips, _ = compare_runs.count_flips(ref, _counts(shifted))
+    reading = compare_runs.FlipReading(flips, "", {CONCENTRATION: one}, "")
+    at_bound = 4 * one
+    assert at_bound > compare_runs.BAND[CONCENTRATION][0]
+    ok, reason, rows = reading.explains(CONCENTRATION, [at_bound, 0.0, 0.0, 0.0, 0.0])
+    assert ok and reason == "" and rows[0]["bound"] == at_bound
+    above = np.nextafter(at_bound, 1.0)
+    ok, reason, _ = reading.explains(CONCENTRATION, [above, 0.0, 0.0, 0.0, 0.0])
+    assert not ok and reason.startswith(compare_runs.EFFECT_EXCEEDED)
+
+
+@pytest.mark.unit
+def test_steps_with_fewer_sweeps_count_as_flips() -> None:
+    """The other run took one sweep fewer at four steps: four flips, as one more would be.
+
+    Defect caught: the count of differing steps taken as those with more sweeps
+    alone (test 99 S2's ``cmp_more_counts_as_flips``), which reads a run whose
+    stops came early as unflipped.
+    """
+    ref = _counts([[4, 3, 3, 3, 3]] * 6)
+    fewer = [[3, 3, 3, 3, 3]] * 4 + [[4, 3, 3, 3, 3]] * 2
+    flips, _ = compare_runs.count_flips(ref, _counts(fewer))
+    assert flips is not None and flips.more[0] == 0 and flips.fewer[0] == 4
+    reading = compare_runs.FlipReading(flips, "", {CONCENTRATION: 2.5e-8}, "")
+    ok, reason, rows = reading.explains(CONCENTRATION, [9.0e-8, 0.0, 0.0, 0.0, 0.0])
+    assert ok and reason == "" and rows[0]["differing steps"] == 4
 
 
 @pytest.mark.unit
