@@ -4,16 +4,22 @@
     python docs/reports/probe100/tables100.py --check   # refuse a stale table or stale records
 
 The records: ``faces.json``, ``reductions.json``, ``solve.json`` and
-``memory.json`` (``probe100.py device``), ``cpu.json`` and ``objects.json``
+``memory.json`` (``probe100.py device``; ``solve.json`` holds the processes of
+prompt 100b's rerun, and ``solve_first.json`` the first record of prompt 100,
+kept beside it for T3a and not subject to the commit rule),
+``cpu.json`` and ``objects.json``
 (``probe100.py cpu`` and ``objects``), ``parity.json`` with ``parity.xml``
 (``probe100.py parity``), ``ctest.xml`` (``scripts/build_core.sh`` with CUDA on,
 the queue's first step), ``plants_linux.json`` and ``plants_windows.json``
-(``plants100.py``), and the Windows suite's ``windows.xml`` with
-``suites_windows.commit``. ``--check`` regenerates the text and compares it with
+(``plants100.py``), the Windows suite's ``windows.xml`` with
+``suites_windows.commit``, the WSL2 suite's ``linux_suite.xml`` with
+``suites_wsl.commit``, the CPU core's CTest without CUDA ``ctest_cpu.xml`` with
+``ctest_cpu.commit``, and the tester's plants run again (``TESTER_RECORDS``) with
+``tester_plants.commit``. ``--check`` regenerates the text and compares it with
 ``tables100.md``, and refuses a record of a commit whose files the record was
 computed by differ from HEAD's: the probe's records by ``COMPUTED_BY`` and the
 plants' by ``PLANTS_COMPUTED_BY``, each group naming one commit, and the
-Windows suite's by ``SUITES_COMPUTED_BY``. The rule is checked where git is found.
+suites' by ``SUITES_COMPUTED_BY``. The rule is checked where git is found.
 """
 
 import argparse
@@ -61,6 +67,30 @@ RECORDS = (
 # and the plants themselves.
 PLANTS_COMPUTED_BY = (*SUITES_COMPUTED_BY, "core", "docs/reports/probe100/plants100.py")
 PLANT_RECORDS = ("plants_linux.json", "plants_windows.json")
+# The tester's plants of test 100, run again on this tree (prompt 100b): the device
+# module's two streams and the comparator's two passes, with the commit they ran
+# at, which the same commit rule checks.
+TESTER_RECORDS = (
+    "tester_core_0.json",
+    "tester_core_1.json",
+    "tester_s0.json",
+    "tester_s0b.json",
+)
+TESTER_COMMIT = "tester_plants.commit"
+# Records that name their commit in a file of their own, and what each was computed by.
+COMMIT_FILES = {
+    "suites_windows.commit": SUITES_COMPUTED_BY,
+    "suites_wsl.commit": SUITES_COMPUTED_BY,
+    "ctest_cpu.commit": ("core",),
+    TESTER_COMMIT: PLANTS_COMPUTED_BY,
+}
+# Why a tester's plant may survive: each is a plant that changes nothing a test could
+# read, and each is named, so that another survivor is not taken for one of these.
+SURVIVORS_BY_DESIGN = {
+    "carve_line_8": "arrays on an 8-byte line, not 256: a layout rule with no result",
+    "mark_dropped_outside": "the device does not call `outside`, so it needs no mark",
+    "pinned_not_freed": "the pinned buffer is host memory, which `cudaMemGetInfo` does not count",
+}
 CAPTURED_FACES = 763_600
 
 
@@ -72,6 +102,21 @@ def load(name: str) -> dict:
 def us(seconds: float) -> str:
     """Seconds as microseconds, three figures."""
     return f"{seconds * 1e6:.3g}"
+
+
+def median(values: list[float]) -> float:
+    """The middle value, the upper of two: the probe's convention for a spread."""
+    return sorted(values)[len(values) // 2]
+
+
+def pooled(solves: dict, way: int) -> list[float]:
+    """Every solve of one way, seconds per iteration, over all the processes."""
+    return [t for p in solves["processes"] for t in p["ways"][way]["solves"]]
+
+
+def process_median(process: dict, way: int) -> float:
+    """One process's median seconds per iteration for a way."""
+    return median(process["ways"][way]["solves"])
 
 
 def junit(name: str) -> dict[str, list[str]]:
@@ -127,32 +172,45 @@ def verdicts() -> list[tuple[str, str, str]]:
         )
     )
     solve = load("solve.json")
-    ways = solve["ways"]
+    processes = solve["processes"]
+    cpu_sweeps = processes[0]["cpu_sweeps"]
+    every = [w for p in processes for w in p["ways"]]
     b = all(
-        w["sweeps"] == solve["cpu_sweeps"]
+        w["sweeps"] == p["cpu_sweeps"]
         and w["field_differ"] == 0
         and w["residual_differ"] == 0
-        for w in ways
+        for p in processes
+        for w in p["ways"]
     ) and cuda_passed("CudaPlanted")
     out.append(
         (
             "(b)",
             "HOLDS" if b else "FAILS",
-            f"the CPU core's {solve['cpu_sweeps']} sweeps; the device's "
-            f"{', '.join(str(w['sweeps']) for w in ways)}; fields and residuals differing "
-            f"{sum(w['field_differ'] + w['residual_differ'] for w in ways)}; CTest's "
+            f"the CPU core's {cpu_sweeps} sweeps; the device's "
+            f"{', '.join(str(w['sweeps']) for w in processes[0]['ways'])} in the first "
+            f"process and in each of the {len(processes)}; fields and residuals differing "
+            f"{sum(w['field_differ'] + w['residual_differ'] for w in every)}; CTest's "
             f"CudaPlanted passed: {cuda_passed('CudaPlanted')} (T3)",
         )
     )
-    graph = ways[0]["seconds_per_iteration"]["median"]
-    host = ways[1]["seconds_per_iteration"]["median"]
+    graph = median(pooled(solve, 0))
+    host = median(pooled(solve, 1))
     c = graph <= host / 3.0
+    third = sum(process_median(p, 0) <= process_median(p, 1) / 3.0 for p in processes)
+    first = load("solve_first.json")["ways"]
+    first_graph = first[0]["seconds_per_iteration"]["median"]
+    first_host = first[1]["seconds_per_iteration"]["median"]
     out.append(
         (
             "(c)",
             "HOLDS" if c else "FAILS",
             f"the graph's {us(graph)} us per iteration against the host-driven solve's "
-            f"{us(host)} with a wait each iteration: {graph / host:.3f} of it (T3)",
+            f"{us(host)} with a wait each iteration, on a device held busy, the solves of "
+            f"{len(processes)} processes pooled: {graph / host:.3f} of it, and at most a "
+            f"third in {third} of the {len(processes)} processes (T3, T3b); the first "
+            f"record, timed in the device's first window after it idled, read "
+            f"{us(first_graph)} against {us(first_host)}: {first_graph / first_host:.3f} "
+            f"(T3a)",
         )
     )
     faces = load("faces.json")["sets"]
@@ -193,6 +251,7 @@ def verdicts() -> list[tuple[str, str, str]]:
 
 
 def t0() -> list[str]:
+    """The predictions' verdicts."""
     lines = [
         "## T0. The predictions scored",
         "",
@@ -205,6 +264,7 @@ def t0() -> list[str]:
 
 
 def t1() -> list[str]:
+    """The reduction plans against the host's, bit for bit."""
     red = load("reductions.json")
     lines = [
         "## T1. The reduction plans on the planted arrays (prediction (a))",
@@ -235,6 +295,7 @@ def t1() -> list[str]:
 
 
 def t2() -> list[str]:
+    """Each plan's time inside a graph against a tree reduction's."""
     red = load("reductions.json")
     lines = [
         "## T2. Each plan's time inside a CUDA graph against a tree reduction's",
@@ -263,41 +324,120 @@ def t2() -> list[str]:
 
 
 def t3() -> list[str]:
+    """The planted solve, the three ways pooled over the processes (predictions (b), (c))."""
     s = load("solve.json")
-    cpu = s["cpu_seconds_per_iteration"]
-    host = s["ways"][1]["seconds_per_iteration"]["median"]
+    procs = s["processes"]
+    first = procs[0]
+    host = median(pooled(s, 1))
+    warm = [p["warm"]["seconds"] for p in procs]
     lines = [
         "## T3. The planted solve on 320x120 (predictions (b) and (c))",
         "",
-        f"Damped Jacobi, omega {s['omega']:.2g}, stop {s['stop']:.0e} on every |r|, "
-        f"the cap 10,000. The CPU core's solve: {s['cpu_sweeps']} sweeps, "
-        f"{s['cpu_evaluations']} residuals formed, converged {s['cpu_converged']}. The "
-        f"graph was recorded {s['recordings']} time(s). Seconds per iteration: the whole "
-        "solve's seconds on the device's clock (CUDA events, the host's waits inside) over "
-        "the CPU core's residuals formed, the median of 11 solves after three; the CPU "
-        "core's on the host's clock.",
+        f"Damped Jacobi, omega {first['omega']:.2g}, stop {first['stop']:.0e} on every |r|, "
+        f"the cap 10,000. The CPU core's solve: {first['cpu_sweeps']} sweeps, "
+        f"{first['cpu_evaluations']} residuals formed, converged {first['cpu_converged']}. "
+        f"The graph was recorded {first['recordings']} time(s) in each process. "
+        f"{len(procs)} processes, each started on a device left idle for "
+        f"{procs[0]['idle_seconds']} s, each holding it busy for {min(warm):.1f} to "
+        f"{max(warm):.1f} s with all three ways in turn before the rounds, then "
+        f"{first['rounds']} rounds of {first['batch']} solves of each way, the three ways in "
+        "an order rotated from round to round. Seconds per iteration: the whole solve's "
+        "seconds on the device's clock (CUDA events, the host's waits inside) over the CPU "
+        "core's residuals formed, every solve of every process pooled, the median and, "
+        "beside it, the least and largest of the processes' medians; the CPU core's on the "
+        "host's clock, the median of the processes' medians.",
+        "",
+        "| Way | Sweeps | Residuals formed | Converged | Field bits differing | Residual "
+        "bits differing | Solves | us per iteration | (least, largest of the processes' "
+        "medians) | Over the host-driven solve's with a wait |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for way, w in enumerate(first["ways"]):
+        medians = [process_median(p, way) for p in procs]
+        solves = pooled(s, way)
+        differ_field = sum(p["ways"][way]["field_differ"] for p in procs)
+        differ_residual = sum(p["ways"][way]["residual_differ"] for p in procs)
+        lines.append(
+            f"| {w['way']} | {w['sweeps']} | {w['evaluations']} | {w['converged']} | "
+            f"{differ_field} | {differ_residual} | {len(solves)} | {us(median(solves))} | "
+            f"({us(min(medians))}, {us(max(medians))}) | {median(solves) / host:.3f} |"
+        )
+    cpu = [p["cpu_seconds_per_iteration"]["median"] for p in procs]
+    lines.append(
+        f"| the CPU core | {first['cpu_sweeps']} | {first['cpu_evaluations']} | "
+        f"{first['cpu_converged']} | (reference) | (reference) | "
+        f"{sum(p['cpu_seconds_per_iteration']['repeats'] for p in procs)} | "
+        f"{us(median(cpu))} | ({us(min(cpu))}, {us(max(cpu))}) | "
+        f"{median(cpu) / host:.3f} |"
+    )
+    return lines
+
+
+def t3a() -> list[str]:
+    """The first record of prediction (c), kept beside the rerun."""
+    first = load("solve_first.json")
+    host = first["ways"][1]["seconds_per_iteration"]["median"]
+    lines = [
+        "## T3a. The first record of prediction (c)",
+        "",
+        f"Made by prompt 100's probe at {first['commit']} and kept as it was. It timed the "
+        f"graph's solve first, {first['ways'][0]['seconds_per_iteration']['repeats']} solves "
+        "after three warm-up solves, about 50 ms of device work in all, in the first "
+        "fraction of a second after the device had idled (test 100's B2: the graph's "
+        f"solve ran at {us(first['ways'][0]['seconds_per_iteration']['median'])} us per "
+        f"iteration there, and at {us(median(pooled(load('solve.json'), 0)))} us in T3, "
+        "where the device is held busy first). T3 is the rerun of the method on the same "
+        "kernels; the instrument measured the idle state, the rerun is not a result chosen "
+        "to pass, and both records are scored by the same rule. Seconds per iteration as "
+        "T3's, the median of 11 solves and the least and largest of them.",
         "",
         "| Way | Sweeps | Residuals formed | Converged | Field bits differing | Residual "
         "bits differing | us per iteration | (least, largest) | Over the host-driven "
         "solve's with a wait |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for w in s["ways"]:
+    for w in first["ways"]:
         t = w["seconds_per_iteration"]
         lines.append(
             f"| {w['way']} | {w['sweeps']} | {w['evaluations']} | {w['converged']} | "
             f"{w['field_differ']} | {w['residual_differ']} | {us(t['median'])} | "
             f"({us(t['least'])}, {us(t['largest'])}) | {t['median'] / host:.3f} |"
         )
-    lines.append(
-        f"| the CPU core | {s['cpu_sweeps']} | {s['cpu_evaluations']} | "
-        f"{s['cpu_converged']} | (reference) | (reference) | {us(cpu['median'])} | "
-        f"({us(cpu['least'])}, {us(cpu['largest'])}) | {cpu['median'] / host:.3f} |"
-    )
+    return lines
+
+
+def t3b() -> list[str]:
+    """Each process of the rerun: its cold blocks, its busy medians and its ratio."""
+    s = load("solve.json")
+    lines = [
+        "## T3b. The rerun's processes",
+        "",
+        "Each process: the device's state before it, the graph's solve in its first five "
+        "blocks of 11 from the first call on (before the device was held busy; "
+        "microseconds per iteration, the block's median), then its medians over the "
+        "rounds, the graph's over the host-driven solve's that waits each iteration, and "
+        "whether that is at most a third (the committed rule). The last column is the "
+        "first block's median over the process's own busy median for the graph.",
+        "",
+        "| Process | Device before | The graph's first five blocks, us | Graph, us | "
+        "Host each iteration, us | Host launches, one wait, us | Graph over host-driven | "
+        "At most a third | First block over busy |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for p in s["processes"]:
+        graph, host, launched = (process_median(p, w) for w in range(3))
+        cold = p["cold"]["block_medians"]
+        lines.append(
+            f"| {p['process']} | {'; '.join(p['gpu_before'])} | "
+            f"{', '.join(us(m) for m in cold)} | {us(graph)} | {us(host)} | "
+            f"{us(launched)} | {graph / host:.3f} | {graph <= host / 3.0} | "
+            f"{cold[0] / graph:.2f} |"
+        )
     return lines
 
 
 def t4() -> list[str]:
+    """The shared face value on the device against the transcription."""
     sets = load("faces.json")["sets"]
     lines = [
         "## T4. The shared face value on the device (prediction (d))",
@@ -323,6 +463,7 @@ def t4() -> list[str]:
 
 
 def t5() -> list[str]:
+    """The device's free memory about a run object."""
     runs = load("memory.json")["runs"]
     mib = float(1 << 20)
     lines = [
@@ -343,7 +484,14 @@ def t5() -> list[str]:
     return lines
 
 
+def loop_text(core: Path, loop: str) -> str:
+    """The text of the source line a vectorised loop's ``file:line`` names."""
+    name, line = loop.rsplit(":", 1)
+    return (core / name).read_text(encoding="utf-8").splitlines()[int(line) - 1].strip()
+
+
 def t6() -> list[str]:
+    """The CPU core before and after the shared mark: two timers, the object code and the loops vectorised."""
     cpu = load("cpu.json")
     obj = load("objects.json")
     lines = [
@@ -398,19 +546,51 @@ def t6() -> list[str]:
         )
         + ".",
     ]
+    vec = obj["vectorised"]
+    # A loop is named by its source line's text: the two builds' files differ in
+    # their line numbers (max_norm sits above the loops it shares with main's).
+    text = {
+        side: {loop_text(core, loop): loop for loop in vec[side]["loops"]}
+        for side, core in (
+            ("base", RESULTS / "base_core" / "core"),
+            ("head", ROOT / "core"),
+        )
+    }
+    added = sorted(
+        f"{t} ({text['head'][t]})" for t in set(text["head"]) - set(text["base"])
+    )
+    gone = sorted(
+        f"{t} ({text['base'][t]})" for t in set(text["base"]) - set(text["head"])
+    )
+    lines += [
+        "",
+        "Loops vectorised in `reduce.cpp` (`-fopt-info-vec-optimized` under the core's "
+        "host flags, counted by source line, not by report line): main's "
+        f"{len(vec['base']['loops'])} ({vec['base']['report_lines']} report lines), this "
+        f"branch's {len(vec['head']['loops'])} ({vec['head']['report_lines']} report "
+        "lines); only in this branch's: "
+        + (", ".join(f"`{x}`" for x in added) or "none")
+        + "; only in main's: "
+        + (", ".join(f"`{x}`" for x in gone) or "none")
+        + ".",
+    ]
     return lines
 
 
 def t7() -> list[str]:
+    """The suites: CTest, the parity modules and the Windows suite."""
     cases = ctest_cases()
     cuda = [c for k in cases for c in cases[k] if "Cuda" in c]
     cpu = [c for k in cases for c in cases[k] if "Cuda" not in c]
     parity = load("parity.json")
     parity_cases = junit("parity.xml")
     windows = junit("windows.xml")
+    linux = junit("linux_suite.xml")
+    cpu_only = junit("ctest_cpu.xml")
     suites_commit = (
         (RESULTS / "suites_windows.commit").read_text(encoding="utf-8").strip()
     )
+    wsl_commit = (RESULTS / "suites_wsl.commit").read_text(encoding="utf-8").strip()
     return [
         "## T7. The suites",
         "",
@@ -426,14 +606,20 @@ def t7() -> list[str]:
         f"`CFD_CORE_REQUIRED=1` | WSL2, the installed module | "
         f"{len(parity_cases['passed'])} | {len(parity_cases['failed'])} | "
         f"{len(parity_cases['skipped'])} |",
+        f"| CTest, the CPU core built without CUDA | WSL2, `CFD_CORE_CUDA=OFF` | "
+        f"{len(cpu_only['passed'])} | {len(cpu_only['failed'])} | {len(cpu_only['skipped'])} |",
         f"| pytest, the whole suite | Windows, at {suites_commit[:7]} | "
         f"{len(windows['passed'])} | {len(windows['failed'])} | {len(windows['skipped'])} |",
+        f"| pytest, the whole suite, `CFD_CORE_REQUIRED=1`, `CFD_REQUIRE_CUDA=1` | WSL2, "
+        f"the installed module, at {wsl_commit[:7]} | {len(linux['passed'])} | "
+        f"{len(linux['failed'])} | {len(linux['skipped'])} |",
         "",
         f"The parity run's module: {'; '.join(parity['module'])}.",
     ]
 
 
 def t8() -> list[str]:
+    """The planted defects and what caught each."""
     lines = [
         "## T8. The planted defects",
         "",
@@ -455,7 +641,58 @@ def t8() -> list[str]:
     return lines
 
 
+def tester_rows(name: str) -> list[dict]:
+    """The rows of one tester's-plants record, whichever shape its script wrote."""
+    data = load(name)
+    return data["plants"] if isinstance(data, dict) else data
+
+
+def t8b() -> list[str]:
+    """The tester's plants of test 100 run again, by set, with each survivor named."""
+    core = [r for k in (0, 1) for r in tester_rows(f"tester_core_{k}.json")]
+    groups = (
+        ("the device module, the tester's own set", "linux", core),
+        (
+            "the comparator, the builder's plants and the tester's, the constant as it is",
+            "windows",
+            tester_rows("tester_s0.json"),
+        ),
+        (
+            "the comparator, the constant moved to the planted fingerprint",
+            "windows",
+            tester_rows("tester_s0b.json"),
+        ),
+    )
+    lines = [
+        "## T8b. The tester's plants (test 100), run again on this tree",
+        "",
+        "The plants of test 100 (`plants.py`, `plants_s0.py` and `plants_s0b.py` of the "
+        "tester's scratch), adapted to this tree and run at "
+        f"{(RESULTS / TESTER_COMMIT).read_text(encoding='utf-8').strip()[:7]}: the device "
+        "module's under WSL2 (the `cuda` tests, `CFD_REQUIRE_CUDA=1`, built under `-Werror`), "
+        "the comparator's on Windows (`tests/test_compare_runs.py`). In the third row the "
+        "planted tree's `PRODUCT_ROOM` is moved to the planted fingerprint first, so that "
+        "only the per-key assertions can catch a plant. A survivor is listed with its reason.",
+        "",
+        "| Set | Platform | Plants | Caught | Survived |",
+        "|---|---|---|---|---|",
+    ]
+    for label, platform, rows in groups:
+        survived = [r["name"] for r in rows if not r["caught"]]
+        text = (
+            "; ".join(
+                f"`{n}` ({SURVIVORS_BY_DESIGN.get(n, 'UNEXPLAINED')})" for n in survived
+            )
+            or "none"
+        )
+        lines.append(
+            f"| {label} | {platform} | {len(rows)} | {len(rows) - len(survived)} | {text} |"
+        )
+    return lines
+
+
 def t9() -> list[str]:
+    """The machine's state before each record."""
     lines = [
         "## T9. The machine's state",
         "",
@@ -487,7 +724,21 @@ def generate() -> str:
         "`results/builder100/`; do not edit by hand.",
         "",
     ]
-    for block in (t0(), t1(), t2(), t3(), t4(), t5(), t6(), t7(), t8(), t9()):
+    for block in (
+        t0(),
+        t1(),
+        t2(),
+        t3(),
+        t3a(),
+        t3b(),
+        t4(),
+        t5(),
+        t6(),
+        t7(),
+        t8(),
+        t8b(),
+        t9(),
+    ):
         parts += [*block, ""]
     return "\n".join(parts)
 
@@ -513,8 +764,10 @@ def check() -> int:
                 f"the {what} records name {len(named)} commits: {sorted(named)}"
             )
         pairs += [(c, computed_by) for c in named]
-    suites = (RESULTS / "suites_windows.commit").read_text(encoding="utf-8").strip()
-    pairs.append((suites, SUITES_COMPUTED_BY))
+    for name, computed_by in COMMIT_FILES.items():
+        pairs.append(
+            ((RESULTS / name).read_text(encoding="utf-8").strip(), computed_by)
+        )
     try:
         for commit, computed_by in pairs:
             done = subprocess.run(
