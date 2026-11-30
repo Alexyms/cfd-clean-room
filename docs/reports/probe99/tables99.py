@@ -539,9 +539,35 @@ def _junit(path: Path) -> list[object]:
     return [suite.get(k) or "-" for k in ("tests", "failures", "errors", "skipped")]
 
 
+def _skips(path: Path) -> list[list[object]]:
+    """Per test module, the skipped tests of a JUnit file and the reasons they give.
+
+    A module skipped whole at collection is a case named for it; any other skip
+    is a case of the module its class belongs to.
+    """
+    root = ElementTree.parse(path).getroot()
+    suite = root if root.tag == "testsuite" else root.find("testsuite")
+    assert suite is not None
+    reasons: dict[str, list[str]] = {}
+    for case in suite.iter("testcase"):
+        skipped = case.find("skipped")
+        if skipped is None:
+            continue
+        classname = case.get("classname") or ""
+        name = case.get("name") or ""
+        module = (classname or name).split(".")
+        module = ".".join(module[:2]) if module[0] == "tests" else name
+        reasons.setdefault(module, []).append((skipped.get("message") or "")[:70])
+    return [
+        [module, len(found), "; ".join(sorted(set(found)))]
+        for module, found in sorted(reasons.items())
+    ]
+
+
 def t10() -> list[str]:
-    """The suites."""
+    """The suites, and where each one's skipped tests are."""
     rows = []
+    skips = []
     for name, label in (
         ("windows.xml", "pytest, Windows (no core)"),
         ("linux.xml", "pytest, WSL2, CFD_CORE_REQUIRED=1, CFD_REQUIRE_CUDA=1"),
@@ -550,18 +576,24 @@ def t10() -> list[str]:
         path = RESULTS / name
         if path.exists():
             rows.append([label, *_junit(path)])
+            if name != "ctest.xml":
+                skips += [[label, *row] for row in _skips(path)]
     return [
         f"### T10. The suites, at {suites_commit()[:12]} (the code and its tests; "
         "nothing they read changed after it)",
         "",
         *table(["suite", "tests", "failures", "errors", "skipped"], rows),
+        "",
+        "The skipped tests by module and the reason each gives:",
+        "",
+        *table(["suite", "module", "skipped", "reason"], skips),
     ]
 
 
 def t11() -> list[str]:
     """The effects of one flipped stop the comparator carries, with their measurements."""
     rows = []
-    for (nx, ny), effects in compare_runs.ONE_FLIP.items():
+    for (room, nx, ny), effects in compare_runs.ONE_FLIP.items():
         flips = json.loads((B97 / f"dust_{nx}x{ny}.base.flips.json").read_text("utf-8"))
         keys = {
             compare_runs.CONCENTRATION: "relative",
@@ -574,6 +606,7 @@ def t11() -> list[str]:
             )
             rows.append(
                 [
+                    room,
                     f"{nx}x{ny}",
                     band,
                     len(flips),
@@ -583,12 +616,14 @@ def t11() -> list[str]:
                 ]
             )
     return [
-        "### T11. `compare_runs.ONE_FLIP`: one flipped stop's largest effect per grid, the "
-        "larger of one sweep more and one fewer over every flip of prompt 97b's base runs "
-        "(`results/builder97/sweeps/dust_<grid>.base.flips.json`), and the constant carried",
+        "### T11. `compare_runs.ONE_FLIP`: one flipped stop's largest effect per room and "
+        "grid, the larger of one sweep more and one fewer over every flip of prompt 97b's "
+        "base runs (`results/builder97/sweeps/dust_<grid>.base.flips.json`), and the "
+        "constant carried; the room is the product room's fingerprint",
         "",
         *table(
             [
+                "room",
                 "grid",
                 "field",
                 "flips replayed",

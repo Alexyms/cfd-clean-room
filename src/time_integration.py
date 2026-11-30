@@ -876,6 +876,10 @@ class _Run:
         # write, the implicit solve's counts (ADR-018 I); written by ``flush``
         # with the sensor readings, so the two end at one step.
         self.sweep_rows: list[tuple[int, np.ndarray, np.ndarray]] = []
+        # False for the restart of a file that holds no counts up to its
+        # checkpoint's step (written before prompt 99, ``run``): a record from
+        # the checkpoint on would read as the run's counts. They stay unknown.
+        self.records_sweeps = True
         spec = config.scenario
         assert spec is not None
         self.tracker: RecoveryTracker | None = None
@@ -1195,7 +1199,7 @@ class _Run:
         """Append the held readings, channels and sweep counts, replace the alert table.
 
         Empties PENDING and ``sweep_rows``. The sweep counts are written with
-        or without sensors (ADR-018 I).
+        or without sensors (ADR-018 I), unless ``records_sweeps`` is False.
         """
         if pending and self.monitor is not None:
             self.run.write_sensor_readings(
@@ -1208,11 +1212,12 @@ class _Run:
             self.run.write_alerts(alert_table(self.monitor))
         pending.clear()
         if self.sweep_rows:
-            self.run.write_sweep_counts(
-                np.array([row[0] for row in self.sweep_rows], dtype=np.int64),
-                np.array([row[1] for row in self.sweep_rows]),
-                np.array([row[2] for row in self.sweep_rows]),
-            )
+            if self.records_sweeps:
+                self.run.write_sweep_counts(
+                    np.array([row[0] for row in self.sweep_rows], dtype=np.int64),
+                    np.array([row[1] for row in self.sweep_rows]),
+                    np.array([row[2] for row in self.sweep_rows]),
+                )
             self.sweep_rows.clear()
 
     def resume_point(
@@ -1291,6 +1296,19 @@ def _run_state(
     if config.backend in COMPILED_BACKENDS:
         return CoreRun(config, run, on_step)
     return _Run(config, run, on_step)
+
+
+def _counts_reach(run_file: RunFile, step: int) -> bool:
+    """Whether the run file holds the sweep counts of every step from 1 to STEP.
+
+    A restart continues them only then (ADR-018 I): a file written before
+    prompt 99 holds none, and counts from the checkpoint on would be a window
+    that reads as the whole run's.
+    """
+    counts = run_file.read_sweep_counts()
+    return counts is not None and np.array_equal(
+        counts.steps, np.arange(1, step + 1, dtype=np.int64)
+    )
 
 
 def run(
@@ -1488,6 +1506,14 @@ def run(
     if checkpoint is not None:
         restarted_from = checkpoint.step
         run_path.discard_after(checkpoint.step)
+        state.records_sweeps = _counts_reach(run_path, checkpoint.step)
+        if not state.records_sweeps:
+            logger.info(
+                "restart: %s holds no sweep counts up to step %d (written before "
+                "prompt 99); the run's counts stay unknown",
+                run_path.path,
+                checkpoint.step,
+            )
         fields = checkpoint.fields
         for c in fields.values():
             c.flags.writeable = False

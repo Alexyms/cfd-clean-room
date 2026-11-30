@@ -3049,6 +3049,58 @@ class TestSweepCounts:
         sensors = RunFile(record.path).read_sensor_readings()
         assert sensors.steps.tolist() == [0, *counts.steps.tolist()]
 
+    def test_a_restart_of_a_file_without_counts_leaves_them_unknown(
+        self, tmp_path: Path, clean_out: SimpleNamespace
+    ) -> None:
+        """A file written before prompt 99 holds no counts; its restart does not start them.
+
+        A run is killed after a checkpoint; one copy of its files keeps the
+        counts (the control) and another has the group removed, as a writer
+        before this step left it. Both restart and finish with the same frames;
+        the control's counts are the whole run's, steps 1 to the end, and the
+        other's are still absent, since counts from the checkpoint on would
+        read as the run's (review 99 S2, test 99 S3).
+
+        Defect caught: the restart writing the counts from its checkpoint on.
+        """
+        raw = rescheduled(
+            coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
+            1.0,
+            {"litho_dust": (0.2, 0.5)},
+        )
+        raw["solver"]["checkpoint_interval"] = 20
+        config = SimConfig.from_dict(raw)
+        killed = RunFile(tmp_path / "killed.h5")
+        with pytest.raises(_KilledError):
+            run(
+                config,
+                killed.path,
+                flows_from=clean_out.record.path,
+                provenance=PROVENANCE,
+                on_step=killer(30),
+            )
+        old = RunFile(tmp_path / "old.h5")
+        for source, target in (
+            (killed.path, old.path),
+            (killed.checkpoint_path, old.checkpoint_path),
+        ):
+            target.write_bytes(source.read_bytes())
+        with h5py.File(old.path, "r+") as handle:
+            del handle["transport/sweeps"]
+        assert old.read_sweep_counts() is None
+        kept = run(config, restart=killed.path)
+        again = run(config, restart=old.path)
+        assert kept.restarted_from == again.restarted_from == 20
+        assert kept.steps == again.steps
+        counts = killed.read_sweep_counts()
+        assert counts is not None
+        assert counts.steps.tolist() == list(range(1, kept.steps + 1))
+        assert old.read_sweep_counts() is None
+        frames, other = killed.read_frames(), old.read_frames()
+        assert frames.steps.tolist() == other.steps.tolist()
+        for k in frames.fields:
+            assert frames.fields[k].tobytes() == other.fields[k].tobytes()
+
     def test_a_capped_solve_is_flagged_at_its_step(
         self, tmp_path: Path, clean_out: SimpleNamespace
     ) -> None:

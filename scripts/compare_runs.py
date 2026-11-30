@@ -41,10 +41,14 @@ pointwise reading, the leftover's change) in the middle tier is explained when,
 for every class whose difference lies above the spread, that class's count of
 differing steps is above zero and its difference is at most that count times
 the largest effect of one flipped stop measured on the grid (``ONE_FLIP``, with
-its provenance). On a grid with no measured effect, or where either file holds
-no counts (every file before prompt 99), the middle tier is not explained: the
-field is read as beyond the limit, its line says why, and it goes to the step's
-report. The sensor channels keep that reading whatever the counts.
+its provenance). The effect was measured in one room, the product room, and
+applies to a run of that room alone: the room is identified by what the run
+file's stored configuration holds (``room_fingerprint``). In another room, on
+a grid with no measured effect, or where either file holds no counts (every
+file before prompt 99), the middle tier is not explained: the field is read as
+beyond the limit, its line says why, and it goes to the step's report. A field
+beyond its limit fails whatever the counts. The sensor channels keep that
+reading whatever the counts.
 
 A grid's own measured spreads may replace ``BAND``'s, as on 320x120, but no
 spread may exceed its limit: ``compare`` refuses such a band (``check_band``),
@@ -64,6 +68,7 @@ built it; step 6b scores 320x120 with it.
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import math
 import sys
@@ -152,25 +157,49 @@ MIDDLE_TIER_NOTE = "middle tier, not explained by the run file: for the step's r
 # The reasons a class field's middle tier is not explained by the sweep counts.
 COUNTS_UNKNOWN = "the sweep counts are unknown"
 GRID_UNMEASURED = "no effect of one flipped stop is measured on this grid"
+ROOM_UNMEASURED = "no effect of one flipped stop is measured in this room"
 NO_FLIP = "no step's sweep count differs"
 EFFECT_EXCEEDED = "the difference exceeds its differing steps times one flip's effect"
 EXPLAINED_NOTE = "middle tier, explained by the flipped stops"
-# One flipped Jacobi stop's largest effect per grid (nx, ny), the larger of one
-# sweep more and one fewer at every flipped class-step of the base run (ADR-018
-# I, option 1; Alex's limit per flipped stop, ADR-017 H, 2026-11-27): each class
-# field's difference over the reference's largest magnitude, as this script
-# measures it. Rounded up at the third digit, so that no constant lies below its
-# measurement. Provenance: prompt 97b's instrument on the reference's dust
-# release from rest, as it is and with diffusion_tol times 0.99, every flip of
-# the base run replayed with one sweep more and one fewer from the same state,
+# The room the effects of ONE_FLIP were measured in (Alex, 2026-11-29): the
+# product room of configs/clean_room_default.yaml, which every scenario file
+# takes as its base. A run file holds the configuration it ran under, and the
+# room is what that configuration says of the room: its width and height, its
+# mesh section, its obstacles and its boundaries. The cell counts are the grid,
+# the other part of ONE_FLIP's key; the fluid, particle, solver, transport and
+# scenario sections are the run's. The fingerprint is a hash, so that an edit of
+# the product room's file moves it and the effects stop applying until they are
+# measured again; tests/test_compare_runs.py pins it to the file. A run file
+# stores the mapping with its keys sorted, so the order of the boundaries in the
+# configuration file is not something it holds.
+ROOM_SIZE_KEYS = ("width", "height")
+PRODUCT_ROOM = "a4d4b96293ef3ad4"
+# One flipped Jacobi stop's largest effect per room and grid (room, nx, ny), the
+# larger of one sweep more and one fewer at every flipped class-step of the base
+# run (ADR-018 I, option 1; Alex's limit per flipped stop, ADR-017 H,
+# 2026-11-27): each class field's difference over the reference's largest
+# magnitude, as this script measures it. Rounded up at the third digit, so that
+# no constant lies below its measurement. Provenance: prompt 97b's instrument on
+# the reference's dust release from rest in the product room, as it is and with
+# diffusion_tol times 0.99, every flip of the base run replayed with one sweep
+# more and one fewer from the same state,
 # results/builder97/sweeps/dust_<nx>x<ny>.base.flips.json at fd24efb;
 # docs/reports/probe97/tables97.md T17a (both grids) and T22 (320x120). The
-# measured largest are 2.5725e-8, 6.8074e-8 and 7.1535e-10 on 320x120, and
-# 4.9143e-8, 1.1006e-7 and 2.2671e-9 on 160x60. 80x30 has none: its variant
-# flipped no stop (prompt 85's P1), so no effect was measured there.
-ONE_FLIP: dict[tuple[int, int], dict[str, float]] = {
-    (320, 120): {CONCENTRATION: 2.58e-8, POINTWISE: 6.81e-8, LEFTOVER: 7.16e-10},
-    (160, 60): {CONCENTRATION: 4.92e-8, POINTWISE: 1.11e-7, LEFTOVER: 2.27e-9},
+# measured largest are 2.5725e-8, 6.8074e-8 and 7.1535e-10 on 320x120 (6,068
+# flips replayed), and 4.9143e-8, 1.1006e-7 and 2.2671e-9 on 160x60 (5 flips
+# replayed). 80x30 has none: its variant flipped no stop (prompt 85's P1), so no
+# effect was measured there. No other room has one.
+ONE_FLIP: dict[tuple[str, int, int], dict[str, float]] = {
+    (PRODUCT_ROOM, 320, 120): {
+        CONCENTRATION: 2.58e-8,
+        POINTWISE: 6.81e-8,
+        LEFTOVER: 7.16e-10,
+    },
+    (PRODUCT_ROOM, 160, 60): {
+        CONCENTRATION: 4.92e-8,
+        POINTWISE: 1.11e-7,
+        LEFTOVER: 2.27e-9,
+    },
 }
 RULES = (WORST_CASE, MEAN)
 FILE_LAYOUT, SURFACE, STAND, FREE = "file's four", "surface", "product", "free"
@@ -513,6 +542,81 @@ def count_flips(
     return flips, ""
 
 
+def _canonical(value: object) -> object:
+    """VALUE with mappings as dicts, sequences as lists and every number a float.
+
+    So that a width of 8 and one of 8.0, which name one room, hash alike.
+    """
+    if isinstance(value, Mapping):
+        return {str(k): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return float(value)
+
+
+def room_fingerprint(mapping: Mapping[str, object]) -> str:
+    """The room a configuration mapping describes, as a short hash (``PRODUCT_ROOM``).
+
+    Parameters
+    ----------
+    mapping : Mapping[str, object]
+        A merged configuration mapping, as a run file stores it
+        (``RunFile.read_config().mapping``).
+
+    Returns
+    -------
+    str
+        The first 16 hexadecimal digits of the SHA-256 of the room's JSON, its
+        keys sorted: the domain's ``ROOM_SIZE_KEYS`` and the ``mesh``,
+        ``obstacles`` and ``boundaries`` sections. Equal for two mappings of
+        one room at any grid; a section absent hashes as None.
+    """
+    domain = mapping.get("domain")
+    room = {
+        "size": (
+            {k: domain.get(k) for k in ROOM_SIZE_KEYS}
+            if isinstance(domain, Mapping)
+            else None
+        ),
+        "mesh": mapping.get("mesh"),
+        "obstacles": mapping.get("obstacles"),
+        "boundaries": mapping.get("boundaries"),
+    }
+    text = json.dumps(_canonical(room), sort_keys=True)
+    return hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
+
+
+def one_flip_effect(
+    ref: SimConfig, other: SimConfig
+) -> tuple[Mapping[str, float] | None, str]:
+    """One flipped stop's measured effect for a pair's room and grid, or why none is.
+
+    Parameters
+    ----------
+    ref, other : SimConfig
+        The two runs' configurations, loaded from their stored mappings.
+
+    Returns
+    -------
+    tuple[Mapping[str, float] or None, str]
+        The effect per class field and an empty reason; or None and the
+        reason: ``ROOM_UNMEASURED`` where either run is not in a room
+        ``ONE_FLIP`` holds, ``GRID_UNMEASURED`` where the room is measured on
+        other grids only, each followed by the reference's cells.
+    """
+    rooms = {room_fingerprint(config.merged_mapping()) for config in (ref, other)}
+    grid = f"{ref.nx}x{ref.ny}"
+    measured = {key[0] for key in ONE_FLIP}
+    if len(rooms) != 1 or not rooms <= measured:
+        return None, f"{ROOM_UNMEASURED} ({grid})"
+    effect = ONE_FLIP.get((rooms.pop(), int(ref.nx), int(ref.ny)))
+    if effect is None:
+        return None, f"{GRID_UNMEASURED} ({grid})"
+    return effect, ""
+
+
 @dataclass(frozen=True)
 class FlipReading:
     """How the sweep counts read a class field's middle tier (ADR-018 I, option 1).
@@ -523,17 +627,17 @@ class FlipReading:
         The pair's counts (``count_flips``); None where they are unknown.
     unknown : str
         Why ``flips`` is None; empty otherwise.
-    grid : tuple[int, int]
-        The reference's (nx, ny).
     effect : Mapping[str, float] or None
-        One flipped stop's largest effect on the grid per class field
-        (``ONE_FLIP``); None where none is measured.
+        One flipped stop's largest effect in the pair's room and grid per class
+        field (``ONE_FLIP``); None where none is measured.
+    unmeasured : str
+        Why ``effect`` is None (``one_flip_effect``); empty otherwise.
     """
 
     flips: Flips | None
     unknown: str
-    grid: tuple[int, int]
     effect: Mapping[str, float] | None
+    unmeasured: str = ""
 
     def explains(
         self, band: str, per_class: Sequence[float]
@@ -551,15 +655,16 @@ class FlipReading:
         -------
         tuple[bool, str, list[dict]]
             Whether every class above the spread is explained; the reason when
-            not (``COUNTS_UNKNOWN``, ``GRID_UNMEASURED``, ``NO_FLIP`` or
-            ``EFFECT_EXCEEDED``, naming the classes); and each class above the
-            spread with its difference, its differing steps and the bound they
-            give, empty where the counts or the effect are missing.
+            not (``COUNTS_UNKNOWN``, ``ROOM_UNMEASURED``, ``GRID_UNMEASURED``,
+            ``NO_FLIP`` or ``EFFECT_EXCEEDED``, naming the classes); and each
+            class above the spread with its difference, its differing steps and
+            the bound they give, empty where the counts or the effect are
+            missing.
         """
         if self.flips is None:
             return False, self.unknown, []
         if self.effect is None:
-            return False, f"{GRID_UNMEASURED} ({self.grid[0]}x{self.grid[1]})", []
+            return False, self.unmeasured, []
         spread = BAND[band][0]
         one = self.effect[band]
         rows: list[dict] = []
@@ -741,9 +846,11 @@ class Comparison:
     ----------
     items : list[Item]
         Every decision, field, stop and closure compared.
-    bitwise : dict[str, bool]
+    bitwise : dict[str, bool or None]
         Per record (flow states, frames, budgets, sensors, alerts, arrival
-        maps, recovery, sweep counts), whether the two are equal bit for bit.
+        maps, recovery, sweep counts), whether the two are equal bit for bit;
+        None for the sweep counts of two files that hold none (written before
+        prompt 99), which are not known to be equal.
     flips : Flips or None
         Per class, the steps whose sweep counts differ (ADR-018 I); None
         where the counts are unknown.
@@ -752,7 +859,7 @@ class Comparison:
     """
 
     items: list[Item]
-    bitwise: dict[str, bool]
+    bitwise: dict[str, bool | None]
     flips: Flips | None = None
     flips_unknown: str = ""
 
@@ -909,7 +1016,8 @@ def _explained(stops: Sequence[Item]) -> bool:
 
     Some flow state's outer count is one apart and none more: the kind and
     number of differing stops that moved the probe's fields that far
-    (ADR-017 H). The CG and Jacobi counts are not in a run file.
+    (ADR-017 H). The CG counts are not in a run file; the Jacobi counts are
+    (``/transport/sweeps/``), and the class fields are read by them.
     """
     aparts = [item.detail.get("apart", math.inf) for item in stops]
     return bool(aparts) and max(aparts) == 1
@@ -944,8 +1052,9 @@ def _field(
         the outer counts never explain: an outer count one apart moved the
         probe's class fields by 2.7e-11 at most (docs/reports/phase6_design.md,
         the outer-stop variant), and what moved them further was a Jacobi
-        sweep, which a run file does not record (ADR-017 H). Such a value
-        between its spread and its limit fails and says why.
+        sweep. The class fields are read by those (``_class_field``); the
+        sensor channels, which this reads, keep the note whatever the counts
+        (ADR-017 H). Such a value between its spread and its limit fails.
     """
     level = tier(value, band)
     passed = level == INSIDE or (level == BETWEEN and explained and explainable)
@@ -1032,7 +1141,7 @@ def compare_flows(ref: Run, other: Run, explained: bool) -> tuple[list[Item], bo
 
 def compare_march(
     ref: Run, other: Run, reading: FlipReading | None = None
-) -> tuple[list[Item], dict[str, bool]]:
+) -> tuple[list[Item], dict[str, bool | None]]:
     """The march's decisions, fields and closure; the records' bitwise flags.
 
     Every field here is a class field, whose middle tier the flow states' outer
@@ -1044,13 +1153,16 @@ def compare_march(
     if reading is None:
         reading = flip_reading(ref, other)
     items: list[Item] = []
-    flags: dict[str, bool] = {}
+    flags: dict[str, bool | None] = {}
     if not (ref.marched and other.marched):
         items.append(_same("the march ran", ref.marched, other.marched))
         return items, flags
     counts_r, counts_o = ref.sweeps, other.sweeps
-    flags["sweep counts"] = (counts_r is None and counts_o is None) or (
-        counts_r is not None
+    # Two files before prompt 99 hold no counts to be equal or not: unknown.
+    flags["sweep counts"] = (
+        None
+        if counts_r is None and counts_o is None
+        else counts_r is not None
         and counts_o is not None
         and same_bytes(counts_r.steps, counts_o.steps)
         and same_bytes(counts_r.sweeps, counts_o.sweeps)
@@ -1344,13 +1456,6 @@ def _leftover_changes(
     return out
 
 
-def _leftover_change(
-    ref: Sequence[tuple[float, float]], other: Sequence[tuple[float, float]]
-) -> float:
-    """The largest change of a class's leftover over its supply; infinity on a mismatch."""
-    return max(_leftover_changes(ref, other), default=0.0)
-
-
 def _closure(run: Run) -> float:
     """The largest |residual| over the supply, every stored frame with a supply."""
     largest = 0.0
@@ -1400,10 +1505,10 @@ def compare(ref_path: str | Path, other_path: str | Path) -> Comparison:
 
 
 def flip_reading(ref: Run, other: Run) -> FlipReading:
-    """The pair's sweep counts and the reference's grid's effect of one flipped stop."""
+    """The pair's sweep counts and the effect of one flipped stop in their room and grid."""
     flips, unknown = count_flips(ref.sweeps, other.sweeps)
-    grid = (int(ref.config.nx), int(ref.config.ny))
-    return FlipReading(flips, unknown, grid, ONE_FLIP.get(grid))
+    effect, unmeasured = one_flip_effect(ref.config, other.config)
+    return FlipReading(flips, unknown, effect, unmeasured)
 
 
 # ---------------------------------------------------------------------------
@@ -1536,7 +1641,7 @@ def report(comparison: Comparison) -> list[str]:
     lines.append(
         "bitwise: "
         + ", ".join(
-            f"{name} {'yes' if same else 'no'}"
+            f"{name} {'unknown' if same is None else 'yes' if same else 'no'}"
             for name, same in comparison.bitwise.items()
         )
     )

@@ -31,7 +31,9 @@ written before. Its groups:
   its implicit solve, and ``capped`` [n, classes] bool, whether that solve
   stopped at its cap, written with each chunk of steps as the readings are and
   trimmed with them by ``discard_after``; a file without it, written before,
-  reads as counts unknown;
+  reads as counts unknown, and a restart of such a file does not start the
+  group (``run``), since counts from the checkpoint on would read as the
+  run's;
 - ``/recovery/``: a clean-out's recovery outputs (ADR-014 C), written once
   at the end of the run (``RecoveryRecord``), with the counting of its
   within-spec times as an attribute; ``discard_after`` does not touch it,
@@ -318,13 +320,15 @@ class SweepCounts:
     reference's from ``TransportSolver.last_diffusion_sweeps`` and
     ``diffusion_converged`` after each class step, the core's from what its
     ``march(n)`` returns. A file written before prompt 99 holds no group, and
-    ``RunFile.read_sweep_counts`` reads it as counts unknown (None).
+    ``RunFile.read_sweep_counts`` reads it as counts unknown (None), and the
+    restart of such a file leaves it so: ``time_integration.run`` writes the
+    group only where the file holds every step from 1 to the checkpoint's.
 
     Parameters
     ----------
     steps : np.ndarray
-        [n] int64, the steps from 1 on (step 0 is the initial field, which
-        no solve made).
+        [n] int64, the steps from 1 on, one each (step 0 is the initial field,
+        which no solve made).
     sweeps : np.ndarray
         [n, classes] int32, the Jacobi sweeps each class's implicit solve took.
     capped : np.ndarray

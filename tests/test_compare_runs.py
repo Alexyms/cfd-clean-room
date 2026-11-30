@@ -1702,6 +1702,8 @@ def test_count_flips_is_unknown_where_the_counts_cannot_be_matched(
 # flip moves each class field by a tenth of the plants' 3e-7 (3e-9 for the
 # leftover), so that four flips explain them and two do not.
 PLANTED_ONE_FLIP = {CONCENTRATION: 1.0e-7, POINTWISE: 1.0e-7, LEFTOVER: 1.0e-9}
+# ONE_FLIP's key for them: the product room, which the test runs are, at 80x30.
+PRODUCT_80X30 = (compare_runs.PRODUCT_ROOM, 80, 30)
 
 
 def _flip(
@@ -1803,7 +1805,7 @@ def test_a_class_field_in_the_middle_tier_is_explained_by_enough_flips(
     times one flip's planted effect (1e-7, 1e-9). The item names each class
     above the spread with its flips and bound.
     """
-    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
     other = _planted(
         dust, tmp_path, "explained", _class_plant(plant, _flip(EVERY_CLASS, 4))
     )
@@ -1854,12 +1856,12 @@ def test_a_class_field_in_the_middle_tier_stays_unexplained(
     explained by another class's flips; the bound not read.
     """
     if case != "grid unmeasured":
-        monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+        monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
     # 320x120's effects are larger than the plants: read on the wrong grid
     # they would explain all of these.
     monkeypatch.setitem(
         compare_runs.ONE_FLIP,
-        (320, 120),
+        (compare_runs.PRODUCT_ROOM, 320, 120),
         {CONCENTRATION: 1.0, POINTWISE: 1.0, LEFTOVER: 1.0},
     )
 
@@ -1904,7 +1906,7 @@ def test_the_sensor_channels_are_not_explained_by_the_flips(
     dust: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The channels keep their rule: flips and an effect leave their middle tier failing."""
-    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
 
     def change(handle: h5py.File) -> None:
         _scaled_sensor_channels(handle, 3.0e-7)
@@ -1944,7 +1946,7 @@ def test_a_second_class_above_the_spread_needs_flips_of_its_own(
     alone, which the test of the other class flipped (the largest class without
     flips) cannot see (test 99 B1, review 99 B1).
     """
-    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
 
     def change(handle: h5py.File) -> None:
         _scaled_class(0, 3.0e-7)(handle)
@@ -1975,7 +1977,7 @@ def test_a_class_inside_the_spread_needs_no_flips(
 
     Defect caught: every class with any difference required to flip.
     """
-    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
 
     def change(handle: h5py.File) -> None:
         _scaled_class(0, 3.0e-7)(handle)
@@ -2005,7 +2007,7 @@ def test_the_concentration_and_the_pointwise_reading_are_read_by_their_own_effec
     and the reverse; the pointwise reading read against the concentration's
     band and effect (test 99 B1).
     """
-    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), DISTINCT_ONE_FLIP)
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, DISTINCT_ONE_FLIP)
 
     def change(handle: h5py.File) -> None:
         _scaled_class_frames(handle, 5.0e-7)
@@ -2070,7 +2072,7 @@ def test_counts_of_other_steps_are_unknown_whatever_their_number(
     Defect caught: counts of two files compared by position where their numbers
     of steps are equal (test 99 S2).
     """
-    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
 
     def change(handle: h5py.File) -> None:
         steps = handle["transport/sweeps/steps"]
@@ -2087,21 +2089,272 @@ def test_counts_of_other_steps_are_unknown_whatever_their_number(
     assert not comparison.bitwise["sweep counts"]
 
 
+# ---- The room the effects were measured in (Alex, 2026-11-29) -------------------
+
+PRODUCT_BASE = CONFIGS / "clean_room_default.yaml"
+SCENARIO_FILES = (
+    "scenario_clean_out.yaml",
+    "scenario_door_leak.yaml",
+    "scenario_equipment_dust.yaml",
+    "scenario_filter_breach.yaml",
+    "scenario_seal_leak.yaml",
+)
+GRIDS = ((320, 120), (160, 60), (80, 30))
+
+
+def _scenario(name: str, grid: tuple[int, int] | None = None) -> SimConfig:
+    """A scenario file of the repository on GRID, its base an absolute path."""
+    raw = yaml.safe_load((CONFIGS / name).read_text(encoding="utf-8"))
+    raw["scenario"]["base"] = str(PRODUCT_BASE)
+    if grid is not None:
+        raw["domain"] = {"nx": grid[0], "ny": grid[1]}
+    return SimConfig.from_dict(raw)
+
+
+def _edited(config: SimConfig, change: Callable[[dict], None]) -> SimConfig:
+    """A configuration of CONFIG's mapping with CHANGE applied: the same run, another room."""
+    mapping = config.merged_mapping()
+    change(mapping)
+    return SimConfig.from_dict(mapping)
+
+
+def _obstacle_wider(mapping: dict) -> None:
+    mapping["obstacles"][0]["x_end"] += 0.001
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", ["clean_room_default.yaml", *SCENARIO_FILES])
+@pytest.mark.parametrize("grid", GRIDS, ids=lambda g: f"{g[0]}x{g[1]}")
+def test_every_scenario_is_the_product_room_at_every_grid(
+    name: str, grid: tuple[int, int]
+) -> None:
+    """The base file and the five scenarios that take it, at three grids: PRODUCT_ROOM.
+
+    The constant is the fingerprint of ``configs/clean_room_default.yaml``'s
+    room, so an edit of the room there moves it, the effects of ``ONE_FLIP``
+    stop applying, and this test says so.
+
+    Defect caught: a fingerprint that reads the grid or a section of the run.
+    """
+    if name == "clean_room_default.yaml":
+        raw = yaml.safe_load(PRODUCT_BASE.read_text(encoding="utf-8"))
+        raw["domain"] = {**raw["domain"], "nx": grid[0], "ny": grid[1]}
+        config = SimConfig.from_dict(raw)
+    else:
+        config = _scenario(name, grid)
+    assert (config.nx, config.ny) == grid
+    assert compare_runs.room_fingerprint(config.merged_mapping()) == (
+        compare_runs.PRODUCT_ROOM
+    )
+
+
+@pytest.mark.unit
+def test_another_room_is_not_the_product_room() -> None:
+    """Each part of the room moves the fingerprint; what is not the room's does not.
+
+    The other base files of the repository (a vented room, a closed return, a
+    supply on the left) are other rooms. A width, an obstacle, the mesh and a
+    boundary's value each make another. The grid, the fluid, the particles, the
+    solver and the scenario do not, and a width of 8 is the one of 8.0.
+
+    Defects caught: a fingerprint that leaves a part of the room out; one that
+    reads the run's sections.
+    """
+    config = _scenario("scenario_equipment_dust.yaml", (320, 120))
+    product = compare_runs.room_fingerprint(config.merged_mapping())
+    assert product == compare_runs.PRODUCT_ROOM
+    others = {}
+    for name in (
+        "clean_room_vents.yaml",
+        "clean_room_l1_return3_closed.yaml",
+        "clean_room_l2_left_supply.yaml",
+    ):
+        mapping = yaml.safe_load((CONFIGS / name).read_text(encoding="utf-8"))
+        others[name] = compare_runs.room_fingerprint(mapping)
+    assert product not in others.values()
+    assert len(set(others.values())) == len(others)
+
+    def narrower(mapping: dict) -> None:
+        mapping["domain"]["width"] = 7.9
+
+    def stretched(mapping: dict) -> None:
+        mapping["mesh"]["x"]["stretch_ratio"] = 1.05
+
+    def faster(mapping: dict) -> None:
+        mapping["boundaries"]["hepa_supply"]["velocity"] = 0.46
+
+    def not_the_rooms(mapping: dict) -> None:
+        mapping["domain"]["width"] = 8
+        mapping["fluid"]["viscosity"] = 2.0e-5
+        mapping["particles"]["density"] = 1100.0
+        mapping["solver"]["t_end"] = 61.0
+        mapping["transport"]["cfl_number"] = 0.3
+        mapping["scenario"]["events"] = mapping["scenario"]["events"][:1]
+
+    for change in (_obstacle_wider, narrower, stretched, faster):
+        edited = _edited(config, change)
+        assert compare_runs.room_fingerprint(edited.merged_mapping()) != product, (
+            change.__name__
+        )
+    same = _edited(config, not_the_rooms)
+    assert compare_runs.room_fingerprint(same.merged_mapping()) == product
+
+
+@pytest.mark.unit
+def test_one_flip_is_the_effect_of_the_product_room_at_a_measured_grid_only() -> None:
+    """The effect for a pair: the product room's at 320x120 and 160x60, else why none.
+
+    Another room at 320x120, the measured grid, has no effect, and neither has
+    a pair of which one run is in another room; the product room at 80x30 has
+    none for its grid. Each reads as it says.
+
+    Defects caught: the effect keyed by the grid alone, applied to a room it
+    was not measured in; a pair read by its reference's room alone.
+    """
+    product = _scenario("scenario_equipment_dust.yaml", (320, 120))
+    for grid in ((320, 120), (160, 60)):
+        config = _scenario("scenario_equipment_dust.yaml", grid)
+        effect, why = compare_runs.one_flip_effect(config, config)
+        assert why == ""
+        assert effect == compare_runs.ONE_FLIP[(compare_runs.PRODUCT_ROOM, *grid)]
+    effect, why = compare_runs.one_flip_effect(product, product)
+    assert effect is not None and effect[CONCENTRATION] == 2.58e-8
+    small = _scenario("scenario_equipment_dust.yaml", (80, 30))
+    effect, why = compare_runs.one_flip_effect(small, small)
+    assert effect is None and why.startswith(compare_runs.GRID_UNMEASURED)
+    assert "80x30" in why
+    other = _edited(product, _obstacle_wider)
+    assert (other.nx, other.ny) == (320, 120)
+    for ref, second in ((other, other), (product, other), (other, product)):
+        effect, why = compare_runs.one_flip_effect(ref, second)
+        assert effect is None and why.startswith(compare_runs.ROOM_UNMEASURED)
+        assert "320x120" in why
+
+
+@pytest.mark.unit
+def test_a_class_field_at_320x120_in_another_room_is_not_explained() -> None:
+    """The flips explain the product room's middle tier at 320x120, not another room's.
+
+    Four flips in class 0 and a difference of 1e-7 (above the spread, below
+    four times 2.58e-8 = 1.03e-7): explained in the product room, and unexplained,
+    saying the room, in a room with one obstacle wider by a millimetre.
+
+    Defect caught: the constants of 320x120 applied to every room of that grid.
+    """
+    product = _scenario("scenario_equipment_dust.yaml", (320, 120))
+    ref = _counts([[3, 3, 3, 3, 3]] * 6)
+    shifted = [[4, 3, 3, 3, 3]] * 4 + [[3, 3, 3, 3, 3]] * 2
+    flips, _ = compare_runs.count_flips(ref, _counts(shifted))
+    difference = [1.0e-7, 0.0, 0.0, 0.0, 0.0]
+    for config, explained in (
+        (product, True),
+        (_edited(product, _obstacle_wider), False),
+    ):
+        effect, why = compare_runs.one_flip_effect(config, config)
+        reading = compare_runs.FlipReading(flips, "", effect, why)
+        ok, reason, rows = reading.explains(CONCENTRATION, difference)
+        assert ok is explained
+        if explained:
+            assert reason == "" and rows[0]["differing steps"] == 4
+        else:
+            assert reason.startswith(compare_runs.ROOM_UNMEASURED) and rows == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("which", ["other", "both"])
+@pytest.mark.parametrize(
+    ("plant", "prefix"), CLASS_PLANTS[:2], ids=["frames", "pointwise"]
+)
+def test_a_run_in_another_room_stays_unexplained_whatever_its_flips(
+    dust: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    plant: Callable,
+    prefix: str,
+    which: str,
+) -> None:
+    """The stored room of one run, or of both, is not the product room's: no effect applies.
+
+    The grid's effect is planted for 80x30 of the product room, and four flips
+    in every class would explain the field there (the test above of the planted
+    pairs). Here the other run's stored configuration, or both runs', has an
+    obstacle a millimetre wider, no cell of the 80x30 mesh the other: the
+    middle tier is unexplained, and the note names the room.
+
+    Defect caught: the effect read from the grid alone.
+    """
+    monkeypatch.setitem(compare_runs.ONE_FLIP, PRODUCT_80X30, PLANTED_ONE_FLIP)
+
+    def another_room(handle: h5py.File) -> None:
+        mapping = yaml.safe_load(handle["config/yaml"].asstr()[()])
+        _obstacle_wider(mapping)
+        del handle["config/yaml"]
+        handle["config"].create_dataset("yaml", data=config_text(mapping))
+
+    reference = dust
+    if which == "both":
+        reference = _planted(dust, tmp_path, "room_ref", another_room)
+
+    def change(handle: h5py.File) -> None:
+        _class_plant(plant, _flip(EVERY_CLASS, 4))(handle)
+        if which == "other":
+            another_room(handle)
+
+    other = _planted(reference, tmp_path, "room_other", change)
+    comparison = compare(reference, other)
+    item = _item(comparison, prefix)
+    assert item.detail["tier"] == BETWEEN
+    assert not item.passed and item.detail["explained by the stops"] is False
+    assert compare_runs.ROOM_UNMEASURED in item.detail["note"]
+    assert comparison.flips is not None and comparison.flips.total > 0
+
+
+@pytest.mark.integration
+def test_two_files_without_counts_are_not_known_to_be_bitwise_in_them(
+    dust: Path, tmp_path: Path
+) -> None:
+    """Neither file holds counts (before prompt 99): the flag is unknown, not yes.
+
+    One file with counts and one without is a no. The rest of the records still
+    read bitwise, and the line says unknown.
+
+    Defects caught: two absent records reported as equal (review 99 S1); the
+    absence of one side read as unknown.
+    """
+
+    def remove(handle: h5py.File) -> None:
+        del handle["transport/sweeps"]
+
+    old = _planted(dust, tmp_path, "old_a", remove)
+    older = _planted(dust, tmp_path, "old_b", remove)
+    both = compare(old, older)
+    assert both.bitwise["sweep counts"] is None
+    assert all(v for k, v in both.bitwise.items() if k != "sweep counts")
+    assert both.flips is None and both.verdict == "PASS"
+    assert any("sweep counts unknown" in line for line in compare_runs.report(both))
+    assert json.loads(json.dumps(both.as_dict()["bitwise"]))["sweep counts"] is None
+    for ref, other in ((dust, old), (old, dust)):
+        one = compare(ref, other)
+        assert one.bitwise["sweep counts"] is False
+    assert compare(dust, dust).bitwise["sweep counts"] is True
+
+
 @pytest.mark.unit
 def test_the_effects_of_record_are_the_measured_ones_rounded_up() -> None:
     """ONE_FLIP holds T17a's largest of one sweep more and one fewer, on two grids.
+    Both are the product room's.
 
     The measured values (prompt 97b's flips files at fd24efb) are pinned here
     with the constants; each constant is at or above its measurement and within
     a part in a hundred of it.
     """
     measured = {
-        (320, 120): (
+        (compare_runs.PRODUCT_ROOM, 320, 120): (
             2.5724882461954447e-08,
             6.807436652025977e-08,
             7.153511273953051e-10,
         ),
-        (160, 60): (
+        (compare_runs.PRODUCT_ROOM, 160, 60): (
             4.9143255072270086e-08,
             1.100569366465953e-07,
             2.267061899798156e-09,
