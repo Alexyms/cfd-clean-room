@@ -302,8 +302,17 @@ block is eight cells, a whole number of vectors at every width (four doubles und
   such as a block of zero or two arrays of different lengths; a status for a condition a run can
   meet, which the binding raises as an exception of the core's own, carrying its numbers;
   the Python side maps it to the reference's exception (ADR-017 B).
+- A helper that the CPU core and the device both call is marked `CFDCORE_SHARED`
+  (`core/include/cfdcore/lanes.hpp`), written after `CFDCORE_INLINE`, and calls only helpers so
+  marked. A mark dropped is an nvcc error where a kernel calls the helper, and only a warning
+  (#20011-D or #20014-D) where another marked helper does, so the build refuses it under
+  `-Werror` alone (`CFD_CORE_WERROR=ON`, which `scripts/build_core.sh` sets and a bare
+  `pip install ./core` does not); without it the build passes and the `cuda` tests fail. Read a
+  device change's tests from a build under `-Werror`.
 - After changing a kernel, read the compiler's vectorisation report (count loops, not report
-  lines), run the parity tests and time the kernel against the build of the commit before.
+  lines), run the parity tests and time the kernel against the build of the commit before. Time
+  the device only after it has been held busy for at least a second: the first fraction of a
+  second after it has idled runs a graph's solve about one and a half times slower (ADR-018 F).
 
 ### Interface Contract
 

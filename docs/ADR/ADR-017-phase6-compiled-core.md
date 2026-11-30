@@ -717,8 +717,14 @@ carried with their provenance and rounded up at the third digit). *Round 1 (prom
 `configs/clean_room_default.yaml`, and apply to a pair both of whose run files hold that room. The
 comparator reads the room from the configuration the file stores: the domain's width and height
 and the `mesh`, `obstacles` and `boundaries` sections, hashed (`room_fingerprint`, `PRODUCT_ROOM`);
-the cell counts are the grid, the other part of the key. The fluid, particles, solver, transport
-and scenario sections are the run's, not the room's. Another room at 320x120 is unexplained,
+the cell counts are the grid, the other part of the key. The solver and scenario sections are the
+run's, not the room's. *Corrected (prompts 100 and 100b):* the text of the round above left the
+fluid, particles and transport sections out of the key as well. They set what a class step and its
+stop compute (the step's Courant number, the stop's tolerance and cap, the classes' sizes, the
+viscosity and temperature the particle physics reads), so the key hashes each of the three whole
+beside the room, and errs strict: a key that changes no flip's effect still makes another
+fingerprint, and the middle tier then stays unexplained. A run file at another setting of any of
+them reads as another room. Another room at 320x120 is unexplained,
 saying the room, until its effect is measured. On 80x30, which has no measured effect (its variant
 flipped no stop), and wherever either file holds no counts (every file before prompt 99), the
 middle tier stays unexplained and fails, as before. The sensor channels and the flow fields keep

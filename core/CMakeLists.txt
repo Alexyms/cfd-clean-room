@@ -45,9 +45,9 @@ set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG")
 # the same, so the build runs on any x86-64 processor from about 2015 on, where
 # -march=native would tie it to the processor it was built on. A processor
 # without AVX2 cannot run the module.
+set(cfdcore_host_flags -Wall -Wextra -Wpedantic -O2 -ffp-contract=off -march=x86-64-v3)
 add_library(cfdcore_flags INTERFACE)
-target_compile_options(cfdcore_flags INTERFACE
-    -Wall -Wextra -Wpedantic -O2 -ffp-contract=off -march=x86-64-v3)
+target_compile_options(cfdcore_flags INTERFACE ${cfdcore_host_flags})
 if(CFD_CORE_WERROR)
     target_compile_options(cfdcore_flags INTERFACE -Werror)
 endif()
@@ -99,10 +99,31 @@ if(CFD_CORE_CUDA)
             $<$<COMPILE_LANGUAGE:CUDA>:--Werror=all-warnings>)
     endif()
 
-    add_library(cfdcore_cuda STATIC cuda/src/device.cu)
+    # The host flags for the C++ files of a target that also holds CUDA files
+    # (prompt 100): the same flags as cfdcore_flags, applied to C++ alone, so
+    # that nvcc is not handed them.
+    add_library(cfdcore_cxx_flags INTERFACE)
+    target_compile_options(cfdcore_cxx_flags INTERFACE
+        "$<$<COMPILE_LANGUAGE:CXX>:${cfdcore_host_flags}>")
+    if(CFD_CORE_WERROR)
+        target_compile_options(cfdcore_cxx_flags INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Werror>)
+    endif()
+
+    # The device module: the toolchain's query and arithmetic (prompt 98), the
+    # run object, the reduction plans, the planted solve and the shared face
+    # value (prompt 100). planted.cpp is the planted solve's CPU side, built by
+    # the host compiler under the core's flags.
+    add_library(cfdcore_cuda STATIC
+        cuda/src/device.cu
+        cuda/src/faces.cu
+        cuda/src/planted.cpp
+        cuda/src/planted.cu
+        cuda/src/reductions.cu
+        cuda/src/run.cu)
     target_include_directories(cfdcore_cuda PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cuda/include>)
-    target_link_libraries(cfdcore_cuda PRIVATE cfdcore_cuda_flags PUBLIC CUDA::cudart)
+    target_link_libraries(cfdcore_cuda PRIVATE cfdcore_cuda_flags cfdcore_cxx_flags
+        PUBLIC cfdcore CUDA::cudart)
 endif()
 
 add_library(cfdcore STATIC
@@ -172,9 +193,18 @@ if(CFD_CORE_TESTS)
     # The CUDA module's test: built by the host compiler against cfdcore_cuda,
     # labelled `cuda` (ctest -L cuda), each test skipping with its reason where no
     # device is found (ADR-017 D).
+    # test_kernels.cu holds the kernels the tests launch themselves (an index
+    # map, a fault), built under the core's CUDA flags.
     if(CFD_CORE_CUDA)
-        add_executable(cfdcore_cuda_tests cuda/tests/test_device.cpp)
-        target_link_libraries(cfdcore_cuda_tests PRIVATE cfdcore_cuda cfdcore_flags GTest::gtest_main)
+        add_executable(cfdcore_cuda_tests
+            cuda/tests/test_device.cpp
+            cuda/tests/test_faces.cpp
+            cuda/tests/test_kernels.cu
+            cuda/tests/test_planted.cpp
+            cuda/tests/test_reductions.cpp
+            cuda/tests/test_run.cpp)
+        target_link_libraries(cfdcore_cuda_tests PRIVATE cfdcore_cuda cfdcore_cuda_flags
+            cfdcore_cxx_flags GTest::gtest_main)
         gtest_discover_tests(cfdcore_cuda_tests PROPERTIES LABELS cuda)
     endif()
 endif()

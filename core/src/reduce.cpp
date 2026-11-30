@@ -1,8 +1,13 @@
 #include "cfdcore/reduce.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
+
+#include "cfdcore/lanes.hpp"
 
 namespace cfdcore::reduce {
 
@@ -46,6 +51,21 @@ double pairwise(const Term& term, std::size_t first, std::size_t n) {
     std::size_t half = n / 2;
     half -= half % unroll;
     return pairwise(term, first, half) + pairwise(term, first + half, n - half);
+}
+
+// The running maxima of |v| over N cells from `first` (lanes.hpp), one per
+// cell of a block, and the cells' NaN masks ORed: a NaN is left out of the
+// maxima (it compares false) and flagged.
+template <std::size_t N>
+inline lanes::mask largest_cells(lanes::cells<N>, const double* v, std::size_t first,
+                                 double* CFDCORE_RESTRICT largest) {
+    lanes::mask nan = lanes::none;
+    for (std::size_t k = 0; k < N; ++k) {
+        const double magnitude = std::fabs(v[first + k]);
+        nan |= lanes::mask_of(magnitude != magnitude);
+        largest[k] = magnitude > largest[k] ? magnitude : largest[k];
+    }
+    return nan;
 }
 
 }  // namespace
@@ -113,6 +133,23 @@ double block_dot(std::span<const double> a, std::span<const double> b) {
     const double* pa = a.data();
     const double* pb = b.data();
     return pairwise([pa, pb](std::size_t i) { return pa[i] * pb[i]; }, 0, a.size());
+}
+
+double max_norm(std::span<const double> values) {
+    std::array<double, lanes::width> largest{};
+    lanes::mask nan = lanes::none;
+    const double* v = values.data();
+    lanes::for_each_block(0, values.size(), [&](auto count, std::size_t m) {
+        nan |= largest_cells(count, v, m, largest.data());
+    });
+    if (nan != lanes::none) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    double value = 0.0;
+    for (const double lane : largest) {
+        value = lane > value ? lane : value;
+    }
+    return value;
 }
 
 }  // namespace cfdcore::reduce
