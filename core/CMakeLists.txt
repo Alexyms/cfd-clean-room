@@ -190,5 +190,12 @@ if(CFD_CORE_PYTHON)
     # NOMINSIZE: the module is built at the project's -O2, not nanobind's -Os.
     nanobind_add_module(_cfdcore NOMINSIZE python/bindings.cpp)
     target_link_libraries(_cfdcore PRIVATE cfdcore cfdcore_flags)
+    # With CUDA the module links the device module and answers cuda_device()
+    # from it, for solver.backend: cuda (ADR-018 J); without it the same call
+    # says it was built without.
+    if(CFD_CORE_CUDA)
+        target_link_libraries(_cfdcore PRIVATE cfdcore_cuda)
+        target_compile_definitions(_cfdcore PRIVATE CFDCORE_CUDA=1)
+    endif()
     install(TARGETS _cfdcore LIBRARY DESTINATION .)
 endif()

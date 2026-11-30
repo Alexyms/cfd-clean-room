@@ -105,8 +105,8 @@ from time import perf_counter
 import numpy as np
 
 from src.boundary_staggered import StaggeredBoundary
-from src.config import CORE_BACKEND, Initial, SimConfig
-from src.core_backend import CoreMarch, steady_solver
+from src.config import COMPILED_BACKENDS, Initial, SimConfig
+from src.core_backend import CoreMarch, device_stages, steady_solver
 from src.forces import ForceGauge, StrouhalReading, strouhal
 from src.io_manager import (
     CUMULATIVE,
@@ -872,6 +872,14 @@ class _Run:
         self.names = [sensor.name for sensor in config.sensors]
         self.states: dict[str, FlowState] = {}
         self.flows: list[FlowSolve] = []
+        # Each step's (step, sweeps [classes], capped [classes]) since the last
+        # write, the implicit solve's counts (ADR-018 I); written by ``flush``
+        # with the sensor readings, so the two end at one step.
+        self.sweep_rows: list[tuple[int, np.ndarray, np.ndarray]] = []
+        # False for the restart of a file that holds no counts up to its
+        # checkpoint's step (written before prompt 99, ``run``): a record from
+        # the checkpoint on would read as the run's counts. They stay unknown.
+        self.records_sweeps = True
         spec = config.scenario
         assert spec is not None
         self.tracker: RecoveryTracker | None = None
@@ -1126,8 +1134,11 @@ class _Run:
             rates = self.manager.sources_at(interval.t_start)
             sources = {k: rates[k] if rates[k].any() else None for k in rates}
             for i in range(first_i + 1 if p == first_plan else 1, plan.steps + 1):
-                fields = {
-                    k: solver.solve_timestep(
+                stepped: dict[int, np.ndarray] = {}
+                sweeps = np.zeros(self.n_classes, dtype=np.int64)
+                capped = np.zeros(self.n_classes, dtype=bool)
+                for k, c in fields.items():
+                    stepped[k] = solver.solve_timestep(
                         c,
                         faces,
                         k,
@@ -1135,12 +1146,15 @@ class _Run:
                         sources=sources[k],
                         eddy_viscosity=nu_t,
                     )
-                    for k, c in fields.items()
-                }
+                    # The class's own solve, read before the next class's.
+                    sweeps[k] = solver.last_diffusion_sweeps
+                    capped[k] = not solver.diffusion_converged
+                fields = stepped
                 for c in fields.values():
                     c.flags.writeable = False
                 step += 1
                 t = plan.time(i)
+                self.sweep_rows.append((step, sweeps, capped))
                 alerts = self.observe(step, t, fields, pending)
                 self.arrival.update(t, fields)
                 if self.tracker is not None:
@@ -1182,7 +1196,11 @@ class _Run:
         return fields, copies_of(current), step, t, held
 
     def flush(self, pending: list[tuple[int, float, np.ndarray, np.ndarray]]) -> None:
-        """Append the held readings and channels, replace the alert table, empty the list."""
+        """Append the held readings, channels and sweep counts, replace the alert table.
+
+        Empties PENDING and ``sweep_rows``. The sweep counts are written with
+        or without sensors (ADR-018 I), unless ``records_sweeps`` is False.
+        """
         if pending and self.monitor is not None:
             self.run.write_sensor_readings(
                 np.array([row[0] for row in pending]),
@@ -1193,6 +1211,14 @@ class _Run:
             )
             self.run.write_alerts(alert_table(self.monitor))
         pending.clear()
+        if self.sweep_rows:
+            if self.records_sweeps:
+                self.run.write_sweep_counts(
+                    np.array([row[0] for row in self.sweep_rows], dtype=np.int64),
+                    np.array([row[1] for row in self.sweep_rows]),
+                    np.array([row[2] for row in self.sweep_rows]),
+                )
+            self.sweep_rows.clear()
 
     def resume_point(
         self,
@@ -1262,12 +1288,27 @@ def _run_state(
 ) -> _Run:
     """The state of one call of ``run`` on the configuration's backend (ADR-017 E).
 
-    Under ``reference`` the march is ``_Run.march``; under ``core`` it is the
-    compiled core's (``CoreRun``), the rest of the run the same code.
+    Under ``reference`` the march is ``_Run.march``; under ``core`` and ``cuda``
+    it is the compiled core's (``CoreRun``; under cuda with the stages of
+    ``core_backend.DEVICE_STAGES`` on the device, none yet, ADR-018 J), the rest
+    of the run the same code.
     """
-    if config.backend == CORE_BACKEND:
+    if config.backend in COMPILED_BACKENDS:
         return CoreRun(config, run, on_step)
     return _Run(config, run, on_step)
+
+
+def _counts_reach(run_file: RunFile, step: int) -> bool:
+    """Whether the run file holds the sweep counts of every step from 1 to STEP.
+
+    A restart continues them only then (ADR-018 I): a file written before
+    prompt 99 holds none, and counts from the checkpoint on would be a window
+    that reads as the whole run's.
+    """
+    counts = run_file.read_sweep_counts()
+    return counts is not None and np.array_equal(
+        counts.steps, np.arange(1, step + 1, dtype=np.int64)
+    )
 
 
 def run(
@@ -1413,7 +1454,7 @@ def run(
                 "each class alone with its threshold, so the run cannot continue on "
                 "the channels; run it again from the start"
             )
-        run_path.check_restart(mapping)
+        run_path.check_restart(mapping, device_stages(config))
         if checkpoint is not None and checkpoint.t >= config.t_end:
             raise ValueError(
                 f"restart refused: the checkpoint is at t = {checkpoint.t!r} s (step "
@@ -1449,6 +1490,7 @@ def run(
             started=given.started,
             machine=given.machine,
             concurrent=given.concurrent,
+            device_stages=device_stages(config),
         )
     state.flow_states(kept, restart is not None)
     plans = state.plans()
@@ -1464,6 +1506,14 @@ def run(
     if checkpoint is not None:
         restarted_from = checkpoint.step
         run_path.discard_after(checkpoint.step)
+        state.records_sweeps = _counts_reach(run_path, checkpoint.step)
+        if not state.records_sweeps:
+            logger.info(
+                "restart: %s holds no sweep counts up to step %d (written before "
+                "prompt 99); the run's counts stay unknown",
+                run_path.path,
+                checkpoint.step,
+            )
         fields = checkpoint.fields
         for c in fields.values():
             c.flags.writeable = False

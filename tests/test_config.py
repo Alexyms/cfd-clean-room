@@ -10,6 +10,7 @@ import dataclasses
 import math
 import re
 import sys
+import types
 from itertools import pairwise
 from pathlib import Path
 
@@ -4726,7 +4727,7 @@ class TestBackendKey:
 
     def test_absent_is_the_reference_and_reference_is_read(self, tmp_path) -> None:
         """No key builds the reference. Defect caught: the default the core."""
-        assert BACKENDS == ("reference", "core")
+        assert BACKENDS == ("reference", "core", "cuda")
         assert DEFAULT_BACKEND == "reference"
         assert SimConfig(_write_config(tmp_path)).backend == "reference"
         given = SimConfig.from_dict(self._raw(tmp_path, backend="reference"))
@@ -4734,10 +4735,16 @@ class TestBackendKey:
 
     @pytest.mark.parametrize(
         ("bad", "error"),
-        [("cuda", ValueError), ("Core", ValueError), (1, TypeError), (True, TypeError)],
+        [
+            ("gpu", ValueError),
+            ("Core", ValueError),
+            ("CUDA", ValueError),
+            (1, TypeError),
+            (True, TypeError),
+        ],
     )
     def test_another_value_is_refused(self, tmp_path, bad: object, error: type) -> None:
-        """Only the two names; the CUDA step adds its own."""
+        """Only the three names, as written (prompt 99 added cuda)."""
         with pytest.raises(error, match="backend"):
             SimConfig.from_dict(self._raw(tmp_path, backend=bad))
 
@@ -4804,7 +4811,7 @@ class TestBackendKey:
         same = with_backend(config, "reference")
         assert same is not config and same.backend == "reference"
         with pytest.raises(ValueError, match="must be one of"):
-            with_backend(config, "cuda")
+            with_backend(config, "gpu")
         monkeypatch.setitem(sys.modules, "_cfdcore", None)
         with pytest.raises(ValueError, match="_cfdcore cannot be imported"):
             with_backend(config, "core")
@@ -4837,7 +4844,7 @@ class TestBackendKey:
             "reference"
         )
         with pytest.raises(ValueError, match="must be one of"):
-            config.with_backend("cuda")
+            config.with_backend("gpu")
 
     def test_a_scenario_copy_names_its_backend_in_every_interval(
         self, monkeypatch: pytest.MonkeyPatch
@@ -4869,3 +4876,146 @@ class TestBackendKey:
         assert len({i.fingerprint for i in manager.intervals()}) == 2
         reference = ScenarioManager(config, Mesh(config))
         assert {i.config.backend for i in reference.intervals()} == {"reference"}
+
+
+def _fake_core(
+    *, built: bool = True, available: bool = True, reason: str = ""
+) -> types.ModuleType:
+    """A stand-in for ``_cfdcore`` whose ``cuda_device`` answers as given."""
+    module = types.ModuleType("_cfdcore")
+
+    def cuda_device() -> dict:
+        return {
+            "built": built,
+            "available": available,
+            "reason": reason,
+            "name": "stand-in" if available else "",
+            "major": 8 if available else 0,
+            "minor": 9 if available else 0,
+        }
+
+    # ModuleType has no ``cuda_device``; the stand-in adds the query the real module has.
+    module.cuda_device = cuda_device  # type: ignore[attr-defined]
+    return module
+
+
+@pytest.mark.unit
+class TestCudaBackend:
+    """solver.backend: cuda (ADR-018 J, prompt 99): accepted at load, refused where built.
+
+    A cuda run is the core's run with the stages ported so far on the device,
+    none yet. The configuration loads wherever it is read; the module and the
+    device are looked for where a solver or march is built
+    (``check_core_module``). Each refusal is tested on a stand-in module in
+    ``sys.modules``, so they run where the core is not built too.
+    """
+
+    def _raw(self, tmp_path: Path, **keys: object) -> dict:
+        with open(_write_config(tmp_path), encoding="utf-8") as handle:
+            raw = yaml.safe_load(handle)
+        raw["solver"].update(keys)
+        return raw
+
+    def test_cuda_loads_where_neither_module_nor_device_is(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cuda configuration loads, and reloads from its mapping, with no module.
+
+        Defect caught: the device looked for at load, which refuses to read a
+        finished cuda run file where there is no device.
+        """
+        monkeypatch.setitem(sys.modules, "_cfdcore", None)
+        config = SimConfig.from_dict(self._raw(tmp_path, backend="cuda"))
+        assert config.backend == "cuda"
+        assert SimConfig.from_dict(config.merged_mapping()).backend == "cuda"
+        monkeypatch.setitem(sys.modules, "_cfdcore", _fake_core(available=False))
+        assert SimConfig.from_dict(self._raw(tmp_path, backend="cuda")).backend == (
+            "cuda"
+        )
+
+    def test_cuda_is_refused_with_a_transient_section(self, tmp_path) -> None:
+        """A cuda run is the core's run, and tier 2 stays on the reference."""
+        raw = self._raw(tmp_path, backend="cuda")
+        raw["transient"] = copy.deepcopy(TRANSIENT)
+        with pytest.raises(ValueError, match="'cuda' is refused with a transient"):
+            SimConfig.from_dict(raw)
+
+    def test_cuda_is_refused_where_the_module_does_not_import(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No ``_cfdcore``: refused naming the backend and the build."""
+        monkeypatch.setitem(sys.modules, "_cfdcore", None)
+        with pytest.raises(ValueError, match="'cuda' needs the compiled core") as no:
+            check_core_module("cuda")
+        assert "scripts/build_core.sh" in str(no.value)
+
+    def test_cuda_is_refused_by_a_module_built_before_the_device_query(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A module of an earlier build, without ``cuda_device``: refused, not read as no device."""
+        monkeypatch.setitem(sys.modules, "_cfdcore", types.ModuleType("_cfdcore"))
+        with pytest.raises(ValueError, match="no device query"):
+            check_core_module("cuda")
+        check_core_module("core")
+
+    def test_cuda_is_refused_by_a_module_built_without_cuda(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Built without CFD_CORE_CUDA: refused naming the option, whatever the device.
+
+        Defect caught: the device's answer read alone, so a module built
+        without CUDA (which answers no device) and one with no device read
+        alike.
+        """
+        monkeypatch.setitem(
+            sys.modules,
+            "_cfdcore",
+            _fake_core(built=False, available=True),
+        )
+        with pytest.raises(ValueError, match="built without it") as refused:
+            check_core_module("cuda")
+        assert "CFD_CORE_CUDA=ON" in str(refused.value)
+        check_core_module("core")
+
+    def test_cuda_is_refused_where_no_device_is_found_with_the_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Built with CUDA and no device: refused with the runtime's reason.
+
+        Defect caught: a module built with CUDA taken for a device (the plant
+        "cuda built where no device is found").
+        """
+        monkeypatch.setitem(
+            sys.modules,
+            "_cfdcore",
+            _fake_core(available=False, reason="no CUDA-capable device is detected"),
+        )
+        with pytest.raises(ValueError, match="finds none here") as refused:
+            check_core_module("cuda")
+        assert "no CUDA-capable device is detected" in str(refused.value)
+        check_core_module("core")
+
+    def test_cuda_is_accepted_where_built_with_a_device(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: built and available, nothing is refused."""
+        monkeypatch.setitem(sys.modules, "_cfdcore", _fake_core())
+        check_core_module("cuda")
+
+    def test_the_check_takes_a_compiled_backend_only(self) -> None:
+        """The reference needs no module; naming it here is a caller's mistake."""
+        with pytest.raises(ValueError, match="must be one of"):
+            check_core_module("reference")
+
+    def test_a_case_copy_on_cuda_is_checked_for_the_device(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The harness's copy on cuda is refused where the run would be."""
+        config = SimConfig(_write_config(tmp_path))
+        monkeypatch.setitem(sys.modules, "_cfdcore", _fake_core(available=False))
+        with pytest.raises(ValueError, match="finds none here"):
+            with_backend(config, "cuda")
+        monkeypatch.setitem(sys.modules, "_cfdcore", _fake_core())
+        copy_ = with_backend(config, "cuda")
+        assert copy_.backend == "cuda"
+        assert copy_.merged_mapping()["solver"]["backend"] == "cuda"

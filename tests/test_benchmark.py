@@ -1122,6 +1122,39 @@ def test_the_harness_asks_the_factory_for_the_core_under_backend_core(
     assert seen == [("core", "core")]
 
 
+@pytest.mark.integration
+def test_a_cuda_row_names_the_stages_on_the_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row run under cuda records ``params.device_stages``; the other backends' have none.
+
+    The compiled module is a stand-in that finds a device, and the factory
+    builds the reference's solver, so the row is a CPU timing under the cuda
+    key: its parameters say that no stage ran on the device, so that it cannot
+    read as a device's (review 99 S5).
+
+    Defect caught: a cuda row indistinguishable from the CPU core's.
+    """
+    answer = {"built": True, "available": True, "reason": "", "name": "stand-in"}
+    monkeypatch.setitem(
+        sys.modules, "_cfdcore", types.SimpleNamespace(cuda_device=lambda: dict(answer))
+    )
+
+    def reference(mesh: Mesh, config: SimConfig, boundary: object, **keys: object):
+        return keys["reference"](mesh, config, boundary)
+
+    monkeypatch.setattr(benchmark, "steady_solver", reference)
+    rows = {
+        backend: benchmark.run_case("val002_20x20", "staggered-mgcg", 10, 1, backend)
+        for backend in ("reference", "core", "cuda")
+    }
+    assert rows["cuda"]["params"]["backend"] == "cuda"
+    assert rows["cuda"]["params"]["device_stages"] == []
+    for backend in ("reference", "core"):
+        assert rows[backend]["params"]["backend"] == backend
+        assert "device_stages" not in rows[backend]["params"]
+
+
 @pytest.mark.unit
 def test_the_harness_hands_its_backend_option_to_run_case(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

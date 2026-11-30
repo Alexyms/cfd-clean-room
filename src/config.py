@@ -938,42 +938,85 @@ PRESSURE_JACOBI = "jacobi"
 MULTIGRID = "multigrid"
 PRESSURE_PRECONDITIONERS: tuple[str, ...] = (PRESSURE_JACOBI, MULTIGRID)
 DEFAULT_PRESSURE_PRECONDITIONER = MULTIGRID
-# Which solver a run builds (ADR-017 E): the NumPy reference, the default, or
-# the compiled core (src/core_backend.py). The core carries tier 1's scenario
-# runs and every steady solve of record, not tier 2's true-time step (ADR-017
-# F, option 1), and exists only where its module _cfdcore imports (under Linux,
-# built by scripts/build_core.sh; ADR-017 A). A configuration that names the core
-# loads wherever it is read, so that a core run's file is read, analysed and
-# reported on Windows too; the module is looked for where a core solver or march is
-# built (``check_core_module``, called by src/core_backend.py).
+# Which solver a run builds (ADR-017 E): the NumPy reference, the default, the
+# compiled core (src/core_backend.py), or the core with the stages ported to
+# the CUDA device so far on it (ADR-018 J, option 1; no stage yet, so a cuda
+# run is the core's run). The core carries tier 1's scenario runs and every
+# steady solve of record, not tier 2's true-time step (ADR-017 F, option 1),
+# and exists only where its module _cfdcore imports (under Linux, built by
+# scripts/build_core.sh; ADR-017 A); cuda needs that module built with
+# CFD_CORE_CUDA and a device it finds. A configuration that names either loads
+# wherever it is read, so that a run's file is read, analysed and reported on
+# Windows too; the module and the device are looked for where a core solver or
+# march is built (``check_core_module``, called by src/core_backend.py).
 REFERENCE_BACKEND = "reference"
 CORE_BACKEND = "core"
-BACKENDS: tuple[str, ...] = (REFERENCE_BACKEND, CORE_BACKEND)
+CUDA_BACKEND = "cuda"
+BACKENDS: tuple[str, ...] = (REFERENCE_BACKEND, CORE_BACKEND, CUDA_BACKEND)
+# The backends that build the compiled core's solver and march.
+COMPILED_BACKENDS: tuple[str, ...] = (CORE_BACKEND, CUDA_BACKEND)
 DEFAULT_BACKEND = REFERENCE_BACKEND
 CORE_MODULE = "_cfdcore"
 
 
-def check_core_module() -> None:
-    """Refuse the core where its compiled module cannot be imported.
+def check_core_module(backend: str = CORE_BACKEND) -> None:
+    """Refuse a compiled backend where its module, or for cuda its device, is missing.
 
     Called where a core solver or march is built (``src/core_backend.py``) and
     by ``validation.cases.with_backend``, not where a configuration or a run
     file is read.
 
+    Parameters
+    ----------
+    backend : str
+        ``core``, which needs ``_cfdcore`` to import, or ``cuda``, which also
+        needs it built with ``CFD_CORE_CUDA`` and finding a device
+        (``_cfdcore.cuda_device()``, ADR-018 J).
+
     Raises
     ------
     ValueError
-        Naming the build: ``_cfdcore`` is built under Linux by
-        ``scripts/build_core.sh`` (ADR-017 A), and Windows has no build.
+        If ``backend`` is not one of ``COMPILED_BACKENDS``; naming the build
+        where ``_cfdcore`` cannot be imported (it is built under Linux by
+        ``scripts/build_core.sh``, ADR-017 A, and Windows has no build); and
+        under cuda, where the module has no device query (built before
+        prompt 99), was built without ``CFD_CORE_CUDA``, or finds no device,
+        with the runtime's reason.
     """
+    if backend not in COMPILED_BACKENDS:
+        raise ValueError(
+            f"backend must be one of {list(COMPILED_BACKENDS)}, got {backend!r}"
+        )
     try:
-        importlib.import_module(CORE_MODULE)
+        module = importlib.import_module(CORE_MODULE)
     except ImportError as error:
         raise ValueError(
-            f"solver.backend '{CORE_BACKEND}' needs the compiled core, but "
+            f"solver.backend '{backend}' needs the compiled core, but "
             f"{CORE_MODULE} cannot be imported here ({error}); it is built under "
             "Linux by scripts/build_core.sh (ADR-017 A), and Windows has no build"
         ) from None
+    if backend != CUDA_BACKEND:
+        return
+    query = getattr(module, "cuda_device", None)
+    if query is None:
+        raise ValueError(
+            f"solver.backend '{CUDA_BACKEND}' needs {CORE_MODULE} built with "
+            f"CFD_CORE_CUDA, but the {CORE_MODULE} here has no device query: it was "
+            "built before prompt 99; build it again with CFD_CORE_CUDA=ON bash "
+            "scripts/build_core.sh"
+        )
+    device = query()
+    if not device["built"]:
+        raise ValueError(
+            f"solver.backend '{CUDA_BACKEND}' needs {CORE_MODULE} built with "
+            f"CFD_CORE_CUDA, and the {CORE_MODULE} here was built without it; build "
+            "it with CFD_CORE_CUDA=ON bash scripts/build_core.sh (ADR-018 J)"
+        )
+    if not device["available"]:
+        raise ValueError(
+            f"solver.backend '{CUDA_BACKEND}' needs a CUDA device, and "
+            f"{CORE_MODULE} finds none here: {device['reason']} (ADR-018 J)"
+        )
 
 
 # Every key the solver block accepts, nine required and seven optional, in the
@@ -3042,22 +3085,24 @@ class SimConfig:
         )
 
     def check_backend(self) -> None:
-        """Refuse ``solver.backend: core`` with a configuration the core cannot run.
+        """Refuse ``core`` or ``cuda`` with a configuration the core cannot run.
 
-        Called at load. It does not look for the compiled module, so a run file
-        written under ``core`` is read where the core is not built
-        (``check_core_module`` is where a core solver or march is built). The
-        reference runs everything.
+        Called at load. It does not look for the compiled module or a device,
+        so a run file written under ``core`` or ``cuda`` is read where neither
+        is (``check_core_module`` is where a core solver or march is built).
+        The reference runs everything.
 
         Raises
         ------
         ValueError
-            With a transient section: tier 2's true-time step stays on the
-            reference (ADR-017 F, option 1).
+            With a transient section under either: tier 2's true-time step
+            stays on the reference (ADR-017 F, option 1), and a ``cuda`` run is
+            the core's run with the stages ported so far on the device
+            (ADR-018 J).
         """
-        if self.backend == CORE_BACKEND and self.transient is not None:
+        if self.backend in COMPILED_BACKENDS and self.transient is not None:
             raise ValueError(
-                f"solver.backend '{CORE_BACKEND}' is refused with a transient "
+                f"solver.backend '{self.backend}' is refused with a transient "
                 "section: the core carries tier 1's scenario runs and the steady "
                 "solves, and tier 2's true-time step stays on the reference "
                 f"(ADR-017 F); run it with solver.backend '{REFERENCE_BACKEND}'"
@@ -3085,8 +3130,8 @@ class SimConfig:
         Raises
         ------
         ValueError
-            If ``backend`` is not one of ``BACKENDS``, or is ``core`` with a
-            transient section (``check_backend``).
+            If ``backend`` is not one of ``BACKENDS``, or is ``core`` or
+            ``cuda`` with a transient section (``check_backend``).
         """
         if backend not in BACKENDS:
             raise ValueError(

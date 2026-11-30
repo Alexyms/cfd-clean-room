@@ -9,6 +9,13 @@ readings against the monitor on the fields, bit for bit; and the refusals of a
 restart on the other backend. A sensor is added at the release's cell, so that
 alerts open and close in the run's twelve seconds.
 
+The sweep counts in the run file (prompt 99, ADR-018 I): the core's counts are
+the reference's bit for bit on the same run, and a restart's are the uninterrupted
+run's. ``solver.backend: cuda`` with no stage on the device (ADR-018 J): its run
+is the core's bit for bit in every dataset but the backend's name and the list of
+stages; those tests are marked ``cuda``, skip where ``_cfdcore`` finds no device
+and fail instead under ``CFD_REQUIRE_CUDA=1``.
+
 Skipped with the other parity modules where ``_cfdcore`` cannot be imported (the
 Windows suite), and an error instead with ``CFD_CORE_REQUIRED=1``.
 """
@@ -20,6 +27,8 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import h5py
+import numpy as np
 import pytest
 import yaml
 
@@ -346,3 +355,228 @@ def test_a_harness_row_on_the_core_has_the_references_verdict() -> None:
         reference["accuracy"]["value"], rel=1e-9
     )
     assert core["time"]["wall_seconds"] < reference["time"]["wall_seconds"]
+
+
+# ---- The sweep counts (prompt 99) ------------------------------------------------
+
+
+def _same_counts(a: Path, b: Path) -> None:
+    """Two run files' sweep counts and cap flags, bit for bit, both written."""
+    x, y = RunFile(a).read_sweep_counts(), RunFile(b).read_sweep_counts()
+    assert x is not None and y is not None
+    assert x.steps.tobytes() == y.steps.tobytes()
+    assert x.sweeps.dtype == y.sweeps.dtype == np.int32
+    assert x.sweeps.tobytes() == y.sweeps.tobytes()
+    assert x.capped.tobytes() == y.capped.tobytes()
+
+
+def test_the_cores_sweep_counts_are_the_references(runs: dict[str, Path]) -> None:
+    """Both backends write the counts, and on the same run they are equal at every step.
+
+    The core's from what ``march(n)`` returns, the reference's from its solver
+    after each class step (ADR-018 I). The counts vary, so equal counts are not
+    two empty records.
+
+    Defects caught: the core's converged flags written as the cap flags; the
+    core's counts of a batch written under the batch's last step.
+    """
+    _same_counts(runs["ref"], runs["core"])
+    counts = RunFile(runs["core"]).read_sweep_counts()
+    assert counts is not None
+    assert counts.steps.tolist() == list(range(1, int(counts.steps[-1]) + 1))
+    assert len(set(counts.sweeps.ravel().tolist())) > 1
+    comparison = compare_runs.compare(runs["ref"], runs["core"])
+    assert comparison.flips is not None and comparison.flips.total == 0
+
+
+def test_a_core_restart_carries_the_sweep_counts(runs: dict[str, Path]) -> None:
+    """Stopped and restarted, one step a call or in batches: the counts are the whole run's."""
+    for name in ("cut", "batched"):
+        _same_counts(runs["core"], runs[name])
+
+
+# A cap of CAP sweeps stops many of the release's solves at it; 0.5 of the supply
+# puts REQ-T05's limit out of reach, so the capped solves are read and the run is
+# not refused (a cap of 1 refuses it: test_time_integration's breach test).
+CAP = 3
+
+
+@pytest.fixture(scope="module")
+def capped_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """The release on each backend with ``transport.max_diffusion_iter`` CAP."""
+    out = tmp_path_factory.mktemp("capped")
+    paths = {}
+    for name, backend in (("ref", "reference"), ("core", "core")):
+        raw = _raw(backend)
+        raw["transport"]["max_diffusion_iter"] = CAP
+        raw["transport"]["conservation_limit"] = 0.5
+        paths[name] = out / f"{name}.h5"
+        run(SimConfig.from_dict(raw), paths[name], provenance=PROVENANCE)
+    return paths
+
+
+def test_a_capped_solve_is_flagged_on_both_backends(
+    capped_runs: dict[str, Path],
+) -> None:
+    """Solves that stop at the cap are flagged, on the reference and the core alike.
+
+    Each file's flags are read on their own (the equality of the two would hold
+    for two files that never set the flag), then compared bit for bit. A solve
+    that converges at its CAPth sweep holds the count of the cap without the
+    flag: the flag is the solve's report, not the count.
+
+    Defects caught: the flag never set, on either backend; written as the
+    solve's convergence; read from the count reaching the cap (review 99 B1).
+    """
+    for name in ("ref", "core"):
+        counts = RunFile(capped_runs[name]).read_sweep_counts()
+        assert counts is not None, name
+        assert counts.capped.any(), name
+        assert (counts.sweeps[counts.capped] == CAP).all(), name
+        assert (counts.sweeps <= CAP).all(), name
+        assert ((counts.sweeps == CAP) & ~counts.capped).any(), name
+    _same_counts(capped_runs["ref"], capped_runs["core"])
+    comparison = compare_runs.compare(capped_runs["ref"], capped_runs["core"])
+    assert comparison.flips is not None and comparison.flips.total == 0
+    assert comparison.flips.capped_ref == comparison.flips.capped_other
+    assert sum(comparison.flips.capped_ref) > 0
+
+
+# ---- solver.backend: cuda (prompt 99, ADR-018 J) -----------------------------------
+
+
+def _need_device() -> None:
+    """Skip where ``_cfdcore`` finds no device; fail instead under CFD_REQUIRE_CUDA=1."""
+    import _cfdcore
+
+    query = getattr(_cfdcore, "cuda_device", None)
+    device = query() if query is not None else {"built": False, "available": False}
+    if device["built"] and device["available"]:
+        return
+    why = (
+        "_cfdcore was built without CFD_CORE_CUDA"
+        if not device["built"]
+        else f"no CUDA device: {device.get('reason', '')}"
+    )
+    if os.environ.get("CFD_REQUIRE_CUDA") == "1":
+        pytest.fail(f"CFD_REQUIRE_CUDA=1 and {why}")
+    pytest.skip(why)
+
+
+# The attributes a run measures and does not compute: a flow state's timings.
+TIMINGS = ("wall_seconds",)
+
+
+def _records(path: Path) -> tuple[dict[str, bytes], dict[str, dict]]:
+    """Every dataset's dtype, shape and bytes, and every group's attributes, by path.
+
+    A flow state's ``wall_seconds`` and its ``stage_seconds`` group's attributes
+    are left out: they are what the run measured, not what it computed.
+    """
+    datasets: dict[str, bytes] = {}
+    attrs: dict[str, dict] = {}
+
+    def visit(name: str, node: object) -> None:
+        if isinstance(node, h5py.Dataset):
+            value = node[()]
+            datasets[name] = repr((node.dtype.str, node.shape)).encode() + (
+                value if isinstance(value, bytes) else np.asarray(value).tobytes()
+            )
+        keep = {
+            k: (v.tolist() if isinstance(v, np.ndarray) else v)
+            for k, v in node.attrs.items()
+            if k not in TIMINGS and not name.endswith("stage_seconds")
+        }
+        attrs[name] = keep
+
+    with h5py.File(path, "r") as handle:
+        attrs["/"] = dict(handle.attrs)
+        handle.visititems(visit)
+    return datasets, attrs
+
+
+@pytest.fixture(scope="module")
+def cuda_runs(runs: dict[str, Path], tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The short dust release under cuda, whole and stopped and restarted."""
+    _need_device()
+    out = tmp_path_factory.mktemp("cuda")
+    config = SimConfig.from_dict(_raw("cuda"))
+    whole = run(config, out / "cuda.h5", provenance=PROVENANCE)
+
+    def stop(step: object) -> None:
+        if step.step == STOP_AFTER:
+            raise _StopError
+
+    with pytest.raises(_StopError):
+        run(config, out / "cut.h5", provenance=PROVENANCE, on_step=stop)
+    again = run(config, restart=out / "cut.h5")
+    assert again.restarted_from == CADENCE * (STOP_AFTER // CADENCE)
+    return {"whole": whole.path, "cut": out / "cut.h5", "core": runs["core"]}
+
+
+@pytest.mark.cuda
+def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
+    cuda_runs: dict,
+) -> None:
+    """Every dataset and attribute equal but /config's text, its hashes and its stages.
+
+    The text differs in ``solver.backend`` alone; the cuda file names its stages
+    on the device, none, and the core's names none (ADR-018 J). Every other
+    dataset, the sweep counts among them, is the core's bit for bit.
+
+    Defects caught: a cuda run built on another path than the core's; the stages
+    not recorded.
+    """
+    cuda, core = _records(cuda_runs["whole"]), _records(cuda_runs["core"])
+    assert set(cuda[0]) == set(core[0]) and set(cuda[1]) == set(core[1])
+    differ = [name for name in core[0] if cuda[0][name] != core[0][name]]
+    assert differ == ["config/yaml"]
+    text = {
+        side: RunFile(path).read_config().mapping
+        for side, path in (("cuda", cuda_runs["whole"]), ("core", cuda_runs["core"]))
+    }
+    assert text["cuda"]["solver"].pop("backend") == "cuda"
+    assert text["core"]["solver"].pop("backend") == "core"
+    assert text["cuda"] == text["core"]
+    attrs_differ = {
+        name: sorted(
+            k
+            for k in set(cuda[1][name]) | set(core[1][name])
+            if cuda[1][name].get(k) != core[1][name].get(k)
+        )
+        for name in core[1]
+    }
+    attrs_differ = {k: v for k, v in attrs_differ.items() if v}
+    assert attrs_differ == {"config": ["device_stages", "restart_sha256", "sha256"]}
+    assert RunFile(cuda_runs["whole"]).read_config().device_stages == ()
+    assert RunFile(cuda_runs["core"]).read_config().device_stages is None
+
+
+@pytest.mark.cuda
+def test_a_cuda_restart_carries_its_counts_and_refuses_the_core(
+    cuda_runs: dict, tmp_path: Path
+) -> None:
+    """The restarted cuda run's counts are the whole run's; a restart on core is refused."""
+    _same_counts(cuda_runs["whole"], cuda_runs["cut"])
+    comparison = compare_runs.compare(cuda_runs["whole"], cuda_runs["cut"])
+    assert all(comparison.bitwise.values()), comparison.bitwise
+    cut = tmp_path / "again.h5"
+    cut.write_bytes(cuda_runs["cut"].read_bytes())
+    raw = _raw("core")
+    raw["solver"]["t_end"] = 14.0
+    with pytest.raises(ValueError, match=r"solver\.backend differs"):
+        run(SimConfig.from_dict(raw), restart=cut)
+
+
+@pytest.mark.cuda
+def test_the_cuda_key_builds_the_cores_parts_where_the_device_is_found() -> None:
+    """Under cuda the run and the solver are the core's; the device query answers."""
+    _need_device()
+    from src.config import check_core_module
+
+    check_core_module("cuda")
+    config = SimConfig.from_dict(_raw("cuda"))
+    mesh = Mesh(config)
+    solver = core_backend.steady_solver(mesh, config, StaggeredBoundary(mesh, config))
+    assert type(solver) is core_backend.CoreSolver
+    assert core_backend.device_stages(config) == core_backend.DEVICE_STAGES == ()

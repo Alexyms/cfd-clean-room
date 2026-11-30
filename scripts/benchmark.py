@@ -24,7 +24,10 @@ with the turbulence section records the section in its params as well.
 Each row records the backend it ran on, ``params.backend`` (``solver.backend``,
 ADR-017 E): the NumPy reference, or the compiled core under ``--backend core``,
 built by the one factory ``time_integration`` uses (``core_backend.steady_solver``).
-Rows of schema 2 and before carry no backend and ran on the reference.
+Rows of schema 2 and before carry no backend and ran on the reference. Under
+``--backend cuda`` the solve is the core's, with the stages ported to the device
+so far (none yet, ADR-018 J), and the row names them in ``params.device_stages``,
+so that a CPU timing under the key does not read as a device's.
 
 Seven case families. Poiseuille and the cavity are scored from the
 cell-centred field, every trajectory sample and the row alike. The Annex 20
@@ -121,7 +124,10 @@ from src.config import (  # noqa: E402 -- follows sys.path.insert
     VELOCITY_STEP,
     SimConfig,
 )
-from src.core_backend import steady_solver  # noqa: E402 -- follows sys.path.insert
+from src.core_backend import (  # noqa: E402 -- follows sys.path.insert
+    device_stages,
+    steady_solver,
+)
 from src.io_manager import RunFile  # noqa: E402 -- follows sys.path.insert
 from src.mesh import FLUID, SOLID, Mesh  # noqa: E402 -- follows sys.path.insert
 from src.momentum import MomentumPredictor  # noqa: E402 -- follows sys.path.insert
@@ -297,8 +303,15 @@ def solver_parameters(config: SimConfig) -> dict:
 
     The names are SOLVER_KEYS, the one list of what the solver block accepts,
     so a key added to the configuration is in every row (GitHub issue 38).
+    Under ``solver.backend: cuda`` the row also holds ``device_stages``, the
+    list of stages on the device (``core_backend.device_stages``).
     """
     params = {name: getattr(config, name) for name in SOLVER_KEYS}
+    # A cuda row names the stages that ran on the device (none yet), so that a
+    # timing of the CPU core under the key cannot read as a device's (review 99 S5).
+    stages = device_stages(config)
+    if stages is not None:
+        params["device_stages"] = list(stages)
     if config.stopping_rule == ERROR_ESTIMATE:
         params["rule_version"] = rule_version(config)
     # The k and eps solve tolerance moves a coupled row's stop as much as any
@@ -1411,7 +1424,11 @@ def main(argv: list[str] | None = None) -> int:
         "--backend",
         choices=BACKENDS,
         default=DEFAULT_BACKEND,
-        help="The solver to build (solver.backend, ADR-017 E); recorded with each row",
+        help=(
+            "The solver to build (solver.backend, ADR-017 E); recorded with each "
+            "row. cuda is the core's until a stage is on the device; the row's "
+            "params.device_stages lists those that are"
+        ),
     )
     parser.add_argument("--results", type=Path, default=RESULTS_PATH)
     parser.add_argument("--summary", action="store_true", help="Print stored results")

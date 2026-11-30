@@ -67,7 +67,7 @@ from src.boundary_concentration import (
 from src.boundary_registry import BoundaryRegistry
 from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
-from src.io_manager import RunFile
+from src.io_manager import RunFile, config_text, restart_hash
 from src.mesh import SOLID, Mesh
 from src.monitor import ARRIVAL_STATE_NAMES, COUNTING_STATE, Alert
 from src.particles import ParticlePhysics
@@ -194,8 +194,18 @@ def killer(at: int) -> Callable[[MarchStep], None]:
     return kill
 
 
+def same_sweeps(a: RunFile, b: RunFile) -> None:
+    """Two run files' sweep counts and cap flags (ADR-018 I), bitwise, both written."""
+    sa, sb = a.read_sweep_counts(), b.read_sweep_counts()
+    assert sa is not None and sb is not None
+    assert sa.steps.tolist() == sb.steps.tolist()
+    assert sa.sweeps.dtype == sb.sweeps.dtype == np.int32
+    assert sa.sweeps.tobytes() == sb.sweeps.tobytes()
+    assert sa.capped.tobytes() == sb.capped.tobytes()
+
+
 def same_frames(a: RunFile, b: RunFile) -> None:
-    """Two run files' frames, budgets and sensor readings, bitwise."""
+    """Two run files' frames, budgets, sensor readings and sweep counts, bitwise."""
     fa, fb = a.read_frames(), b.read_frames()
     assert fa.steps.tolist() == fb.steps.tolist()
     assert fa.times.tobytes() == fb.times.tobytes()
@@ -209,6 +219,7 @@ def same_frames(a: RunFile, b: RunFile) -> None:
     assert ra.steps.tolist() == rb.steps.tolist()
     assert ra.times.tobytes() == rb.times.tobytes()
     assert ra.readings.tobytes() == rb.readings.tobytes()
+    same_sweeps(a, b)
 
 
 # ---------------------------------------------------------------------------
@@ -1171,6 +1182,12 @@ class TestTransportOnly:
             assert a.fields[k].tobytes() == b.fields[k].tobytes(), k
         with pytest.raises(KeyError, match="holds no /transport/alerts/"):
             RunFile(path).read_alerts()
+        # The sweep counts are written without a monitor too (ADR-018 I), every
+        # step from 1 on, and the restart's are the uninterrupted run's.
+        counts = RunFile(whole.path).read_sweep_counts()
+        assert counts is not None
+        assert counts.steps.tolist() == list(range(1, whole.steps + 1))
+        same_sweeps(RunFile(path), RunFile(whole.path))
 
     def test_the_source_enters_the_source_slot_for_its_duration(
         self, transport_only: dict[str, SimpleNamespace]
@@ -2820,3 +2837,305 @@ class TestBackendKeyInTheRun:
                 build()
             assert "scripts/build_core.sh" in str(why.value)
         assert not path.exists() and not RunFile(path).checkpoint_path.exists()
+
+    def test_cuda_is_refused_where_a_solver_or_a_march_is_built_without_a_device(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Under cuda each part refuses where the module finds no device (ADR-018 J).
+
+        A stand-in ``_cfdcore`` answers as built with CUDA and no device, so
+        the refusal is the device's, not the import's; and as built without
+        CUDA. The run refuses before it writes a file.
+
+        Defects caught: cuda built where no device is found; a module built
+        without CUDA taken for one with it.
+        """
+        config = SimConfig.from_dict(
+            coarse_raw("scenario_equipment_dust.yaml")
+        ).with_backend("cuda")
+        mesh = Mesh(config)
+        boundary = StaggeredBoundary(mesh, config)
+        path = tmp_path / "cuda.h5"
+        for answer, words in (
+            ({"built": True, "available": False, "reason": "no device"}, "finds none"),
+            ({"built": False, "available": False, "reason": "off"}, "built without"),
+        ):
+            module = SimpleNamespace(cuda_device=lambda answer=answer: dict(answer))
+            monkeypatch.setitem(sys.modules, "_cfdcore", module)
+            for build in (
+                lambda: core_backend.CoreSolver(mesh, config, boundary),
+                lambda: core_backend.steady_solver(mesh, config, boundary),
+                lambda: time_integration._run_state(config, RunFile(path), None),
+                lambda: time_integration.run(config, path),
+            ):
+                with pytest.raises(ValueError, match=words):
+                    build()
+            assert not path.exists()
+
+    def test_a_cuda_run_records_its_stages_and_refuses_another_set_or_backend(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The stages on the device are in the run file and its restart hash (ADR-018 J).
+
+        Written as ``run`` writes them (``device_stages`` of the configuration:
+        ``DEVICE_STAGES``, empty, under cuda and None otherwise). A file whose
+        stages differ refuses the restart naming both lists; a cuda file refuses
+        a restart on core by the key; a core file records no stages.
+
+        Defect caught: the stage list left out of the restart hash, so a cuda
+        run would continue on another set of stages.
+        """
+        _, core = self._mappings()
+        cuda = copy.deepcopy(core)
+        cuda["solver"]["backend"] = "cuda"
+        cuda_config = SimConfig.from_dict(cuda)
+        assert core_backend.DEVICE_STAGES == ()
+        assert core_backend.device_stages(cuda_config) == ()
+        assert core_backend.device_stages(SimConfig.from_dict(core)) is None
+        file = RunFile(tmp_path / "cuda.h5")
+        file.write_config(
+            cuda,
+            commit="test",
+            started="now",
+            machine="here",
+            concurrent=0,
+            device_stages=core_backend.device_stages(cuda_config),
+        )
+        assert file.read_config().device_stages == ()
+        file.check_restart(cuda, ())
+        with pytest.raises(ValueError, match="another set of stages") as other:
+            file.check_restart(cuda, ("class_step",))
+        assert "['class_step']" in str(other.value) and "[]" in str(other.value)
+        with pytest.raises(ValueError, match="another set of stages"):
+            file.check_restart(cuda, None)
+        with pytest.raises(ValueError, match=r"solver\.backend differs"):
+            file.check_restart(core, None)
+        written = RunFile(tmp_path / "core.h5")
+        written.write_config(
+            core, commit="test", started="now", machine="here", concurrent=0
+        )
+        assert written.read_config().device_stages is None
+        with pytest.raises(ValueError, match=r"solver\.backend differs"):
+            written.check_restart(cuda, ())
+        # The ported list is read where run reads it: a later list refuses.
+        monkeypatch.setattr(core_backend, "DEVICE_STAGES", ("class_step",))
+        with pytest.raises(ValueError, match="another set of stages"):
+            file.check_restart(cuda, core_backend.device_stages(cuda_config))
+
+    def test_run_hands_a_cuda_runs_stages_to_its_file_and_its_restart_check(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``run`` under cuda writes the stage list to its file and checks a restart by it.
+
+        No device is needed. A stand-in ``_cfdcore`` answers the device query
+        and the run's state is the reference's (``_Run``), so the two lines of
+        ``run`` that carry the stage list, ``write_config`` and
+        ``check_restart``, are reached where CI runs, not only under the
+        ``cuda`` marker. The kept flow states are the clean-out's, under a copy
+        whose stored configuration names cuda (the key is a flow input). The
+        run is killed after a checkpoint and restarted to a later ``t_end``.
+
+        Defects caught: a cuda run's stages not written to its file; a restart
+        checked without them (review 99 S6, test 99 S5).
+        """
+        answer = {"built": True, "available": True, "reason": "", "name": "stand-in"}
+        monkeypatch.setitem(
+            sys.modules, "_cfdcore", SimpleNamespace(cuda_device=lambda: dict(answer))
+        )
+        monkeypatch.setattr(
+            time_integration,
+            "_run_state",
+            lambda config, run_file, on_step: _Run(config, run_file, on_step),
+        )
+        kept = tmp_path / "kept.h5"
+        kept.write_bytes(clean_out.record.path.read_bytes())
+        stored = RunFile(kept).read_config().mapping
+        stored["solver"]["backend"] = "cuda"
+        with h5py.File(kept, "r+") as handle:
+            del handle["config/yaml"]
+            handle["config"].create_dataset("yaml", data=config_text(stored))
+        raw = rescheduled(
+            coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
+            1.0,
+            {"litho_dust": (0.2, 0.5)},
+        )
+        raw["solver"]["checkpoint_interval"] = 20
+        raw["solver"]["backend"] = "cuda"
+        config = SimConfig.from_dict(raw)
+        path = tmp_path / "cuda.h5"
+        with pytest.raises(_KilledError):
+            run(
+                config,
+                path,
+                flows_from=kept,
+                provenance=PROVENANCE,
+                on_step=killer(30),
+            )
+        written = RunFile(path).read_config()
+        assert written.device_stages == ()
+        assert written.restart_sha256 == restart_hash(config.merged_mapping(), ())
+        raw["solver"]["t_end"] = 1.2
+        again = run(SimConfig.from_dict(raw), restart=path)
+        assert again.restarted_from == 20
+
+
+@pytest.mark.integration
+class TestSweepCounts:
+    """The march's sweep counts in the run file (ADR-018 I, prompt 99), on the reference."""
+
+    def test_each_steps_counts_are_its_own_solves_by_class(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Every row is the step's five implicit solves, class k in column k.
+
+        An instrument wraps ``implicit_step`` in the transport module and keeps
+        each call's sweeps and convergence in call order; the march calls the
+        classes in order each step, so the calls reshaped [steps, classes] are
+        the file's rows. The release puts every class's solve through more than
+        one count, so a column read from another class differs.
+
+        Defects caught: a class's counts written under another class; a step's
+        counts written under the next step; a cap flag written as its
+        convergence.
+        """
+        from src import solver_transport
+
+        calls: list[tuple[int, bool]] = []
+        solve = solver_transport.implicit_step
+
+        def instrumented(*args: object, **kwargs: object) -> object:
+            result = solve(*args, **kwargs)
+            calls.append((int(result.iterations), bool(result.converged)))
+            return result
+
+        monkeypatch.setattr(solver_transport, "implicit_step", instrumented)
+        raw = rescheduled(
+            coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
+            2.0,
+            {"litho_dust": (0.5, 1.0)},
+        )
+        # Classes 1 and 4 released nothing: their solves stop at once (the
+        # field is zero), so the columns differ by class and a column read
+        # from a neighbouring class is seen.
+        source = raw["scenario"]["events"][0]["source"]
+        source["emission"] = [1.0e4, 0.0, 1.0e4, 1.0e4, 0.0]
+        config = SimConfig.from_dict(raw)
+        record = run(
+            config,
+            tmp_path / "run.h5",
+            flows_from=clean_out.record.path,
+            provenance=PROVENANCE,
+        )
+        classes = len(config.particle_sizes)
+        counts = RunFile(record.path).read_sweep_counts()
+        assert counts is not None
+        assert counts.steps.tolist() == list(range(1, record.steps + 1))
+        expected = np.array([c[0] for c in calls], dtype=np.int32).reshape(-1, classes)
+        held = np.array([not c[1] for c in calls]).reshape(-1, classes)
+        assert counts.sweeps.dtype == np.int32 and counts.capped.dtype == bool
+        assert counts.sweeps.tobytes() == expected.tobytes()
+        assert counts.capped.tobytes() == held.tobytes()
+        # The plants above would be seen: the counts vary by class and by step.
+        columns = {counts.sweeps[:, k].tobytes() for k in range(classes)}
+        assert len(columns) > 1
+        assert not np.array_equal(counts.sweeps[1:], counts.sweeps[:-1])
+        # The readings' steps are the counts': one chunk writes both.
+        sensors = RunFile(record.path).read_sensor_readings()
+        assert sensors.steps.tolist() == [0, *counts.steps.tolist()]
+
+    def test_a_restart_of_a_file_without_counts_leaves_them_unknown(
+        self, tmp_path: Path, clean_out: SimpleNamespace
+    ) -> None:
+        """A file written before prompt 99 holds no counts; its restart does not start them.
+
+        A run is killed after a checkpoint; one copy of its files keeps the
+        counts (the control) and another has the group removed, as a writer
+        before this step left it. Both restart and finish with the same frames;
+        the control's counts are the whole run's, steps 1 to the end, and the
+        other's are still absent, since counts from the checkpoint on would
+        read as the run's (review 99 S2, test 99 S3).
+
+        Defect caught: the restart writing the counts from its checkpoint on.
+        """
+        raw = rescheduled(
+            coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
+            1.0,
+            {"litho_dust": (0.2, 0.5)},
+        )
+        raw["solver"]["checkpoint_interval"] = 20
+        config = SimConfig.from_dict(raw)
+        killed = RunFile(tmp_path / "killed.h5")
+        with pytest.raises(_KilledError):
+            run(
+                config,
+                killed.path,
+                flows_from=clean_out.record.path,
+                provenance=PROVENANCE,
+                on_step=killer(30),
+            )
+        old = RunFile(tmp_path / "old.h5")
+        for source, target in (
+            (killed.path, old.path),
+            (killed.checkpoint_path, old.checkpoint_path),
+        ):
+            target.write_bytes(source.read_bytes())
+        with h5py.File(old.path, "r+") as handle:
+            del handle["transport/sweeps"]
+        assert old.read_sweep_counts() is None
+        kept = run(config, restart=killed.path)
+        again = run(config, restart=old.path)
+        assert kept.restarted_from == again.restarted_from == 20
+        assert kept.steps == again.steps
+        counts = killed.read_sweep_counts()
+        assert counts is not None
+        assert counts.steps.tolist() == list(range(1, kept.steps + 1))
+        assert old.read_sweep_counts() is None
+        frames, other = killed.read_frames(), old.read_frames()
+        assert frames.steps.tolist() == other.steps.tolist()
+        for k in frames.fields:
+            assert frames.fields[k].tobytes() == other.fields[k].tobytes()
+
+    def test_a_capped_solve_is_flagged_at_its_step(
+        self, tmp_path: Path, clean_out: SimpleNamespace
+    ) -> None:
+        """A cap of 2 sweeps stops a few solves at it: those rows, and only those, say capped.
+
+        The release's solves mostly converge at their second sweep, so many rows
+        hold the count of the cap without the flag (the stop held there). The
+        flag is the solve's own report that it stopped at the cap, not a count
+        that reached it. The run does not breach REQ-T05: its limit is raised
+        out of reach (0.5 of the supply), so the capped solves are read and the
+        run is not refused (the cap of 1 that refuses is
+        ``test_a_breach_exits_1_and_leaves_the_checkpoint``'s).
+
+        Defects caught: the flag never set; the flag written as the solve's
+        convergence; the flag read from the count reaching the cap. A breach
+        fails the test, it does not skip it (review 99 B1).
+        """
+        cap = 2
+        raw = rescheduled(
+            coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
+            1.0,
+            {"litho_dust": (0.2, 0.5)},
+        )
+        raw["transport"]["max_diffusion_iter"] = cap
+        raw["transport"]["conservation_limit"] = 0.5
+        config = SimConfig.from_dict(raw)
+        record = run(
+            config,
+            tmp_path / "run.h5",
+            flows_from=clean_out.record.path,
+            provenance=PROVENANCE,
+        )
+        counts = RunFile(record.path).read_sweep_counts()
+        assert counts is not None
+        assert counts.capped.any()
+        assert (counts.sweeps[counts.capped] == cap).all()
+        assert (counts.sweeps <= cap).all()
+        assert ((counts.sweeps == cap) & ~counts.capped).any()

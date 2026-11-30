@@ -39,6 +39,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import h5py
 import numpy as np
@@ -65,8 +66,10 @@ from src.io_manager import (
     RecoveryRecord,
     RunFile,
     StepSeries,
+    SweepCounts,
     _GroupReader,
     _without_excluded,
+    checked_device_stages,
     config_text,
     restart_hash,
 )
@@ -2252,3 +2255,207 @@ class TestCountingMarks:
         with h5py.File(run.path, "a") as handle:
             del handle[group].attrs[COUNTING_ATTR]
         assert getattr(run, read)().counting == PER_CLASS
+
+
+# ---------------------------------------------------------------------------
+# The sweep counts and the stages on the device (prompt 99)
+# ---------------------------------------------------------------------------
+
+
+def _counts(first: int, count: int, classes: int = 3) -> tuple[np.ndarray, ...]:
+    """Steps FIRST to FIRST + COUNT - 1, distinct counts per class and step, some capped."""
+    steps = np.arange(first, first + count, dtype=np.int64)
+    sweeps = (steps[:, None] * 10 + np.arange(classes)[None, :]).astype(np.int64)
+    capped = (sweeps % 7) == 0
+    return steps, sweeps, capped
+
+
+def _same_counts(a: SweepCounts, b: tuple[np.ndarray, ...]) -> None:
+    steps, sweeps, capped = b
+    assert a.steps.dtype == np.int64 and a.steps.tolist() == steps.tolist()
+    assert a.sweeps.dtype == np.int32
+    assert a.sweeps.tobytes() == sweeps.astype(np.int32).tobytes()
+    assert a.capped.dtype == bool and a.capped.tobytes() == capped.tobytes()
+
+
+@pytest.mark.unit
+class TestSweepCounts:
+    """``/transport/sweeps/`` (ADR-018 I): written per chunk, trimmed, unknown when absent."""
+
+    def test_chunks_read_back_as_one_record_bit_for_bit(self, tmp_path: Path) -> None:
+        """Two appends read back as one, int32 counts and bool flags, class by column.
+
+        Defects caught: a chunk written over the one before; the counts stored
+        in another width; the columns transposed.
+        """
+        run = RunFile(tmp_path / "run.h5")
+        first, second = _counts(1, 4), _counts(5, 3)
+        run.write_sweep_counts(*first)
+        run.write_sweep_counts(*second)
+        both = tuple(np.concatenate([x, y]) for x, y in zip(first, second, strict=True))
+        _same_counts(run.read_sweep_counts(), both)
+        with h5py.File(run.path, "r") as handle:
+            assert handle["transport/sweeps/sweeps"].dtype == np.dtype("<i4")
+            assert "sweeps" in handle["transport"]
+
+    def test_a_file_without_the_group_reads_as_unknown(self, tmp_path: Path) -> None:
+        """None, not an error: every file before prompt 99 has frames and no counts."""
+        run = RunFile(tmp_path / "run.h5")
+        run.write_frame(0, 0.0, _fields(0), [_budget(0), _budget(1)])
+        assert run.read_sweep_counts() is None
+
+    def test_discard_after_trims_the_counts_with_the_readings(
+        self, tmp_path: Path
+    ) -> None:
+        """A restart from step 5 keeps the counts to step 5 and appends from 6 again.
+
+        Defect caught: a chunk's counts left untrimmed on a restart, which the
+        restart's first write then refuses, or which reads twice.
+        """
+        run = RunFile(tmp_path / "run.h5")
+        run.write_sweep_counts(*_counts(1, 8))
+        run.write_sensor_readings(
+            np.arange(1, 9), np.arange(1, 9) * 0.1, np.zeros((8, 3, 2)), ["a", "b"]
+        )
+        run.discard_after(5)
+        kept = _counts(1, 5)
+        _same_counts(run.read_sweep_counts(), kept)
+        assert run.read_sensor_readings().steps.tolist() == [1, 2, 3, 4, 5]
+        run.write_sweep_counts(*_counts(6, 3))
+        whole = _counts(1, 8)
+        _same_counts(run.read_sweep_counts(), whole)
+
+    def test_discard_march_drops_the_counts(self, tmp_path: Path) -> None:
+        """A restart with no march checkpoint marches from step 0: the counts go too."""
+        run = RunFile(tmp_path / "run.h5")
+        run.write_sweep_counts(*_counts(1, 4))
+        run.discard_march()
+        assert run.read_sweep_counts() is None
+        run.write_sweep_counts(*_counts(1, 2))
+        _same_counts(run.read_sweep_counts(), _counts(1, 2))
+
+    @pytest.mark.parametrize(
+        ("change", "error", "words"),
+        [
+            (lambda s, w, c: (s.astype(float), w, c), TypeError, "steps must be"),
+            (lambda s, w, c: (s, w.astype(float), c), TypeError, "sweeps must be"),
+            (lambda s, w, c: (s, w.astype(bool), c), TypeError, "sweeps must be"),
+            (lambda s, w, c: (s, w, c.astype(np.int8)), TypeError, "capped must be"),
+            (lambda s, w, c: (s, w[:, 0], c[:, 0]), ValueError, "sweeps"),
+            (lambda s, w, c: (s[:-1], w, c), ValueError, "steps must be"),
+            (lambda s, w, c: (s, w, c[:, :2]), ValueError, "capped of shape"),
+            (lambda s, w, c: (s, w - 100, c), ValueError, "0 to"),
+            (lambda s, w, c: (s, w + 2**31, c), ValueError, "0 to"),
+            (lambda s, w, c: (s[::-1].copy(), w, c), ValueError, "increasing"),
+        ],
+        ids=[
+            "real steps",
+            "real counts",
+            "bool counts",
+            "integer flags",
+            "one-dimensional counts",
+            "fewer steps",
+            "flags of another shape",
+            "negative",
+            "above int32",
+            "decreasing steps",
+        ],
+    )
+    def test_a_write_that_does_not_fit_is_refused(
+        self, tmp_path: Path, change: object, error: type, words: str
+    ) -> None:
+        """Each refusal names what is wrong, and nothing is written."""
+        run = RunFile(tmp_path / "run.h5")
+        with pytest.raises(error, match=words):
+            run.write_sweep_counts(*change(*_counts(1, 4)))
+        assert not run.path.exists() or run.read_sweep_counts() is None
+
+    def test_a_later_write_must_continue_the_steps_and_the_classes(
+        self, tmp_path: Path
+    ) -> None:
+        """A step at or below the last, or another number of classes, is refused."""
+        run = RunFile(tmp_path / "run.h5")
+        run.write_sweep_counts(*_counts(1, 4))
+        with pytest.raises(ValueError, match="not above the last sweep count"):
+            run.write_sweep_counts(*_counts(4, 2))
+        with pytest.raises(ValueError, match="per step and the file's"):
+            run.write_sweep_counts(*_counts(5, 2, classes=2))
+        _same_counts(run.read_sweep_counts(), _counts(1, 4))
+
+
+@pytest.mark.unit
+class TestDeviceStages:
+    """A cuda run's stages on the device in ``/config`` and its restart hash (ADR-018 J)."""
+
+    MAPPING: ClassVar[dict] = {
+        "solver": {"dt": 0.1, "backend": "cuda"},
+        "fluid": {"density": 1.2},
+    }
+
+    def test_none_hashes_the_text_alone_as_before(self) -> None:
+        """Every other backend's hash, and every stored one, is unchanged.
+
+        Defect caught: the stages hashed in for every run, which changes the
+        restart hash of every file written before prompt 99.
+        """
+        text = config_text(self.MAPPING)
+        assert restart_hash(self.MAPPING) == restart_hash(self.MAPPING, None)
+        assert restart_hash(self.MAPPING) == (
+            hashlib.sha256(text.encode("ascii")).hexdigest()
+        )
+
+    def test_the_stages_are_in_the_hash_their_order_too(self) -> None:
+        """No list, an empty list and each list hash apart."""
+        hashes = {
+            restart_hash(self.MAPPING, stages)
+            for stages in (None, (), ("class_step",), ("class_step", "march"))
+        }
+        hashes.add(restart_hash(self.MAPPING, ("march", "class_step")))
+        assert len(hashes) == 5
+
+    def test_written_read_and_checked(self, tmp_path: Path) -> None:
+        """Stored as an attribute, read back, and a restart on other stages refused."""
+        run = RunFile(tmp_path / "run.h5")
+        run.write_config(self.MAPPING, **PROVENANCE, device_stages=[])
+        stored = run.read_config()
+        assert stored.device_stages == ()
+        assert stored.restart_sha256 == restart_hash(self.MAPPING, ())
+        run.check_restart(self.MAPPING, ())
+        with pytest.raises(ValueError, match="another set of stages"):
+            run.check_restart(self.MAPPING, ("class_step",))
+        with pytest.raises(ValueError, match="no list of stages"):
+            run.check_restart(self.MAPPING, None)
+        other = RunFile(tmp_path / "other.h5")
+        other.write_config(self.MAPPING, **PROVENANCE)
+        assert other.read_config().device_stages is None
+        with h5py.File(other.path, "r") as handle:
+            assert "device_stages" not in handle["config"].attrs
+
+    @pytest.mark.parametrize(
+        ("stages", "error"),
+        [
+            ("class_step", TypeError),
+            (5, TypeError),
+            ([1], TypeError),
+            ([""], ValueError),
+            (["a", "a"], ValueError),
+        ],
+        ids=["a str", "not a sequence", "a name not a str", "empty name", "twice"],
+    )
+    def test_a_list_that_is_not_of_names_is_refused(
+        self, tmp_path: Path, stages: object, error: type
+    ) -> None:
+        """A stage list that is not a sequence of distinct non-empty names is refused.
+
+        The check stands alone and in front of ``write_config``, which refuses
+        before it creates the file.
+
+        Defect caught: a stage list written to a run file unchecked.
+        """
+        with pytest.raises(error):
+            checked_device_stages(stages)
+        with pytest.raises(error):
+            RunFile(tmp_path / "run.h5").write_config(
+                self.MAPPING, **PROVENANCE, device_stages=stages
+            )
+        assert not (tmp_path / "run.h5").exists()

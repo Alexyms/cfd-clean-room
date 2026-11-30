@@ -7,8 +7,10 @@ written before. Its groups:
 
 - ``/config``: the merged mapping as YAML text, the text's SHA-256, the
   restart hash (the same over the mapping less ``RESTART_EXCLUDED_KEYS`` and
-  ``RESTART_EXCLUDED_SECTIONS``),
-  and the commit, start time, machine and process count;
+  ``RESTART_EXCLUDED_SECTIONS``, and under ``solver.backend: cuda`` over the
+  stages on the device too), and the commit, start time, machine and process
+  count, and for a ``cuda`` run the stages it ran on the device
+  (``DEVICE_STAGES_ATTR``, ADR-018 J; empty while none is ported);
 - ``/flow/<fingerprint>/``: per flow state solved, datasets ``u_faces``,
   ``v_faces``, ``p`` and with the turbulence section ``k``, ``eps``,
   ``nu_t``; attributes ``outer``, ``stop_reason`` (when not None) and
@@ -23,7 +25,15 @@ written before. Its groups:
   sensor names as an attribute, and ``/transport/alerts/``, the alert
   monitor's table (ADR-015 C, ``AlertTable``): one dataset per column of
   ``ALERT_TABLE_COLUMNS``, one row per alert, the sensor names and the
-  counting as attributes, replaced whole at each write;
+  counting as attributes, replaced whole at each write; and, from prompt 99,
+  ``/transport/sweeps/`` (ADR-018 I, ``SweepCounts``): ``steps`` [n] int64
+  from step 1 on, ``sweeps`` [n, classes] int32, each class's Jacobi sweeps in
+  its implicit solve, and ``capped`` [n, classes] bool, whether that solve
+  stopped at its cap, written with each chunk of steps as the readings are and
+  trimmed with them by ``discard_after``; a file without it, written before,
+  reads as counts unknown, and a restart of such a file does not start the
+  group (``run``), since counts from the checkpoint on would read as the
+  run's;
 - ``/recovery/``: a clean-out's recovery outputs (ADR-014 C), written once
   at the end of the run (``RecoveryRecord``), with the counting of its
   within-spec times as an attribute; ``discard_after`` does not touch it,
@@ -76,6 +86,7 @@ field the step starts from, so it needs nothing more.
 """
 
 import hashlib
+import json
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -129,6 +140,17 @@ COUNTINGS: tuple[str, ...] = (CUMULATIVE, PER_CLASS)
 COUNTING_ATTR = "counting"
 # The channel readings beside the per-class ones in /transport/sensors/.
 CHANNELS = "channels"
+# The implicit solve's sweep counts per step and class (ADR-018 I, prompt 99):
+# /transport/sweeps/ beside /transport/sensors/. The counts are 32-bit; a count
+# outside that range is refused, since max_diffusion_iter bounds every count a
+# solve can take. A chunk holds SWEEP_CHUNK_ROWS steps, so that a 320x120 run's
+# 33,119 steps are tens of chunks, not tens of thousands.
+SWEEPS = "sweeps"
+SWEEP_DTYPE = "<i4"
+SWEEP_CHUNK_ROWS = 1024
+# /config's attribute naming a cuda run's stages on the device (ADR-018 J), as
+# JSON text: a list, empty while no stage is ported. Absent on other backends.
+DEVICE_STAGES_ATTR = "device_stages"
 CHECKPOINT_SUFFIX = ".checkpoint.h5"
 TEMPORARY_SUFFIX = ".tmp"
 # The keys a continuation exists to change (prompt 63, decision 2): a capped
@@ -203,6 +225,10 @@ class RunConfig:
         The commit the run was made on, its start time and the machine.
     concurrent : int
         Processes running on the machine beside it.
+    device_stages : tuple[str, ...] or None
+        The stages a ``cuda`` run ran on the device (ADR-018 J), empty while
+        none is ported; None for a run on another backend and for every file
+        written before prompt 99.
     """
 
     mapping: dict
@@ -212,6 +238,7 @@ class RunConfig:
     started: str
     machine: str
     concurrent: int
+    device_stages: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -283,6 +310,35 @@ class SensorReadings:
     times: np.ndarray
     readings: np.ndarray
     channels: np.ndarray | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class SweepCounts:
+    """The run file's ``/transport/sweeps/``: the implicit solve's count per step and class.
+
+    Written by the march of either backend (ADR-018 I, prompt 99): the
+    reference's from ``TransportSolver.last_diffusion_sweeps`` and
+    ``diffusion_converged`` after each class step, the core's from what its
+    ``march(n)`` returns. A file written before prompt 99 holds no group, and
+    ``RunFile.read_sweep_counts`` reads it as counts unknown (None), and the
+    restart of such a file leaves it so: ``time_integration.run`` writes the
+    group only where the file holds every step from 1 to the checkpoint's.
+
+    Parameters
+    ----------
+    steps : np.ndarray
+        [n] int64, the steps from 1 on, one each (step 0 is the initial field,
+        which no solve made).
+    sweeps : np.ndarray
+        [n, classes] int32, the Jacobi sweeps each class's implicit solve took.
+    capped : np.ndarray
+        [n, classes] bool, whether that solve stopped at ``max_diffusion_iter``
+        before its stop held (the reference's ``diffusion_converged`` False).
+    """
+
+    steps: np.ndarray
+    sweeps: np.ndarray
+    capped: np.ndarray
 
 
 @dataclass(frozen=True, eq=False)
@@ -807,23 +863,74 @@ def config_text(mapping: Mapping[str, object]) -> str:
     return yaml.safe_dump(_plain(mapping), sort_keys=False, allow_unicode=False)
 
 
-def restart_hash(mapping: Mapping[str, object]) -> str:
+def checked_device_stages(stages: object) -> tuple[str, ...] | None:
+    """The stages a ``cuda`` run ran on the device, as a tuple of names, or None.
+
+    Parameters
+    ----------
+    stages : Sequence[str] or None
+        None for a run on another backend; otherwise the stages' names, each
+        a non-empty str, none twice (an empty sequence while no stage is
+        ported, ADR-018 J).
+
+    Returns
+    -------
+    tuple[str, ...] or None
+
+    Raises
+    ------
+    TypeError
+        If ``stages`` is a str, is not a sequence, or holds a name that is not
+        a str.
+    ValueError
+        If a name is empty or named twice.
+    """
+    if stages is None:
+        return None
+    if isinstance(stages, str) or not isinstance(stages, Sequence):
+        raise TypeError(
+            f"device_stages must be a sequence of str or None, got "
+            f"{type(stages).__name__}"
+        )
+    names = tuple(stages)
+    for name in names:
+        if not isinstance(name, str):
+            raise TypeError(f"a device stage must be a str, got {type(name).__name__}")
+        if not name:
+            raise ValueError("a device stage's name is empty")
+    if len(set(names)) != len(names):
+        raise ValueError(f"device_stages names a stage twice: {list(names)}")
+    return names
+
+
+def restart_hash(
+    mapping: Mapping[str, object], device_stages: Sequence[str] | None = None
+) -> str:
     """SHA-256 of a mapping's YAML text less the restart's excluded keys and sections.
 
     Parameters
     ----------
     mapping : Mapping[str, object]
         A configuration mapping.
+    device_stages : Sequence[str], optional
+        A ``cuda`` run's stages on the device (ADR-018 J). When given, their
+        names are hashed after the text, so a run does not continue on another
+        set of stages; None, every other backend's, hashes the text alone, as
+        before prompt 99.
 
     Returns
     -------
     str
         Hexadecimal. Equal for two mappings that differ at most in the
         keys of RESTART_EXCLUDED_KEYS or the sections of
-        RESTART_EXCLUDED_SECTIONS, present or absent; key order counts, since a
-        boundary segment's place in the order is part of its meaning.
+        RESTART_EXCLUDED_SECTIONS, present or absent, under the same stages;
+        key order counts, since a boundary segment's place in the order is
+        part of its meaning, and so does the stages' order.
     """
     text = config_text(_without_excluded(_plain(mapping)))
+    stages = checked_device_stages(device_stages)
+    if stages is not None:
+        text += config_text({DEVICE_STAGES_ATTR: list(stages)})
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
@@ -860,6 +967,7 @@ class RunFile:
         started: str,
         machine: str,
         concurrent: int,
+        device_stages: Sequence[str] | None = None,
     ) -> None:
         """Write ``/config``: the merged mapping, its hashes and the provenance.
 
@@ -872,12 +980,18 @@ class RunFile:
             carry them.
         concurrent : int
             Processes running on the machine beside this one, non-negative.
+        device_stages : Sequence[str], optional
+            A ``cuda`` run's stages on the device (ADR-018 J), stored as the
+            attribute DEVICE_STAGES_ATTR and hashed into ``restart_sha256``;
+            None, every other backend's, stores nothing.
 
         Raises
         ------
         TypeError
             If ``mapping`` is not a mapping, a provenance string is not a
-            str, or ``concurrent`` is not an int (a bool is not one here).
+            str, ``concurrent`` is not an int (a bool is not one here), or
+            ``device_stages`` is not a sequence of str
+            (``checked_device_stages``).
         ValueError
             If ``concurrent`` is negative, or the file holds a configuration
             already: a restart checks its own with ``check_restart``.
@@ -897,6 +1011,7 @@ class RunFile:
             )
         if concurrent < 0:
             raise ValueError(f"concurrent must be non-negative, got {concurrent}")
+        stages = checked_device_stages(device_stages)
         text = config_text(mapping)
         with h5py.File(self.path, "a") as run_file:
             if CONFIG in run_file:
@@ -907,11 +1022,13 @@ class RunFile:
             group = run_file.create_group(CONFIG)
             group.create_dataset("yaml", data=text)
             group.attrs["sha256"] = hashlib.sha256(text.encode("ascii")).hexdigest()
-            group.attrs["restart_sha256"] = restart_hash(mapping)
+            group.attrs["restart_sha256"] = restart_hash(mapping, stages)
             group.attrs["commit"] = commit
             group.attrs["started"] = started
             group.attrs["machine"] = machine
             group.attrs["concurrent"] = concurrent
+            if stages is not None:
+                group.attrs[DEVICE_STAGES_ATTR] = json.dumps(list(stages))
 
     def read_config(self) -> RunConfig:
         """Read back ``/config``.
@@ -919,7 +1036,8 @@ class RunFile:
         Returns
         -------
         RunConfig
-            The mapping, its hashes and the provenance.
+            The mapping, its hashes, the provenance and a ``cuda`` run's
+            stages on the device (None where the file names none).
 
         Raises
         ------
@@ -932,6 +1050,9 @@ class RunFile:
             group = run_file[CONFIG]
             text = group["yaml"].asstr()[()]
             attrs = dict(group.attrs)
+        stages = None
+        if DEVICE_STAGES_ATTR in attrs:
+            stages = checked_device_stages(json.loads(str(attrs[DEVICE_STAGES_ATTR])))
         return RunConfig(
             mapping=yaml.safe_load(text),
             sha256=str(attrs["sha256"]),
@@ -940,15 +1061,24 @@ class RunFile:
             started=str(attrs["started"]),
             machine=str(attrs["machine"]),
             concurrent=int(attrs["concurrent"]),
+            device_stages=stages,
         )
 
-    def check_restart(self, mapping: Mapping[str, object]) -> None:
-        """Refuse a restart whose configuration is not the run file's.
+    def check_restart(
+        self,
+        mapping: Mapping[str, object],
+        device_stages: Sequence[str] | None = None,
+    ) -> None:
+        """Refuse a restart whose configuration, or stages on the device, are not the file's.
 
         Parameters
         ----------
         mapping : Mapping[str, object]
             The merged mapping the restart would load.
+        device_stages : Sequence[str], optional
+            The stages a ``cuda`` restart would run on the device (ADR-018 J);
+            None on every other backend. The file's are the ones it records,
+            None where it records none.
 
         Raises
         ------
@@ -959,7 +1089,8 @@ class RunFile:
         ValueError
             If the restart hash differs from the file's: the message names
             the first key, in the file's order, that differs, was added or
-            was removed. The keys in RESTART_EXCLUDED_KEYS and the sections
+            was removed, or, when the mappings agree, both lists of stages on
+            the device. The keys in RESTART_EXCLUDED_KEYS and the sections
             in RESTART_EXCLUDED_SECTIONS may differ.
 
         Notes
@@ -975,8 +1106,18 @@ class RunFile:
         if not isinstance(mapping, Mapping):
             raise TypeError(f"mapping must be a mapping, got {type(mapping).__name__}")
         stored = self.read_config()
-        if restart_hash(mapping) == restart_hash(stored.mapping):
+        stages = checked_device_stages(device_stages)
+        if restart_hash(mapping, stages) == restart_hash(
+            stored.mapping, stored.device_stages
+        ):
             return
+        if restart_hash(mapping) == restart_hash(stored.mapping):
+            raise ValueError(
+                f"restart refused: {self.path} was run with "
+                f"{_stages_text(stored.device_stages)} and this run would have "
+                f"{_stages_text(stages)}; a run does not continue on another set of "
+                "stages on the device (ADR-018 J)"
+            )
         first = _first_difference(
             _without_excluded(_plain(stored.mapping)),
             _without_excluded(_plain(mapping)),
@@ -1316,6 +1457,103 @@ class RunFile:
                 channels=group[CHANNELS][()] if CHANNELS in group else None,
             )
 
+    def write_sweep_counts(
+        self, steps: np.ndarray, sweeps: np.ndarray, capped: np.ndarray
+    ) -> None:
+        """Append the implicit solve's sweep counts for one or more steps (ADR-018 I).
+
+        The march writes them with each chunk of steps, where it writes the
+        sensor readings, so ``discard_after`` trims them with the readings and
+        a restarted run's counts are the uninterrupted run's.
+
+        Parameters
+        ----------
+        steps : np.ndarray
+            [n] integers, increasing and above the last appended step.
+        sweeps : np.ndarray
+            [n, classes] integers, each class's Jacobi sweeps at each step,
+            from 0 to the largest int32; the first write sets the classes and
+            every later write must give the same.
+        capped : np.ndarray
+            [n, classes] bool, whether that solve stopped at its cap.
+
+        Raises
+        ------
+        TypeError
+            If ``steps`` or ``sweeps`` is not of integers (bools are not), or
+            ``capped`` is not of bools.
+        ValueError
+            If the shapes disagree with each other or with the file's, a count
+            is negative or above the largest int32, or the steps are not
+            increasing and above the last appended step.
+        """
+        steps = np.asarray(steps)
+        sweeps = np.asarray(sweeps)
+        capped = np.asarray(capped)
+        for name, array in (("steps", steps), ("sweeps", sweeps)):
+            if array.dtype.kind not in "iu":
+                raise TypeError(f"{name} must be integers, got dtype {array.dtype}")
+        if capped.dtype.kind != "b":
+            raise TypeError(f"capped must be bools, got dtype {capped.dtype}")
+        if steps.ndim != 1 or sweeps.ndim != 2 or sweeps.shape[0] != steps.shape[0]:
+            raise ValueError(
+                f"steps must be [n] and sweeps [n, classes], got {steps.shape} and "
+                f"{sweeps.shape}"
+            )
+        if capped.shape != sweeps.shape:
+            raise ValueError(
+                f"capped of shape {capped.shape} beside sweeps of {sweeps.shape}"
+            )
+        largest = np.iinfo(np.int32).max
+        if sweeps.size and (int(sweeps.min()) < 0 or int(sweeps.max()) > largest):
+            raise ValueError(
+                f"a sweep count must lie in 0 to {largest}, got "
+                f"{int(sweeps.min())} to {int(sweeps.max())}"
+            )
+        if np.any(np.diff(steps) <= 0):
+            raise ValueError("the steps must be increasing")
+        with h5py.File(self.path, "a") as run_file:
+            group = run_file.require_group(TRANSPORT).require_group(SWEEPS)
+            if "steps" not in group:
+                rows = SWEEP_CHUNK_ROWS
+                _new_series(group, "steps", (), "<i8", rows=rows)
+                _new_series(group, "sweeps", sweeps.shape[1:], SWEEP_DTYPE, rows=rows)
+                _new_series(group, "capped", sweeps.shape[1:], "|b1", rows=rows)
+            if group["sweeps"].shape[1:] != sweeps.shape[1:]:
+                raise ValueError(
+                    f"sweep counts of {sweeps.shape[1:]} per step and the file's "
+                    f"{group['sweeps'].shape[1:]}"
+                )
+            stored = group["steps"]
+            n = steps.shape[0]
+            if n and stored.shape[0] and int(steps[0]) <= int(stored[-1]):
+                raise ValueError(
+                    f"step {int(steps[0])} is not above the last sweep count's "
+                    f"({int(stored[-1])})"
+                )
+            _append(stored, steps.astype("<i8"), many=True)
+            _append(group["sweeps"], sweeps.astype(SWEEP_DTYPE), many=True)
+            _append(group["capped"], capped, many=True)
+
+    def read_sweep_counts(self) -> SweepCounts | None:
+        """Read back the counts ``write_sweep_counts`` appended; None when unknown.
+
+        Returns
+        -------
+        SweepCounts or None
+            None for a file without ``/transport/sweeps/``: written before
+            prompt 99, or by a run that took no step, its counts unknown.
+        """
+        with h5py.File(self.path, "r") as run_file:
+            group = run_file.get(TRANSPORT, {}).get(SWEEPS)
+            if group is None:
+                return None
+            return SweepCounts(
+                steps=group["steps"][()],
+                sweeps=group["sweeps"][()],
+                capped=group["capped"][()],
+            )
+
     def write_alerts(self, table: AlertTable) -> None:
         """Write the alert monitor's table, replacing any the file holds.
 
@@ -1369,7 +1607,7 @@ class RunFile:
             )
 
     def discard_after(self, step: int) -> None:
-        """Drop the frames, sensor readings and step rows after ``step``.
+        """Drop the frames, sensor readings, sweep counts and step rows after ``step``.
 
         A march restarted from its checkpoint at ``step`` writes them again;
         those a crash left after the checkpoint would otherwise be written
@@ -1396,6 +1634,7 @@ class RunFile:
             for name, child, key in (
                 (TRANSPORT, None, "steps"),
                 (TRANSPORT, SENSORS, "steps"),
+                (TRANSPORT, SWEEPS, "steps"),
                 (TRANSIENT, None, "steps"),
                 (TRANSIENT, SERIES, "step"),
             ):
@@ -2065,6 +2304,13 @@ def _first_difference(old: object, new: object, path: tuple[str, ...]) -> str | 
     return None
 
 
+def _stages_text(stages: tuple[str, ...] | None) -> str:
+    """A list of stages on the device in words, for a refusal."""
+    if stages is None:
+        return "no list of stages on the device"
+    return f"the stages on the device {list(stages)}"
+
+
 def _check_fingerprint(fingerprint: object) -> None:
     """A SHA-256 written as 64 lowercase hexadecimal digits, or a refusal."""
     if not isinstance(fingerprint, str):
@@ -2154,15 +2400,25 @@ def _budget_of(row: np.ndarray, terms: Sequence[str]) -> MassBudget:
 
 
 def _new_series(
-    group: h5py.Group, name: str, shape: tuple[int, ...], dtype: str
+    group: h5py.Group,
+    name: str,
+    shape: tuple[int, ...],
+    dtype: str,
+    *,
+    rows: int | None = None,
 ) -> None:
-    """An empty dataset that grows along its first axis, one row per append."""
+    """An empty dataset that grows along its first axis, one row per append.
+
+    Chunked by one row (64 for a series of scalars), or by ROWS rows when given.
+    """
+    if rows is None:
+        rows = 1 if shape else 64
     group.create_dataset(
         name,
         shape=(0, *shape),
         maxshape=(None, *shape),
         dtype=dtype,
-        chunks=(1, *shape) if shape else (64,),
+        chunks=(rows, *shape),
     )
 
 
