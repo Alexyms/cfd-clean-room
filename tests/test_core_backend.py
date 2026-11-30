@@ -395,6 +395,53 @@ def test_a_core_restart_carries_the_sweep_counts(runs: dict[str, Path]) -> None:
         _same_counts(runs["core"], runs[name])
 
 
+# A cap of CAP sweeps stops many of the release's solves at it; 0.5 of the supply
+# puts REQ-T05's limit out of reach, so the capped solves are read and the run is
+# not refused (a cap of 1 refuses it: test_time_integration's breach test).
+CAP = 3
+
+
+@pytest.fixture(scope="module")
+def capped_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """The release on each backend with ``transport.max_diffusion_iter`` CAP."""
+    out = tmp_path_factory.mktemp("capped")
+    paths = {}
+    for name, backend in (("ref", "reference"), ("core", "core")):
+        raw = _raw(backend)
+        raw["transport"]["max_diffusion_iter"] = CAP
+        raw["transport"]["conservation_limit"] = 0.5
+        paths[name] = out / f"{name}.h5"
+        run(SimConfig.from_dict(raw), paths[name], provenance=PROVENANCE)
+    return paths
+
+
+def test_a_capped_solve_is_flagged_on_both_backends(
+    capped_runs: dict[str, Path],
+) -> None:
+    """Solves that stop at the cap are flagged, on the reference and the core alike.
+
+    Each file's flags are read on their own (the equality of the two would hold
+    for two files that never set the flag), then compared bit for bit. A solve
+    that converges at its CAPth sweep holds the count of the cap without the
+    flag: the flag is the solve's report, not the count.
+
+    Defects caught: the flag never set, on either backend; written as the
+    solve's convergence; read from the count reaching the cap (review 99 B1).
+    """
+    for name in ("ref", "core"):
+        counts = RunFile(capped_runs[name]).read_sweep_counts()
+        assert counts is not None, name
+        assert counts.capped.any(), name
+        assert (counts.sweeps[counts.capped] == CAP).all(), name
+        assert (counts.sweeps <= CAP).all(), name
+        assert ((counts.sweeps == CAP) & ~counts.capped).any(), name
+    _same_counts(capped_runs["ref"], capped_runs["core"])
+    comparison = compare_runs.compare(capped_runs["ref"], capped_runs["core"])
+    assert comparison.flips is not None and comparison.flips.total == 0
+    assert comparison.flips.capped_ref == comparison.flips.capped_other
+    assert sum(comparison.flips.capped_ref) > 0
+
+
 # ---- solver.backend: cuda (prompt 99, ADR-018 J) -----------------------------------
 
 

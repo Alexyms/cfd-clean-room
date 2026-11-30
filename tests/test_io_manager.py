@@ -2445,6 +2445,13 @@ class TestDeviceStages:
     def test_a_list_that_is_not_of_names_is_refused(
         self, tmp_path: Path, stages: object, error: type
     ) -> None:
+        """A stage list that is not a sequence of distinct non-empty names is refused.
+
+        The check stands alone and in front of ``write_config``, which refuses
+        before it creates the file.
+
+        Defect caught: a stage list written to a run file unchecked.
+        """
         with pytest.raises(error):
             checked_device_stages(stages)
         with pytest.raises(error):

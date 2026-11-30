@@ -67,7 +67,7 @@ from src.boundary_concentration import (
 from src.boundary_registry import BoundaryRegistry
 from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
-from src.io_manager import RunFile
+from src.io_manager import RunFile, config_text, restart_hash
 from src.mesh import SOLID, Mesh
 from src.monitor import ARRIVAL_STATE_NAMES, COUNTING_STATE, Alert
 from src.particles import ParticlePhysics
@@ -80,7 +80,7 @@ from src.placement import (
 )
 from src.scenarios import Interval, ScenarioManager, flow_fingerprint
 from src.solver_staggered import FlowState, StaggeredSolver
-from src.solver_transport import ConservationBreachError, TransportSolver
+from src.solver_transport import TransportSolver
 from src.staggered import FaceVelocities, allocate_fields
 from src.time_integration import (
     DEFINED_RTOL,
@@ -2922,6 +2922,65 @@ class TestBackendKeyInTheRun:
         with pytest.raises(ValueError, match="another set of stages"):
             file.check_restart(cuda, core_backend.device_stages(cuda_config))
 
+    def test_run_hands_a_cuda_runs_stages_to_its_file_and_its_restart_check(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``run`` under cuda writes the stage list to its file and checks a restart by it.
+
+        No device is needed. A stand-in ``_cfdcore`` answers the device query
+        and the run's state is the reference's (``_Run``), so the two lines of
+        ``run`` that carry the stage list, ``write_config`` and
+        ``check_restart``, are reached where CI runs, not only under the
+        ``cuda`` marker. The kept flow states are the clean-out's, under a copy
+        whose stored configuration names cuda (the key is a flow input). The
+        run is killed after a checkpoint and restarted to a later ``t_end``.
+
+        Defects caught: a cuda run's stages not written to its file; a restart
+        checked without them (review 99 S6, test 99 S5).
+        """
+        answer = {"built": True, "available": True, "reason": "", "name": "stand-in"}
+        monkeypatch.setitem(
+            sys.modules, "_cfdcore", SimpleNamespace(cuda_device=lambda: dict(answer))
+        )
+        monkeypatch.setattr(
+            time_integration,
+            "_run_state",
+            lambda config, run_file, on_step: _Run(config, run_file, on_step),
+        )
+        kept = tmp_path / "kept.h5"
+        kept.write_bytes(clean_out.record.path.read_bytes())
+        stored = RunFile(kept).read_config().mapping
+        stored["solver"]["backend"] = "cuda"
+        with h5py.File(kept, "r+") as handle:
+            del handle["config/yaml"]
+            handle["config"].create_dataset("yaml", data=config_text(stored))
+        raw = rescheduled(
+            coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
+            1.0,
+            {"litho_dust": (0.2, 0.5)},
+        )
+        raw["solver"]["checkpoint_interval"] = 20
+        raw["solver"]["backend"] = "cuda"
+        config = SimConfig.from_dict(raw)
+        path = tmp_path / "cuda.h5"
+        with pytest.raises(_KilledError):
+            run(
+                config,
+                path,
+                flows_from=kept,
+                provenance=PROVENANCE,
+                on_step=killer(30),
+            )
+        written = RunFile(path).read_config()
+        assert written.device_stages == ()
+        assert written.restart_sha256 == restart_hash(config.merged_mapping(), ())
+        raw["solver"]["t_end"] = 1.2
+        again = run(SimConfig.from_dict(raw), restart=path)
+        assert again.restarted_from == 20
+
 
 @pytest.mark.integration
 class TestSweepCounts:
@@ -2993,30 +3052,38 @@ class TestSweepCounts:
     def test_a_capped_solve_is_flagged_at_its_step(
         self, tmp_path: Path, clean_out: SimpleNamespace
     ) -> None:
-        """A sweep cap of 1 stops solves at it: those rows say capped, with count 1.
+        """A cap of 2 sweeps stops a few solves at it: those rows, and only those, say capped.
 
-        Defect caught: the flag written as the solve's convergence, or not at
-        all.
+        The release's solves mostly converge at their second sweep, so many rows
+        hold the count of the cap without the flag (the stop held there). The
+        flag is the solve's own report that it stopped at the cap, not a count
+        that reached it. The run does not breach REQ-T05: its limit is raised
+        out of reach (0.5 of the supply), so the capped solves are read and the
+        run is not refused (the cap of 1 that refuses is
+        ``test_a_breach_exits_1_and_leaves_the_checkpoint``'s).
+
+        Defects caught: the flag never set; the flag written as the solve's
+        convergence; the flag read from the count reaching the cap. A breach
+        fails the test, it does not skip it (review 99 B1).
         """
+        cap = 2
         raw = rescheduled(
             coarse_raw("scenario_equipment_dust.yaml", output_interval=10),
             1.0,
             {"litho_dust": (0.2, 0.5)},
         )
-        raw["transport"]["max_diffusion_iter"] = 1
-        # A bound REQ-T05 cannot reach, so that the capped solves do not breach.
+        raw["transport"]["max_diffusion_iter"] = cap
+        raw["transport"]["conservation_limit"] = 0.5
         config = SimConfig.from_dict(raw)
-        try:
-            record = run(
-                config,
-                tmp_path / "run.h5",
-                flows_from=clean_out.record.path,
-                provenance=PROVENANCE,
-            )
-        except ConservationBreachError:
-            pytest.skip("the capped solve breached REQ-T05 before a frame")
+        record = run(
+            config,
+            tmp_path / "run.h5",
+            flows_from=clean_out.record.path,
+            provenance=PROVENANCE,
+        )
         counts = RunFile(record.path).read_sweep_counts()
         assert counts is not None
         assert counts.capped.any()
-        assert (counts.sweeps[counts.capped] == 1).all()
-        assert (counts.sweeps <= 1).all()
+        assert (counts.sweeps[counts.capped] == cap).all()
+        assert (counts.sweeps <= cap).all()
+        assert ((counts.sweeps == cap) & ~counts.capped).any()

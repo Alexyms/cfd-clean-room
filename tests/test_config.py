@@ -4894,6 +4894,7 @@ def _fake_core(
             "minor": 9 if available else 0,
         }
 
+    # ModuleType has no ``cuda_device``; the stand-in adds the query the real module has.
     module.cuda_device = cuda_device  # type: ignore[attr-defined]
     return module
 

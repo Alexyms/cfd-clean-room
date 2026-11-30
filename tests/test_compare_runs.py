@@ -1640,6 +1640,13 @@ def _counts(
     return SweepCounts(np.arange(1, array.shape[0] + 1), array, flags)
 
 
+def _counts_from(first: int, sweeps: list[list[int]]) -> SweepCounts:
+    """Planted counts of the steps FIRST on, as many as the rows: another file's window."""
+    array = np.array(sweeps, dtype=np.int32)
+    steps = np.arange(first, first + array.shape[0])
+    return SweepCounts(steps, array, np.zeros(array.shape, bool))
+
+
 @pytest.mark.unit
 def test_count_flips_counts_only_the_steps_that_differ_class_by_class() -> None:
     """Per class, the steps whose counts differ, which way, by how much, and the caps.
@@ -1670,9 +1677,17 @@ def test_count_flips_counts_only_the_steps_that_differ_class_by_class() -> None:
         (_counts([[1]]), None, "the other run's file holds none"),
         (None, None, "neither run file holds any"),
         (_counts([[1], [1]]), _counts([[1]]), "of other steps"),
+        (_counts([[1], [2]]), _counts_from(2, [[1], [2]]), "of other steps"),
         (_counts([[1, 1]]), _counts([[1]]), "classes"),
     ],
-    ids=["reference unknown", "other unknown", "both unknown", "steps", "classes"],
+    ids=[
+        "reference unknown",
+        "other unknown",
+        "both unknown",
+        "steps",
+        "steps shifted",
+        "classes",
+    ],
 )
 def test_count_flips_is_unknown_where_the_counts_cannot_be_matched(
     ref: SweepCounts | None, other: SweepCounts | None, words: str
@@ -1899,6 +1914,177 @@ def test_the_sensor_channels_are_not_explained_by_the_flips(
     item = _item(comparison, "sensor channels")
     assert item.detail["tier"] == BETWEEN and not item.passed
     assert item.detail["note"] == compare_runs.MIDDLE_TIER_NOTE
+
+
+# Where the two class readings must differ: 320x120's pointwise effect is 2.6 times
+# its concentration's (6.81e-8 and 2.58e-8), so a field read with the other's
+# constant is explained when it should not be, or the reverse.
+DISTINCT_ONE_FLIP = {CONCENTRATION: 1.0e-7, POINTWISE: 2.6e-7, LEFTOVER: 1.0e-9}
+CLASS_ITEMS = ["concentration, every", "concentration, pointwise"]
+
+
+def _scaled_class(k: int, factor: float) -> Callable[[h5py.File], None]:
+    """A plant: class K's frames scaled by 1 + FACTOR, every other class's unchanged."""
+    return _scale_dataset(f"transport/C_{k}", factor)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("prefix", CLASS_ITEMS)
+def test_a_second_class_above_the_spread_needs_flips_of_its_own(
+    dust: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    """Class 0 at 3e-7 with four flips, class 1 at 2.5e-7 with none: unexplained.
+
+    The class of the largest difference is bounded by its own flips here
+    (four times 1e-7), so a reading of that class alone would pass the field.
+    The class without flips is the smaller of the two. The item names class 1
+    and lists both classes with their flips and bounds.
+
+    Defect caught: the middle tier read on the class of the largest difference
+    alone, which the test of the other class flipped (the largest class without
+    flips) cannot see (test 99 B1, review 99 B1).
+    """
+    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+
+    def change(handle: h5py.File) -> None:
+        _scaled_class(0, 3.0e-7)(handle)
+        _scaled_class(1, 2.5e-7)(handle)
+        _flip([0], 4)(handle)
+
+    comparison = compare(dust, _planted(dust, tmp_path, "second", change))
+    item = _item(comparison, prefix)
+    assert item.detail["tier"] == BETWEEN
+    assert not item.passed and item.detail["explained by the stops"] is False
+    assert f"{compare_runs.NO_FLIP} for class [1]" in item.detail["note"]
+    rows = {row["class"]: row for row in item.detail["per class"]}
+    assert set(rows) == {0, 1}
+    assert rows[0]["differing steps"] == 4 and rows[1]["differing steps"] == 0
+    assert rows[0]["difference"] <= rows[0]["bound"]
+    assert FIELD in comparison.failures
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("prefix", CLASS_ITEMS)
+def test_a_class_inside_the_spread_needs_no_flips(
+    dust: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    """The control of the test above: class 1 at 1e-9, inside the spread, with no flips.
+
+    Class 0's flips explain the field; class 1 is not listed, since only the
+    classes above the spread are read.
+
+    Defect caught: every class with any difference required to flip.
+    """
+    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+
+    def change(handle: h5py.File) -> None:
+        _scaled_class(0, 3.0e-7)(handle)
+        _scaled_class(1, 1.0e-9)(handle)
+        _flip([0], 4)(handle)
+
+    comparison = compare(dust, _planted(dust, tmp_path, "inside", change))
+    item = _item(comparison, prefix)
+    assert item.detail["tier"] == BETWEEN
+    assert item.passed and item.detail["explained by the stops"] is True
+    assert [row["class"] for row in item.detail["per class"]] == [0]
+
+
+@pytest.mark.integration
+def test_the_concentration_and_the_pointwise_reading_are_read_by_their_own_effect(
+    dust: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every class at 5e-7 with three flips: the concentration is beyond its bound, the
+    pointwise reading within its own.
+
+    The effects planted differ as 320x120's do: the concentration's three flips
+    bound 3e-7, the pointwise reading's 7.8e-7, and the frames' scaling moves
+    both readings by 5e-7. A reading with the other's constant reads one of the
+    two wrongly.
+
+    Defects caught: the concentration read with the pointwise reading's effect,
+    and the reverse; the pointwise reading read against the concentration's
+    band and effect (test 99 B1).
+    """
+    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), DISTINCT_ONE_FLIP)
+
+    def change(handle: h5py.File) -> None:
+        _scaled_class_frames(handle, 5.0e-7)
+        _flip(EVERY_CLASS, 3)(handle)
+
+    comparison = compare(dust, _planted(dust, tmp_path, "own_effect", change))
+    frames = _item(comparison, "concentration, every")
+    point = _item(comparison, "concentration, pointwise")
+    assert frames.detail["tier"] == point.detail["tier"] == BETWEEN
+    assert not frames.passed
+    assert f"{compare_runs.EFFECT_EXCEEDED} for class" in frames.detail["note"]
+    assert point.passed and point.detail["explained by the stops"] is True
+    assert frames.detail["one flip"] == DISTINCT_ONE_FLIP[CONCENTRATION]
+    assert point.detail["one flip"] == DISTINCT_ONE_FLIP[POINTWISE]
+    assert all(
+        row["bound"] == row["differing steps"] * DISTINCT_ONE_FLIP[POINTWISE]
+        for row in point.detail["per class"]
+    )
+
+
+@pytest.mark.integration
+def test_the_pointwise_reading_is_read_against_its_own_spread(
+    dust: Path, tmp_path: Path
+) -> None:
+    """Every class at 4e-8: past the concentration's spread (2.7e-8), inside the pointwise's (5.8e-8).
+
+    Defect caught: the pointwise reading read against the concentration's band
+    (test 99 B1: the spread's half of the plant passed every test at the merge
+    base).
+    """
+    comparison = compare(
+        dust, _planted(dust, tmp_path, "spreads", _class_frames_scaled(4.0e-8))
+    )
+    frames = _item(comparison, "concentration, every")
+    point = _item(comparison, "concentration, pointwise")
+    assert frames.detail["tier"] == BETWEEN and not frames.passed
+    assert point.detail["tier"] == INSIDE and point.passed
+    assert frames.detail["spread"] == BAND[CONCENTRATION][0]
+    assert point.detail["spread"] == BAND[POINTWISE][0]
+
+
+def _class_frames_scaled(factor: float) -> Callable[[h5py.File], None]:
+    """A plant: every class's frames scaled by 1 + FACTOR."""
+
+    def change(handle: h5py.File) -> None:
+        _scaled_class_frames(handle, factor)
+
+    return change
+
+
+@pytest.mark.integration
+def test_counts_of_other_steps_are_unknown_whatever_their_number(
+    dust: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other file's counts are of steps shifted by one, as many as the reference's.
+
+    The counts are matched by their steps, not by their position: the pair reads
+    unknown, the middle tier is unexplained and the counts are not bitwise,
+    although four steps differ by position and class 0 is moved by what four
+    flips would bound.
+
+    Defect caught: counts of two files compared by position where their numbers
+    of steps are equal (test 99 S2).
+    """
+    monkeypatch.setitem(compare_runs.ONE_FLIP, (80, 30), PLANTED_ONE_FLIP)
+
+    def change(handle: h5py.File) -> None:
+        steps = handle["transport/sweeps/steps"]
+        steps[...] = steps[...] + 1
+        _flip([0], 4)(handle)
+        _scaled_class(0, 3.0e-7)(handle)
+
+    comparison = compare(dust, _planted(dust, tmp_path, "shifted", change))
+    assert comparison.flips is None
+    assert "of other steps" in comparison.flips_unknown
+    item = _item(comparison, "concentration, every")
+    assert item.detail["tier"] == BETWEEN and not item.passed
+    assert compare_runs.COUNTS_UNKNOWN in item.detail["note"]
+    assert not comparison.bitwise["sweep counts"]
 
 
 @pytest.mark.unit
