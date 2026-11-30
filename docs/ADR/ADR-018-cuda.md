@@ -150,6 +150,13 @@ levels are the hardest kernels to keep busy on the device.
 (3) Each stage alone in profile order, the fields crossing until all are ported.
 *Recommendation.* (1).
 
+*As built (prompt 101, 2026-11-30; `docs/reports/phase6_device_class_step.md`).* The class step
+whole is on the device, option (1)'s first stage: `cuda::transport::solver`, each class's field
+resident between steps, the interval's quantities computed on the device once per interval as on
+the host, and a step one CUDA graph per class. The march's loop (`observe`) stays on the CPU core
+until K's fifth item, so no scenario runs on `cuda` with the stage yet (the `cuda` backend's list
+of stages is still empty).
+
 ## C. Each stage's parity on the device
 
 *Picture.* Point 4: the elementwise arithmetic and the fixed-order reductions are bit for bit
@@ -176,6 +183,16 @@ the fixed-order dot products. The faster variants (contraction, tree reductions,
 functions) are measured against the band afterwards, each as an option beside the bit-for-bit
 form. The table's third row therefore reads as the CPU core's fixed block order first, and the
 tree in a fixed launch shape as an option (E).
+
+*As built (prompt 101, 2026-11-30).* The class step is the first stage whose every block is of
+the first kind or elementwise, so its whole run is compared with the CPU core's bit for bit, as
+C's consequence says: every block on planted inputs, prompt 90's 200 captured steps and three
+chains of 1,000 steps of five classes on resident fields, every field, record, budget term and
+breach verdict equal (the report's T1 to T3). The sums the booking, the bound and the stop read
+go through the pairwise plan, several sums to a batch of two kernels; the max-norm stop is a
+maximum, exact in any order. Each element's arithmetic is one expression the CPU core's blocks
+and the kernels share (G), and the inputs of an interval are checked by the CPU core's own
+checks, so a refusal is the CPU core's by construction.
 
 ## D. The elementary functions
 
@@ -309,6 +326,25 @@ state, and the first record of prediction (c) was timed inside it (the report's 
 Every timing of the device, in this step and in K's later items, is read after the device has
 been held busy for at least a second, the ways in rounds with their order rotated.
 
+*As built (prompt 101, 2026-11-30).* The class step is one graph per class with conditional nodes
+nested three deep: an IF node holding the step, which the copy's kernel closes on a field that is
+not finite or a step above the stable step; within it an IF node holding the solve, which the
+booking's kernel closes on a bound that is negative or NaN; within that the Jacobi solve's while
+node, which the set-up's kernel opens when the system diffuses. Nested conditional nodes work on
+13.3 under WSL2; a conditional handle that no node uses refuses the graph's instantiation. The
+Jacobi iteration has two forms. Unfused, prompt 100's components: a sweep, the maximum plan, a
+test, the leftover's pairwise plan in an IF node and a decision, six nodes an iteration (nine
+when the max-norm stop holds). Fused, one kernel an iteration: the sweep and each block's largest
+residual, the blocks combined by the last block to finish, which forms the leftover itself when
+the stop holds and sets the loop's flag. Both are the CPU core's bit for bit; the fused form is
+the default and takes less time per iteration on all three grids (the report's T4 to T6). An
+iteration of a while node costs several times a kernel node's slope in a chain (T5), so the
+while node's own cost is most of a fused iteration on the smaller grids. The device's class step
+on 320x120 is about three times the CPU core's speed as the host sees it, not the five prompt 101
+predicted, and on 80x30 the CPU core is the faster (T7): the 21 nodes outside the loop, the while
+node's cost and the host's wait each step set the device's time, its arithmetic much less. The
+march's loop on the device (K, 5) launches a chunk of steps with one wait.
+
 ## G. The kernels' form, and the source they share with the CPU core
 
 *Picture.* The CPU core's blocks are written once as functions of their operands
@@ -347,6 +383,15 @@ spans, and `lanes::for_each_block`, the host's walker (the device has its own in
 says). The class step's own helpers (`residual_at`, `outside_stop`, the flux's face values) are
 in `scalar.cpp`'s anonymous namespace, where no other file can call them; moving them to a header
 with the mark is the class step's port (K, 4), not this pass's.
+
+*As built (prompt 101, 2026-11-30).* The class step's per-element expressions are in two headers
+marked `CFDCORE_SHARED`, `scalar_cells.hpp` and `transport_cells.hpp`, which the CPU core's blocks
+call on a block's elements and the device's kernels one element per thread; the walkers stay each
+side's own. Unlike prompt 100's marks, this moved the CPU build's object code in 19 of 813
+functions (the QUICK and upwind runs, the conjugate gradients' residual, the vents' pass and the
+transport solver's step, interval and booking); the vectorisation report counts the same loops,
+the CPU core's results are unchanged, and its class step and flux time inside the spread of
+alternated runs against main's build (the report's T8).
 
 ## H. Single precision (ADR-017 decision 5)
 
