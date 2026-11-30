@@ -2,6 +2,7 @@
 
 #include "cfdcore/lanes.hpp"
 #include "cfdcore/reduce.hpp"
+#include "cfdcore/scalar_cells.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -103,15 +104,6 @@ inline line_end end_of(std::size_t f, std::size_t n) {
     return high ? line_end::high : line_end::none;
 }
 
-// A line's boundary node: the inflow value where the boundary face's flux
-// enters the domain, the adjacent cell's value otherwise.
-CFDCORE_INLINE double low_boundary_node(double flux, double inflow, double cell) {
-    return lanes::select(lanes::mask_of(flux > 0.0), inflow, cell);
-}
-CFDCORE_INLINE double high_boundary_node(double flux, double inflow, double cell) {
-    return lanes::select(lanes::mask_of(flux < 0.0), inflow, cell);
-}
-
 // The flux through N boundary faces from element `first`: the flux times the
 // boundary node. `High` takes the lines' high end. out overlaps no input.
 template <bool High, std::size_t N>
@@ -133,8 +125,7 @@ inline void upwind_cells(lanes::cells<N>, const face_row& in, std::size_t first,
                          double* CFDCORE_RESTRICT out) {
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        const double f = in.flux[i];
-        out[i] = f * lanes::select(lanes::mask_of(f > 0.0), in.low[i], in.high[i]);
+        out[i] = upwind_face_flux(in.flux[i], in.low[i], in.high[i]);
     }
 }
 
@@ -162,8 +153,6 @@ inline void quick_cells(lanes::cells<N>, const face_row& in, std::size_t first,
     constexpr bool at_high = End == line_end::high || End == line_end::both;
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        const double f = in.flux[i];
-        const lanes::mask positive = lanes::mask_of(f > 0.0);
         const double low = in.low[i];
         const double high = in.high[i];
         // The far pointers of a run at an end of its lines are null and are
@@ -176,19 +165,10 @@ inline void quick_cells(lanes::cells<N>, const face_row& in, std::size_t first,
                     : in.far_high[i];
         const lanes::mask solid_below = at_low ? lanes::none : in.solid_far_low[i];
         const lanes::mask solid_above = at_high ? lanes::none : in.solid_far_high[i];
-        const double c_c = lanes::select(positive, low, high);
-        const double c_d = lanes::select(positive, high, low);
-        const double far = lanes::select(positive, below, above);
         const std::size_t w = PerFace ? i : 0;
-        const double unlimited = lanes::select(positive, in.w_pos[0][w], in.w_neg[0][w]) * far +
-                                 lanes::select(positive, in.w_pos[1][w], in.w_neg[1][w]) * c_c +
-                                 lanes::select(positive, in.w_pos[2][w], in.w_neg[2][w]) * c_d;
-        // A far node inside an obstacle is read as the upstream value, the
-        // zero-gradient rule a domain wall gets.
-        const lanes::mask far_solid = (positive & solid_below) | (~positive & solid_above);
-        const double c_up = lanes::select(far_solid, c_c, far);
-        const double quick = lanes::select(far_solid, c_c, unlimited);
-        out[i] = f * limited_face_value(c_up, c_c, c_d, quick);
+        out[i] = quick_face_flux(in.flux[i], low, high, below, above, solid_below, solid_above,
+                                 in.w_pos[0][w], in.w_pos[1][w], in.w_pos[2][w], in.w_neg[0][w],
+                                 in.w_neg[1][w], in.w_neg[2][w]);
     }
 }
 
@@ -403,12 +383,8 @@ void advective_flux(const scheme<D>& s, int d, std::span<const double> c,
             }
             const std::size_t low = ln.cell + f * stride;
             const std::size_t high = low + stride;
-            const double interior = flux[face];
-            const bool solid_low = g.solid(low);
-            const bool solid_high = g.solid(high);
-            const bool entering = (solid_low && interior > 0.0) || (solid_high && interior < 0.0);
-            const double room = solid_low ? c[high] : c[low];
-            out[face] = interior * (entering ? inflow[face] : room);
+            out[face] = vent_face_flux(flux[face], g.solid(low), g.solid(high), inflow[face],
+                                       c[low], c[high]);
         }
     }
 }
@@ -577,10 +553,10 @@ CFDCORE_INLINE double east_of(row_end, const stencil_row<D>& in, std::size_t i) 
 // low face: north, south for D = 2.
 template <typename Where, int D>
 CFDCORE_INLINE double neighbour_sum(Where where, const stencil_row<D>& in, std::size_t i) {
-    double sum = in.g[i + 1] * east_of(where, in, i) + in.g[i] * west_of(where, in, i);
+    double sum =
+        neighbour_terms(in.g[i + 1], east_of(where, in, i), in.g[i], west_of(where, in, i));
     for (int d = 1; d < D; ++d) {
-        sum = sum + in.g_high[d][i] * in.x_high[d][i];
-        sum = sum + in.g_low[d][i] * in.x_low[d][i];
+        sum = add_neighbours(sum, in.g_high[d][i], in.x_high[d][i], in.g_low[d][i], in.x_low[d][i]);
     }
     return sum;
 }
@@ -589,15 +565,7 @@ CFDCORE_INLINE double neighbour_sum(Where where, const stencil_row<D>& in, std::
 // cell is not an unknown.
 template <typename Where, int D>
 CFDCORE_INLINE double residual_at(Where where, const stencil_row<D>& in, std::size_t i) {
-    return lanes::keep(in.free[i],
-                       (in.b[i] + neighbour_sum(where, in, i)) - in.a_p[i] * in.x[i]);
-}
-
-// Whether a residual fails the stop: the reference's `np.abs(r).max() <= stop`
-// holds exactly when no cell's mask is set (a NaN residual, or a NaN stop,
-// sets it).
-CFDCORE_INLINE lanes::mask outside_stop(double r, double stop) {
-    return lanes::mask_of(!(std::fabs(r) <= stop));
+    return stencil_residual(in.b[i], neighbour_sum(where, in, i), in.a_p[i], in.x[i], in.free[i]);
 }
 
 // One Jacobi sweep over the N cells from element `first` (lanes.hpp): the
@@ -614,7 +582,7 @@ inline lanes::mask sweep_cells(lanes::cells<N>, Where where, const stencil_row<D
         const double ri = residual_at(where, in, i);
         r[i] = ri;
         outside |= outside_stop(ri, stop);
-        next[i] = lanes::keep(in.fluid[i], in.x[i] + ri / in.a_p[i]);
+        next[i] = jacobi_next(in.x[i], ri, in.a_p[i], in.fluid[i]);
     }
     return outside;
 }
@@ -811,8 +779,8 @@ inline setup_flags setup_cells(lanes::cells<N>, const setup_row<D>& in, std::siz
         extra = extra + in.sink[i];
         any |= lanes::mask_of(extra != 0.0);
         const double over_dt = PerCell ? in.volume[i] / in.dt_cells[i] : in.volume[i] / dt;
-        a_p[i] = over_dt + extra;
-        const double bi = over_dt * in.c_star[i];
+        a_p[i] = system_diagonal(over_dt, extra);
+        const double bi = system_rhs(over_dt, in.c_star[i]);
         b[i] = bi;
         const double magnitude = std::fabs(bi);
         nan |= lanes::mask_of(magnitude != magnitude);

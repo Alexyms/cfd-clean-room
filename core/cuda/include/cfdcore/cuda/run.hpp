@@ -145,6 +145,21 @@ public:
     std::size_t arena_bytes() const;
     std::size_t carved_bytes() const;
 
+    // An interval's arena (prompt 101): a second arena, made anew each time an
+    // interval is set up, for what an interval holds and whose size can change
+    // from one interval to the next (CLAUDE.md: every array is allocated when a
+    // run or an interval is set up, none in a step). `reset_interval_arena`
+    // waits for the stream, frees the previous interval arena (every span
+    // carved from it is invalid after the call), clears every graph slot, since
+    // a graph may hold the old arena's addresses, and makes one of `bytes` (no
+    // allocation for 0). The run's destructor frees it. `carve_interval` and
+    // `carve_interval_words` carve from it as `carve` does from the run's, and
+    // throw std::invalid_argument when it is too small.
+    status reset_interval_arena(std::size_t bytes);
+    device_span carve_interval(std::size_t count);
+    device_words carve_interval_words(std::size_t count);
+    std::size_t interval_arena_bytes() const;
+
     // Copies between the host and the device on the stream, waiting for the
     // copy. Throws std::invalid_argument when the lengths differ.
     status upload(device_span to, std::span<const double> from);

@@ -1,6 +1,7 @@
 #include "cfdcore/transport.hpp"
 
 #include "cfdcore/reduce.hpp"
+#include "cfdcore/transport_cells.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -88,9 +89,6 @@ void require_length(std::size_t got, std::size_t expected, const char* what) {
     }
 }
 
-// Whether a double is finite: x - x is zero for a finite x and NaN otherwise.
-CFDCORE_INLINE bool is_finite(double x) { return x - x == 0.0; }
-
 // --- The step's kernels. Each is a block function (lanes.hpp) over N cells or
 // faces from element `first`; its output is restrict-qualified and overlaps no
 // input. ----------------------------------------------------------------------
@@ -112,7 +110,7 @@ inline lanes::mask copy_cells(lanes::cells<N>, const copy_row& in, std::size_t f
         const std::size_t i = first + k;
         const double value = in.c[i];
         bad |= lanes::mask_of(!is_finite(value));
-        out[i] = lanes::keep(in.fluid[i], value);
+        out[i] = start_value(in.fluid[i], value);
     }
     return bad;
 }
@@ -153,16 +151,15 @@ inline void update_cells(lanes::cells<N>, const update_row<D>& in, std::size_t f
                          double* CFDCORE_RESTRICT c_star) {
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        double divergence = in.adv0[i + 1] - in.adv0[i];
+        double divergence = divergence_start(in.adv0[i + 1], in.adv0[i]);
         for (int d = 1; d < D; ++d) {
-            divergence = divergence + in.adv_high[d][i];
-            divergence = divergence - in.adv_low[d][i];
+            divergence = add_divergence(divergence, in.adv_high[d][i], in.adv_low[d][i]);
         }
-        double value = in.c[i] - dt * divergence / in.volume[i];
+        double value = explicit_value(in.c[i], dt, divergence, in.volume[i]);
         if constexpr (Source) {
-            value = value + in.dt_rate[i];
+            value = add_source(value, in.dt_rate[i]);
         }
-        c_star[i] = lanes::keep(in.fluid[i], value);
+        c_star[i] = start_value(in.fluid[i], value);
     }
 }
 
@@ -188,7 +185,7 @@ inline void deposition_cells(lanes::cells<N>, const face_pair_row& in, std::size
                              double* CFDCORE_RESTRICT out) {
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        out[i] = in.deposit[i] * (in.low[i] + in.high[i]);
+        out[i] = deposition_term(in.deposit[i], in.low[i], in.high[i]);
     }
 }
 
@@ -204,16 +201,6 @@ inline void where_cells(lanes::cells<N>, const lanes::mask* m, const double* a,
 
 // --- The interval's kernels: once per interval, so written as plain passes
 // over the field (each element's operations still the reference's, in order).
-
-// The distance-weighted harmonic mean of two cell values at the face between
-// them (`_harmonic_mean`), evaluated as `(d_low + d_high) low high / (d_low high
-// + d_high low)` and zero where the denominator is not positive.
-CFDCORE_INLINE double harmonic_mean(double low, double high, double d_low, double d_high) {
-    const double denominator = d_low * high + d_high * low;
-    const lanes::mask positive = lanes::mask_of(denominator > 0.0);
-    const double safe = lanes::select(positive, denominator, 1.0);
-    return lanes::select(positive, (d_low + d_high) * low * high / safe, 0.0);
-}
 
 }  // namespace
 
@@ -592,10 +579,17 @@ refusal solver<D>::check_values(const std::vector<conditions<D>>& each,
 
 template <int D>
     requires(D >= 1)
+refusal solver<D>::check(const std::vector<conditions<D>>& each,
+                         const interval_input<D>& input) const {
+    check_lengths(each, input);
+    return check_values(each, input);
+}
+
+template <int D>
+    requires(D >= 1)
 refusal solver<D>::set_interval(const std::vector<conditions<D>>& each,
                                 const interval_input<D>& input) {
-    check_lengths(each, input);
-    const refusal refused = check_values(each, input);
+    const refusal refused = check(each, input);
     if (!refused.ok()) {
         return refused;
     }
@@ -625,7 +619,7 @@ refusal solver<D>::set_interval(const std::vector<conditions<D>>& each,
     if (turbulent) {
         nu_cells_.assign(n, 0.0);
         for (std::size_t i = 0; i < n; ++i) {
-            nu_cells_[i] = lanes::keep(fluid_[i], input.eddy_viscosity[i]);
+            nu_cells_[i] = start_value(fluid_[i], input.eddy_viscosity[i]);
         }
         for (int d = 0; d < D; ++d) {
             nu_faces_[d].assign(fields.face_count(d), 0.0);
@@ -676,22 +670,20 @@ refusal solver<D>::set_interval(const std::vector<conditions<D>>& each,
                 // flux, less the class's settling velocity on the vertical
                 // direction's marked faces, plus the drift on the interior faces
                 // between two non-SOLID cells, in that order.
-                double velocity = lanes::select(vent_live_[d][f], input.faces[d][f], 0.0);
-                if (vertical) {
-                    velocity = velocity -
-                               lanes::select(lanes::mask_of(c.settling[f]), settling, 0.0);
-                }
-                if (drift) {
-                    velocity = velocity + lanes::select(inner_[d][f], input.drift[k][d][f], 0.0);
-                }
+                const double velocity = transport::advecting_velocity(
+                    vent_live_[d][f], input.faces[d][f], vertical,
+                    lanes::mask_of(vertical && c.settling[f]), settling, drift, inner_[d][f],
+                    drift ? input.drift[k][d][f] : 0.0);
                 q.velocity[d][f] = velocity;
                 // `u_adv * self._area_u`, `deposition_u * self._area_u`, and the
                 // conductance: `D_B G`, or `(D_B + nu_f / Sc_t) G`.
                 q.flux[d][f] = velocity * area_[d][f];
                 q.deposit[d][f] = c.deposition[d][f] * area_[d][f];
-                q.conductance[d][f] = turbulent ? (diffusion + nu_faces_[d][f] / *keys_.schmidt) *
-                                                      unit_conductance_[d][f]
-                                                : diffusion * unit_conductance_[d][f];
+                q.conductance[d][f] =
+                    turbulent ? face_conductance(true, diffusion, nu_faces_[d][f], *keys_.schmidt,
+                                                 unit_conductance_[d][f])
+                              : face_conductance(false, diffusion, 0.0, 0.0,
+                                                 unit_conductance_[d][f]);
             }
             // The domain faces' masks along lines(d): the low face's inward
             // (flux > 0) and outward (< 0), the high face's inward (< 0) and
@@ -1050,9 +1042,10 @@ void solver<D>::book_deposition(std::size_t k, std::span<const double> c, budget
                 const auto& positions = q.surface[d][end][s];
                 for (std::size_t m = 0; m < positions.size(); ++m) {
                     const auto& line = lines[positions[m]];
-                    terms_[m] = end == 0 ? q.deposit_dt[d][line.face] * (0.0 + c[line.cell])
-                                         : q.deposit_dt[d][line.face + high_face] *
-                                               (c[line.cell + high_cell] + 0.0);
+                    terms_[m] =
+                        end == 0 ? deposition_term(q.deposit_dt[d][line.face], 0.0, c[line.cell])
+                                 : deposition_term(q.deposit_dt[d][line.face + high_face],
+                                                   c[line.cell + high_cell], 0.0);
                 }
                 const double sum =
                     reduce::pairwise_sum(std::span<const double>(terms_.data(), positions.size()));
@@ -1163,6 +1156,7 @@ refusal solver<D>::step(std::size_t k, std::span<const double> c, std::span<doub
     record.sweeps = result.iterations;
     record.converged = result.converged;
     record.leftover = result.leftover;
+    record.leftover_sums = result.leftover_sums;
     record.bound = bound;
     record.accumulated = b.leftover;
     record.supplied = supplied;
@@ -1257,6 +1251,12 @@ template <int D>
     requires(D >= 1)
 std::span<const lanes::mask> solver<D>::vent_mask(std::size_t k, int d, int which) const {
     return interval_class(k).vent.at(d).at(which);
+}
+
+template <int D>
+    requires(D >= 1)
+std::span<const double> solver<D>::inflow(std::size_t k, int d) const {
+    return interval_class(k).inflow.at(d);
 }
 
 template class solver<1>;

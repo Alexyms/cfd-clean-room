@@ -9,16 +9,14 @@
 #include <vector>
 
 #include "cfdcore/lanes.hpp"
+#include "blocks.cuh"
+#include "pairwise.cuh"
+#include "pairwise_plan.hpp"
 #include "run_internal.cuh"
 
 namespace cfdcore::cuda {
 
 namespace {
-
-// NumPy's block for the pairwise sum, and the accumulators of a block
-// (reduce.cpp's block_size and unroll).
-constexpr std::size_t block_size = 128;
-constexpr std::size_t unroll = 8;
 
 // The threads of the one-block kernels.
 constexpr unsigned combine_threads = 1024;
@@ -28,76 +26,10 @@ constexpr unsigned combine_threads = 1024;
 // function cannot be called in device code.
 constexpr std::uint64_t quiet_nan_bits = 0x7ff8000000000000ULL;
 
-// The host's plan of the pairwise trees (prompt 98's plan_of, kernels98.cu).
-struct host_plan {
-    std::vector<std::int64_t> leaf_first;
-    std::vector<std::int64_t> leaf_count;
-    std::vector<std::int64_t> node_left;
-    std::vector<std::int64_t> node_right;
-    std::vector<std::int64_t> level_start;
-    std::vector<std::int64_t> roots;
-};
-
-// reduce.cpp's `pairwise` as a plan of `n` terms from `first`: returns the
-// subtree's id, a leaf as -1, -2, ... in the order made, a node as its index.
-std::int64_t plan_pairwise(host_plan& p, std::vector<int>& node_height,
-                           std::vector<std::pair<std::int64_t, std::int64_t>>& nodes,
-                           std::size_t first, std::size_t n) {
-    if (n <= block_size) {
-        p.leaf_first.push_back(static_cast<std::int64_t>(first));
-        p.leaf_count.push_back(static_cast<std::int64_t>(n));
-        return -static_cast<std::int64_t>(p.leaf_first.size());
-    }
-    std::size_t half = n / 2;
-    half -= half % unroll;
-    const std::int64_t l = plan_pairwise(p, node_height, nodes, first, half);
-    const std::int64_t r = plan_pairwise(p, node_height, nodes, first + half, n - half);
-    const auto height = [&](std::int64_t id) {
-        return id < 0 ? 0 : node_height[static_cast<std::size_t>(id)];
-    };
-    nodes.emplace_back(l, r);
-    node_height.push_back(1 + std::max(height(l), height(r)));
-    return static_cast<std::int64_t>(nodes.size()) - 1;
-}
-
-// The plan of n terms in blocks of `block`, the last block holding what
-// remains; the nodes numbered by height so that a level's children are made.
-host_plan plan_of(std::size_t n, std::size_t block) {
-    host_plan p;
-    std::vector<int> node_height;
-    std::vector<std::pair<std::int64_t, std::int64_t>> nodes;
-    std::vector<std::int64_t> raw_roots;
-    for (std::size_t first = 0; first < n; first += block) {
-        raw_roots.push_back(
-            plan_pairwise(p, node_height, nodes, first, std::min(block, n - first)));
-    }
-    const auto leaves = static_cast<std::int64_t>(p.leaf_first.size());
-    const int highest =
-        node_height.empty() ? 0 : *std::max_element(node_height.begin(), node_height.end());
-    std::vector<std::int64_t> id_of(nodes.size());
-    p.level_start.push_back(0);
-    for (int h = 1; h <= highest; ++h) {
-        for (std::size_t k = 0; k < nodes.size(); ++k) {
-            if (node_height[k] == h) {
-                id_of[k] = static_cast<std::int64_t>(p.node_left.size());
-                p.node_left.push_back(0);
-                p.node_right.push_back(0);
-            }
-        }
-        p.level_start.push_back(static_cast<std::int64_t>(p.node_left.size()));
-    }
-    const auto final_id = [&](std::int64_t raw) {
-        return raw < 0 ? -raw - 1 : leaves + id_of[static_cast<std::size_t>(raw)];
-    };
-    for (std::size_t k = 0; k < nodes.size(); ++k) {
-        p.node_left[static_cast<std::size_t>(id_of[k])] = final_id(nodes[k].first);
-        p.node_right[static_cast<std::size_t>(id_of[k])] = final_id(nodes[k].second);
-    }
-    for (const std::int64_t raw : raw_roots) {
-        p.roots.push_back(final_id(raw));
-    }
-    return p;
-}
+using detail::block_largest;
+using detail::host_plan;
+using detail::larger;
+using detail::plan_of;
 
 bool tree_kind(reduction kind) { return kind != reduction::max_norm; }
 
@@ -141,29 +73,8 @@ __global__ void leaves_kernel(const std::int64_t* first, const std::int64_t* cou
     if (leaf >= leaves) {
         return;
     }
-    const std::int64_t f = first[leaf];
-    const std::int64_t n = count[leaf];
-    double sum = 0.0;
-    if (n < static_cast<std::int64_t>(unroll)) {
-        for (std::int64_t i = 0; i < n; ++i) {
-            sum += term<T>(a, b, f + i);
-        }
-    } else {
-        double r[unroll];
-        for (std::size_t j = 0; j < unroll; ++j) {
-            r[j] = term<T>(a, b, f + static_cast<std::int64_t>(j));
-        }
-        std::int64_t i = unroll;
-        for (; i < n - (n % static_cast<std::int64_t>(unroll)); i += unroll) {
-            for (std::size_t j = 0; j < unroll; ++j) {
-                r[j] += term<T>(a, b, f + i + static_cast<std::int64_t>(j));
-            }
-        }
-        sum = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        for (; i < n; ++i) {
-            sum += term<T>(a, b, f + i);
-        }
-    }
+    const auto at = [&](std::int64_t i) { return term<T>(a, b, i); };
+    const double sum = detail::pairwise_leaf(at, first[leaf], count[leaf]);
     values[leaf] = sum;
 }
 
@@ -192,33 +103,6 @@ __global__ void combine_kernel(const std::int64_t* left, const std::int64_t* rig
 // The maximum's partials: the blocks of the first pass, and its threads.
 constexpr unsigned max_blocks = 256;
 constexpr unsigned max_threads = 256;
-
-// The larger of two magnitudes, a NaN kept: once either is a NaN the result is
-// one, since every comparison with a NaN is false.
-__device__ __forceinline__ double larger(double m, double v) {
-    return (v > m || v != v) ? v : m;
-}
-
-// A block's largest by warp shuffles, then across the block's warps.
-__device__ double block_largest(double v) {
-    __shared__ double warp_values[32];
-    for (int offset = 16; offset > 0; offset /= 2) {
-        v = larger(v, __shfl_down_sync(0xffffffffu, v, offset));
-    }
-    const unsigned lane = threadIdx.x % 32;
-    const unsigned warp = threadIdx.x / 32;
-    if (lane == 0) {
-        warp_values[warp] = v;
-    }
-    __syncthreads();
-    v = threadIdx.x < blockDim.x / 32 ? warp_values[lane] : 0.0;
-    if (warp == 0) {
-        for (int offset = 16; offset > 0; offset /= 2) {
-            v = larger(v, __shfl_down_sync(0xffffffffu, v, offset));
-        }
-    }
-    return v;
-}
 
 // The largest magnitude, the first pass: each thread's over its grid stride,
 // then each block's into its partial. A maximum is exact in any order, so the

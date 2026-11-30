@@ -208,7 +208,10 @@ struct refusal {
 // What a step records beside its field and budget (TransportSolver's
 // `last_diffusion_sweeps`, `diffusion_converged`, `last_leftover` and
 // `last_leftover_bound`), and on a breach the error's arguments: the class's
-// accumulated leftover and its particles supplied.
+// accumulated leftover and its particles supplied. `leftover_sums` is how many
+// times the solve formed a leftover (`implicit_result::leftover_sums`): ADR-016
+// forms one only for a residual that met the max-norm stop, and once more for
+// the last residual at the cap (prompt 101, the device's parity reads it).
 struct step_record {
     std::int64_t sweeps = 0;
     bool converged = true;
@@ -216,6 +219,7 @@ struct step_record {
     double bound = 0.0;
     double accumulated = 0.0;
     double supplied = 0.0;
+    std::int64_t leftover_sums = 0;
 };
 
 template <int D>
@@ -248,6 +252,11 @@ public:
     // conditions, drifts or sources other than the class count (an empty
     // vector of drifts or sources is none for every class).
     refusal set_interval(const std::vector<conditions<D>>& each, const interval_input<D>& input);
+
+    // set_interval's checks alone, in its order, keeping nothing: the
+    // refusal, or ok (the device's class step checks an interval's inputs on
+    // the host through it, prompt 101). Throws as set_interval throws.
+    refusal check(const std::vector<conditions<D>>& each, const interval_input<D>& input) const;
 
     // The interval's step, s: finite and positive. Computes what the step
     // fixes: the deposition per face times dt and dt times each source rate.
@@ -304,6 +313,30 @@ public:
     // low side's (4 masks, empty without vents).
     std::span<const lanes::mask> domain_mask(std::size_t k, int d, int which) const;
     std::span<const lanes::mask> vent_mask(std::size_t k, int d, int which) const;
+
+    // What the grid fixes, for the device's set-up (prompt 101): per direction
+    // d, on faces(d), the face areas (m for D = 2) and the masks of the faces
+    // that carry a flux, of the interior faces between two non-SOLID cells and
+    // of the interior faces whose low or high cell is SOLID; per interior face
+    // along d (n_d - 1 of them), the distances from the face to the low and the
+    // high cell centre (m); and the non-SOLID cells' masks, a cell field.
+    std::span<const double> areas(int d) const { return area_.at(d); }
+    std::span<const lanes::mask> live_faces(int d) const { return live_.at(d); }
+    std::span<const lanes::mask> inner_faces(int d) const { return inner_.at(d); }
+    std::span<const lanes::mask> solid_low_faces(int d) const { return solid_low_.at(d); }
+    std::span<const lanes::mask> solid_high_faces(int d) const { return solid_high_.at(d); }
+    std::span<const double> reach_low(int d) const { return reach_low_.at(d); }
+    std::span<const double> reach_high(int d) const { return reach_high_.at(d); }
+    std::span<const lanes::mask> fluid_cells() const { return fluid_; }
+
+    // The last step's intermediate arrays, for the device's parity tests: the
+    // field the step started from (SOLID cells at zero), the explicit update
+    // with the source, the advective fluxes on faces(d), and class k's inflow
+    // values on faces(d) as the last step's recirculation left them.
+    std::span<const double> start_field() const { return c_; }
+    std::span<const double> explicit_field() const { return c_star_; }
+    std::span<const double> advective(int d) const { return adv_.at(d); }
+    std::span<const double> inflow(std::size_t k, int d) const;
 
 private:
     struct per_class;
