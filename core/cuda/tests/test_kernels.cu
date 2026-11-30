@@ -29,6 +29,17 @@ __global__ void fault_kernel(double* nowhere) { *nowhere = 1.0; }
 
 __global__ void empty_kernel() {}
 
+// One thread that holds the stream for `nanoseconds` of the device's global
+// timer, which ticks at a fixed rate whatever the SM clock does.
+__global__ void spin_kernel(unsigned long long nanoseconds) {
+    unsigned long long start = 0;
+    unsigned long long now = 0;
+    asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(start));
+    do {
+        asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(now));
+    } while (now - start < nanoseconds);
+}
+
 }  // namespace
 
 template <int D>
@@ -49,6 +60,11 @@ cfdcore::cuda::status fault(cfdcore::cuda::device_resources& run) {
 cfdcore::cuda::status refused(cfdcore::cuda::device_resources& run) {
     empty_kernel<<<1, 4096, 0, run.stream()>>>();
     return cfdcore::cuda::detail::launched("empty_kernel");
+}
+
+cfdcore::cuda::status spin(cfdcore::cuda::device_resources& run, std::int64_t nanoseconds) {
+    spin_kernel<<<1, 1, 0, run.stream()>>>(static_cast<unsigned long long>(nanoseconds));
+    return cfdcore::cuda::detail::launched("spin_kernel");
 }
 
 template cfdcore::cuda::status index_map<1>(cfdcore::cuda::device_run<1>&,

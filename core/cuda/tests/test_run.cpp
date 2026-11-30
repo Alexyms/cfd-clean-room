@@ -5,12 +5,15 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
+#include "cfdcore/cuda/planted.hpp"
 #include "cfdcore/cuda/reductions.hpp"
 #include "cfdcore/cuda/run.hpp"
 #include "cfdcore/layout.hpp"
@@ -180,6 +183,72 @@ TEST(CudaRun, TheRunsMemoryIsReturnedWhenItEnds) {
     EXPECT_EQ(after, before);
 }
 
+// A run as a step makes it, on a small grid: the planted solve with its graph
+// recorded on three keys, which frees the two earlier graphs as they are
+// replaced, and a sum's graph recorded on two. The run ends with the call.
+void use_a_solving_run(std::array<std::size_t, 2> cells) {
+    using cfdcore::cuda::planted::device_solve;
+    using cfdcore::cuda::planted::outcome;
+    const cfdcore::layout::layout<2> fields(cells);
+    const std::size_t n = fields.cell_count();
+    status s;
+    auto run = device_run<2>::create(
+        fields,
+        device_solve::arena_bytes(fields) + 3 * device_run<2>::cell_field_bytes(fields) +
+            cfdcore::cuda::reduction_plan::arena_bytes(cfdcore::cuda::reduction::pairwise_sum, n) +
+            2 * device_resources::carve_bytes(1),
+        s);
+    ASSERT_TRUE(s.ok()) << s.call << ": " << s.message;
+    device_solve solve(*run, s);
+    ASSERT_TRUE(s.ok());
+    const device_span start = run->cell_field();
+    const device_span out = run->cell_field();
+    const device_span other = run->cell_field();
+    const cfdcore::cuda::reduction_plan sum(*run, cfdcore::cuda::reduction::pairwise_sum, n, 0,
+                                            s);
+    ASSERT_TRUE(s.ok());
+    const device_span first = run->carve(1);
+    const device_span second = run->carve(1);
+    const auto system = cfdcore::cuda::planted::make_system(fields, 5, 1e-6, 20);
+    ASSERT_TRUE(solve.upload(system).ok());
+    ASSERT_TRUE(run->upload(start, system.start).ok());
+    outcome result;
+    ASSERT_TRUE(solve.solve_graph(start, out, result).ok());
+    ASSERT_TRUE(solve.solve_graph(start, other, result).ok());
+    ASSERT_TRUE(solve.solve_graph(out, other, result).ok());
+    ASSERT_EQ(solve.recordings(), 3);
+    const std::size_t slot = run->add_graph();
+    for (const device_span to : {first, second}) {
+        const device_span key[] = {start, to};
+        ASSERT_TRUE(run->record(slot, key, [&] { return sum.enqueue(*run, start, {}, to); }).ok());
+        ASSERT_TRUE(run->replay(slot).ok());
+    }
+    ASSERT_EQ(run->recordings(slot), 2);
+    ASSERT_TRUE(run->synchronize().ok());
+}
+
+// Prediction (e) over many runs: the free memory is measured in steps of the
+// driver's granularity, so a leak of one graph, one earlier graph left when a
+// slot is recorded again, or one stream, which one run does not show, is a
+// step or more across three hundred. The first three runs, one per grid, are
+// made before the reading, so that the runtime's own first allocations fall
+// outside it.
+TEST(CudaRun, ManyRunsLeaveNoDeviceMemoryBehind) {
+    REQUIRE_DEVICE();
+    const std::array<std::size_t, 2> grids[] = {{40, 30}, {80, 30}, {160, 60}};
+    for (const auto& cells : grids) {
+        use_a_solving_run(cells);
+    }
+    const std::size_t before = free_memory();
+    for (int k = 0; k < 300; ++k) {
+        use_a_solving_run(grids[k % 3]);
+        if (::testing::Test::HasFatalFailure()) {
+            return;
+        }
+    }
+    EXPECT_EQ(free_memory(), before);
+}
+
 // A graph is recorded once on a key and replayed; work recorded on other
 // arrays is recorded again, and its replay writes where the new key says.
 TEST(CudaRun, AGraphIsRecordedAgainWhenItsArraysMove) {
@@ -216,6 +285,128 @@ TEST(CudaRun, AGraphIsRecordedAgainWhenItsArraysMove) {
     EXPECT_EQ(got[0], 1200.0);
     ASSERT_TRUE(run->download(second, got).ok());
     EXPECT_EQ(got[0], 2400.0);
+}
+
+// The key reads every array of the work, not the last one or the first: an
+// input that moves while the output stays is recorded again, as is an output
+// that moves while the input stays, and a replay writes only where its key
+// says. The sums differ by input (1,200 against 2,400), so a replay of the
+// graph recorded on the old input shows.
+TEST(CudaRun, AGraphIsRecordedAgainWhenOnlyOneOfItsArraysMoves) {
+    REQUIRE_DEVICE();
+    const cfdcore::layout::layout<2> fields({40, 30});
+    auto run = run_on(fields, 4 * mib);
+    ASSERT_NE(run, nullptr);
+    const device_span a = run->cell_field();
+    const device_span b = run->cell_field();
+    const device_span out = run->carve(1);
+    const device_span other = run->carve(1);
+    status s;
+    const cfdcore::cuda::reduction_plan plan(*run, cfdcore::cuda::reduction::pairwise_sum,
+                                             fields.cell_count(), 0, s);
+    ASSERT_TRUE(s.ok());
+    ASSERT_TRUE(run->upload(a, std::vector<double>(fields.cell_count(), 1.0)).ok());
+    ASSERT_TRUE(run->upload(b, std::vector<double>(fields.cell_count(), 2.0)).ok());
+    const std::size_t slot = run->add_graph();
+    const auto sum_into = [&](device_span from, device_span to) {
+        // The result is cleared first: a graph that replays on arrays it was not
+        // recorded for leaves this one as it was, or writes the other one.
+        EXPECT_TRUE(run->upload(out, std::vector<double>{-1.0}).ok());
+        EXPECT_TRUE(run->upload(other, std::vector<double>{-1.0}).ok());
+        const device_span key[] = {from, to};
+        EXPECT_TRUE(run->record(slot, key, [&] { return plan.enqueue(*run, from, {}, to); }).ok());
+        EXPECT_TRUE(run->replay(slot).ok());
+        std::vector<double> got(2);
+        EXPECT_TRUE(run->download(out, std::span<double>(got).first(1)).ok());
+        EXPECT_TRUE(run->download(other, std::span<double>(got).last(1)).ok());
+        return got;
+    };
+    auto got = sum_into(a, out);
+    EXPECT_EQ(run->recordings(slot), 1);
+    EXPECT_EQ(got, (std::vector<double>{1200.0, -1.0}));
+    // The input alone moves, the output stays.
+    got = sum_into(b, out);
+    EXPECT_EQ(run->recordings(slot), 2);
+    EXPECT_EQ(got, (std::vector<double>{2400.0, -1.0}));
+    // The output alone moves, the input stays.
+    got = sum_into(b, other);
+    EXPECT_EQ(run->recordings(slot), 3);
+    EXPECT_EQ(got, (std::vector<double>{-1.0, 2400.0}));
+    // The input alone moves again, the output as the last recording had it.
+    got = sum_into(a, other);
+    EXPECT_EQ(run->recordings(slot), 4);
+    EXPECT_EQ(got, (std::vector<double>{-1.0, 1200.0}));
+    // The same key again is the same graph.
+    got = sum_into(a, other);
+    EXPECT_EQ(run->recordings(slot), 4);
+    EXPECT_EQ(got, (std::vector<double>{-1.0, 1200.0}));
+}
+
+double host_seconds_of(const std::function<void()>& work) {
+    const auto t0 = std::chrono::steady_clock::now();
+    work();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// device_seconds is the device's clock across the work: a kernel that holds the
+// stream for 20 ms of the device's timer reads at least 20 ms and no more than
+// the host's clock saw around the call.
+TEST(CudaRun, DeviceSecondsReadsTheDevicesClockAcrossTheWork) {
+    REQUIRE_DEVICE();
+    auto run = run_on(cfdcore::layout::layout<2>({8, 8}), mib);
+    ASSERT_NE(run, nullptr);
+    ASSERT_TRUE(run->synchronize().ok());
+    for (int k = 0; k < 3; ++k) {
+        double seconds = -1.0;
+        status s;
+        const auto spin = [&] { return cuda_tests::spin(*run, 20'000'000); };
+        const double host =
+            host_seconds_of([&] { s = run->device_seconds(spin, seconds); });
+        ASSERT_TRUE(s.ok()) << s.call << ": " << s.message;
+        EXPECT_GE(seconds, 0.020);
+        // The two clocks agree to well within a millisecond over 20.
+        EXPECT_LE(seconds, host + 1e-3);
+        EXPECT_LT(seconds, 0.5);
+    }
+}
+
+// The host's wait inside the work is inside the interval, as the header says:
+// work that enqueues nothing and sleeps 30 ms on the host reads about 30 ms. The
+// bound is 28: WSL2's monotonic clock, which times the sleep, runs up to 3 per
+// cent fast against the device's (test 86's measurement), so the sleep is a
+// little under 30 ms of the device's.
+TEST(CudaRun, DeviceSecondsIncludesTheHostsWaitInsideTheWork) {
+    REQUIRE_DEVICE();
+    auto run = run_on(cfdcore::layout::layout<2>({8, 8}), mib);
+    ASSERT_NE(run, nullptr);
+    ASSERT_TRUE(run->synchronize().ok());
+    double seconds = -1.0;
+    const status s = run->device_seconds(
+        [&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            return status{};
+        },
+        seconds);
+    ASSERT_TRUE(s.ok()) << s.call << ": " << s.message;
+    EXPECT_GE(seconds, 0.028);
+    EXPECT_LT(seconds, 0.5);
+}
+
+// Work that fails: its status is returned, the seconds are left as they were,
+// and the run goes on (the events are destroyed on every path).
+TEST(CudaRun, DeviceSecondsLeavesTheSecondsWhenTheWorkFails) {
+    REQUIRE_DEVICE();
+    auto run = run_on(cfdcore::layout::layout<2>({8, 8}), mib);
+    ASSERT_NE(run, nullptr);
+    double seconds = -1.0;
+    const status s = run->device_seconds([&] { return cuda_tests::refused(*run); }, seconds);
+    EXPECT_EQ(s.code, status_code::device_error);
+    EXPECT_EQ(s.call, "empty_kernel");
+    EXPECT_EQ(seconds, -1.0);
+    EXPECT_TRUE(run->synchronize().ok());
+    ASSERT_TRUE(
+        run->device_seconds([&] { return cuda_tests::spin(*run, 1'000'000); }, seconds).ok());
+    EXPECT_GE(seconds, 0.001);
 }
 
 // The device's memory exhausted is a run condition: a status, no run, no throw.
@@ -292,6 +483,35 @@ TEST(CudaRun, ProgrammingErrorsThrow) {
     EXPECT_THROW(device_resources::create(0, s), std::invalid_argument);
     std::vector<std::int64_t> many(device_resources::pinned_words + 1);
     EXPECT_THROW(run->download_words({nullptr, many.size()}, many), std::invalid_argument);
+}
+
+// The word copies refuse a host array of another length, and the length is
+// read before the pinned buffer's limit (a copy of 4 words from a device array
+// of 5 passes the limit and must still be refused), and a face field's size is
+// asked for a direction of the layout only.
+TEST(CudaRun, TheWordCopiesAndTheFaceSizeRefuseWhatTheyCannotMean) {
+    REQUIRE_DEVICE();
+    const cfdcore::layout::layout<2> fields({8, 8});
+    auto run = run_on(fields, mib);
+    ASSERT_NE(run, nullptr);
+    const cfdcore::cuda::device_words words = run->carve_words(5);
+    EXPECT_THROW(run->upload_words(words, std::vector<std::int64_t>(4)), std::invalid_argument);
+    EXPECT_THROW(run->upload_words(words, std::vector<std::int64_t>(6)), std::invalid_argument);
+    std::vector<std::int64_t> host(4);
+    EXPECT_THROW(run->download_words(words, host), std::invalid_argument);
+    host.assign(6, 0);
+    EXPECT_THROW(run->download_words(words, host), std::invalid_argument);
+    // The right lengths cross.
+    ASSERT_TRUE(run->upload_words(words, std::vector<std::int64_t>{1, 2, 3, 4, 5}).ok());
+    host.assign(5, 0);
+    ASSERT_TRUE(run->download_words(words, host).ok());
+    EXPECT_EQ(host, (std::vector<std::int64_t>{1, 2, 3, 4, 5}));
+    EXPECT_THROW(device_run<2>::face_field_bytes(fields, 2), std::invalid_argument);
+    EXPECT_THROW(device_run<2>::face_field_bytes(fields, -1), std::invalid_argument);
+    EXPECT_EQ(device_run<2>::face_field_bytes(fields, 0),
+              device_resources::carve_bytes(fields.face_count(0)));
+    EXPECT_EQ(device_run<2>::face_field_bytes(fields, 1),
+              device_resources::carve_bytes(fields.face_count(1)));
 }
 
 }  // namespace

@@ -255,6 +255,76 @@ TEST(CudaReductions, TheDotProductByRowsIsTheHostsOutsideAGraph) {
     EXPECT_NE(bits(reversed), bits(got[0]));
 }
 
+// Each plan's graph is recorded again when one array of its key moves, the
+// others staying: an input alone, the second input alone, the result alone,
+// each read against the host's value on the arrays the call named. The key has
+// the shape `differing` gives it (the arrays, then the plan's index), so that a
+// key that reads its last entry alone sees none of the moves. Arrays of one
+// length hold different values, so a graph replayed on the arrays it was
+// recorded on gives another value.
+TEST(CudaReductions, EachPlansGraphIsRecordedAgainWhenOneArrayOfItsKeyMoves) {
+    REQUIRE_DEVICE();
+    const std::size_t n = 1000;
+    const std::size_t block = 40;
+    const reduction kinds[] = {reduction::pairwise_sum, reduction::blocked_dot, reduction::norm,
+                               reduction::max_norm};
+    for (std::size_t index = 0; index < std::size(kinds); ++index) {
+        const reduction kind = kinds[index];
+        status s;
+        const std::size_t bytes =
+            6 * device_resources::carve_bytes(n) + 256 + reduction_plan::arena_bytes(kind, n, block);
+        auto run = device_resources::create(bytes, s);
+        ASSERT_TRUE(s.ok()) << s.message;
+        const device_span a[] = {run->carve(n), run->carve(n)};
+        const device_span b[] = {run->carve(n), run->carve(n)};
+        const device_span out[] = {run->carve(1), run->carve(1)};
+        const reduction_plan plan(*run, kind, n, block, s);
+        ASSERT_TRUE(s.ok());
+        const std::vector<double> a_values[] = {cancelling(n, 11), cancelling(n, 12)};
+        const std::vector<double> b_values[] = {cancelling(n, 21), cancelling(n, 22)};
+        for (int k = 0; k < 2; ++k) {
+            ASSERT_TRUE(run->upload(a[k], a_values[k]).ok());
+            ASSERT_TRUE(run->upload(b[k], b_values[k]).ok());
+        }
+        const std::size_t slot = run->add_graph();
+        // The values of the two results differ across the three moves that follow.
+        EXPECT_NE(bits(host_value(kind, a_values[0], b_values[0], block)),
+                  bits(host_value(kind, a_values[1], b_values[0], block)))
+            << name_of(kind);
+        std::int64_t recorded = 0;
+        // (which a, which b, which result), from the last call's key.
+        const auto call = [&](int i, int j, int k, bool moved) {
+            ASSERT_TRUE(run->upload(out[0], std::vector<double>{-1.0}).ok());
+            ASSERT_TRUE(run->upload(out[1], std::vector<double>{-1.0}).ok());
+            const device_span key[] = {a[i], b[j], out[k], {nullptr, index}};
+            const status recorded_now = run->record(
+                slot, key, [&] { return plan.enqueue(*run, a[i], b[j], out[k]); });
+            ASSERT_TRUE(recorded_now.ok()) << recorded_now.message;
+            recorded += moved ? 1 : 0;
+            EXPECT_EQ(run->recordings(slot), recorded)
+                << name_of(kind) << " with a" << i << ", b" << j << ", out" << k;
+            ASSERT_TRUE(run->replay(slot).ok());
+            std::vector<double> got(1), untouched(1);
+            ASSERT_TRUE(run->download(out[k], got).ok());
+            ASSERT_TRUE(run->download(out[1 - k], untouched).ok());
+            EXPECT_EQ(bits(got[0]), bits(host_value(kind, a_values[i], b_values[j], block)))
+                << name_of(kind) << " with a" << i << ", b" << j << ", out" << k;
+            EXPECT_EQ(bits(untouched[0]), bits(-1.0))
+                << name_of(kind) << ": the other result was written";
+        };
+        call(0, 0, 0, true);   // the first recording
+        call(0, 0, 0, false);  // the same key
+        call(1, 0, 0, true);   // the first input alone moves
+        call(1, 1, 0, true);   // the second input alone moves
+        call(1, 1, 1, true);   // the result alone moves
+        call(0, 1, 1, true);   // the first input alone, again, with the result as it was
+        call(0, 0, 1, true);   // the second input alone, again
+        if (::testing::Test::HasFatalFailure()) {
+            return;
+        }
+    }
+}
+
 // An empty array: +0.0 from every plan, as the host's.
 TEST(CudaReductions, AnEmptyArrayIsPositiveZero) {
     REQUIRE_DEVICE();
