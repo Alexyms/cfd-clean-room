@@ -43,11 +43,12 @@ namespace cfdcore::scalar {
 // -0.0, so the tie matters for bit equality.
 //
 // Written with masks (lanes.hpp) and no branch, so that a kernel's block can
-// hold them: `a != a` is the NaN test.
-CFDCORE_INLINE double np_minimum(double a, double b) {
+// hold them: `a != a` is the NaN test. Shared with the device (CFDCORE_SHARED,
+// ADR-018 G), as is limited_face_value below.
+CFDCORE_INLINE CFDCORE_SHARED double np_minimum(double a, double b) {
     return lanes::select(lanes::mask_of(a < b) | lanes::mask_of(a != a), a, b);
 }
-CFDCORE_INLINE double np_maximum(double a, double b) {
+CFDCORE_INLINE CFDCORE_SHARED double np_maximum(double a, double b) {
     return lanes::select(lanes::mask_of(a > b) | lanes::mask_of(a != a), a, b);
 }
 
@@ -66,7 +67,8 @@ CFDCORE_INLINE double np_maximum(double a, double b) {
 // The limited value is formed whatever the difference is and discarded where it
 // is zero, so that the function has no branch: the quotients are then 0 / 0 or
 // x / 0, which round to a NaN or an infinity and are never read.
-CFDCORE_INLINE double limited_face_value(double c_up, double c_c, double c_d, double quick) {
+CFDCORE_INLINE CFDCORE_SHARED double limited_face_value(double c_up, double c_c, double c_d,
+                                                     double quick) {
     const double d_down = c_d - c_c;
     // The reference's `d_down != 0.0`: a NaN difference takes the limited branch.
     const lanes::mask defined = lanes::mask_of(d_down != 0.0);

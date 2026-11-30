@@ -60,6 +60,33 @@
 #define CFDCORE_INLINE inline
 #endif
 
+// A function the CPU core and the device both call (ADR-018 G, prompt 100):
+// `__host__ __device__` where nvcc compiles the file, nothing otherwise, so
+// that the CPU build reads the same text with the mark removed and the device
+// calls the same expression, one cell per thread. Written after
+// CFDCORE_INLINE: `CFDCORE_INLINE CFDCORE_SHARED double f(...)`. A helper
+// marked so may call only helpers marked so; nvcc refuses a device call of an
+// unmarked function, so a mark dropped is a failed build, not a silent copy.
+#if defined(__CUDACC__)
+#define CFDCORE_SHARED __host__ __device__
+#else
+#define CFDCORE_SHARED
+#endif
+
+// The bits of `from` read as a `To` of the same size: std::bit_cast. In nvcc's
+// device pass the builtin std::bit_cast is made of, since std::bit_cast is a
+// constexpr host function that nvcc refuses to call from device code without
+// its experimental --expt-relaxed-constexpr (prompt 100's experiment on 13.3).
+// A macro, so that the host's text is std::bit_cast as before: a wrapper
+// function, even one always inlined, moved GCC's register allocation in 64 of
+// the CPU core's 811 functions (prompt 100's object comparison). No
+// arithmetic: the bits pass unchanged.
+#if defined(__CUDA_ARCH__)
+#define CFDCORE_BIT_CAST(To, from) __builtin_bit_cast(To, from)
+#else
+#define CFDCORE_BIT_CAST(To, from) std::bit_cast<To>(from)
+#endif
+
 namespace cfdcore::lanes {
 
 // The cells of one block. Eight doubles are one 512-bit vector, two 256-bit
@@ -93,19 +120,19 @@ inline constexpr mask all = ~mask{0};
 inline constexpr mask none = mask{0};
 
 // The mask of a condition.
-CFDCORE_INLINE mask mask_of(bool condition) { return condition ? all : none; }
+CFDCORE_INLINE CFDCORE_SHARED mask mask_of(bool condition) { return condition ? all : none; }
 
 // `value` where `m` is set and +0.0 where it is not: the reference's
 // `x[cells] = 0.0`. No arithmetic: the bits of `value` pass or do not.
-CFDCORE_INLINE double keep(mask m, double value) {
-    return std::bit_cast<double>(std::bit_cast<mask>(value) & m);
+CFDCORE_INLINE CFDCORE_SHARED double keep(mask m, double value) {
+    return CFDCORE_BIT_CAST(double, CFDCORE_BIT_CAST(mask, value) & m);
 }
 
 // `if_set` where `m` is set, `otherwise` where it is not: the reference's
 // `np.where`. No arithmetic: a NaN's payload and a zero's sign pass unchanged.
-CFDCORE_INLINE double select(mask m, double if_set, double otherwise) {
-    return std::bit_cast<double>((std::bit_cast<mask>(if_set) & m) |
-                                 (std::bit_cast<mask>(otherwise) & ~m));
+CFDCORE_INLINE CFDCORE_SHARED double select(mask m, double if_set, double otherwise) {
+    return CFDCORE_BIT_CAST(double, (CFDCORE_BIT_CAST(mask, if_set) & m) |
+                                        (CFDCORE_BIT_CAST(mask, otherwise) & ~m));
 }
 
 // The masks of a bool cell field's complement: `out[i]` is set where

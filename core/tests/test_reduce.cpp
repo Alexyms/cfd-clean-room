@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -364,6 +365,56 @@ TEST(BufferedSum, ARowLongerThanTheBufferIsAFillOfItsOwn) {
     const auto values = mixed(3 * 9000);
     EXPECT_EQ(bits(buffered_sum(values, 9000)), bits(summed_in_fills(values, 9000)));
     EXPECT_NE(bits(buffered_sum(values, 9000)), bits(pairwise_sum(values)));
+}
+
+// ---------------------------------------------------------------------------
+// max_norm (prompt 100): np.abs(x).max(), the canonical quiet NaN where any is NaN.
+
+using cfdcore::reduce::max_norm;
+
+TEST(MaxNorm, EmptyAndZerosOfEitherSignArePositiveZero) {
+    EXPECT_EQ(bits(max_norm({})), bits(0.0));
+    const std::vector<double> zeros = {-0.0, 0.0, -0.0};
+    EXPECT_EQ(bits(max_norm(zeros)), bits(0.0));
+    const std::vector<double> negative = {-0.0};
+    EXPECT_EQ(bits(max_norm(negative)), bits(0.0));
+}
+
+TEST(MaxNorm, IsTheLargestMagnitudeAtEveryPositionAndLength) {
+    // The largest placed at each position of every length from 1 to 40, across
+    // the blocks of eight and the cells left, of either sign.
+    for (std::size_t n = 1; n <= 40; ++n) {
+        for (std::size_t at = 0; at < n; ++at) {
+            std::vector<double> values(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                values[i] = (i % 2 ? -1.0 : 1.0) * (0.25 + 0.01 * static_cast<double>(i % 7));
+            }
+            values[at] = at % 2 ? -3.5 : 3.5;
+            EXPECT_EQ(bits(max_norm(values)), bits(3.5)) << n << " " << at;
+        }
+    }
+}
+
+TEST(MaxNorm, KeepsSubnormalsAndInfinities) {
+    const std::vector<double> tiny = {0x1p-1074, -0x1p-1070, 0x1p-1073};
+    EXPECT_EQ(bits(max_norm(tiny)), bits(0x1p-1070));
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::vector<double> infinite = {1.0, -inf, 2.0};
+    EXPECT_EQ(bits(max_norm(infinite)), bits(inf));
+}
+
+TEST(MaxNorm, AnyNanGivesTheQuietNanWhateverItsPlaceSignAndPayload) {
+    const double quiet = std::numeric_limits<double>::quiet_NaN();
+    const double payload = std::bit_cast<double>(std::uint64_t{0xfff8000000001234});
+    for (std::size_t n = 1; n <= 20; ++n) {
+        for (std::size_t at = 0; at < n; ++at) {
+            std::vector<double> values(n, 1.0);
+            values[at] = payload;
+            // An infinity beside it does not hide it.
+            values[(at + 1) % n] = n > 1 ? std::numeric_limits<double>::infinity() : payload;
+            EXPECT_EQ(bits(max_norm(values)), bits(quiet)) << n << " " << at;
+        }
+    }
 }
 
 }  // namespace

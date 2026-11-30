@@ -96,4 +96,20 @@ double blocked_dot(std::span<const double> a, std::span<const double> b, std::si
 // arrays.
 double block_dot(std::span<const double> a, std::span<const double> b);
 
+// The largest magnitude of an array: the reference's `np.abs(x).max()`, the
+// max-norm a stop reads (prompt 100, the device's maximum plan's reference).
+//
+// values: the array, any length including zero, contiguous, in any unit; the
+//         result is in the same unit
+//
+// Returns the largest |x|, +0.0 for an empty array or one of zeros of either
+// sign, infinity where a value is infinite, and the quiet NaN
+// std::numeric_limits<double>::quiet_NaN() where any value is a NaN, whatever
+// its sign and payload, so that the result's bits do not depend on which NaN
+// came first. Formed as the CPU core forms a stop's maximum: one running
+// maximum per cell of a block (lanes.hpp) and a NaN flagged apart, combined
+// after the walk. A maximum is exact in any order, so the result is the same
+// however the array is cut.
+double max_norm(std::span<const double> values);
+
 }  // namespace cfdcore::reduce
