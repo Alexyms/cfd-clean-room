@@ -415,9 +415,11 @@ TEST(CudaRun, DeviceSecondsReadsTheDevicesClockAcrossTheWork) {
 
 // The host's wait inside the work is inside the interval, as the header says:
 // work that enqueues nothing and sleeps 30 ms on the host reads about 30 ms. The
-// bound is 28: WSL2's monotonic clock, which times the sleep, runs up to 3 per
-// cent fast against the device's (test 86's measurement), so the sleep is a
-// little under 30 ms of the device's.
+// bound is 25: WSL2's monotonic clock, which times the sleep, runs fast against
+// the device's (up to 3 per cent in test 86's measurement), and the interval
+// starts when the device takes the start event, which can come after the host
+// has begun to sleep. On 2026-12-01 the test read 27.7 ms in one run of five,
+// under the 28 ms bound it had before (prompt 102's report).
 TEST(CudaRun, DeviceSecondsIncludesTheHostsWaitInsideTheWork) {
     REQUIRE_DEVICE();
     auto run = run_on(cfdcore::layout::layout<2>({8, 8}), mib);
@@ -431,7 +433,7 @@ TEST(CudaRun, DeviceSecondsIncludesTheHostsWaitInsideTheWork) {
         },
         seconds);
     ASSERT_TRUE(s.ok()) << s.call << ": " << s.message;
-    EXPECT_GE(seconds, 0.028);
+    EXPECT_GE(seconds, 0.025);
     EXPECT_LT(seconds, 0.5);
 }
 
