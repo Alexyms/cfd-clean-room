@@ -12,9 +12,9 @@
 // while node over the steps, each step's solves a while node nested in it,
 // which runs while any class sweeps; the stops a step can make (a class's
 // refusal or breach, the hold, the chunk's or the interval's end) are read on
-// the device. The host waits once a chunk and copies the chunk's rows (each
-// step's count, time, budgets, readings, channels, means, sweeps and cap
-// flags) once. An interval's data (its conditions, faces, eddy viscosity and
+// the device. The host waits for a chunk's launch and its report, then copies
+// the chunk's rows (each step's count, time, budgets, readings, channels,
+// means, sweeps and cap flags) once and waits for the copy. An interval's data (its conditions, faces, eddy viscosity and
 // sources) cross once per interval, as the CPU core's march takes them; a
 // checkpoint, a frame and the end read the fields back.
 //
@@ -119,7 +119,8 @@ public:
 
     // At most n steps of the interval, as the CPU core's march takes them, each
     // written to `out`'s next row; `result` as it returns it. Launched a chunk
-    // at a time, with one wait each. Throws std::invalid_argument as it throws.
+    // at a time, each launch waited for with its report and its rows' copy.
+    // Throws std::invalid_argument as it throws.
     status march(std::size_t n, const host::rows& out, host::result& result);
 
     // The resident state read back: the class fields [classes, cells], class

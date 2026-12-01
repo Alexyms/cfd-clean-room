@@ -4757,7 +4757,7 @@ NB_MODULE(_cfdcore, m) {
         m, "DeviceMarch2",
         "The march on the device (prompt 102): March2 bit for bit, the class fields, the\n"
         "budgets, the arrival maps and the recovery resident on the device, a chunk of\n"
-        "steps one graph launch with one wait.\n\n"
+        "steps one graph launch, its report and rows read once.\n\n"
         "DeviceMarch2(scheme, dx_cell, ..., onsets, recovery, chunk=1024): March2's\n"
         "arguments, then the most steps one launch takes (march takes more in several).\n"
         "Its restore, interval, march, class_fields, budgets, arrival, recovery and held\n"
