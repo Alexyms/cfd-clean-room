@@ -148,8 +148,9 @@ PLANTS: list[tuple[str, str, str, str, str]] = [
         "graph_key_ignored",
         "a step graph replayed on other fields than it was recorded on",
         CU,
-        "    if (!detail::current(slot, detail::key_of(key))) {\n",
-        "    if (slot.exec == nullptr && !detail::current(slot, detail::key_of(key))) {\n",
+        "    if (!detail::current(slot, detail::key_of(key)) || record.unrolled != unrolled) {\n",
+        "    if ((slot.exec == nullptr && !detail::current(slot, detail::key_of(key))) ||\n"
+        "        record.unrolled != unrolled) {\n",
     ),
     (
         "quick_far_solid_ignored",
@@ -268,6 +269,32 @@ PLANTS: list[tuple[str, str, str, str, str]] = [
         "core/cuda/src/run.cu",
         "    (void)cudaGetLastError();\n    return out;\n",
         "    return out;\n",
+    ),
+    # The unrolled form (prompt 101b).
+    (
+        "unrolled_guard_dropped",
+        "the unrolled prefix's nodes sweeping again after the solve has ended",
+        CU,
+        "        if (a.words[w_diffuses] == 0 || a.words[w_id] > a.words[w_sweeps]) {\n"
+        "            return;\n",
+        "        if (a.words[w_diffuses] < 0) {\n            return;\n",
+    ),
+    (
+        "unrolled_count_not_recorded",
+        "a change of the unrolled prefix's length not recording the graph again",
+        CU,
+        "    if (!detail::current(slot, detail::key_of(key)) || record.unrolled != unrolled) {\n",
+        "    if (!detail::current(slot, detail::key_of(key))) {\n",
+    ),
+    (
+        "equivalent_unrolled_prefix_inert",
+        "the unrolled prefix's nodes returning at once at every call (redundant for "
+        "the results: the while node then runs every sweep, as the fused form does; "
+        "only the time differs)",
+        CU,
+        "        if (a.words[w_diffuses] == 0 || a.words[w_id] > a.words[w_sweeps]) {\n"
+        "            return;\n",
+        "        if (a.words[w_diffuses] == 0 || a.words[w_id] >= 0) {\n            return;\n",
     ),
     # Review 101's S6: the two fused-form plants in the unfused form too.
     (
