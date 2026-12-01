@@ -309,18 +309,57 @@ def device_plant(name: str, plant: dict) -> dict:
 
 
 def python_plant(name: str, plant: dict) -> dict:
-    """The stage-list plant: a scratch copy of the Python, its tests against the installed core."""
+    """A Python plant: a scratch copy of the checkout, its tests against the installed core.
+
+    The copy holds every top-level part of the checkout but its history, its
+    environments and its results. The plant's tests run there first without the
+    plant (the control, which must pass), then with it.
+    """
     if PY_TREE.exists():
         shutil.rmtree(PY_TREE)
     PY_TREE.mkdir(parents=True)
-    for part in ("src", "tests", "configs", "scripts", "pyproject.toml"):
-        source = ROOT / part
+    for source in ROOT.iterdir():
+        if source.name in (".git", ".venv", "results", ".ruff_cache", ".pytest_cache"):
+            continue
         if source.is_dir():
             shutil.copytree(
-                source, PY_TREE / part, ignore=shutil.ignore_patterns("__pycache__")
+                source,
+                PY_TREE / source.name,
+                ignore=shutil.ignore_patterns("__pycache__"),
             )
         else:
-            shutil.copy2(source, PY_TREE / part)
+            shutil.copy2(source, PY_TREE / source.name)
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(PY_TREE),
+        "CFD_CORE_REQUIRED": "1",
+        "CFD_REQUIRE_CUDA": "1",
+    }
+
+    def tests() -> subprocess.CompletedProcess:
+        return run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "--tb=no",
+                *plant["tests"],
+            ],
+            cwd=PY_TREE,
+            env=env,
+            timeout=3000,
+        )
+
+    control = tests()
+    if control.returncode != 0:
+        return {
+            "name": name,
+            "applied": False,
+            "control": control.stdout.strip().splitlines()[-1:],
+        }
     target = PY_TREE / plant["file"]
     edited = apply(
         target.read_text(encoding="utf-8").replace("\r\n", "\n"), plant["edits"]
@@ -328,34 +367,15 @@ def python_plant(name: str, plant: dict) -> dict:
     if edited is None:
         return {"name": name, "applied": False}
     target.write_text(edited, encoding="utf-8")
-    env = {
-        **os.environ,
-        "PYTHONPATH": str(PY_TREE),
-        "CFD_CORE_REQUIRED": "1",
-        "CFD_REQUIRE_CUDA": "1",
-    }
-    tests = run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "--tb=no",
-            *plant["tests"],
-        ],
-        cwd=PY_TREE,
-        env=env,
-        timeout=3000,
-    )
+    planted = tests()
     return {
         "name": name,
         "applied": True,
         "built": True,
-        "exit": tests.returncode,
-        "summary": tests.stdout.strip().splitlines()[-1:] if tests.stdout else [],
-        "caught": tests.returncode != 0,
+        "control": control.stdout.strip().splitlines()[-1:],
+        "exit": planted.returncode,
+        "summary": planted.stdout.strip().splitlines()[-1:] if planted.stdout else [],
+        "caught": planted.returncode != 0,
     }
 
 
