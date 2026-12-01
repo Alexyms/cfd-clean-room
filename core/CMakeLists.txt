@@ -111,15 +111,18 @@ if(CFD_CORE_CUDA)
 
     # The device module: the toolchain's query and arithmetic (prompt 98), the
     # run object, the reduction plans, the planted solve and the shared face
-    # value (prompt 100). planted.cpp is the planted solve's CPU side, built by
-    # the host compiler under the core's flags.
+    # value (prompt 100), the sum batches and the class step (prompt 101).
+    # planted.cpp is the planted solve's CPU side, built by the host compiler
+    # under the core's flags.
     add_library(cfdcore_cuda STATIC
         cuda/src/device.cu
         cuda/src/faces.cu
         cuda/src/planted.cpp
         cuda/src/planted.cu
         cuda/src/reductions.cu
-        cuda/src/run.cu)
+        cuda/src/run.cu
+        cuda/src/sums.cu
+        cuda/src/transport.cu)
     target_include_directories(cfdcore_cuda PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cuda/include>)
     target_link_libraries(cfdcore_cuda PRIVATE cfdcore_cuda_flags cfdcore_cxx_flags
@@ -202,7 +205,8 @@ if(CFD_CORE_TESTS)
             cuda/tests/test_kernels.cu
             cuda/tests/test_planted.cpp
             cuda/tests/test_reductions.cpp
-            cuda/tests/test_run.cpp)
+            cuda/tests/test_run.cpp
+            cuda/tests/test_transport.cpp)
         target_link_libraries(cfdcore_cuda_tests PRIVATE cfdcore_cuda cfdcore_cuda_flags
             cfdcore_cxx_flags GTest::gtest_main)
         gtest_discover_tests(cfdcore_cuda_tests PROPERTIES LABELS cuda)

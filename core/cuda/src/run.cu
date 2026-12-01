@@ -21,6 +21,12 @@ status status_of(cudaError_t error, const char* call) {
     out.error = static_cast<int>(error);
     out.call = call;
     out.message = cudaGetErrorString(error);
+    // A failed call also leaves its error as the runtime's last error, which the
+    // next launch's check (`launched`, cudaGetLastError) would report again as
+    // its own: an out-of-memory refusal of one run's creation would fail the
+    // first kernel of the next. The error is reported here, so it is cleared; a
+    // sticky error (a kernel's fault) is not cleared by the call and stays.
+    (void)cudaGetLastError();
     return out;
 }
 
@@ -70,6 +76,9 @@ resources_state::~resources_state() {
     graphs.clear();
     if (pinned != nullptr) {
         cudaFreeHost(pinned);
+    }
+    if (interval_arena != nullptr) {
+        cudaFree(interval_arena);
     }
     if (arena != nullptr) {
         cudaFree(arena);
@@ -172,6 +181,55 @@ device_words device_resources::carve_words(std::size_t count) {
 }
 
 std::size_t device_resources::arena_bytes() const { return state_->capacity; }
+
+status device_resources::reset_interval_arena(std::size_t bytes) {
+    status s = synchronize();
+    for (auto& slot : state_->graphs) {
+        slot->clear();
+    }
+    if (state_->interval_arena != nullptr) {
+        const status freed =
+            detail::status_of(cudaFree(state_->interval_arena), "cudaFree (interval)");
+        state_->interval_arena = nullptr;
+        if (s.ok()) {
+            s = freed;
+        }
+    }
+    state_->interval_capacity = 0;
+    state_->interval_carved = 0;
+    if (!s.ok() || bytes == 0) {
+        return s;
+    }
+    void* arena = nullptr;
+    s = detail::status_of(cudaMalloc(&arena, bytes), "cudaMalloc (interval)");
+    if (!s.ok()) {
+        return s;
+    }
+    state_->interval_arena = static_cast<char*>(arena);
+    state_->interval_capacity = bytes;
+    return {};
+}
+
+device_span device_resources::carve_interval(std::size_t count) {
+    const std::size_t bytes = carve_bytes(count);
+    if (bytes > state_->interval_capacity - state_->interval_carved) {
+        throw std::invalid_argument(
+            "device_resources: the interval's arena is too small for the carve: " +
+            std::to_string(bytes) + " bytes asked, " +
+            std::to_string(state_->interval_capacity - state_->interval_carved) + " left");
+    }
+    device_span out{reinterpret_cast<double*>(state_->interval_arena + state_->interval_carved),
+                    count};
+    state_->interval_carved += bytes;
+    return out;
+}
+
+device_words device_resources::carve_interval_words(std::size_t count) {
+    const device_span raw = carve_interval(count);
+    return {reinterpret_cast<std::int64_t*>(raw.data), count};
+}
+
+std::size_t device_resources::interval_arena_bytes() const { return state_->interval_capacity; }
 std::size_t device_resources::carved_bytes() const { return state_->carved; }
 
 CUstream_st* device_resources::stream() const { return state_->stream; }

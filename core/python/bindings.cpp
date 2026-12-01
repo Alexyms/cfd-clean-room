@@ -34,6 +34,7 @@
 // CFD_CORE_CUDA, which links the CUDA module of core/cuda/ into it (ADR-018 J).
 #ifdef CFDCORE_CUDA
 #include "cfdcore/cuda/device.hpp"
+#include "cfdcore/cuda/transport.hpp"
 #endif
 
 #include <algorithm>
@@ -3888,6 +3889,246 @@ nb::dict cuda_device() {
     return out;
 }
 
+#ifdef CFDCORE_CUDA
+// --- The class step on the device (prompt 101) ------------------------------
+
+namespace device_transport = cfdcore::cuda::transport;
+
+// A CUDA error a device call met (cfdcore::cuda::status): raised as
+// `_cfdcore.DeviceError`, an exception of the core's own carrying the kind
+// (out_of_memory or device_error), the runtime's error number, the call and the
+// runtime's message.
+struct device_failure : std::exception {
+    explicit device_failure(cfdcore::cuda::status s) : status(std::move(s)) {}
+    const char* what() const noexcept override { return "a device call failed"; }
+    cfdcore::cuda::status status;
+};
+
+void translate_device_failure(const std::exception_ptr& pending, void* payload) {
+    try {
+        std::rethrow_exception(pending);
+    } catch (const device_failure& failure) {
+        const nb::object type = nb::borrow(static_cast<PyObject*>(payload));
+        const cfdcore::cuda::status& s = failure.status;
+        const std::string kind =
+            s.code == cfdcore::cuda::status_code::out_of_memory ? "out_of_memory" : "device_error";
+        nb::object error = type((kind + ": " + s.call + " returned " + std::to_string(s.error) +
+                                 " (" + s.message + ")")
+                                    .c_str());
+        error.attr("kind") = kind;
+        error.attr("error") = s.error;
+        error.attr("call") = s.call;
+        error.attr("message") = s.message;
+        PyErr_SetObject(type.ptr(), error.ptr());
+    }
+}
+
+void check_device(const cfdcore::cuda::status& s) {
+    if (!s.ok()) {
+        throw device_failure(s);
+    }
+}
+
+// The device's solver with the scheme it was built on (kept alive by the
+// binding) and the conservation limit its breach reports.
+struct DeviceTransportSolver2 {
+    const Scheme2* scheme = nullptr;
+    std::unique_ptr<device_transport::solver> solver;
+    double limit = 0.0;
+};
+
+void device_transport_init(DeviceTransportSolver2* self, const Scheme2& s, const Vector& dx_cell,
+                           const Vector& dy_cell, const Vector& dx_face, const Vector& dy_face,
+                           double cfl, bool upwind, std::int64_t max_sweeps, double tol,
+                           double limit, double share, double horizon,
+                           std::optional<double> schmidt, const std::vector<double>& settling,
+                           const std::vector<double>& diffusion,
+                           const std::array<std::int32_t, 3>& surface_codes, std::size_t chunk) {
+    solver_setup setup =
+        read_solver_setup("DeviceTransportSolver2", s, dx_cell, dy_cell, dx_face, dy_face, cfl,
+                          upwind, max_sweeps, tol, limit, share, horizon, schmidt, settling,
+                          diffusion, surface_codes);
+    if (chunk == 0) {
+        throw nb::value_error("DeviceTransportSolver2: a chunk holds at least one step");
+    }
+    cfdcore::cuda::status st;
+    auto solver = device_transport::solver::create(s, setup.spacing, setup.keys,
+                                                   std::move(setup.physics), chunk, st);
+    check_device(st);
+    new (self) DeviceTransportSolver2{&s, std::move(solver), setup.keys.limit};
+}
+
+void device_transport_set_interval(DeviceTransportSolver2& t, nb::handle conditions, nb::handle u,
+                                   nb::handle v, nb::handle v_ext, nb::handle eddy_viscosity,
+                                   nb::handle sources) {
+    interval_arrays arrays;
+    const interval_read read = read_interval(t.scheme->mesh(), t.solver->classes(), conditions,
+                                             u, v, v_ext, eddy_viscosity, sources, arrays);
+    refusal r;
+    check_device(t.solver->set_interval(read.each, read.input, r));
+    if (!r.ok()) {
+        raise_refusal(r);
+    }
+}
+
+void device_transport_set_step(DeviceTransportSolver2& t, nb::handle dt) {
+    refusal r;
+    check_device(t.solver->set_step(read_dt(dt), r));
+    if (!r.ok()) {
+        raise_refusal(r);
+    }
+}
+
+// A step's outcome raised as the CPU core's binding raises it, or its record.
+cfdcore::transport::step_record device_outcome(const DeviceTransportSolver2& t, std::size_t k,
+                                               const device_transport::step_outcome& o) {
+    if (o.refused.code == status::breach) {
+        throw conservation_breach(k, o.record.accumulated, o.record.supplied, t.limit);
+    }
+    if (!o.refused.ok()) {
+        raise_refusal(o.refused);
+    }
+    return o.record;
+}
+
+// TransportSolver2.step on the device: c into the class's resident field, the
+// step in place there, the field into out (which may be c).
+cfdcore::transport::step_record device_transport_step(DeviceTransportSolver2& t,
+                                                      nb::handle size_class, const Matrix& c,
+                                                      OutMatrix& out) {
+    constexpr std::string_view who = "DeviceTransportSolver2.step";
+    const Grid2& g = t.scheme->mesh();
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    require_shape(c, {g.cells(1), g.cells(0)}, who, "c");
+    require_shape(out, {g.cells(1), g.cells(0)}, who, "out");
+    const auto field = t.solver->field(k);
+    check_device(t.solver->upload(field, span_of(c)));
+    device_transport::step_outcome o;
+    check_device(t.solver->step(k, field, field, o));
+    const bool wrote = o.refused.ok() || o.refused.code == status::breach;
+    if (wrote) {
+        check_device(t.solver->download(field, std::span<double>(out.data(), out.size())));
+    }
+    return device_outcome(t, k, o);
+}
+
+// The class's resident field set from c, without a step.
+void device_transport_load(DeviceTransportSolver2& t, nb::handle size_class, const Matrix& c) {
+    const Grid2& g = t.scheme->mesh();
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    require_shape(c, {g.cells(1), g.cells(0)}, "DeviceTransportSolver2.load", "c");
+    check_device(t.solver->upload(t.solver->field(k), span_of(c)));
+}
+
+// A copy of the class's resident field.
+nb::ndarray<nb::numpy, double, nb::ndim<2>> device_transport_field(DeviceTransportSolver2& t,
+                                                                   nb::handle size_class) {
+    const Grid2& g = t.scheme->mesh();
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    std::vector<double> values(g.fields().cell_count());
+    check_device(t.solver->download(t.solver->field(k), values));
+    return to_numpy2(values, {g.cells(1), g.cells(0)});
+}
+
+// `count` steps of the class in place on its resident field, launched with one
+// wait: the records of all of them, or, when a refusal ended the chunk, that
+// refusal raised as `step` raises it. The records of the steps before it are
+// not returned: the resident field and the budgets hold those steps (and, for
+// a breach, the step that breached), as `field` and `budgets` read them.
+nb::list device_transport_advance(DeviceTransportSolver2& t, nb::handle size_class,
+                                  nb::handle count) {
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    const std::int64_t n = read_count(count, "count");
+    if (n < 1) {
+        throw nb::value_error("count is at least 1");
+    }
+    std::vector<device_transport::step_outcome> outcomes;
+    check_device(t.solver->steps(k, static_cast<std::size_t>(n), outcomes));
+    nb::list records;
+    for (const auto& o : outcomes) {
+        records.append(nb::cast(device_outcome(t, k, o)));
+    }
+    return records;
+}
+
+nb::list device_transport_budgets(DeviceTransportSolver2& t) {
+    nb::list out;
+    for (std::size_t k = 0; k < t.solver->classes(); ++k) {
+        cfdcore::transport::budget b;
+        check_device(t.solver->budget_of(k, b));
+        out.append(budget_terms(b));
+    }
+    return out;
+}
+
+void device_transport_restore_budgets(DeviceTransportSolver2& t, nb::handle budgets) {
+    check_device(t.solver->set_budgets(read_budgets(budgets, t.solver->classes())));
+}
+
+// The interval's quantities by TransportSolver2.interval_quantity's names (but
+// unit_conductance, which the grid fixes), read from the device.
+nb::object device_transport_quantity(DeviceTransportSolver2& t, const std::string& name,
+                                     nb::handle size_class, int d) {
+    const Grid2& g = t.scheme->mesh();
+    using q = device_transport::solver::quantity;
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    direction(d);
+    const std::array<std::pair<const char*, q>, 7> names{{
+        {"advecting_velocity", q::advecting_velocity},
+        {"volume_flux", q::volume_flux},
+        {"conductance", q::conductance},
+        {"deposition_step", q::deposition_step},
+        {"deposition_cell", q::deposition_cell},
+        {"source_step", q::source_step},
+        {"face_eddy_viscosity", q::face_eddy_viscosity},
+    }};
+    for (const auto& [label, which] : names) {
+        if (name != label) {
+            continue;
+        }
+        std::vector<double> values;
+        check_device(t.solver->read(which, k, d, values));
+        if (values.empty()) {
+            return nb::none();
+        }
+        const bool cells = which == q::deposition_cell || which == q::source_step;
+        return nb::cast(to_numpy2(values, cells ? std::array<std::size_t, 2>{g.cells(1), g.cells(0)}
+                                                : face_shape(g, d)));
+    }
+    throw nb::value_error(("no interval quantity named " + name).c_str());
+}
+
+// The seconds on the device's clock of `count` steps of the class launched back
+// to back with one wait: in place on its resident field, or from it into the
+// spare field (the same step each time).
+double device_transport_timed(DeviceTransportSolver2& t, nb::handle size_class,
+                              nb::handle count, bool in_place) {
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    const std::int64_t n = read_count(count, "count");
+    if (n < 1) {
+        throw nb::value_error("count is at least 1");
+    }
+    const auto field = t.solver->field(k);
+    double seconds = 0.0;
+    check_device(t.solver->timed_steps(k, field, in_place ? field : t.solver->spare(),
+                                       static_cast<std::size_t>(n), seconds));
+    return seconds;
+}
+
+// One step of the class from its resident field, into the spare field (the
+// resident field left as it is) or in place: the step launched, the host's
+// wait and the read of its record and status, nothing else crossing the bus.
+cfdcore::transport::step_record device_transport_step_resident(DeviceTransportSolver2& t,
+                                                               nb::handle size_class,
+                                                               bool in_place) {
+    const std::size_t k = read_class(size_class, t.solver->classes());
+    const auto field = t.solver->field(k);
+    device_transport::step_outcome o;
+    check_device(t.solver->step(k, field, in_place ? field : t.solver->spare(), o));
+    return device_outcome(t, k, o);
+}
+#endif
+
 NB_MODULE(_cfdcore, m) {
     m.doc() = "The compiled core of the clean room simulation (ADR-017).";
 
@@ -4045,11 +4286,16 @@ NB_MODULE(_cfdcore, m) {
         m, "TransportStep2",
         "What one class step records beside its field and budget: TransportSolver's\n"
         "last_diffusion_sweeps (sweeps), diffusion_converged (converged), last_leftover\n"
-        "(leftover) and last_leftover_bound (bound).")
+        "(leftover) and last_leftover_bound (bound); and the class's accumulated leftover\n"
+        "(accumulated), its particles supplied (supplied) and the leftovers the solve\n"
+        "formed (leftover_sums, prompt 101).")
         .def_ro("sweeps", &cfdcore::transport::step_record::sweeps)
         .def_ro("converged", &cfdcore::transport::step_record::converged)
         .def_ro("leftover", &cfdcore::transport::step_record::leftover)
-        .def_ro("bound", &cfdcore::transport::step_record::bound);
+        .def_ro("bound", &cfdcore::transport::step_record::bound)
+        .def_ro("accumulated", &cfdcore::transport::step_record::accumulated)
+        .def_ro("supplied", &cfdcore::transport::step_record::supplied)
+        .def_ro("leftover_sums", &cfdcore::transport::step_record::leftover_sums);
 
     nb::class_<TransportSolver2>(
         m, "TransportSolver2",
@@ -4130,6 +4376,156 @@ NB_MODULE(_cfdcore, m) {
              "the direction (low face inward, outward, high face inward, outward); or\n"
              "'vent', four bool arrays on the faces (entering from the low side, from the\n"
              "high side, leaving to the high side, to the low side), empty without vents.");
+
+#ifdef CFDCORE_CUDA
+    // The class step on the device (prompt 101).
+    PyObject* device_error_type = PyErr_NewExceptionWithDoc(
+        "_cfdcore.DeviceError",
+        "A CUDA error a device call met (prompt 101): attributes kind (out_of_memory or\n"
+        "device_error), error (the runtime's number), call and message.",
+        PyExc_RuntimeError, nullptr);
+    if (device_error_type == nullptr) {
+        throw nb::python_error();
+    }
+    m.attr("DeviceError") = nb::steal(device_error_type);
+    nb::register_exception_translator(translate_device_failure, device_error_type);
+
+    nb::class_<DeviceTransportSolver2>(
+        m, "DeviceTransportSolver2",
+        "One particle class advanced one step on the device (prompt 101): the CPU\n"
+        "core's TransportSolver2 bit for bit, each class's field resident on the device.\n\n"
+        "DeviceTransportSolver2(scheme, dx_cell, ..., surface_codes, chunk=1):\n"
+        "TransportSolver2's arguments, then the most steps advance takes at once. Its\n"
+        "set_interval, set_step, stable_dt, step, budgets, restore_budgets,\n"
+        "interval_quantity, source_total and drawn are TransportSolver2's; a CUDA error\n"
+        "raises _cfdcore.DeviceError. load, field and advance step a class's resident\n"
+        "field without copying it between steps; form chooses the Jacobi iteration's\n"
+        "form, 'fused' (the default) or 'unfused'.")
+        .def("__init__", &device_transport_init, nb::arg("scheme"),
+             nb::arg("dx_cell").noconvert(), nb::arg("dy_cell").noconvert(),
+             nb::arg("dx_face").noconvert(), nb::arg("dy_face").noconvert(), nb::arg("cfl"),
+             nb::arg("upwind"), nb::arg("max_sweeps"), nb::arg("tol"), nb::arg("limit"),
+             nb::arg("share"), nb::arg("horizon"), nb::arg("schmidt").none(),
+             nb::arg("settling"), nb::arg("diffusion"), nb::arg("surface_codes"),
+             nb::arg("chunk") = 1, nb::keep_alive<1, 2>())
+        .def_prop_ro("classes",
+                     [](const DeviceTransportSolver2& t) { return t.solver->classes(); })
+        .def("set_interval", &device_transport_set_interval, nb::arg("conditions"),
+             nb::arg("u"), nb::arg("v"), nb::arg("v_ext").none() = nb::none(),
+             nb::arg("eddy_viscosity").none() = nb::none(),
+             nb::arg("sources").none() = nb::none(), "TransportSolver2.set_interval.")
+        .def("set_step", &device_transport_set_step, nb::arg("dt"),
+             "TransportSolver2.set_step.")
+        .def(
+            "stable_dt",
+            [](const DeviceTransportSolver2& t, nb::handle size_class) {
+                return t.solver->stable_dt(read_class(size_class, t.solver->classes()));
+            },
+            nb::arg("size_class"), "TransportSolver2.stable_dt.")
+        .def("step", &device_transport_step, nb::arg("size_class"), nb::arg("c").noconvert(),
+             nb::arg("out").noconvert(),
+             "TransportSolver2.step: c into the class's resident field, the step there, the\n"
+             "field into out (which may be c).")
+        .def("load", &device_transport_load, nb::arg("size_class"), nb::arg("c").noconvert(),
+             "Set the class's resident field from c [ny, nx].")
+        .def("field", &device_transport_field, nb::arg("size_class"),
+             "A copy of the class's resident field.")
+        .def("advance", &device_transport_advance, nb::arg("size_class"),
+             nb::arg("count") = 1,
+             "Advance the class's resident field count steps (at most chunk) with one wait:\n"
+             "a list of the steps' records. A refusal that ends the chunk is raised as step\n"
+             "raises it and the records of the steps before it are not returned; field and\n"
+             "budgets hold those steps, and the breaching step too, and no step after it.")
+        .def("budgets", &device_transport_budgets, "TransportSolver2.budgets.")
+        .def("restore_budgets", &device_transport_restore_budgets, nb::arg("budgets"),
+             "TransportSolver2.restore_budgets.")
+        .def("interval_quantity", &device_transport_quantity, nb::arg("name"),
+             nb::arg("size_class") = 0, nb::arg("direction") = 0,
+             "TransportSolver2.interval_quantity but unit_conductance.")
+        .def(
+            "source_total",
+            [](DeviceTransportSolver2& t, nb::handle size_class) {
+                double total = 0.0;
+                check_device(
+                    t.solver->source_total(read_class(size_class, t.solver->classes()), total));
+                return total;
+            },
+            nb::arg("size_class"), "TransportSolver2.source_total.")
+        .def(
+            "drawn",
+            [](DeviceTransportSolver2& t, nb::handle size_class) {
+                std::vector<double> d;
+                check_device(t.solver->drawn(read_class(size_class, t.solver->classes()), d));
+                return d;
+            },
+            nb::arg("size_class"), "TransportSolver2.drawn.")
+        .def_prop_rw(
+            "form",
+            [](const DeviceTransportSolver2& t) {
+                switch (t.solver->form()) {
+                    case device_transport::jacobi_form::fused:
+                        return std::string("fused");
+                    case device_transport::jacobi_form::unrolled:
+                        return std::string("unrolled");
+                    case device_transport::jacobi_form::unfused:
+                        break;
+                }
+                return std::string("unfused");
+            },
+            [](DeviceTransportSolver2& t, const std::string& form) {
+                if (form == "fused") {
+                    t.solver->set_form(device_transport::jacobi_form::fused);
+                } else if (form == "unfused") {
+                    t.solver->set_form(device_transport::jacobi_form::unfused);
+                } else if (form == "unrolled") {
+                    t.solver->set_form(device_transport::jacobi_form::unrolled);
+                } else {
+                    throw nb::value_error("form is 'fused', 'unfused' or 'unrolled'");
+                }
+            },
+            "The Jacobi iteration's form: 'fused' (one kernel an iteration), 'unfused' or\n"
+            "'unrolled' (the fused iteration as `unroll` plain kernel nodes that do nothing\n"
+            "once the solve has ended, then the while node for the sweeps past them).")
+        .def_prop_rw(
+            "unroll",
+            [](const DeviceTransportSolver2& t) { return t.solver->unroll(); },
+            [](DeviceTransportSolver2& t, nb::handle count) {
+                const std::int64_t n = read_count(count, "unroll");
+                if (n < 1) {
+                    throw nb::value_error("unroll is at least 1");
+                }
+                t.solver->set_unroll(static_cast<std::size_t>(n));
+            },
+            "The unrolled form's plain kernel nodes before its while node (at least 1).")
+        .def(
+            "nodes",
+            [](const DeviceTransportSolver2& t, nb::handle size_class) {
+                const auto n = t.solver->nodes(read_class(size_class, t.solver->classes()));
+                nb::dict out;
+                out["outside"] = n.outside;
+                out["per_iteration"] = n.per_iteration;
+                out["per_iteration_tested"] = n.per_iteration_tested;
+                return out;
+            },
+            nb::arg("size_class"),
+            "The class's step graph's nodes in the current form, as last recorded: outside\n"
+            "the Jacobi loop, per iteration, and per iteration whose max-norm stop holds.")
+        .def(
+            "recordings",
+            [](const DeviceTransportSolver2& t, nb::handle size_class) {
+                return t.solver->recordings(read_class(size_class, t.solver->classes()));
+            },
+            nb::arg("size_class"), "How many times the class's graph in this form was recorded.")
+        .def("step_resident", &device_transport_step_resident, nb::arg("size_class"),
+             nb::arg("in_place") = false,
+             "One step of the class's resident field, into the spare field (the resident\n"
+             "field left as it is) or in place, with one wait: its records, a refusal raised\n"
+             "as step raises it.")
+        .def("timed_steps", &device_transport_timed, nb::arg("size_class"), nb::arg("count"),
+             nb::arg("in_place") = false,
+             "The device seconds of count steps launched back to back with one wait: in\n"
+             "place on the class's resident field, or from it into the spare field.");
+#endif
 
     // --- The march (prompt 91) ----------------------------------------------
 

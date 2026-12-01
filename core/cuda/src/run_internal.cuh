@@ -108,12 +108,15 @@ struct resources_state {
     std::size_t capacity = 0;
     std::size_t carved = 0;
     std::int64_t* pinned = nullptr;
+    char* interval_arena = nullptr;
+    std::size_t interval_capacity = 0;
+    std::size_t interval_carved = 0;
     std::vector<std::unique_ptr<graph_slot>> graphs;
     resources_state() = default;
     resources_state(const resources_state&) = delete;
     resources_state& operator=(const resources_state&) = delete;
-    // Frees the graphs, the pinned buffer, the arena and the stream, in that
-    // order, ignoring errors: a destructor reports none, and after a kernel's
+    // Frees the graphs, the pinned buffer, the interval's arena, the arena and
+    // the stream, in that order, ignoring errors: a destructor reports none, and after a kernel's
     // fault every call returns the fault.
     ~resources_state();
 };

@@ -1,0 +1,35 @@
+# Prompt 101's vents chain: prompt 90's vents capture (docs/reports/probe90/
+# scenario_vents80.yaml) with the run lengthened to 20 s, so that its first
+# 1,000 steps (about 16 s at the step its flow gives) fall inside the run: the
+# vents file's room at 80x30 (ADR-014 J; the rack's discharge recirculates its
+# intake), a dust release from 1 s to 2 s, the flow state solved from rest.
+# mass_imbalance_tol is prompt 90's (set for t_end 3 s), kept so that the flow
+# solve from rest is prompt 90's: the chain's inputs are the reference's, whatever
+# the flow they are made on.
+scenario:
+  base: C:\Users\tomat\Projects\cfd_clean_room\configs\clean_room_vents.yaml
+  events:
+  - name: litho_dust
+    start: 1.0
+    duration: 1.0
+    source:
+      x_start: 3.8
+      x_end: 3.9
+      y_start: 2.0
+      y_end: 2.1
+      emission:
+      - 10000.0
+      - 10000.0
+      - 10000.0
+      - 10000.0
+      - 10000.0
+solver:
+  t_end: 20.0
+  output_interval: 100
+  mass_imbalance_tol: 4.0e-07
+  max_simple_iter: 60000
+transport:
+  cfl_number: 0.4
+domain:
+  nx: 80
+  ny: 30
