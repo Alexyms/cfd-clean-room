@@ -2878,7 +2878,7 @@ class TestBackendKeyInTheRun:
         """The stages on the device are in the run file and its restart hash (ADR-018 J).
 
         Written as ``run`` writes them (``device_stages`` of the configuration:
-        ``DEVICE_STAGES``, empty, under cuda and None otherwise). A file whose
+        ``DEVICE_STAGES``, the march, under cuda and None otherwise). A file whose
         stages differ refuses the restart naming both lists; a cuda file refuses
         a restart on core by the key; a core file records no stages.
 
@@ -2889,8 +2889,8 @@ class TestBackendKeyInTheRun:
         cuda = copy.deepcopy(core)
         cuda["solver"]["backend"] = "cuda"
         cuda_config = SimConfig.from_dict(cuda)
-        assert core_backend.DEVICE_STAGES == ()
-        assert core_backend.device_stages(cuda_config) == ()
+        assert core_backend.DEVICE_STAGES == ("march",)
+        assert core_backend.device_stages(cuda_config) == ("march",)
         assert core_backend.device_stages(SimConfig.from_dict(core)) is None
         file = RunFile(tmp_path / "cuda.h5")
         file.write_config(
@@ -2901,11 +2901,13 @@ class TestBackendKeyInTheRun:
             concurrent=0,
             device_stages=core_backend.device_stages(cuda_config),
         )
-        assert file.read_config().device_stages == ()
-        file.check_restart(cuda, ())
+        assert file.read_config().device_stages == ("march",)
+        file.check_restart(cuda, ("march",))
         with pytest.raises(ValueError, match="another set of stages") as other:
             file.check_restart(cuda, ("class_step",))
-        assert "['class_step']" in str(other.value) and "[]" in str(other.value)
+        assert "['class_step']" in str(other.value) and "['march']" in str(other.value)
+        with pytest.raises(ValueError, match="another set of stages"):
+            file.check_restart(cuda, ())
         with pytest.raises(ValueError, match="another set of stages"):
             file.check_restart(cuda, None)
         with pytest.raises(ValueError, match=r"solver\.backend differs"):
@@ -2916,7 +2918,7 @@ class TestBackendKeyInTheRun:
         )
         assert written.read_config().device_stages is None
         with pytest.raises(ValueError, match=r"solver\.backend differs"):
-            written.check_restart(cuda, ())
+            written.check_restart(cuda, ("march",))
         # The ported list is read where run reads it: a later list refuses.
         monkeypatch.setattr(core_backend, "DEVICE_STAGES", ("class_step",))
         with pytest.raises(ValueError, match="another set of stages"):
@@ -2975,8 +2977,10 @@ class TestBackendKeyInTheRun:
                 on_step=killer(30),
             )
         written = RunFile(path).read_config()
-        assert written.device_stages == ()
-        assert written.restart_sha256 == restart_hash(config.merged_mapping(), ())
+        assert written.device_stages == ("march",)
+        assert written.restart_sha256 == restart_hash(
+            config.merged_mapping(), ("march",)
+        )
         raw["solver"]["t_end"] = 1.2
         again = run(SimConfig.from_dict(raw), restart=path)
         assert again.restarted_from == 20

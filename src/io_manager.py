@@ -10,7 +10,7 @@ written before. Its groups:
   ``RESTART_EXCLUDED_SECTIONS``, and under ``solver.backend: cuda`` over the
   stages on the device too), and the commit, start time, machine and process
   count, and for a ``cuda`` run the stages it ran on the device
-  (``DEVICE_STAGES_ATTR``, ADR-018 J; empty while none is ported);
+  (``DEVICE_STAGES_ATTR``, ADR-018 J; the march since prompt 102);
 - ``/flow/<fingerprint>/``: per flow state solved, datasets ``u_faces``,
   ``v_faces``, ``p`` and with the turbulence section ``k``, ``eps``,
   ``nu_t``; attributes ``outer``, ``stop_reason`` (when not None) and
@@ -149,7 +149,8 @@ SWEEPS = "sweeps"
 SWEEP_DTYPE = "<i4"
 SWEEP_CHUNK_ROWS = 1024
 # /config's attribute naming a cuda run's stages on the device (ADR-018 J), as
-# JSON text: a list, empty while no stage is ported. Absent on other backends.
+# JSON text: a list (empty before the march was ported, prompt 102). Absent on
+# other backends.
 DEVICE_STAGES_ATTR = "device_stages"
 CHECKPOINT_SUFFIX = ".checkpoint.h5"
 TEMPORARY_SUFFIX = ".tmp"
@@ -870,8 +871,8 @@ def checked_device_stages(stages: object) -> tuple[str, ...] | None:
     ----------
     stages : Sequence[str] or None
         None for a run on another backend; otherwise the stages' names, each
-        a non-empty str, none twice (an empty sequence while no stage is
-        ported, ADR-018 J).
+        a non-empty str, none twice (an empty sequence, as files written
+        before the march was ported hold, ADR-018 J).
 
     Returns
     -------

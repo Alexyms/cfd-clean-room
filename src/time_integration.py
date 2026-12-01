@@ -1290,8 +1290,8 @@ def _run_state(
 
     Under ``reference`` the march is ``_Run.march``; under ``core`` and ``cuda``
     it is the compiled core's (``CoreRun``; under cuda with the stages of
-    ``core_backend.DEVICE_STAGES`` on the device, none yet, ADR-018 J), the rest
-    of the run the same code.
+    ``core_backend.DEVICE_STAGES`` on the device: the march, prompt 102,
+    ADR-018 J), the rest of the run the same code.
     """
     if config.backend in COMPILED_BACKENDS:
         return CoreRun(config, run, on_step)

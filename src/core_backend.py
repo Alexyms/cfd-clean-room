@@ -39,12 +39,14 @@ Moved here from ``tests/core_mapping.py`` and ``tests/core_driver.py`` (prompt 9
 where prompts 90 to 95 built them.
 
 ``solver.backend: cuda`` (prompt 99, ADR-018 J) builds the same run and solver:
-the stages ported to the device so far (``DEVICE_STAGES``, none yet) run there,
-the rest on the CPU core, so a cuda run is the core's run bit for bit. It is
-refused where the module was built without ``CFD_CORE_CUDA`` or finds no device
-(``require_core``); the run file records the stages, and the restart hash covers
-them. Either march hands ``flush`` each step's sweep counts and cap flags
-(ADR-018 I), the core's as ``march(n)`` returns them.
+the stages ported to the device so far (``DEVICE_STAGES``: the march, prompt
+102) run there, the rest (every flow solve) on the CPU core, and a cuda run is
+the core's run bit for bit. Its march is a ``_cfdcore.DeviceMarch2``, which has
+``March2``'s interface and its bits. It is refused where the module was built
+without ``CFD_CORE_CUDA`` or finds no device (``require_core``); the run file
+records the stages, and the restart hash covers them. Either march hands
+``flush`` each step's sweep counts and cap flags (ADR-018 I), the core's as
+``march(n)`` returns them.
 """
 
 import dataclasses
@@ -134,11 +136,13 @@ if TYPE_CHECKING:
 
 
 # The stages a cuda run runs on the device (ADR-018 J, option 1), in the order
-# ADR-018 K ports them; the rest run on the CPU core. Empty until the class step
-# is ported (K, step 4), so that a cuda run is the core's run bit for bit. The
-# run file records the list (``RunFile.write_config``) and the restart hash
-# covers it, so a run does not continue on another set of stages.
-DEVICE_STAGES: tuple[str, ...] = ()
+# ADR-018 K ports them; the rest run on the CPU core. The march (K, step 5,
+# prompt 102: every class's step and the step's observation) is the first: the
+# class step alone (K, step 4) ran no scenario on the device. The run file
+# records the list (``RunFile.write_config``) and the restart hash covers it,
+# so a run does not continue on another set of stages.
+MARCH_STAGE = "march"
+DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE,)
 
 
 def device_stages(config: SimConfig) -> tuple[str, ...] | None:
@@ -435,8 +439,12 @@ def core_march(
     cells: Sequence[tuple[int, int]],
     onsets: Sequence[float],
     recovery: Mapping[str, object] | None,
-) -> "_cfdcore.March2":
+) -> "_cfdcore.March2 | _cfdcore.DeviceMarch2":
     """A core run on a configuration's mesh, transport keys, physics and channels.
+
+    Under ``solver.backend: cuda`` with the march among the device's stages
+    (``device_stages``) the run is the device's, ``_cfdcore.DeviceMarch2``, built
+    from the same arguments; otherwise the CPU core's ``_cfdcore.March2``.
 
     Parameters
     ----------
@@ -454,12 +462,16 @@ def core_march(
 
     Returns
     -------
-    _cfdcore.March2
+    _cfdcore.March2 or _cfdcore.DeviceMarch2
         A run whose state ``restore_march`` sets before its first interval.
     """
     import _cfdcore
 
-    return _cfdcore.March2(**march_arguments(config, mesh, cells, onsets, recovery))
+    arguments = march_arguments(config, mesh, cells, onsets, recovery)
+    stages = device_stages(config)
+    if stages is not None and MARCH_STAGE in stages:
+        return _cfdcore.DeviceMarch2(**arguments)
+    return _cfdcore.March2(**arguments)
 
 
 def stacked(fields: Mapping[int, np.ndarray]) -> np.ndarray:
