@@ -628,6 +628,8 @@ def timed_window(grid: str, side: str, shape: dict | None = None) -> dict:
         "calls": state.core_calls,
         "wall_s": wall,
         "end": probe90.digest(end),
+        "nodes": state.core.nodes() if side == "cuda" else None,
+        "recordings": state.core.recordings() if side == "cuda" else None,
     }
 
 
