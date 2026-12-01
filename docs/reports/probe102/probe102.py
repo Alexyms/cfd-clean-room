@@ -124,6 +124,11 @@ _FRAMES: dict[str, object] = {}
 ROUNDS = 5
 # The device held busy at least this long before a timing (ADR-018 F).
 BUSY_SECONDS = 2.0
+# And at least this long right before each timed call of the device: the first
+# record (results/builder102/timing_first/, the report's T5a) held it busy only
+# at each grid's start, and a device window timed right after the CPU core's
+# window, through which the device idled, ran markedly slower.
+HOLD_SECONDS = 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -616,13 +621,56 @@ def window_state(grid: str, side: str, path: Path) -> tuple:
     return state, out, start, fields, budgets, step, t
 
 
+def fresh_march(run: tuple, plan: object) -> object:
+    """A window run's march restored to its start and handed PLAN's interval from step 0."""
+    from src import core_backend
+
+    state, _, _, fields, budgets, step, t = run
+    core_backend.restore_march(
+        state.core, fields, budgets, step, t, state.arrival, state.tracker
+    )
+    interval = state.intervals[plan.index]
+    rates = state.manager.sources_at(interval.t_start)
+    core_backend.set_interval(
+        state.core,
+        state.manager.conditions_for(interval),
+        state.faces(plan.fingerprint),
+        state.states[plan.fingerprint].nu_t,
+        [rates[k] if rates[k].any() else None for k in range(state.n_classes)],
+        plan,
+        0,
+    )
+    return state.core
+
+
+# Each grid's run that holds the device busy, made once a process.
+_HOLD: dict[str, tuple] = {}
+
+
+def hold_busy(grid: str) -> float:
+    """The device held busy for HOLD_SECONDS by the window's last interval, marched again and again."""
+    if grid not in _HOLD:
+        _HOLD[grid] = window_state(
+            grid, "cuda", LINUX_RUNS / "timing" / f"{grid}_hold.h5"
+        )
+    plan = _HOLD[grid][1][-1]
+    started = time.perf_counter()
+    while time.perf_counter() - started < HOLD_SECONDS:
+        fresh_march(_HOLD[grid], plan).march(plan.steps)
+    return time.perf_counter() - started
+
+
 def timed_window(grid: str, side: str, shape: dict | None = None) -> dict:
-    """One march of the window, its wall time and its end's digest."""
+    """One march of the window, its wall time and its end's digest.
+
+    A device window is timed right after the device has been held busy (hold_busy).
+    """
     state, plans, start, fields, budgets, step, t = window_state(
         grid, side, LINUX_RUNS / "timing" / f"{grid}_{side}.h5"
     )
     if shape is not None:
         state.core.shape = shape
+    held = hold_busy(grid) if side == "cuda" else 0.0
     started = time.perf_counter()
     out = state.march(plans, start, fields, budgets, step, t)
     wall = time.perf_counter() - started
@@ -637,6 +685,7 @@ def timed_window(grid: str, side: str, shape: dict | None = None) -> dict:
         "end": probe90.digest(end),
         "nodes": state.core.nodes() if side == "cuda" else None,
         "recordings": state.core.recordings() if side == "cuda" else None,
+        "held_s": held,
     }
 
 
@@ -658,7 +707,8 @@ def direct(grid: str, process: int) -> dict:
     same steps of each class stepped as prompt 101 steps a class, each class's
     graph its own chunk with one wait (``DeviceTransportSolver2.advance``), the
     classes one after another and no observation. ROUNDS rounds, the ways'
-    order rotated, the device busy first.
+    order rotated, each device call timed right after the device has been held
+    busy (hold_busy).
     """
     import _cfdcore
 
@@ -678,22 +728,7 @@ def direct(grid: str, process: int) -> dict:
     n = plan.steps
 
     def fresh(side: str) -> object:
-        state, _, _, fields, budgets, step, t = runs[side]
-        core_backend.restore_march(
-            state.core, fields, budgets, step, t, state.arrival, state.tracker
-        )
-        interval = state.intervals[plan.index]
-        rates = state.manager.sources_at(interval.t_start)
-        core_backend.set_interval(
-            state.core,
-            state.manager.conditions_for(interval),
-            state.faces(plan.fingerprint),
-            state.states[plan.fingerprint].nu_t,
-            [rates[k] if rates[k].any() else None for k in range(state.n_classes)],
-            plan,
-            0,
-        )
-        return state.core
+        return fresh_march(runs[side], plan)
 
     state, _, _, fields, budgets, _, _ = runs["cuda"]
     arguments = core_backend.march_arguments(
@@ -748,6 +783,7 @@ def direct(grid: str, process: int) -> dict:
     for r in range(ROUNDS):
         for w in range(len(ways)):
             way = ways[(w + r + process) % len(ways)]
+            held = hold_busy(grid) if way != "core" else 0.0
             if way == "apart":
                 wall = apart()
                 ends = None
@@ -756,12 +792,16 @@ def direct(grid: str, process: int) -> dict:
                 core = fresh(side)
                 if side == "cuda":
                     core.shape = json.loads(way)
+                    # The interval's upload left the device idle: hold it again.
+                    held += hold_busy(grid)
                 started = time.perf_counter()
                 result = core.march(n)
                 wall = time.perf_counter() - started
                 assert len(result["step"]) == n, (way, len(result["step"]))
                 ends = probe90.digest(core.class_fields())
-            rows.append({"way": way, "round": r, "wall_s": wall, "end": ends})
+            rows.append(
+                {"way": way, "round": r, "wall_s": wall, "end": ends, "held_s": held}
+            )
         print(grid, "direct round", r, flush=True)
     nodes = {}
     core = fresh("cuda")
