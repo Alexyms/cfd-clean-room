@@ -1,6 +1,7 @@
 #include "cfdcore/channels.hpp"
 
 #include "cfdcore/lanes.hpp"
+#include "cfdcore/march_cells.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -26,7 +27,7 @@ inline void add_cells(lanes::cells<N>, const add_row in, std::size_t first,
                       double* CFDCORE_RESTRICT total) {
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        total[i] = total[i] + in.value[i];
+        total[i] = march_cells::channel_add(total[i], in.value[i]);
     }
 }
 
@@ -132,7 +133,7 @@ void sensor_channels(std::span<const double> readings, std::size_t sensors, cons
         for (std::size_t m = 0; m < sensors; ++m) {
             double total = 0.0;
             for (const std::size_t j : channels.members(k)) {
-                total = total + readings[j * sensors + m];
+                total = march_cells::channel_add(total, readings[j * sensors + m]);
             }
             out[k * sensors + m] = total;
         }

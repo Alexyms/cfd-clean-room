@@ -121,6 +121,92 @@ struct resources_state {
     ~resources_state();
 };
 
+// Builds a graph by capturing work into it and its conditional bodies, and
+// counts each graph's nodes.
+class graph_builder {
+public:
+    explicit graph_builder(cudaStream_t stream) : stream_(stream) {}
+
+    // Captures `work` into `into` after its current leaves.
+    template <typename Work>
+    status capture(cudaGraph_t into, const Work& work) {
+        std::vector<cudaGraphNode_t> after;
+        status s = leaves(into, after);
+        if (!s.ok()) {
+            return s;
+        }
+        s = detail::status_of(
+            cudaStreamBeginCaptureToGraph(stream_, into, after.data(), nullptr, after.size(),
+                                          cudaStreamCaptureModeThreadLocal),
+            "cudaStreamBeginCaptureToGraph");
+        if (!s.ok()) {
+            return s;
+        }
+        status w;
+        {
+            detail::capture_guard guard(stream_, false);
+            w = work();
+            guard.release();
+        }
+        cudaGraph_t captured = nullptr;
+        s = detail::status_of(cudaStreamEndCapture(stream_, &captured), "cudaStreamEndCapture");
+        return w.ok() ? s : w;
+    }
+
+    // Adds a conditional node of `type` on `handle` after `into`'s leaves, and
+    // returns its body.
+    status conditional(cudaGraph_t into, cudaGraphConditionalHandle handle,
+                       cudaGraphConditionalNodeType type, cudaGraph_t& body) {
+        std::vector<cudaGraphNode_t> after;
+        status s = leaves(into, after);
+        if (!s.ok()) {
+            return s;
+        }
+        cudaGraphNodeParams params{};
+        params.type = cudaGraphNodeTypeConditional;
+        params.conditional.handle = handle;
+        params.conditional.type = type;
+        params.conditional.size = 1;
+        cudaGraphNode_t node = nullptr;
+        s = detail::status_of(
+            cudaGraphAddNode(&node, into, after.data(), nullptr, after.size(), &params),
+            "cudaGraphAddNode (conditional)");
+        body = params.conditional.phGraph_out[0];
+        return s;
+    }
+
+    // The number of nodes in a graph (its own, not its bodies').
+    static std::int64_t count(cudaGraph_t graph) {
+        std::size_t n = 0;
+        cudaGraphGetNodes(graph, nullptr, &n);
+        return static_cast<std::int64_t>(n);
+    }
+
+private:
+    static status leaves(cudaGraph_t of, std::vector<cudaGraphNode_t>& out) {
+        std::size_t count = 0;
+        status c = detail::status_of(cudaGraphGetNodes(of, nullptr, &count), "cudaGraphGetNodes");
+        std::vector<cudaGraphNode_t> nodes(count);
+        if (c.ok() && count > 0) {
+            c = detail::status_of(cudaGraphGetNodes(of, nodes.data(), &count),
+                                  "cudaGraphGetNodes");
+        }
+        out.clear();
+        for (std::size_t k = 0; c.ok() && k < count; ++k) {
+            std::size_t dependants = 0;
+            c = detail::status_of(
+                cudaGraphNodeGetDependentNodes(nodes[k], nullptr, nullptr, &dependants),
+                "cudaGraphNodeGetDependentNodes");
+            if (dependants == 0) {
+                out.push_back(nodes[k]);
+            }
+        }
+        return c;
+    }
+
+    cudaStream_t stream_;
+};
+
 // The threads per block of the module's elementwise kernels, and the blocks
 // for n elements (at least one).
 constexpr unsigned threads = 256;

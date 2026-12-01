@@ -24,78 +24,22 @@
 #include "pairwise.cuh"
 #include "run_internal.cuh"
 #include "sums.hpp"
+#include "transport_internal.cuh"
 
 namespace cfdcore::cuda::transport {
+
+using namespace internal;
 
 namespace {
 
 using lanes::mask;
 
+// The threads of the classes-together step's one-block kernels, which combine
+// a batch's nodes (as sums.cu's combine does) and then book each class.
+constexpr unsigned together_threads = 1024;
+
 // ---------------------------------------------------------------------------
 // The device's state of a step, by index.
-
-// Words: the Jacobi solve's state and the flags a step's kernels hand on.
-enum word : std::size_t {
-    w_bad,        // a cell of the field is not finite (copy_check)
-    w_any,        // a cell's diagonal has a non-zero extra term (setup)
-    w_sweeps,     // the solve's sweeps so far
-    w_converged,  // whether the stop held
-    w_id,         // the residuals formed so far (the acceptance's residual id)
-    w_formed,     // the id of the residual the last leftover was formed from
-    w_sums,       // the leftovers formed
-    w_diffuses,   // whether the system diffuses (implicit_setup::diffuses)
-    w_met,        // whether the last residual met the max-norm stop
-    w_accepted,   // whether the last leftover met its bound
-    w_worst,      // the stable step's largest rate, its bits (atomicMax)
-    words_count = 16
-};
-
-// Doubles: the step's scalars.
-enum real : std::size_t {
-    r_dt,        // the interval's step, s
-    r_stop,      // the max-norm stop
-    r_largest,   // the last residual's largest magnitude
-    r_leftover,  // the last leftover formed
-    r_bound,     // the step's leftover bound
-    r_supplied,  // the particles supplied, S_n
-    reals_count = 8
-};
-
-// The report a step leaves for the host: the chunk's refusal, how many steps
-// wrote a record, the refusal's numbers, then one record per step.
-enum report_at : std::size_t {
-    rep_code,
-    rep_class,
-    rep_taken,
-    rep_value,
-    rep_other,
-    report_head = 8
-};
-enum record_at : std::size_t {
-    rec_sweeps,
-    rec_converged,
-    rec_leftover,
-    rec_bound,
-    rec_accumulated,
-    rec_supplied,
-    rec_sums,
-    record_size = 8
-};
-
-// A class's budget on the device: MassBudget's terms, with a flag beside each
-// optional one.
-enum budget_at : std::size_t {
-    b_initial_set,
-    b_initial,
-    b_inflow,
-    b_outflow,
-    b_source,
-    b_deposited,  // four slots, DEPOSIT_SURFACES' order
-    b_current_set = b_deposited + host::slots,
-    b_current,
-    b_leftover,
-    budget_size = 16
-};
 
 // A class's interval scalars: the stable step, the source's total, then each
 // recirculation's drawn flux.
@@ -123,6 +67,7 @@ enum segment_at : std::size_t {
     seg_count,
     seg_index,
     seg_weight,
+    seg_class,  // the class whose arrays the segment reads
     segment_words = 8
 };
 
@@ -219,6 +164,10 @@ struct step_args {
     unsigned* counters;
     double* partials;
     double* report;
+    // The classes-together step's: the field as the step found it, and the
+    // budget (null in prompt 101's step).
+    double* held;
+    double* saved;
     batch_args a;
     batch_args bb;
     batch_args c_batch;
@@ -391,15 +340,15 @@ __global__ void set_step_kernel(grid_args g, class_args q, const double* reals) 
 // ---------------------------------------------------------------------------
 // The sums' terms.
 
-// One batch's terms, one thread per term: blockIdx.y is the segment.
-__global__ void terms_kernel(grid_args g, class_args q, batch_args batch, const double* field,
-                             const double* adv0, const double* adv1) {
+// Term t (below the segment's count) of the segment `seg` of a batch, from the
+// field F (the step's start field for batch A, its output for batch C) and the
+// advective fluxes. A weight's term (the interval batch) is kept as the
+// intake's weight as well.
+__device__ __forceinline__ double term_at(const grid_args& g, const class_args& q,
+                                          const std::int64_t* seg, const double* field,
+                                          const double* adv0, const double* adv1,
+                                          std::int64_t t) {
     const double* adv[2] = {adv0, adv1};
-    const std::int64_t* seg = batch.segments + blockIdx.y * segment_words;
-    const auto t = static_cast<std::int64_t>(thread_index());
-    if (t >= seg[seg_count]) {
-        return;
-    }
     const auto kind = static_cast<term_kind>(seg[seg_kind]);
     const int d = static_cast<int>(seg[seg_d]);
     const std::int64_t which = seg[seg_which];
@@ -484,11 +433,27 @@ __global__ void terms_kernel(grid_args g, class_args q, batch_args batch, const 
             break;
         }
     }
-    batch.terms[seg[seg_first] + t] = term;
+    return term;
+}
+
+// One batch's terms, one thread per term: blockIdx.y is the segment.
+__global__ void terms_kernel(grid_args g, class_args q, batch_args batch, const double* field,
+                             const double* adv0, const double* adv1) {
+    const std::int64_t* seg = batch.segments + blockIdx.y * segment_words;
+    const auto t = static_cast<std::int64_t>(thread_index());
+    if (t >= seg[seg_count]) {
+        return;
+    }
+    batch.terms[seg[seg_first] + t] = term_at(g, q, seg, field, adv0, adv1, t);
 }
 
 // ---------------------------------------------------------------------------
-// The step's kernels.
+// The step's work, element by element. Each function below is one kernel's
+// work for one class: prompt 101's step graph launches it for one class, its
+// decisions set the graph's conditional nodes; the classes-together step
+// launches it for every class at once, a class per grid row, its decisions
+// written to the class's words (transport_internal.cuh). `Set` is where a
+// decision goes.
 
 // The chunk's report cleared: no refusal, no record.
 __global__ void reset_kernel(double* report) {
@@ -501,15 +466,21 @@ __global__ void reset_kernel(double* report) {
 
 // The field a step starts from, SOLID cells at zero, and the checks: a value
 // not finite (read before the SOLID cells are zeroed), then the step against
-// the class's stable step. The last block decides, sets the step's flag and,
-// on a refusal, the report. A step after a refusal in its chunk does nothing.
-__global__ void copy_check_kernel(step_args a) {
+// the class's stable step. The last block decides and, on a refusal, sets the
+// report. A step after a refusal in its chunk does nothing. With `together`
+// the field as found is kept in `held` and the budget in `saved`, so that the
+// classes-together step can undo the step of a class after one that fails.
+template <bool together, typename Set>
+__device__ __forceinline__ void copy_check_body(const step_args& a, const Set& set) {
     const std::size_t i = thread_index();
     int bad = 0;
     if (i < a.g.f.cell_count) {
         const double value = a.c[i];
         bad = !cfdcore::transport::is_finite(value);
         a.start[i] = cfdcore::transport::start_value(as_mask(a.g.fluid[i]), value);
+        if constexpr (together) {
+            a.held[i] = value;
+        }
     }
     if (__syncthreads_or(bad) && threadIdx.x == 0) {
         atomicOr(reinterpret_cast<unsigned long long*>(&a.words[w_bad]), 1ULL);
@@ -536,15 +507,24 @@ __global__ void copy_check_kernel(step_args a) {
     } else {
         go = 1;
     }
-    cudaGraphSetConditional(a.go, go);
+    if constexpr (together) {
+        for (std::size_t b = 0; b < budget_size; ++b) {
+            a.saved[b] = a.q.budget[b];
+        }
+    }
+    set(go);
+}
+
+__global__ void copy_check_kernel(step_args a) {
+    copy_check_body<false>(a, [&](unsigned go) { cudaGraphSetConditional(a.go, go); });
 }
 
 // The initial content, booked once, and each recirculating discharge's inflow
 // value: the flux-weighted mean of the cells its intake draws from, in the
-// field the step starts from, times the fraction it passes. One block; the
-// discharges are written air by air, in order, so a face two of them name
-// carries the later one's value, as on the host.
-__global__ void recirculate_kernel(step_args a) {
+// field the step starts from, times the fraction it passes. By the threads of
+// one block; the discharges are written air by air, in order, so a face two of
+// them name carries the later one's value, as on the host.
+__device__ __forceinline__ void recirculate_body(const step_args& a) {
     __shared__ double value;
     const double* results = a.a.plan.results;
     if (threadIdx.x == 0 && a.q.budget[b_initial_set] == 0.0) {
@@ -574,16 +554,14 @@ __global__ void recirculate_kernel(step_args a) {
     }
 }
 
-// The advective flux through every face of both directions: the boundary
-// faces' upwind value, the interior faces' limited QUICK (or upwind) value,
-// a vent face's value in place of the scheme's.
-__global__ void flux_kernel(step_args a) {
-    const std::size_t at = thread_index();
+__global__ void recirculate_kernel(step_args a) { recirculate_body(a); }
+
+// The advective flux through face `at` of both directions' faces (direction
+// 0's first): the boundary faces' upwind value, the interior faces' limited
+// QUICK (or upwind) value, a vent face's value in place of the scheme's.
+__device__ __forceinline__ void flux_at(const step_args& a, std::size_t at) {
     const device_layout<2>& f = a.g.f;
     const std::size_t f0 = f.face_count[0];
-    if (at >= f0 + f.face_count[1]) {
-        return;
-    }
     const int d = at < f0 ? 0 : 1;
     const std::size_t face = d == 0 ? at : at - f0;
     const std::size_t s = f.cell_stride[d];
@@ -634,12 +612,15 @@ __global__ void flux_kernel(step_args a) {
     a.adv[d][face] = out;
 }
 
-// The explicit update and the source, SOLID cells at zero.
-__global__ void update_kernel(step_args a) {
-    const std::size_t i = thread_index();
-    if (i >= a.g.f.cell_count) {
-        return;
+__global__ void flux_kernel(step_args a) {
+    const std::size_t at = thread_index();
+    if (at < a.g.f.face_count[0] + a.g.f.face_count[1]) {
+        flux_at(a, at);
     }
+}
+
+// The explicit update and the source at cell i, SOLID cells at zero.
+__device__ __forceinline__ void update_at(const step_args& a, std::size_t i) {
     const std::size_t w = a.g.f.low_face(0, i);
     const std::size_t low = a.g.f.low_face(1, i);
     double divergence = cfdcore::transport::divergence_start(a.adv[0][w + 1], a.adv[0][w]);
@@ -653,10 +634,18 @@ __global__ void update_kernel(step_args a) {
     a.c_star[i] = cfdcore::transport::start_value(as_mask(a.g.fluid[i]), value);
 }
 
+__global__ void update_kernel(step_args a) {
+    const std::size_t i = thread_index();
+    if (i < a.g.f.cell_count) {
+        update_at(a, i);
+    }
+}
+
 // The step's source, inflow and outflow booked in the reference's order, the
 // particles supplied and the step's leftover bound; a bound that is negative
-// or NaN is refused after the booking, as the reference refuses it.
-__global__ void book_kernel(step_args a) {
+// or NaN is refused after the booking, as the reference refuses it. Returns
+// whether the solve runs. One thread.
+__device__ __forceinline__ unsigned book_body(const step_args& a) {
     const double dt = a.reals[r_dt];
     double* b = a.q.budget;
     const double* r = a.bb.plan.results;
@@ -693,15 +682,18 @@ __global__ void book_kernel(step_args a) {
         a.report[rep_value] = bound;
         solve = 0;
     }
-    cudaGraphSetConditional(a.solve, solve);
+    return solve;
 }
+
+__global__ void book_kernel(step_args a) { cudaGraphSetConditional(a.solve, book_body(a)); }
 
 // The implicit system's set-up (`implicit_system`): the diagonal and the
 // right-hand side, whether any cell's diagonal has a non-zero extra term, and
 // the stop, the tolerance times the largest |b| (a NaN where any is NaN). The
-// last block sets the solve's state and the loop's flag: the loop runs when
-// the system diffuses.
-__global__ void setup_kernel(step_args a) {
+// last block sets the solve's state and decides: the loop runs when the system
+// diffuses.
+template <typename Set>
+__device__ __forceinline__ void setup_body(const step_args& a, const Set& set) {
     const std::size_t i = thread_index();
     double magnitude = 0.0;
     int any = 0;
@@ -748,7 +740,11 @@ __global__ void setup_kernel(step_args a) {
     a.words[w_sums] = 0;
     a.reals[r_leftover] = 0.0;
     a.reals[r_stop] = a.keys.tol * largest;
-    cudaGraphSetConditional(a.loop, diffuses ? 1u : 0u);
+    set(diffuses ? 1u : 0u);
+}
+
+__global__ void setup_kernel(step_args a) {
+    setup_body(a, [&](unsigned loop) { cudaGraphSetConditional(a.loop, loop); });
 }
 
 // The iterate the solve is at after `sweeps` sweeps, and the field the next
@@ -791,8 +787,8 @@ __device__ __forceinline__ double sweep_cell(const step_args& a, std::size_t i,
 // The solve's decision after a residual (the CPU core's `jacobi`): the stop
 // holds when the max-norm stop held and the leftover met its bound;
 // otherwise, at the cap the solve ends, and below it the sweep is counted and
-// the next iterate becomes the iterate. Sets the loop's flag.
-__device__ __forceinline__ void decide(const step_args& a) {
+// the next iterate becomes the iterate. Returns whether the loop goes on.
+__device__ __forceinline__ unsigned decide(const step_args& a) {
     std::int64_t* w = a.words;
     unsigned go = 0;
     if (w[w_met] != 0 && w[w_accepted] != 0) {
@@ -803,7 +799,7 @@ __device__ __forceinline__ void decide(const step_args& a) {
         w[w_sweeps] = w[w_sweeps] + 1;
         go = 1;
     }
-    cudaGraphSetConditional(a.loop, go);
+    return go;
 }
 
 // The leftover of the last residual (ADR-016): dt times the pairwise sum of
@@ -839,7 +835,7 @@ __global__ void test_kernel(step_args a) {
 // The leftover from the pairwise plan's result.
 __global__ void leftover_kernel(step_args a) { form_leftover(a, a.leftover.results[0]); }
 
-__global__ void decide_kernel(step_args a) { decide(a); }
+__global__ void decide_kernel(step_args a) { cudaGraphSetConditional(a.loop, decide(a)); }
 
 // --- The fused form: one kernel an iteration.
 
@@ -853,8 +849,8 @@ __global__ void decide_kernel(step_args a) { decide(a); }
 // w_sweeps by one exactly then). Every thread of every block reads the same
 // words, which no block of this launch writes before all have read them (the
 // last block to finish writes them), so the nodes after the end do nothing.
-template <bool unrolled>
-__global__ void fused_kernel(step_args a) {
+template <bool unrolled, typename Set>
+__device__ __forceinline__ void fused_body(const step_args& a, const Set& set) {
     if constexpr (unrolled) {
         if (a.words[w_diffuses] == 0 || a.words[w_id] > a.words[w_sweeps]) {
             return;
@@ -896,15 +892,20 @@ __global__ void fused_kernel(step_args a) {
         }
     }
     if (threadIdx.x == 0) {
-        decide(a);
+        set(decide(a));
     }
+}
+
+template <bool unrolled>
+__global__ void fused_kernel(step_args a) {
+    fused_body<unrolled>(a, [&](unsigned go) { cudaGraphSetConditional(a.loop, go); });
 }
 
 // --- After the loop.
 
 // The leftover of the last residual if it was not formed from it (the
-// acceptance's `final`), by one block.
-__global__ void final_kernel(step_args a) {
+// acceptance's `final`), by the threads of one block.
+__device__ __forceinline__ void final_body(const step_args& a) {
     if (a.words[w_diffuses] == 0 || a.words[w_formed] == a.words[w_id]) {
         return;
     }
@@ -915,14 +916,12 @@ __global__ void final_kernel(step_args a) {
     }
 }
 
-// The iterate the solve returns into `out` where it is not already there: C*
-// when the system does not diffuse or no sweep was made, the scratch after an
-// even count of sweeps.
-__global__ void finish_kernel(step_args a) {
-    const std::size_t i = thread_index();
-    if (i >= a.g.f.cell_count) {
-        return;
-    }
+__global__ void final_kernel(step_args a) { final_body(a); }
+
+// The iterate the solve returns into `out` at cell i where it is not already
+// there: C* when the system does not diffuse or no sweep was made, the scratch
+// after an even count of sweeps.
+__device__ __forceinline__ void finish_at(const step_args& a, std::size_t i) {
     const bool diffuses = a.words[w_diffuses] != 0;
     const double* x = diffuses ? iterate(a, a.words[w_sweeps]) : a.c_star;
     if (x != a.out) {
@@ -930,10 +929,18 @@ __global__ void finish_kernel(step_args a) {
     }
 }
 
+__global__ void finish_kernel(step_args a) {
+    const std::size_t i = thread_index();
+    if (i < a.g.f.cell_count) {
+        finish_at(a, i);
+    }
+}
+
 // The booking after the solve, in the reference's order: the leftover, the
 // deposition (the obstacles, then the floor, the ceiling and the walls), the
 // current content; the record; the breach test against the particles supplied.
-__global__ void close_kernel(step_args a) {
+// One thread.
+__device__ __forceinline__ void close_body(const step_args& a) {
     double* b = a.q.budget;
     const double* r = a.c_batch.plan.results;
     const bool diffuses = a.words[w_diffuses] != 0;
@@ -966,6 +973,244 @@ __global__ void close_kernel(step_args a) {
     if (b[b_leftover] != 0.0 && std::fabs(b[b_leftover]) >= a.keys.limit * supplied) {
         a.report[rep_code] = static_cast<double>(host::status::breach);
         a.report[rep_class] = a.keys.k;
+    }
+}
+
+__global__ void close_kernel(step_args a) { close_body(a); }
+
+// ---------------------------------------------------------------------------
+// The classes-together step (prompt 102): the work above for every class in
+// one launch, class k's on grid row k (blockIdx.y) or by thread or block k of
+// a one-block kernel, its arguments `all[k]`. A class's kernels return at once
+// once it has not taken the step (w_go), its solve does not run (w_solve) or
+// its solve has stopped (w_loop), so that each class's work, sweeps and bits
+// are its own step's. No kernel runs while the march has stopped (`run`).
+
+// The last block of a whole launch of `total` blocks, as detail::last_block
+// finds the last of a grid row.
+__device__ inline bool last_of(unsigned* counter, unsigned total) {
+    __shared__ bool last;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        __threadfence();
+        const unsigned arrived = atomicAdd(counter, 1u);
+        last = arrived + 1 == total;
+        if (last) {
+            *counter = 0;
+        }
+    }
+    __syncthreads();
+    if (last) {
+        __threadfence();
+    }
+    return last;
+}
+
+// Whether any class's solve sweeps again.
+__device__ inline unsigned any_loop(const step_args* all, std::int64_t classes) {
+    for (std::int64_t k = 0; k < classes; ++k) {
+        if (read_word(&all[k].words[w_loop]) != 0) {
+            return 1u;
+        }
+    }
+    return 0u;
+}
+
+// The copies and their checks. The last block of the launch stops the classes
+// after the first one refused: the CPU core's march stops in that class, so a
+// class after it takes no step.
+__global__ void copy_check_together(const step_args* all, together_control c) {
+    if (*c.run == 0) {
+        return;
+    }
+    const step_args& a = all[blockIdx.y];
+    copy_check_body<true>(a, [&](unsigned go) { a.words[w_go] = go; });
+    if (!last_of(&c.counters[t_copy], gridDim.x * gridDim.y) || threadIdx.x != 0) {
+        return;
+    }
+    bool refused = false;
+    for (std::int64_t k = 0; k < c.classes; ++k) {
+        if (refused) {
+            all[k].words[w_go] = 0;
+        } else {
+            refused = __ldcg(&all[k].report[rep_code]) != 0.0;
+        }
+    }
+}
+
+// A batch's leaves with their terms formed as they are read, one leaf per
+// thread: a leaf lies in one segment, `leaf_segment` names it, and the
+// segment's class gives the arrays. `field` names the field the terms read: 0
+// the start field (batch A), 1 none (batch B), 2 the output (batch C). A leaf
+// of a class that does not take the step (or, in batch C, does not solve) is
+// not formed; nothing reads its sum.
+__global__ void leaves_together(const step_args* all, together_control c, detail::plan_view p,
+                                const std::int64_t* segments, const std::int64_t* leaf_segment,
+                                int field) {
+    if (*c.run == 0) {
+        return;
+    }
+    const std::int64_t leaf = blockIdx.x * static_cast<std::int64_t>(blockDim.x) + threadIdx.x;
+    if (leaf >= p.leaves) {
+        return;
+    }
+    const std::int64_t* seg = segments + leaf_segment[leaf] * segment_words;
+    const step_args& a = all[seg[seg_class]];
+    if (a.words[field == 2 ? w_solve : w_go] == 0) {
+        return;
+    }
+    const double* values = field == 0 ? a.start : (field == 2 ? a.out : nullptr);
+    const std::int64_t first = seg[seg_first];
+    const auto at = [&](std::int64_t i) {
+        return term_at(a.g, a.q, seg, values, a.adv[0], a.adv[1], i - first);
+    };
+    p.values[leaf] = detail::pairwise_leaf(at, p.leaf_first[leaf], p.leaf_count[leaf]);
+}
+
+// A batch's terms by a kernel of their own (the unfused sums), one thread per
+// term, blockIdx.y the segment, as terms_kernel writes them.
+__global__ void terms_together(const step_args* all, together_control c,
+                               const std::int64_t* segments, double* terms, int field) {
+    if (*c.run == 0) {
+        return;
+    }
+    const std::int64_t* seg = segments + blockIdx.y * segment_words;
+    const auto t = static_cast<std::int64_t>(thread_index());
+    if (t >= seg[seg_count]) {
+        return;
+    }
+    const step_args& a = all[seg[seg_class]];
+    if (a.words[field == 2 ? w_solve : w_go] == 0) {
+        return;
+    }
+    const double* values = field == 0 ? a.start : (field == 2 ? a.out : nullptr);
+    terms[seg[seg_first] + t] = term_at(a.g, a.q, seg, values, a.adv[0], a.adv[1], t);
+}
+
+// Batch A's sums (their nodes combined here when `combine`), then each class's
+// initial content and recirculation in class order. One block.
+__global__ void __launch_bounds__(together_threads)
+    recirculate_together(const step_args* all, together_control c, detail::plan_view sums,
+                         bool combine) {
+    if (*c.run == 0) {
+        return;
+    }
+    if (combine) {
+        detail::pairwise_combine(sums);
+    }
+    for (std::int64_t k = 0; k < c.classes; ++k) {
+        const step_args& a = all[k];
+        if (a.words[w_go] != 0) {
+            recirculate_body(a);
+        }
+    }
+}
+
+__global__ void flux_together(const step_args* all, together_control c) {
+    if (*c.run == 0) {
+        return;
+    }
+    const step_args& a = all[blockIdx.y];
+    const std::size_t at = thread_index();
+    if (a.words[w_go] != 0 && at < a.g.f.face_count[0] + a.g.f.face_count[1]) {
+        flux_at(a, at);
+    }
+}
+
+__global__ void update_together(const step_args* all, together_control c) {
+    if (*c.run == 0) {
+        return;
+    }
+    const step_args& a = all[blockIdx.y];
+    const std::size_t i = thread_index();
+    if (a.words[w_go] != 0 && i < a.g.f.cell_count) {
+        update_at(a, i);
+    }
+}
+
+// Batch B's sums (combined here when `combine`), then each class's booking by
+// thread k. One block.
+__global__ void __launch_bounds__(together_threads)
+    book_together(const step_args* all, together_control c, detail::plan_view sums,
+                  bool combine) {
+    if (*c.run == 0) {
+        return;
+    }
+    if (combine) {
+        detail::pairwise_combine(sums);
+    }
+    for (std::int64_t k = threadIdx.x; k < c.classes; k += blockDim.x) {
+        const step_args& a = all[k];
+        a.words[w_solve] = a.words[w_go] != 0 ? book_body(a) : 0;
+    }
+}
+
+// The set-up; the last block of the launch enters the solves' loop when any
+// class's system diffuses.
+__global__ void setup_together(const step_args* all, together_control c) {
+    if (*c.run == 0) {
+        return;
+    }
+    const step_args& a = all[blockIdx.y];
+    if (a.words[w_solve] != 0) {
+        setup_body(a, [&](unsigned loop) { a.words[w_loop] = loop; });
+    }
+    if (last_of(&c.counters[t_setup], gridDim.x * gridDim.y) && threadIdx.x == 0) {
+        cudaGraphSetConditional(c.loop, any_loop(all, c.classes));
+    }
+}
+
+// One Jacobi iteration of every class still sweeping; the last block of the
+// launch goes round again while any does. A class whose solve has stopped
+// returns at once, so its sweeps and its iterate are its own solve's.
+__global__ void fused_together(const step_args* all, together_control c) {
+    const step_args& a = all[blockIdx.y];
+    if (a.words[w_loop] != 0) {
+        fused_body<false>(a, [&](unsigned go) { a.words[w_loop] = go; });
+    }
+    if (last_of(&c.counters[t_sweep], gridDim.x * gridDim.y) && threadIdx.x == 0) {
+        cudaGraphSetConditional(c.loop, any_loop(all, c.classes));
+    }
+}
+
+// Each class's final leftover, by block k.
+__global__ void final_together(const step_args* all, together_control c) {
+    if (*c.run == 0) {
+        return;
+    }
+    const step_args& a = all[blockIdx.x];
+    if (a.words[w_solve] != 0) {
+        final_body(a);
+    }
+}
+
+__global__ void finish_together(const step_args* all, together_control c) {
+    if (*c.run == 0) {
+        return;
+    }
+    const step_args& a = all[blockIdx.y];
+    const std::size_t i = thread_index();
+    if (a.words[w_solve] != 0 && i < a.g.f.cell_count) {
+        finish_at(a, i);
+    }
+}
+
+// Batch C's sums (combined here when `combine`), then each class's closing by
+// thread k. One block.
+__global__ void __launch_bounds__(together_threads)
+    close_together(const step_args* all, together_control c, detail::plan_view sums,
+                   bool combine) {
+    if (*c.run == 0) {
+        return;
+    }
+    if (combine) {
+        detail::pairwise_combine(sums);
+    }
+    for (std::int64_t k = threadIdx.x; k < c.classes; k += blockDim.x) {
+        const step_args& a = all[k];
+        if (a.words[w_solve] != 0) {
+            close_body(a);
+        }
     }
 }
 
@@ -1089,10 +1334,40 @@ struct solver::state {
     // caller's vector, which grows only if the caller's capacity is short.
     std::vector<double> report_host;
     std::vector<step_outcome> outcomes_host;
+
+    // The classes-together step's (prompt 102), when the solver is made for
+    // it. Each class's scratch, carved at creation: the step's fields, the
+    // field as the step found it, the advective fluxes, the blocks' partials
+    // and the leftover's plan, which the classes' last blocks evaluate at once.
+    struct class_scratch {
+        device_span start, c_star, a_p, b, r, next, held, partials;
+        std::array<device_span, 2> adv;
+        detail::sum_batch leftover;
+    };
+    bool together = false;
+    std::vector<class_scratch> scratch;
+    // Every class's words, reals, counters, report and saved budget, one class
+    // after another; the launch counters; the classes' resident and held fields'
+    // addresses; and the classes' arguments, written at each interval.
+    device_span together_reals, together_reports, saved;
+    device_words together_words, together_counters, launch_counters, field_ptrs, held_ptrs,
+        args;
+    // Per interval: each batch of the step's sums (A, B, C) over every class's
+    // segments, a class's after the one before, with its segment table, each
+    // leaf's segment, its terms (the unfused sums') and each class's first sum.
+    struct together_batch {
+        detail::sum_batch sums;
+        device_words segments, leaf_segment;
+        device_span terms;
+        std::vector<std::size_t> first_sum;
+        std::size_t segment_count = 0;
+        std::int64_t longest = 0;
+    };
+    std::array<together_batch, 3> batches;
 };
 
 std::size_t solver::arena_bytes(const scalar::scheme<2>& scheme, std::size_t classes,
-                                std::size_t chunk) {
+                                std::size_t chunk, bool together, std::size_t extra) {
     const auto& f = scheme.mesh().fields();
     const std::size_t n = f.cell_count();
     bytes_of b;
@@ -1125,7 +1400,46 @@ std::size_t solver::arena_bytes(const scalar::scheme<2>& scheme, std::size_t cla
     b.add(report_head + chunk * record_size);
     b.add(classes * budget_size);
     return b.total + reduction_plan::arena_bytes(reduction::max_norm, n) +
-           detail::sum_batch::arena_bytes({{0, n, n}});
+           detail::sum_batch::arena_bytes({{0, n, n}}) +
+           (together ? internal::together_bytes(f, classes) : 0) + extra;
+}
+
+namespace {
+
+// The words a class's report takes in the classes-together step: its head and
+// one record.
+constexpr std::size_t together_report = std::size_t{report_head} + record_size;
+
+// The words of the classes' arguments.
+std::size_t args_words(std::size_t classes) {
+    return (classes * sizeof(step_args) + sizeof(std::int64_t) - 1) / sizeof(std::int64_t);
+}
+
+}  // namespace
+
+std::size_t internal::together_bytes(const layout::layout<2>& f, std::size_t classes) {
+    const std::size_t n = f.cell_count();
+    bytes_of b;
+    for (std::size_t k = 0; k < classes; ++k) {
+        // start, c_star, a_p, b, r, next, held; the fluxes; the partials.
+        for (int j = 0; j < 7; ++j) {
+            b.add(n);
+        }
+        b.add(f.face_count(0));
+        b.add(f.face_count(1));
+        b.add(detail::blocks_for(std::max({n, f.face_count(0), f.face_count(1)})));
+        b.total += detail::sum_batch::arena_bytes({{0, n, n}});
+    }
+    b.add(classes * reals_count);
+    b.add(classes * together_report);
+    b.add(classes * budget_size);
+    b.add(classes * words_count);
+    b.add(classes * counters_count);
+    b.add(together_counters);
+    b.add(classes);
+    b.add(classes);
+    b.add(args_words(classes));
+    return b.total;
 }
 
 solver::solver(std::unique_ptr<state> s) : state_(std::move(s)) {}
@@ -1135,7 +1449,8 @@ std::unique_ptr<solver> solver::create(const scalar::scheme<2>& scheme,
                                        const host::geometry<2>& spacing,
                                        const host::settings& keys,
                                        std::vector<host::class_physics> physics,
-                                       std::size_t chunk, status& out) {
+                                       std::size_t chunk, status& out, bool together,
+                                       std::size_t extra) {
     if (chunk == 0) {
         throw std::invalid_argument("device transport: a chunk holds at least one step");
     }
@@ -1149,7 +1464,8 @@ std::unique_ptr<solver> solver::create(const scalar::scheme<2>& scheme,
     const auto& f = scheme.mesh().fields();
     const std::size_t n = f.cell_count();
     const std::size_t classes = s->physics.size();
-    s->run = device_run<2>::create(f, arena_bytes(scheme, classes, chunk), out);
+    s->run = device_run<2>::create(f, arena_bytes(scheme, classes, chunk, together, extra),
+                                   out);
     if (s->run == nullptr) {
         return nullptr;
     }
@@ -1247,11 +1563,58 @@ std::unique_ptr<solver> solver::create(const scalar::scheme<2>& scheme,
     doubles.emplace_back(s->reals, std::vector<double>(reals_count, 0.0));
     doubles.emplace_back(s->report, std::vector<double>(report_head + chunk * record_size, 0.0));
     doubles.emplace_back(s->budgets, std::vector<double>(classes * budget_size, 0.0));
+    s->together = together;
+    if (together) {
+        const std::size_t partials = detail::blocks_for(std::max({n, f.face_count(0),
+                                                                  f.face_count(1)}));
+        s->scratch.resize(classes);
+        std::vector<std::int64_t> fields(classes), held(classes);
+        for (std::size_t k = 0; k < classes; ++k) {
+            auto& c = s->scratch[k];
+            c.start = run.cell_field();
+            c.c_star = run.cell_field();
+            c.a_p = run.cell_field();
+            c.b = run.cell_field();
+            c.r = run.cell_field();
+            c.next = run.cell_field();
+            c.held = run.cell_field();
+            c.adv[0] = run.face_field(0);
+            c.adv[1] = run.face_field(1);
+            c.partials = run.carve(partials);
+            const auto address = [](const double* p) {
+                return static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(p));
+            };
+            fields[k] = address(s->fields[k].data);
+            held[k] = address(c.held.data);
+        }
+        s->together_reals = run.carve(classes * reals_count);
+        s->together_reports = run.carve(classes * together_report);
+        s->saved = run.carve(classes * budget_size);
+        s->together_words = run.carve_words(classes * words_count);
+        s->together_counters = run.carve_words(classes * counters_count);
+        s->launch_counters = run.carve_words(together_counters);
+        s->field_ptrs = run.carve_words(classes);
+        s->held_ptrs = run.carve_words(classes);
+        s->args = run.carve_words(args_words(classes));
+        doubles.emplace_back(s->together_reals, std::vector<double>(classes * reals_count, 0.0));
+        doubles.emplace_back(s->together_reports,
+                             std::vector<double>(classes * together_report, 0.0));
+        doubles.emplace_back(s->saved, std::vector<double>(classes * budget_size, 0.0));
+        words.emplace_back(s->together_words, std::vector<std::int64_t>(classes * words_count, 0));
+        words.emplace_back(s->together_counters,
+                           std::vector<std::int64_t>(classes * counters_count, 0));
+        words.emplace_back(s->launch_counters, std::vector<std::int64_t>(together_counters, 0));
+        words.emplace_back(s->field_ptrs, std::move(fields));
+        words.emplace_back(s->held_ptrs, std::move(held));
+    }
     s->maximum = std::make_unique<reduction_plan>(run, reduction::max_norm, n, 0, out);
     if (!out.ok()) {
         return nullptr;
     }
     out = s->leftover.build(run, {{0, n, n}});
+    for (std::size_t k = 0; out.ok() && k < s->scratch.size(); ++k) {
+        out = s->scratch[k].leftover.build(run, {{0, n, n}});
+    }
     for (auto& [to, from] : doubles) {
         if (out.ok()) {
             out = run.upload(to, from);
@@ -1300,6 +1663,8 @@ std::unique_ptr<solver> solver::create(const scalar::scheme<2>& scheme,
 std::size_t solver::classes() const { return state_->physics.size(); }
 
 device_run<2>& solver::run() { return *state_->run; }
+
+const host::solver<2>& solver::host_solver() const { return *state_->cpu; }
 
 device_span solver::field(std::size_t k) const {
     if (k >= state_->fields.size()) {
@@ -1495,6 +1860,63 @@ std::size_t batch_bytes(const std::vector<detail::sum_segment>& segments,
     return detail::sum_batch::arena_bytes(segments) + device_resources::carve_bytes(table.size());
 }
 
+// A batch of every class's sums of one kind (0 for A, 1 for B, 2 for C), planned
+// on the host for the classes-together step: class k's segments after class
+// k - 1's, each moved past the terms before it and its class written in its
+// row, so that each sum is the class's own in its own order; each leaf's
+// segment; each class's first sum.
+struct together_plan {
+    std::vector<detail::sum_segment> segments;
+    std::vector<std::int64_t> table;
+    std::vector<std::int64_t> leaf_segment;
+    std::vector<std::size_t> first_sum;
+    std::size_t terms = 0;
+    std::int64_t longest = 0;
+
+    std::size_t bytes() const {
+        return batch_bytes(segments, table) + device_resources::carve_bytes(leaf_segment.size()) +
+               device_resources::carve_bytes(terms);
+    }
+};
+
+together_plan plan_together(const std::vector<class_plan>& plans, int which) {
+    together_plan out;
+    for (std::size_t k = 0; k < plans.size(); ++k) {
+        const class_plan& p = plans[k];
+        const auto& segments = which == 0 ? p.seg_a : (which == 1 ? p.seg_b : p.seg_c);
+        const auto& table = which == 0 ? p.table_a : (which == 1 ? p.table_b : p.table_c);
+        out.first_sum.push_back(out.segments.size());
+        for (std::size_t j = 0; j < segments.size(); ++j) {
+            detail::sum_segment s = segments[j];
+            s.first += out.terms;
+            out.segments.push_back(s);
+            const auto row = table.begin() + static_cast<std::ptrdiff_t>(j * segment_words);
+            const std::size_t at = out.table.size();
+            out.table.insert(out.table.end(), row, row + segment_words);
+            out.table[at + seg_first] = static_cast<std::int64_t>(s.first);
+            out.table[at + seg_class] = static_cast<std::int64_t>(k);
+        }
+        out.terms += terms_of(segments);
+    }
+    out.longest = longest(out.segments);
+    // A leaf lies in one segment: the last whose first term is at or before the
+    // leaf's first (an empty segment shares its first with the next one).
+    std::vector<std::size_t> firsts;
+    for (const auto& s : out.segments) {
+        firsts.push_back(s.first);
+    }
+    for (const std::int64_t first : detail::plan_of(out.segments).leaf_first) {
+        const auto after = std::upper_bound(firsts.begin(), firsts.end(),
+                                            static_cast<std::size_t>(first));
+        out.leaf_segment.push_back(static_cast<std::int64_t>(after - firsts.begin()) - 1);
+    }
+    return out;
+}
+
+// The classes' arguments of the classes-together step, uploaded at each
+// interval (defined after `arguments`).
+status upload_together(solver::state& s);
+
 }  // namespace
 
 status solver::set_interval(const std::vector<host::conditions<2>>& each,
@@ -1552,6 +1974,13 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
     b.add(terms_a);
     b.add(terms_b);
     b.add(terms_c);
+    std::array<together_plan, 3> together;
+    if (s.together) {
+        for (int which = 0; which < 3; ++which) {
+            together[which] = plan_together(plans, which);
+            b.total += together[which].bytes();
+        }
+    }
     status st = run.reset_interval_arena(b.total);
     if (!st.ok()) {
         return st;
@@ -1686,6 +2115,22 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
     } else {
         doubles.emplace_back(s.nu_cells, std::vector<double>(n, 0.0));
     }
+    for (int which = 0; s.together && which < 3; ++which) {
+        auto& batch = s.batches[which];
+        const together_plan& p = together[which];
+        st = batch.sums.build(run, p.segments, true);
+        if (!st.ok()) {
+            return st;
+        }
+        batch.segments = run.carve_interval_words(p.table.size());
+        batch.leaf_segment = run.carve_interval_words(p.leaf_segment.size());
+        batch.terms = run.carve_interval(p.terms);
+        batch.first_sum = p.first_sum;
+        batch.segment_count = p.segments.size();
+        batch.longest = p.longest;
+        words.emplace_back(batch.segments, p.table);
+        words.emplace_back(batch.leaf_segment, p.leaf_segment);
+    }
     for (auto& [to, from] : doubles) {
         st = run.upload(to, from);
         if (!st.ok()) {
@@ -1752,6 +2197,9 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
         st = run.download(device_span{s.classes[k].scalars.data, 1}, scalars);
         s.stable[k] = scalars[0];
     }
+    if (st.ok() && s.together) {
+        st = upload_together(s);
+    }
     if (st.ok()) {
         s.interval = true;
     }
@@ -1781,6 +2229,13 @@ status solver::set_step(double dt, host::refusal& refused) {
         set_step_kernel<<<detail::blocks_for(count), detail::threads, 0, run.stream()>>>(
             s.grid, s.classes[k].args, s.reals.data);
         st = detail::launched("set_step_kernel");
+    }
+    if (st.ok() && s.together) {
+        std::vector<double> reals(s.classes.size() * reals_count, 0.0);
+        for (std::size_t k = 0; k < s.classes.size(); ++k) {
+            reals[k * reals_count + r_dt] = dt;
+        }
+        st = run.upload(s.together_reals, reals);
     }
     if (st.ok()) {
         st = run.synchronize();
@@ -1843,92 +2298,6 @@ step_args arguments(solver::state& s, std::size_t k, device_span c, device_span 
     return a;
 }
 
-// Builds a graph by capturing work into it and its conditional bodies, and
-// counts each graph's nodes.
-class graph_builder {
-public:
-    explicit graph_builder(cudaStream_t stream) : stream_(stream) {}
-
-    // Captures `work` into `into` after its current leaves.
-    template <typename Work>
-    status capture(cudaGraph_t into, const Work& work) {
-        std::vector<cudaGraphNode_t> after;
-        status s = leaves(into, after);
-        if (!s.ok()) {
-            return s;
-        }
-        s = detail::status_of(
-            cudaStreamBeginCaptureToGraph(stream_, into, after.data(), nullptr, after.size(),
-                                          cudaStreamCaptureModeThreadLocal),
-            "cudaStreamBeginCaptureToGraph");
-        if (!s.ok()) {
-            return s;
-        }
-        status w;
-        {
-            detail::capture_guard guard(stream_, false);
-            w = work();
-            guard.release();
-        }
-        cudaGraph_t captured = nullptr;
-        s = detail::status_of(cudaStreamEndCapture(stream_, &captured), "cudaStreamEndCapture");
-        return w.ok() ? s : w;
-    }
-
-    // Adds a conditional node of `type` on `handle` after `into`'s leaves, and
-    // returns its body.
-    status conditional(cudaGraph_t into, cudaGraphConditionalHandle handle,
-                       cudaGraphConditionalNodeType type, cudaGraph_t& body) {
-        std::vector<cudaGraphNode_t> after;
-        status s = leaves(into, after);
-        if (!s.ok()) {
-            return s;
-        }
-        cudaGraphNodeParams params{};
-        params.type = cudaGraphNodeTypeConditional;
-        params.conditional.handle = handle;
-        params.conditional.type = type;
-        params.conditional.size = 1;
-        cudaGraphNode_t node = nullptr;
-        s = detail::status_of(
-            cudaGraphAddNode(&node, into, after.data(), nullptr, after.size(), &params),
-            "cudaGraphAddNode (conditional)");
-        body = params.conditional.phGraph_out[0];
-        return s;
-    }
-
-    // The number of nodes in a graph (its own, not its bodies').
-    static std::int64_t count(cudaGraph_t graph) {
-        std::size_t n = 0;
-        cudaGraphGetNodes(graph, nullptr, &n);
-        return static_cast<std::int64_t>(n);
-    }
-
-private:
-    static status leaves(cudaGraph_t of, std::vector<cudaGraphNode_t>& out) {
-        std::size_t count = 0;
-        status c = detail::status_of(cudaGraphGetNodes(of, nullptr, &count), "cudaGraphGetNodes");
-        std::vector<cudaGraphNode_t> nodes(count);
-        if (c.ok() && count > 0) {
-            c = detail::status_of(cudaGraphGetNodes(of, nodes.data(), &count),
-                                  "cudaGraphGetNodes");
-        }
-        out.clear();
-        for (std::size_t k = 0; c.ok() && k < count; ++k) {
-            std::size_t dependants = 0;
-            c = detail::status_of(
-                cudaGraphNodeGetDependentNodes(nodes[k], nullptr, nullptr, &dependants),
-                "cudaGraphNodeGetDependentNodes");
-            if (dependants == 0) {
-                out.push_back(nodes[k]);
-            }
-        }
-        return c;
-    }
-
-    cudaStream_t stream_;
-};
-
 // Enqueues a batch's terms kernel and its sums.
 status enqueue_batch(device_run<2>& run, const step_args& a, const batch_args& batch,
                      const detail::sum_batch& sums, std::int64_t longest, const double* field) {
@@ -1977,7 +2346,7 @@ status build_graph(solver::state& s, std::size_t k, jacobi_form form, device_spa
                                    "cudaGraphConditionalHandleCreate");
         }
     }
-    graph_builder build(stream);
+    detail::graph_builder build(stream);
     cudaGraph_t go_body = nullptr, solve_body = nullptr, loop_body = nullptr, met_body = nullptr;
     const auto launched = [](const char* name) { return detail::launched(name); };
     if (st.ok()) {
@@ -2094,6 +2463,7 @@ status build_graph(solver::state& s, std::size_t k, jacobi_form form, device_spa
     if (!st.ok()) {
         return st;
     }
+    using detail::graph_builder;
     record.nodes.outside = graph_builder::count(graph) + graph_builder::count(go_body) +
                            graph_builder::count(solve_body);
     record.nodes.per_iteration = graph_builder::count(loop_body);
@@ -2399,6 +2769,184 @@ status solver::drawn(std::size_t k, std::vector<double>& out) {
     const device_class& q = s.classes[k];
     out.assign(q.airs, 0.0);
     return s.run->download(device_span{q.scalars.data + scalars_fixed, q.airs}, out);
+}
+
+// ---------------------------------------------------------------------------
+// The classes-together step's host side (prompt 102).
+
+namespace {
+
+status upload_together(solver::state& s) {
+    const std::size_t classes = s.classes.size();
+    std::vector<step_args> all(classes);
+    for (std::size_t k = 0; k < classes; ++k) {
+        // Prompt 101's arguments for class k in place on its resident field, with
+        // the class's own scratch, words and sums in place of the shared ones.
+        step_args a = arguments(s, k, s.fields[k], s.fields[k]);
+        const auto& c = s.scratch[k];
+        a.start = c.start.data;
+        a.c_star = c.c_star.data;
+        a.a_p = c.a_p.data;
+        a.b = c.b.data;
+        a.r = c.r.data;
+        a.next = c.next.data;
+        a.adv[0] = c.adv[0].data;
+        a.adv[1] = c.adv[1].data;
+        a.partials = c.partials.data;
+        a.held = c.held.data;
+        a.saved = s.saved.data + k * budget_size;
+        a.words = s.together_words.data + k * words_count;
+        a.reals = s.together_reals.data + k * reals_count;
+        a.counters = reinterpret_cast<unsigned*>(s.together_counters.data + k * counters_count);
+        a.report = s.together_reports.data + k * together_report;
+        a.leftover = c.leftover.view();
+        a.a.plan.results = s.batches[0].sums.results().data + s.batches[0].first_sum[k];
+        a.bb.plan.results = s.batches[1].sums.results().data + s.batches[1].first_sum[k];
+        a.c_batch.plan.results = s.batches[2].sums.results().data + s.batches[2].first_sum[k];
+        all[k] = a;
+    }
+    std::vector<std::int64_t> words(args_words(classes), 0);
+    std::memcpy(words.data(), all.data(), classes * sizeof(step_args));
+    return s.run->upload_words(s.args, words);
+}
+
+void require_together(const solver::state& s) {
+    if (!s.together) {
+        throw std::invalid_argument(
+            "device transport: the solver was made without the classes-together step");
+    }
+}
+
+}  // namespace
+
+internal::together_view internal::view_of(solver& owner) {
+    solver::state& s = owner.own_state();
+    require_together(s);
+    together_view v;
+    v.reports = s.together_reports.data;
+    v.report_stride = together_report;
+    v.words = s.together_words.data;
+    v.budgets = s.budgets.data;
+    v.saved = s.saved.data;
+    v.fields = reinterpret_cast<double* const*>(s.field_ptrs.data);
+    v.held = reinterpret_cast<const double* const*>(s.held_ptrs.data);
+    v.classes = s.classes.size();
+    return v;
+}
+
+status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t body,
+                                    const together_control& given, const together_shape& shape,
+                                    together_nodes& nodes) {
+    solver::state& s = owner.own_state();
+    require_together(s);
+    if (!s.stepped) {
+        throw std::invalid_argument("device transport: a classes-together step before set_step");
+    }
+    device_run<2>& run = *s.run;
+    cudaStream_t stream = run.stream();
+    together_control c = given;
+    c.counters = reinterpret_cast<unsigned*>(s.launch_counters.data);
+    c.classes = static_cast<std::int64_t>(s.classes.size());
+    status st = detail::status_of(cudaGraphConditionalHandleCreate(&c.loop, root, 0, 0),
+                                  "cudaGraphConditionalHandleCreate");
+    if (!st.ok()) {
+        return st;
+    }
+    const auto* all = reinterpret_cast<const step_args*>(s.args.data);
+    const auto classes = static_cast<unsigned>(s.classes.size());
+    const std::size_t n = s.grid.f.cell_count;
+    const std::size_t faces = s.grid.f.face_count[0] + s.grid.f.face_count[1];
+    const dim3 cells(detail::blocks_for(n), classes);
+    const dim3 face_grid(detail::blocks_for(faces), classes);
+    const auto launched = [](const char* name) { return detail::launched(name); };
+    // A batch's sums: its leaves forming their terms (the fused sums), or a
+    // terms kernel, the leaves and the nodes (the unfused sums). Batch k reads
+    // the start field (A), no field (B) or the output (C).
+    const auto sums = [&](int which) -> status {
+        const auto& batch = s.batches[which];
+        if (shape.fused_sums) {
+            leaves_together<<<detail::blocks_for(batch.sums.leaves()), detail::threads, 0,
+                              stream>>>(all, c, batch.sums.view(), batch.segments.data,
+                                        batch.leaf_segment.data, which);
+            return launched("leaves_together");
+        }
+        const dim3 grid(detail::blocks_for(static_cast<std::size_t>(
+                            std::max<std::int64_t>(1, batch.longest))),
+                        static_cast<unsigned>(batch.segment_count));
+        terms_together<<<grid, detail::threads, 0, stream>>>(all, c, batch.segments.data,
+                                                             batch.terms.data, which);
+        const status w = launched("terms_together");
+        return w.ok() ? batch.sums.enqueue(run, batch.terms) : w;
+    };
+    const std::int64_t before = detail::graph_builder::count(body);
+    detail::graph_builder build(stream);
+    st = build.capture(body, [&] {
+        copy_check_together<<<cells, detail::threads, 0, stream>>>(all, c);
+        status w = launched("copy_check_together");
+        if (w.ok()) {
+            w = sums(0);
+        }
+        if (w.ok()) {
+            recirculate_together<<<1, together_threads, 0, stream>>>(
+                all, c, s.batches[0].sums.view(), shape.fused_sums);
+            w = launched("recirculate_together");
+        }
+        if (w.ok()) {
+            flux_together<<<face_grid, detail::threads, 0, stream>>>(all, c);
+            w = launched("flux_together");
+        }
+        if (w.ok()) {
+            update_together<<<cells, detail::threads, 0, stream>>>(all, c);
+            w = launched("update_together");
+        }
+        if (w.ok()) {
+            w = sums(1);
+        }
+        if (w.ok()) {
+            book_together<<<1, together_threads, 0, stream>>>(all, c, s.batches[1].sums.view(),
+                                                              shape.fused_sums);
+            w = launched("book_together");
+        }
+        if (w.ok()) {
+            setup_together<<<cells, detail::threads, 0, stream>>>(all, c);
+            w = launched("setup_together");
+        }
+        return w;
+    });
+    cudaGraph_t loop_body = nullptr;
+    if (st.ok()) {
+        st = build.conditional(body, c.loop, cudaGraphCondTypeWhile, loop_body);
+    }
+    if (st.ok()) {
+        st = build.capture(loop_body, [&] {
+            fused_together<<<cells, detail::threads, 0, stream>>>(all, c);
+            return launched("fused_together");
+        });
+    }
+    if (st.ok()) {
+        st = build.capture(body, [&] {
+            final_together<<<classes, block_threads, 0, stream>>>(all, c);
+            status w = launched("final_together");
+            if (w.ok()) {
+                finish_together<<<cells, detail::threads, 0, stream>>>(all, c);
+                w = launched("finish_together");
+            }
+            if (w.ok()) {
+                w = sums(2);
+            }
+            if (w.ok()) {
+                close_together<<<1, together_threads, 0, stream>>>(
+                    all, c, s.batches[2].sums.view(), shape.fused_sums);
+                w = launched("close_together");
+            }
+            return w;
+        });
+    }
+    if (st.ok()) {
+        nodes.outside = detail::graph_builder::count(body) - before;
+        nodes.per_iteration = detail::graph_builder::count(loop_body);
+    }
+    return st;
 }
 
 }  // namespace cfdcore::cuda::transport

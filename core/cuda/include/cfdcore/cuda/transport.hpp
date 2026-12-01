@@ -86,21 +86,29 @@ struct step_outcome {
 class solver {
 public:
     // The arena bytes a solver on `scheme`'s grid with `classes` classes
-    // reserves: the grid's arrays, a step's scratch, the budgets, the records
-    // of `chunk` steps, and an interval's arrays with room for each class's
-    // recirculating intakes and discharges to hold every face once.
+    // reserves: the grid's arrays, a step's scratch, the budgets and the
+    // records of `chunk` steps; with `together` each class's scratch of the
+    // classes-together step as well (prompt 102), and `extra` bytes the caller
+    // carves from the run's arena itself (the march's arrays).
     static std::size_t arena_bytes(const scalar::scheme<2>& scheme, std::size_t classes,
-                                   std::size_t chunk);
+                                   std::size_t chunk, bool together = false,
+                                   std::size_t extra = 0);
 
     // The solver on a scheme's grid (which must outlive it), with the CPU
     // core's spacings, keys and physics, and room for `chunk` (at least 1)
-    // steps between two reads of their records. Returns null with `out` set
-    // when the device cannot hold it. Throws as the CPU core's solver throws.
+    // steps between two reads of their records. With `together` the solver
+    // also holds each class's scratch of the classes-together step, which the
+    // march on the device steps every class with at once (prompt 102), and
+    // builds the classes' sums together at each interval; `extra` arena bytes
+    // are left for the caller to carve (arena_bytes). Returns null with `out`
+    // set when the device cannot hold it. Throws as the CPU core's solver
+    // throws.
     static std::unique_ptr<solver> create(const scalar::scheme<2>& scheme,
                                           const host::geometry<2>& spacing,
                                           const host::settings& keys,
                                           std::vector<host::class_physics> physics,
-                                          std::size_t chunk, status& out);
+                                          std::size_t chunk, status& out, bool together = false,
+                                          std::size_t extra = 0);
 
     ~solver();
     solver(const solver&) = delete;
@@ -204,12 +212,20 @@ public:
     // The run object, for timing (device_seconds) and the memory it holds.
     device_run<2>& run();
 
+    // The CPU core's solver the device solver holds (the grid's arrays and the
+    // interval's checks), read-only.
+    const host::solver<2>& host_solver() const;
+
     // The seconds, on the device's clock, of `count` steps of class k from
     // `c` into `out` launched back to back with one wait (device_seconds).
     status timed_steps(std::size_t k, device_span c, device_span out, std::size_t count,
                        double& seconds);
 
     struct state;
+
+    // The module's own state, for the device code of core/cuda/ alone (the
+    // march's classes-together step, transport_internal.cuh).
+    state& own_state() { return *state_; }
 
 private:
     explicit solver(std::unique_ptr<state> s);

@@ -1,5 +1,7 @@
 #include "cfdcore/arrival.hpp"
 
+#include "cfdcore/march_cells.hpp"
+
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -27,10 +29,7 @@ inline void map_cells(lanes::cells<N>, const map_row in, double threshold, doubl
                       std::size_t first, double* CFDCORE_RESTRICT map) {
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        const double before = map[i];
-        const lanes::mask reached =
-            lanes::mask_of(in.sum[i] >= threshold) & in.live[i] & lanes::mask_of(before != before);
-        map[i] = lanes::select(reached, t, before);
+        map[i] = march_cells::arrival_value(in.sum[i], threshold, in.live[i], t, map[i]);
     }
 }
 

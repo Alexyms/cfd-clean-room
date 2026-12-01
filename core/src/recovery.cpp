@@ -1,5 +1,7 @@
 #include "cfdcore/recovery.hpp"
 
+#include "cfdcore/march_cells.hpp"
+
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -35,8 +37,7 @@ inline void local_cells(lanes::cells<N>, const local_row in, double threshold, d
                         std::size_t first, double* CFDCORE_RESTRICT last) {
     for (std::size_t k = 0; k < N; ++k) {
         const std::size_t i = first + k;
-        const lanes::mask above = lanes::mask_of(in.sum[i] >= threshold) & in.live[i];
-        last[i] = lanes::select(above, t, last[i]);
+        last[i] = march_cells::recovery_value(in.sum[i], threshold, in.live[i], t, last[i]);
     }
 }
 
@@ -105,29 +106,20 @@ void tracker<D>::update(double t, std::span<const double> channel_fields,
             within = within && channel_readings[k * s + m] < keys_.thresholds[k];
         }
         room = room && within;
-        const double since = class_since_[k];
-        class_since_[k] = within ? (std::isnan(since) ? t : since) : nan;
+        class_since_[k] = march_cells::since_after(within, class_since_[k], t);
     }
-    if (room) {
-        if (std::isnan(room_since_)) {
-            room_since_ = t;
-        }
-    } else {
-        room_since_ = nan;
-    }
+    room_since_ = march_cells::since_after(room, room_since_, t);
     // The 100:1 times: each class's own reading and its free-area mean against
     // its target, where the target is defined.
     for (std::size_t k = 0; k < c; ++k) {
         const bool defined = keys_.defined[k];
         for (std::size_t m = 0; m < s; ++m) {
             double& when = sensor_time_[k * s + m];
-            if (readings[k * s + m] <= keys_.target[k] && defined && std::isnan(when)) {
-                when = t;
-            }
+            when = march_cells::hundred_to_one(readings[k * s + m], keys_.target[k], defined, when,
+                                               t);
         }
-        if (means[k] <= keys_.target[k] && defined && std::isnan(mean_time_[k])) {
-            mean_time_[k] = t;
-        }
+        mean_time_[k] =
+            march_cells::hundred_to_one(means[k], keys_.target[k], defined, mean_time_[k], t);
     }
     t_ = t;
 }
@@ -135,10 +127,8 @@ void tracker<D>::update(double t, std::span<const double> channel_fields,
 template <int D>
     requires(D >= 1)
 bool tracker<D>::held() const {
-    if (!keys_.hold.has_value() || std::isnan(room_since_)) {
-        return false;
-    }
-    return t_ - room_since_ >= *keys_.hold;
+    return march_cells::held_at(keys_.hold.has_value(), keys_.hold.value_or(0.0), room_since_,
+                                t_);
 }
 
 template <int D>
