@@ -55,8 +55,10 @@ namespace cfdcore::cuda::transport {
 
 namespace host = cfdcore::transport;
 
-// The Jacobi iteration's form.
-enum class jacobi_form { unfused, fused };
+// The Jacobi iteration's form: `unrolled` is the fused iteration as a number of
+// plain kernel nodes (`set_unroll`) that do nothing once the solve has ended,
+// then the while node for the sweeps past them (prompt 101b).
+enum class jacobi_form { unfused, fused, unrolled };
 
 // A recorded step graph's nodes, counted as it is built.
 //
@@ -157,6 +159,11 @@ public:
     // The Jacobi iteration's form for the steps that follow (fused by default).
     void set_form(jacobi_form form) { form_ = form; }
     jacobi_form form() const { return form_; }
+    // The unrolled form's nodes before its while node (at least one; 8 by
+    // default); the graphs of that form are recorded again at the next step.
+    // Throws std::invalid_argument for zero.
+    void set_unroll(std::size_t count);
+    std::size_t unroll() const;
 
     // The nodes of class k's graph in the current form, as last recorded
     // (zeros before a step records it).

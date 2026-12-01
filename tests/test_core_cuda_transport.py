@@ -78,7 +78,10 @@ if _REASON is not None:
 
 pytestmark = [pytest.mark.parity, pytest.mark.integration, pytest.mark.cuda]
 
-FORMS = ("fused", "unfused")
+# The unrolled form is run with a prefix of two nodes, so that its while node takes
+# over from the third sweep.
+FORMS = ("fused", "unfused", "unrolled")
+UNROLL = 2
 
 
 def _bits(x: float | None) -> int | None:
@@ -135,6 +138,7 @@ def _device_like(
         chunk=chunk,
     )
     device.form = form
+    device.unroll = UNROLL
     _interval_like(inputs, device)
     device.restore_budgets(inputs.core.budgets())
     return device
@@ -448,8 +452,8 @@ def test_device_resident_field_advances_as_the_cpu_core_steps(form: str) -> None
     assert _budget_bits(device.budgets()) == _budget_bits(inputs.core.budgets())
 
 
-def test_device_form_is_fused_or_unfused() -> None:
-    """The Jacobi iteration's form is one of the two; another name is a ValueError."""
+def test_device_form_is_one_of_three() -> None:
+    """The Jacobi iteration's form is fused, unfused or unrolled; another name is a ValueError."""
     case = StepCase(
         "80x30",
         "umist",
@@ -460,8 +464,24 @@ def test_device_form_is_fused_or_unfused() -> None:
     assert device.form == "unfused"
     device.form = "fused"
     assert device.form == "fused"
+    device.form = "unrolled"
+    assert device.form == "unrolled"
     with pytest.raises(ValueError, match="fused"):
         device.form = "faster"
+
+
+def test_device_unroll_is_a_count_of_at_least_one() -> None:
+    """The unrolled form's prefix is at least one node; a bool or a float is a TypeError."""
+    device = _device_like(_step_inputs(_plain_case()), "unrolled")
+    assert device.unroll == UNROLL
+    device.unroll = 5
+    assert device.unroll == 5
+    with pytest.raises(ValueError, match="unroll is at least 1"):
+        device.unroll = 0
+    for bad in (True, 1.5):
+        with pytest.raises(TypeError, match="unroll must be an int"):
+            device.unroll = bad
+    assert device.unroll == 5
 
 
 # Round 1 of prompt 101 (review 101's S4): the binding's Python-side paths.
@@ -669,6 +689,19 @@ def test_device_nodes_and_recordings_follow_the_graphs_recorded() -> None:
     unfused = device.nodes(0)
     assert (unfused["per_iteration"], unfused["per_iteration_tested"]) == (6, 9)
     assert unfused["outside"] == fused["outside"]
+    # The unrolled form has its prefix's nodes besides the fused ones, and a new
+    # count is a new recording.
+    device.form = "unrolled"
+    device.unroll = 3
+    device.step_resident(0)
+    unrolled = device.nodes(0)
+    assert (unrolled["per_iteration"], unrolled["per_iteration_tested"]) == (1, 1)
+    assert unrolled["outside"] == fused["outside"] + 3
+    assert device.recordings(0) == 1
+    device.unroll = 4
+    device.step_resident(0)
+    assert device.recordings(0) == 2
+    assert device.nodes(0)["outside"] == fused["outside"] + 4
 
 
 def test_device_error_carries_the_cuda_errors_numbers() -> None:

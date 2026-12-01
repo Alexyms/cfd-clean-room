@@ -4462,18 +4462,41 @@ NB_MODULE(_cfdcore, m) {
         .def_prop_rw(
             "form",
             [](const DeviceTransportSolver2& t) {
-                return std::string(t.solver->form() == device_transport::jacobi_form::fused
-                                       ? "fused"
-                                       : "unfused");
+                switch (t.solver->form()) {
+                    case device_transport::jacobi_form::fused:
+                        return std::string("fused");
+                    case device_transport::jacobi_form::unrolled:
+                        return std::string("unrolled");
+                    case device_transport::jacobi_form::unfused:
+                        break;
+                }
+                return std::string("unfused");
             },
             [](DeviceTransportSolver2& t, const std::string& form) {
-                if (form != "fused" && form != "unfused") {
-                    throw nb::value_error("form is 'fused' or 'unfused'");
+                if (form == "fused") {
+                    t.solver->set_form(device_transport::jacobi_form::fused);
+                } else if (form == "unfused") {
+                    t.solver->set_form(device_transport::jacobi_form::unfused);
+                } else if (form == "unrolled") {
+                    t.solver->set_form(device_transport::jacobi_form::unrolled);
+                } else {
+                    throw nb::value_error("form is 'fused', 'unfused' or 'unrolled'");
                 }
-                t.solver->set_form(form == "fused" ? device_transport::jacobi_form::fused
-                                                   : device_transport::jacobi_form::unfused);
             },
-            "The Jacobi iteration's form: 'fused' (one kernel an iteration) or 'unfused'.")
+            "The Jacobi iteration's form: 'fused' (one kernel an iteration), 'unfused' or\n"
+            "'unrolled' (the fused iteration as `unroll` plain kernel nodes that do nothing\n"
+            "once the solve has ended, then the while node for the sweeps past them).")
+        .def_prop_rw(
+            "unroll",
+            [](const DeviceTransportSolver2& t) { return t.solver->unroll(); },
+            [](DeviceTransportSolver2& t, nb::handle count) {
+                const std::int64_t n = read_count(count, "unroll");
+                if (n < 1) {
+                    throw nb::value_error("unroll is at least 1");
+                }
+                t.solver->set_unroll(static_cast<std::size_t>(n));
+            },
+            "The unrolled form's plain kernel nodes before its while node (at least 1).")
         .def(
             "nodes",
             [](const DeviceTransportSolver2& t, nb::handle size_class) {

@@ -35,6 +35,24 @@ namespace device = cfdcore::cuda::transport;
 using cuda_tests::bits;
 using cuda_tests::bits_differing;
 
+// The forms the parity tests run: the Jacobi iteration unfused and fused, and the
+// unrolled form with a prefix of one node (the while node takes over from the
+// second sweep), of three and of sixteen (the stop is inside the prefix).
+struct variant {
+    device::jacobi_form form;
+    std::size_t unroll;
+};
+constexpr variant variants[] = {
+    {device::jacobi_form::unfused, 1},   {device::jacobi_form::fused, 1},
+    {device::jacobi_form::unrolled, 1},  {device::jacobi_form::unrolled, 3},
+    {device::jacobi_form::unrolled, 16},
+};
+
+void use(device::solver& solver, const variant& v) {
+    solver.set_form(v.form);
+    solver.set_unroll(v.unroll);
+}
+
 constexpr std::int32_t fluid_type = 0;
 constexpr std::int32_t solid_type = 1;
 constexpr std::int32_t floor_code = 1;
@@ -639,10 +657,9 @@ void expect_interval_equal(pair& p) {
 // Three steps of every class carried from one field, in both forms.
 void three_steps(const options& o) {
     const room r(o);
-    for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+    for (const variant v : variants) {
         pair p(r);
-        p.dev->set_form(form);
+        use(*p.dev, v);
         ASSERT_TRUE(p.interval().ok());
         expect_interval_equal(p);
         std::array<std::vector<double>, classes> fields;
@@ -820,14 +837,13 @@ TEST(DeviceTransport, TheSolveStopsAtEqualityAndOnTheCapsLastSweep) {
     };
     for (const expectation e : {expectation{200, sweeps, true}, expectation{sweeps, sweeps, true},
                                 expectation{sweeps - 1, sweeps - 1, false}}) {
-        for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+        for (const variant v : variants) {
             options o = base;
             o.tol = *tol;
             o.max_sweeps = e.cap;
             const room r(o);
             pair p(r);
-            p.dev->set_form(form);
+            use(*p.dev, v);
             ASSERT_TRUE(p.interval().ok());
             const stepped s = step_both(p, k, c, false);
             ASSERT_TRUE(s.refused.ok());
@@ -846,10 +862,9 @@ TEST(DeviceTransport, ABreachIsRefusedAsTheCpuCoreRefusesIt) {
     o.share = 1.0e-300;
     o.max_sweeps = 2;
     const room r(o);
-    for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+    for (const variant v : variants) {
         pair p(r);
-        p.dev->set_form(form);
+        use(*p.dev, v);
         ASSERT_TRUE(p.interval().ok());
         const stepped s = step_both(p, 1, r.field(51));
         EXPECT_EQ(s.refused.code, host::status::breach);
@@ -1045,6 +1060,35 @@ TEST(DeviceTransport, TheFusedFormTakesOneNodeAnIteration) {
     EXPECT_EQ(unfused.outside, fused.outside);
 }
 
+TEST(DeviceTransport, TheUnrolledFormTakesItsNodesBeforeItsWhileNode) {
+    REQUIRE_DEVICE();
+    const room r(options{});
+    pair p(r);
+    ASSERT_TRUE(p.interval().ok());
+    device::step_outcome o;
+    ASSERT_TRUE(p.dev->upload(p.dev->field(0), r.field(92)).ok());
+    p.dev->set_form(device::jacobi_form::fused);
+    ASSERT_TRUE(p.dev->step(0, p.dev->field(0), p.dev->spare(), o).ok());
+    const device::graph_nodes fused = p.dev->nodes(0);
+    p.dev->set_form(device::jacobi_form::unrolled);
+    p.dev->set_unroll(5);
+    EXPECT_EQ(p.dev->unroll(), 5u);
+    ASSERT_TRUE(p.dev->step(0, p.dev->field(0), p.dev->spare(), o).ok());
+    const device::graph_nodes five = p.dev->nodes(0);
+    EXPECT_EQ(five.outside, fused.outside + 5);
+    EXPECT_EQ(five.per_iteration, 1);
+    EXPECT_EQ(five.per_iteration_tested, 1);
+    EXPECT_EQ(p.dev->recordings(0), 1);
+    // The same fields and a new count: the graph is recorded again.
+    ASSERT_TRUE(p.dev->step(0, p.dev->field(0), p.dev->spare(), o).ok());
+    EXPECT_EQ(p.dev->recordings(0), 1);
+    p.dev->set_unroll(2);
+    ASSERT_TRUE(p.dev->step(0, p.dev->field(0), p.dev->spare(), o).ok());
+    EXPECT_EQ(p.dev->recordings(0), 2);
+    EXPECT_EQ(p.dev->nodes(0).outside, fused.outside + 2);
+    EXPECT_THROW(p.dev->set_unroll(0), std::invalid_argument);
+}
+
 TEST(DeviceTransport, TheDevicesMemoryIsReturnedWhenTheSolverEnds) {
     REQUIRE_DEVICE();
     const room r(options{});
@@ -1114,10 +1158,9 @@ TEST(DeviceTransport, ARoomWithNothingSuppliedIsAcceptedAtEqualityAndDoesNotBrea
         o.sources = false;
         o.vents = vents;
         const room r(o);
-        for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+        for (const variant v : variants) {
             pair p(r);
-            p.dev->set_form(form);
+            use(*p.dev, v);
             ASSERT_TRUE(p.interval().ok());
             for (int n = 0; n < 3; ++n) {
                 for (std::size_t k = 0; k < classes; ++k) {
@@ -1175,14 +1218,13 @@ TEST(DeviceTransport, ACappedSolveAfterAConvergedOneFormsItsLeftover) {
         }
     }
     ASSERT_TRUE(tol.has_value()) << "no tolerance separates the two fields";
-    for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+    for (const variant v : variants) {
         options o = base;
         o.tol = *tol;
         o.max_sweeps = cap;
         const room r(o);
         pair p(r);
-        p.dev->set_form(form);
+        use(*p.dev, v);
         ASSERT_TRUE(p.interval().ok());
         const stepped first = step_both(p, k, a, false);
         ASSERT_TRUE(first.refused.ok());
@@ -1240,13 +1282,12 @@ TEST(DeviceTransport, ABreachAtALaterStepOfAChunkEndsTheChunkWithItsOwnRecord) {
         earlier = std::max(earlier, ratios[n]);
     }
     ASSERT_LT(at, chunk) << "no step is the first to reach a limit that no earlier step reached";
-    for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+    for (const variant v : variants) {
         options o = base;
         o.limit = limit;
         const room r(o);
         pair p(r);
-        p.dev->set_form(form);
+        use(*p.dev, v);
         ASSERT_TRUE(p.interval().ok());
         ASSERT_TRUE(p.dev->upload(p.dev->field(k), start).ok());
         std::vector<device::step_outcome> outcomes;
@@ -1293,10 +1334,9 @@ TEST(DeviceTransport, ASystemThatDoesNotDiffuseIsNotSolved) {
     o.turbulent = false;
     o.deposits = false;
     const room r(o);
-    for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+    for (const variant v : variants) {
         pair p(r);
-        p.dev->set_form(form);
+        use(*p.dev, v);
         ASSERT_TRUE(p.interval().ok());
         std::array<std::vector<double>, classes> fields;
         for (std::size_t k = 0; k < classes; ++k) {
@@ -1343,10 +1383,9 @@ TEST(DeviceTransport, ABoundThatIsNaNIsRefusedAfterTheBooking) {
     // the bound NaN; the refusal is made after the step's source, inflow and
     // outflow are booked, and the solve is not entered.
     const room r(options{});
-    for (const device::jacobi_form form :
-         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+    for (const variant v : variants) {
         pair p(r);
-        p.dev->set_form(form);
+        use(*p.dev, v);
         ASSERT_TRUE(p.interval().ok());
         std::vector<host::budget> planted(classes);
         planted[1].initial = std::nan("");

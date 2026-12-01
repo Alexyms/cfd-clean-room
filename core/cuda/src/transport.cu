@@ -846,7 +846,20 @@ __global__ void decide_kernel(step_args a) { decide(a); }
 // The sweep and each block's largest |r|, the blocks combined by the last
 // block to finish, which counts the residual, forms the leftover itself (the
 // pairwise plan by its threads) when the max-norm stop holds, and decides.
+// `unrolled` is the form of a node in the unrolled prefix of the solve (the
+// `unrolled` Jacobi form): the node returns at once when the solve has ended,
+// that is when the system does not diffuse or a residual was counted that did
+// not continue (`decide` counts a sweep only when it continues, so w_id exceeds
+// w_sweeps by one exactly then). Every thread of every block reads the same
+// words, which no block of this launch writes before all have read them (the
+// last block to finish writes them), so the nodes after the end do nothing.
+template <bool unrolled>
 __global__ void fused_kernel(step_args a) {
+    if constexpr (unrolled) {
+        if (a.words[w_diffuses] == 0 || a.words[w_id] > a.words[w_sweeps]) {
+            return;
+        }
+    }
     const std::size_t i = thread_index();
     const std::int64_t sweeps = a.words[w_sweeps];
     double magnitude = 0.0;
@@ -1019,7 +1032,23 @@ struct device_class {
 struct graph_record {
     std::size_t slot = 0;
     graph_nodes nodes;
+    // The unrolled nodes the graph was recorded with (the unrolled form), so
+    // that a change of the setting records it again.
+    std::size_t unrolled = 0;
 };
+
+// The slot of a form in a class's graphs.
+std::size_t form_index(jacobi_form form) {
+    switch (form) {
+        case jacobi_form::unfused:
+            return 0;
+        case jacobi_form::fused:
+            return 1;
+        case jacobi_form::unrolled:
+            return 2;
+    }
+    return 1;
+}
 
 struct solver::state {
     const scalar::scheme<2>* scheme = nullptr;
@@ -1050,8 +1079,10 @@ struct solver::state {
     device_span terms_interval, terms_a, terms_b, terms_c;
     std::vector<device_class> classes;
     std::vector<double> stable;
+    // The unrolled form's nodes before its while node, at least one.
+    std::size_t unroll = 8;
     // The step graphs: per class, per form.
-    std::vector<std::array<graph_record, 2>> graphs;
+    std::vector<std::array<graph_record, 3>> graphs;
     // The host's copy of a chunk's report and the outcomes `step` reads from it,
     // sized when the solver is created so that a step allocates nothing on the
     // host either (CLAUDE.md: no allocation inside a step). `steps` fills the
@@ -1938,7 +1969,7 @@ status build_graph(solver::state& s, std::size_t k, jacobi_form form, device_spa
     // the leftover's handle is made for the unfused form alone.
     cudaGraphConditionalHandle* handles[] = {&a.go, &a.solve, &a.loop, &a.met};
     for (cudaGraphConditionalHandle* h : handles) {
-        if (h == &a.met && form == jacobi_form::fused) {
+        if (h == &a.met && form != jacobi_form::unfused) {
             continue;
         }
         if (st.ok()) {
@@ -1992,12 +2023,21 @@ status build_graph(solver::state& s, std::size_t k, jacobi_form form, device_spa
             return launched("setup_kernel");
         });
     }
+    // The unrolled form's prefix: the fused iteration as plain kernel nodes in the
+    // solve's body, each doing nothing once the solve has ended, before the while
+    // node that takes over past them (the same sweeps, the same bits).
+    for (std::size_t u = 0; st.ok() && form == jacobi_form::unrolled && u < s.unroll; ++u) {
+        st = build.capture(solve_body, [&] {
+            fused_kernel<true><<<cells, detail::threads, 0, stream>>>(a);
+            return launched("fused_kernel");
+        });
+    }
     if (st.ok()) {
         st = build.conditional(solve_body, a.loop, cudaGraphCondTypeWhile, loop_body);
     }
-    if (st.ok() && form == jacobi_form::fused) {
+    if (st.ok() && form != jacobi_form::unfused) {
         st = build.capture(loop_body, [&] {
-            fused_kernel<<<cells, detail::threads, 0, stream>>>(a);
+            fused_kernel<false><<<cells, detail::threads, 0, stream>>>(a);
             return launched("fused_kernel");
         });
     } else if (st.ok()) {
@@ -2059,6 +2099,7 @@ status build_graph(solver::state& s, std::size_t k, jacobi_form form, device_spa
     record.nodes.per_iteration = graph_builder::count(loop_body);
     record.nodes.per_iteration_tested =
         record.nodes.per_iteration + (met_body != nullptr ? graph_builder::count(met_body) : 0);
+    record.unrolled = form == jacobi_form::unrolled ? s.unroll : 0;
     const device_span key[] = {c, out};
     return detail::instantiate(*run.state().graphs[record.slot], owner.release(),
                                detail::key_of(key));
@@ -2068,10 +2109,11 @@ status build_graph(solver::state& s, std::size_t k, jacobi_form form, device_spa
 // and enqueues one replay of it.
 status replay_step(solver::state& s, std::size_t k, jacobi_form form, device_span c,
                    device_span out) {
-    graph_record& record = s.graphs[k][form == jacobi_form::fused ? 1 : 0];
+    graph_record& record = s.graphs[k][form_index(form)];
     detail::graph_slot& slot = *s.run->state().graphs[record.slot];
     const device_span key[] = {c, out};
-    if (!detail::current(slot, detail::key_of(key))) {
+    const std::size_t unrolled = form == jacobi_form::unrolled ? s.unroll : 0;
+    if (!detail::current(slot, detail::key_of(key)) || record.unrolled != unrolled) {
         const status st = build_graph(s, k, form, c, out, record);
         if (!st.ok()) {
             return st;
@@ -2256,18 +2298,27 @@ status solver::set_budgets(const std::vector<host::budget>& budgets) {
     return s.run->upload(s.budgets, all);
 }
 
+void solver::set_unroll(std::size_t count) {
+    if (count == 0) {
+        throw std::invalid_argument("device transport: the unrolled form has at least one node");
+    }
+    state_->unroll = count;
+}
+
+std::size_t solver::unroll() const { return state_->unroll; }
+
 graph_nodes solver::nodes(std::size_t k) const {
     if (k >= state_->physics.size()) {
         throw std::invalid_argument("device transport: the class is out of range");
     }
-    return state_->graphs[k][form_ == jacobi_form::fused ? 1 : 0].nodes;
+    return state_->graphs[k][form_index(form_)].nodes;
 }
 
 std::int64_t solver::recordings(std::size_t k) const {
     if (k >= state_->physics.size()) {
         throw std::invalid_argument("device transport: the class is out of range");
     }
-    return state_->run->recordings(state_->graphs[k][form_ == jacobi_form::fused ? 1 : 0].slot);
+    return state_->run->recordings(state_->graphs[k][form_index(form_)].slot);
 }
 
 status solver::read(quantity what, std::size_t k, int d, std::vector<double>& out) {
