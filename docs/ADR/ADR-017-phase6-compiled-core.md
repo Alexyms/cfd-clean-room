@@ -454,6 +454,13 @@ covers them, so a run continues neither on another backend nor on another set of
 any other backend records none, and its hash is the one it had before
 (`docs/reports/phase6_sweep_counts.md`).
 
+**The `cuda` value with the march on the device (prompt 102, 2026-12-01; ADR-018 J and K, 5).**
+`core_backend.DEVICE_STAGES` is `("march",)`: under `cuda` the march is the device's
+(`_cfdcore.DeviceMarch2`, `March2`'s interface and bits) and every flow solve the CPU core's. The
+run file records `["march"]` in `/config` (`device_stages`) and the restart hash covers it; a
+`cuda` run's file is its `core` run's bit for bit but for the stored configuration, the stage
+list and the two hashes (`docs/reports/phase6_device_march.md`).
+
 ## F. What the core must carry exactly
 
 These are the contracts whose order of operations decides a stop, a refusal or a recorded

@@ -35,15 +35,26 @@ SCENARIOS = (
     "breach320",
     "seal320",
 )
-# The commit each group of records was made at.
-PROBE_COMMIT = "808c900"
+# The commit each group of records was made at. The runs, the plants, the suites
+# and the first timing at cdd745b (the code and the tests as they stand); the
+# timing of record and the trace at 0a3e680, whose one change is the probe's
+# hold of the device before each timed call (the code is cdd745b's); the plants
+# at 376a260, whose one change is the Python plant's copy of the checkout and its
+# control (the first plants record, whose Python plant errored at import with or
+# without the plant, is kept in results/builder102/plants_first/). The smoke runs
+# before cdd745b are in results/builder102/smoke/ and are not read.
+RECORDS_COMMIT = "cdd745b"
+TIMING_COMMIT = "0a3e680"
+PLANTS_COMMIT = "376a260"
 COMMITS = {
-    "runs": PROBE_COMMIT,
-    "timing": PROBE_COMMIT,
-    "parts": PROBE_COMMIT,
-    "plants": PROBE_COMMIT,
-    "suites": PROBE_COMMIT,
+    "runs": RECORDS_COMMIT,
+    "timing": TIMING_COMMIT,
+    "parts": TIMING_COMMIT,
+    "plants": PLANTS_COMMIT,
+    "suites": RECORDS_COMMIT,
+    "timing_first": RECORDS_COMMIT,
 }
+FIRST = RESULTS / "timing_first"
 # Prediction (d)'s threshold: the core's window at least this many times the device's.
 D_RATIO = 4.0
 
@@ -63,6 +74,7 @@ def check_commits() -> list[str]:
             for x in ("", "_restart")
         ],
         "timing": [RESULTS / "timing" / f"timing_{p}.json" for p in PROCESSES],
+        "timing_first": [FIRST / "timing" / f"timing_{p}.json" for p in PROCESSES],
         "parts": [RESULTS / "parts" / "parts.json"],
         "plants": [RESULTS / "plants.json"],
     }
@@ -305,6 +317,51 @@ SHAPE_LABELS = {
 }
 
 
+def t5a() -> list[str]:
+    """T5a: the first record of the timing, the device idle before half its windows."""
+    records = [read_json(FIRST / "timing" / f"timing_{p}.json") for p in PROCESSES]
+    rows = [
+        "## T5a. The first record of (d): the device left idle before half its windows",
+        "",
+        "The first timing (at cdd745b, kept in `results/builder102/timing_first/`) held the "
+        "device busy only at each grid's start. Within a round the two sides run one after the "
+        "other, their order rotated; a `cuda` window run right after the CPU core's window "
+        "follows two seconds through which the device idled (ADR-018 F's idle state). Each "
+        "process's 320x120 `cuda` windows by where they ran, and the ratio this record gives:",
+        "",
+        "| Process | cuda first in its round, s | cuda after the core's window, s | "
+        "core / cuda (medians) |",
+        "|---:|---|---|---:|",
+    ]
+    for record in records:
+        first, after = [], []
+        grid_rows = [r for r in record["rounds"] if r["grid"] == "320x120"]
+        for i, row in enumerate(grid_rows):
+            if row["side"] != "cuda":
+                continue
+            previous = grid_rows[i - 1] if i > 0 else None
+            if (
+                previous is not None
+                and previous["side"] == "core"
+                and previous["round"] == row["round"]
+            ):
+                after.append(row["wall_s"])
+            else:
+                first.append(row["wall_s"])
+        core = statistics.median(r["wall_s"] for r in grid_rows if r["side"] == "core")
+        cuda = statistics.median(first + after)
+        rows.append(
+            f"| {record['process']} | {', '.join(f'{w:.3f}' for w in first)} | "
+            f"{', '.join(f'{w:.3f}' for w in after)} | {core / cuda:.2f} |"
+        )
+    rows += [
+        "",
+        "The machine's state through this record is T9's rows marked first.",
+        "",
+    ]
+    return rows
+
+
 def t6(records: list[dict]) -> tuple[list[str], dict[str, float]]:
     """T6: the march's calls alone, each way, on 160x60 and 320x120."""
     rows = [
@@ -412,7 +469,8 @@ def t8() -> tuple[list[str], int, int]:
         "",
         "Each an exact-text edit: a device plant in a scratch copy of `core/`, built under "
         "`-Werror` and the march's CTests (`DeviceMarch.*`) run; the stage list's in a scratch "
-        "copy of the Python, its tests run against the installed core. Caught: a test fails.",
+        "copy of the checkout, its tests run against the installed core once without the plant "
+        "(a control, which passes) and once with it. Caught: a test fails.",
         "",
         "| Plant | What it does | File | Caught | Tests that failed |",
         "|---|---|---|---|---|",
@@ -472,10 +530,19 @@ def generate() -> str:
     pairs, a_holds, c_holds = t2(compare)
     restart, b_holds = t4(compare)
     window, d_holds, ratios = t5(records)
+    first = t5a()
     shapes, direct_ratios = t6(records)
     parts = t7()
     plants, caught, planted = t8()
-    machine = t9(records)
+    machine = t9(
+        [
+            {**r, "process": f"{r['process']} (first)"}
+            for r in (
+                read_json(FIRST / "timing" / f"timing_{q}.json") for q in PROCESSES
+            )
+        ]
+        + records
+    )
     d_text = ", ".join(f"{r:.2f}" for r in ratios["320x120"])
     head = [
         "# Prompt 102's tables",
@@ -507,7 +574,16 @@ def generate() -> str:
         "",
     ]
     return "\n".join(
-        head + tests + pairs + restart + window + shapes + parts + plants + machine
+        head
+        + tests
+        + pairs
+        + restart
+        + window
+        + first
+        + shapes
+        + parts
+        + plants
+        + machine
     )
 
 

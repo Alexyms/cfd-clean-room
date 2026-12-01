@@ -131,6 +131,16 @@ caller's programming error throws `std::invalid_argument`; a CUDA error is a `st
 reported at the next synchronisation. No binding reaches the run object yet, so no exception of
 the core's own is raised from a status; that comes with the first stage on the device (K, 4).
 
+*As built (prompt 102, 2026-12-01; `docs/reports/phase6_device_march.md`).* Option (2), on the
+way to (1): the march is resident on the device and the flow solve stays on the CPU core.
+`cuda::march::run` (`core/cuda/include/cfdcore/cuda/march.hpp`) holds the class fields, the
+budgets, the arrival maps and the recovery's fields and times on the device from `restore` to the
+run's end, and the host receives what the CPU core's `march(n)` returns, each step's count, time,
+budgets, readings, channels, means, sweeps and cap flags, copied once a chunk. An interval's
+conditions, faces, eddy viscosity and sources cross once per interval; the fields cross at a
+frame, a checkpoint and the end, when the scenario runner reads them. The binding is
+`_cfdcore.DeviceMarch2`, with `March2`'s interface.
+
 ## B. The order of the stages
 
 *Picture.* On the CPU core's 320x120 dust release the march is about seven tenths of the run and
@@ -364,6 +374,28 @@ option. What cuts the class step's time is in its kernels, not in the node count
 change is a measurement before and after. The march's loop on the device (K, 5) launches a
 chunk of steps with one wait.
 
+*As built (prompt 102, 2026-12-01).* A chunk of the march is one graph launch: an entry kernel,
+then one while node over the chunk's steps, whose body is every class's step and the step's
+close and observation; each step's Jacobi solves are one while node nested in it, which runs
+while any class sweeps. Check 101b's measurements set the shape: no conditional node follows
+another in the body and none sits beside another in a parallel branch. Prompt 101's step graph
+read a class's refusals by two nested IF nodes; the march's step runs every class at once instead,
+a class per grid row of each kernel (blockIdx.y), and a class's refusal, its refused bound and its
+stopped solve are words of the class that its kernels read and return at once on, so each class's
+work, sweeps and bits are its own step's. Each batch of the step's sums covers every class's sums
+(each in its own order): a kernel of the terms, one thread a term, then the leaves, the nodes
+combined by the one-block kernel that reads the sums, eighteen nodes a step outside the solves'
+loop and one an iteration. The first form built, one kernel of leaves forming each leaf's terms
+in its own thread, was measured slower and is kept as an option beside prompt 101's three
+kernels a batch (`sums_form`). The stops a step can make are read on the device by the
+step's close: a class's refusal or breach (the first in class order, the classes after it put
+back as the step found them, since they were stepped beside it), the clean-out's hold, the
+chunk's and the interval's end. The host waits twice a chunk, for the launch with its report and
+then for the copy of the rows taken. The shapes measured against each
+other (a launch a step against the while node, the three forms of the sums, prompt 101's
+per-class graphs against the classes together) are the report's T6; every shape gives the same
+bits, and the classes together save the most.
+
 ## G. The kernels' form, and the source they share with the CPU core
 
 *Picture.* The CPU core's blocks are written once as functions of their operands
@@ -492,6 +524,15 @@ where there is no device; it is refused where a solver or a march is built (`che
 through `core_backend.require_core`) when the module cannot be imported, was built without
 `CFD_CORE_CUDA`, or finds no device (ADR-017 E, as built). The harness's rows under `cuda` name the
 stages on the device in `params.device_stages` (prompt 99b).
+
+*As built (prompt 102, 2026-12-01).* The `cuda` backend's stages are the march
+(`core_backend.DEVICE_STAGES` is `("march",)`): every class's step and the step's observation run
+on the device and every flow solve on the CPU core. `core_backend.core_march` builds
+`_cfdcore.DeviceMarch2` under `cuda` and `_cfdcore.March2` under `core` from the same arguments,
+so the scenario runner, the monitor (on the returned readings), the frames, the checkpoints and
+the restart are the orchestration's own, unchanged. The run file's stage list and the restart hash
+carry `["march"]`, so a `cuda` run of this list does not continue a file of the empty list, nor
+the other way. A harness row under `cuda` names the list, though its steady solve runs no march.
 
 ## K. The step's prompts, in order
 
