@@ -20,21 +20,35 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RESULTS = ROOT / "results" / "builder101"
+# Round 1's measurements of the nodes (prompt 101b): their own directory and commit.
+RESULTS_B = ROOT / "results" / "builder101b"
+COND_RUNS = (1, 2, 3)
 OUT = HERE / "tables101.md"
 GRIDS = ("80x30", "160x60", "320x120")
 FORMS = ("unfused", "fused")
 TIMING_RUNS = (1, 2, 3)
 CPU_RUNS = (1, 2, 3, 4, 5, 6)
 # The commit each group of records was made at: the class step's code and its
-# tests (7c98106), the probe's (the timings, made with the probe's last form).
-CODE_COMMIT = "7c98106"
+# tests (round 1's, which holds the unrolled form), and the timings of the
+# first round (T4 to T7, T10), made at 7c98106 and kept: they are the device's
+# seconds for a step, and T14 shows every kernel of the first two forms has the
+# same device code at the checkout as at 34da87d (7c98106's code in this respect).
+# Round 1's own node measurements (T11 to T13) are checked against `cond.commit`; the
+# plants against the commit of the plants' own file (the core's code is the same as
+# at CODE_COMMIT).
+CODE_COMMIT = "2f09e48"
+PLANTS_COMMIT = "da32c83"
+TIMING_COMMIT = "7c98106"
+COND_COMMIT = "959a21d"
 COMMITS = {
+    "timing": TIMING_COMMIT,
     "ctest": CODE_COMMIT,
-    "plants": CODE_COMMIT,
+    "plants": PLANTS_COMMIT,
     "replay": CODE_COMMIT,
     "chains": CODE_COMMIT,
     "parity": CODE_COMMIT,
     "windows": CODE_COMMIT,
+    "linux": CODE_COMMIT,
     "ctest_cpu": CODE_COMMIT,
     "windows_ci": "d220a46",
 }
@@ -60,6 +74,9 @@ def check_commits() -> list[str]:
     plants = read_json("plants.json")
     if plants["commit"] != COMMITS["plants"]:
         wrong.append(f"plants.json: {plants['commit']}")
+    cond = (RESULTS_B / "cond.commit").read_text(encoding="utf-8").strip()[:7]
+    if cond != COND_COMMIT:
+        wrong.append(f"cond: {cond} (wanted {COND_COMMIT})")
     return wrong
 
 
@@ -107,6 +124,7 @@ def t1() -> tuple[list[str], dict[str, bool]]:
         RESULTS / "parity.xml", "tests.test_core_cuda_transport"
     )
     windows = junit_counts(RESULTS / "windows.xml")
+    linux = junit_counts(RESULTS / "linux.xml")
     ctest_cpu = junit_counts(RESULTS / "ctest_cpu.xml")
     windows_ci = junit_counts(RESULTS / "windows_ci.xml")
     lines = [
@@ -122,6 +140,7 @@ def t1() -> tuple[list[str], dict[str, bool]]:
         ("The core's parity modules (WSL2, `CFD_REQUIRE_CUDA=1`)", parity_all),
         ("Of them, `tests/test_core_cuda_transport.py`", parity_device),
         ("The Windows suite (`pytest tests/`, the core not built there)", windows),
+        ("The whole suite under WSL2 (the core and the device required)", linux),
         ("`tests/test_ci_workflow.py` again at d220a46, after the fix", windows_ci),
     ):
         lines.append(
@@ -139,6 +158,7 @@ def t1() -> tuple[list[str], dict[str, bool]]:
         "ctest_all": ctest_all["failures"] + ctest_all["errors"] == 0,
         "parity_all": parity_all["failures"] + parity_all["errors"] == 0,
         "windows": windows["failures"] + windows["errors"] == 0,
+        "linux": linux["failures"] + linux["errors"] == 0,
     }
     return lines, passed
 
@@ -207,9 +227,9 @@ def t3() -> tuple[list[str], bool]:
         "device throughout; compared after every step: the field read back, the record, the "
         "class's ten budget terms and the breach verdict.",
         "",
-        "| Chain | Grid | Steps | Class steps | Intervals | First difference | Sweeps | "
-        "Capped | CPU core = reference |",
-        "|---|---|---|---:|---:|---|---|---:|---:|",
+        "| Chain | Grid | Steps | Class steps | Rows | Rows that differ | Intervals | "
+        "First difference | Sweeps | Capped | CPU core = reference |",
+        "|---|---|---|---:|---:|---:|---:|---|---|---:|---:|",
     ]
     ok = True
     labels = {
@@ -222,10 +242,27 @@ def t3() -> tuple[list[str], bool]:
         steps = [r["step"] for r in rows]
         sweeps = [r["sweeps"] for r in rows if r["sweeps"] is not None]
         first = c["first_difference"]
-        ok = ok and first is None and c["calls"] == 5000
+        # A row differs when its field, record, budget or breach verdict does:
+        # counted from the rows, so that a row altered to differ is seen whatever
+        # the chain's first_difference says.
+        differ = sum(
+            r["field_first_difference"] is not None
+            or not r["record_equal"]
+            or not r["budget_equal"]
+            or not r["breach_equal"]
+            for r in rows
+        )
+        ok = (
+            ok
+            and first is None
+            and c["calls"] == 5000
+            and len(rows) == 5000
+            and differ == 0
+        )
         lines.append(
             f"| {labels.get(name, name)} | {c['shape'][1]}x{c['shape'][0]} | "
-            f"{min(steps)} to {max(steps)} | {c['calls']} | {c['intervals']} | "
+            f"{min(steps)} to {max(steps)} | {c['calls']} | {len(rows)} | {differ} | "
+            f"{c['intervals']} | "
             f"{'none' if first is None else first} | {min(sweeps)} to {max(sweeps)} | "
             f"{sum(r['converged'] is False for r in rows)} | "
             f"{sum(r['core_equals_reference'] for r in rows)} |"
@@ -279,7 +316,11 @@ def t5() -> tuple[list[str], dict[str, float]]:
         "`docs/reports/probe101/nodes101.cu`: a graph of N kernel nodes in a chain, each "
         "kernel returning at once, 200 launches with one wait, the median of nine; and a "
         "while node whose body is one such kernel and a one-thread counter, M iterations. "
-        "The slopes are a node's cost and an iteration's.",
+        "The slopes are a node's cost and an iteration's. The while graph's handle was made "
+        "with the default-assign flag (`cudaGraphCondAssignDefault`), which the step graph's "
+        "handles are not: T11 measures what that flag costs at a launch, and so the while "
+        "graphs' times here (and their difference from the chain's) are not the step "
+        "graph's.",
         "",
         "| Form | Blocks a kernel | N or M | Seconds a graph (us) |",
         "|---|---:|---:|---:|",
@@ -497,9 +538,14 @@ def t9() -> list[str]:
     lines = [
         "## T9. The planted defects",
         "",
-        "Each an exact-text edit of `core/cuda/src/transport.cu` in a copy of the tree "
+        "Each an exact-text edit of `core/cuda/src/transport.cu` (the one in `pairwise.cuh` "
+        "and the one in `run.cu` named in their rows) in a copy of the tree "
         "(`docs/reports/probe101/plants101.py`), built under -Werror and the "
-        "`DeviceTransport.*` tests run; the first seven are the prompt's.",
+        "`DeviceTransport.*` tests run; the first seven are the prompt's, the "
+        "next nine the builder's, and the rest are round 1's (prompt 101b): the "
+        "tester's thirteen survivors, the two fused-form plants in the unfused form, "
+        "and plants of redundant guards (`equivalent_*`), which are expected to survive "
+        "and are not defects of the tests.",
         "",
         "| Plant | What | Caught | By |",
         "|---|---|---|---|",
@@ -514,6 +560,362 @@ def t9() -> list[str]:
             f"| `{p['name']}` | {p['what']} | {'yes' if p['caught'] else 'NO'} | {by} |"
         )
     return lines
+
+
+def fit(xs: list[float], ys: list[float]) -> tuple[float, float]:
+    """The least-squares slope and intercept of ys on xs."""
+    b = slope(xs, ys)
+    return b, statistics.fmean(ys) - b * statistics.fmean(xs)
+
+
+def read_b(name: str) -> dict:
+    """A record of results/builder101b/."""
+    return json.loads((RESULTS_B / name).read_text(encoding="utf-8"))
+
+
+# T11's shapes: what N counts in each (nodes101b.cu).
+SHAPES = (
+    ("chain", "kernel nodes in a chain"),
+    ("flag_return", "kernels that read a clear flag and return at once"),
+    ("flag_work", "kernels that read a set flag and add to a counter"),
+    ("if_taken", "a set kernel, an if node, its body's kernel (run)"),
+    ("if_skipped", "a set kernel, an if node, its body's kernel (not run)"),
+    ("while_once", "a set kernel, a while node of one iteration, two body kernels"),
+    ("while_skipped", "a set kernel, a while node of no iteration"),
+    ("if_taken_assign", "if_taken, the handle made with the default-assign flag"),
+    ("if_skipped_assign", "if_skipped, with the flag"),
+    ("while_once_assign", "while_once, with the flag"),
+    ("while_skipped_assign", "while_skipped, with the flag"),
+    ("if_nested", "if nodes nested N deep (N = 1, 2, 4, 8), nothing after any"),
+    ("if_parallel", "N set-and-if pairs, none depending on another"),
+    ("if_then_chain", "one if node, then N kernels in a chain (N = 0, 1, 4, 16, 64)"),
+    (
+        "while_iterations",
+        "iterations of one while node, a one-block kernel and a counter",
+    ),
+    ("while_iterations_151", "the same, the kernel of 151 blocks"),
+)
+SINGLES = (
+    (
+        "nested",
+        "the step graph's shape (three nested conditional nodes, 19 empty kernels)",
+    ),
+    ("nested_assign", "the same, the handles made with the default-assign flag"),
+    ("nested_chain", "a chain of the same 19 kernels"),
+)
+
+
+def t11() -> tuple[list[str], dict[str, tuple[float, float]]]:
+    """T11: a conditional node's cost per instance and per launch."""
+    runs = [read_b(f"cond_{n}.json") for n in COND_RUNS]
+    lines = [
+        "## T11. A conditional node's cost, per instance and per launch",
+        "",
+        "`docs/reports/probe101/nodes101b.cu`: a graph of N instances of each shape, launched "
+        "200 times with one wait, the median of nine, on a device held busy first, in three "
+        "processes. The slope of a graph's time on N is an instance's cost; the intercept is "
+        "the cost of a launch (a fit's, so small and negative where the first instance costs "
+        "a little less than the rest, which the smallest graph's time beside it shows). The "
+        "handles are made as the step graph's are (no default "
+        "assigned at a launch) except in the `_assign` rows, which are made as the first "
+        "round's T5 and the planted solve's were.",
+        "",
+        "| Shape | N counts | Per instance, runs 1 to 3 (us) | Median (us) | "
+        "Per launch, median (us) | Smallest graph, median (us) |",
+        "|---|---|---|---:|---:|---:|",
+    ]
+    costs: dict[str, tuple[float, float]] = {}
+    for name, what in SHAPES:
+        per_run = []
+        for rec in runs:
+            rows = [r for r in rec["rows"] if r["shape"] == name]
+            per_run.append(
+                fit([r["instances"] for r in rows], [r["seconds"] for r in rows])
+            )
+        slopes = [a for a, _ in per_run]
+        intercepts = [b for _, b in per_run]
+        costs[name] = (statistics.median(slopes), statistics.median(intercepts))
+        smallest = statistics.median(
+            min(
+                (r for r in rec["rows"] if r["shape"] == name),
+                key=lambda r: r["instances"],
+            )["seconds"]
+            for rec in runs
+        )
+        lines.append(
+            f"| `{name}` | {what} | " + ", ".join(us(x) for x in slopes) + f" | "
+            f"{us(costs[name][0])} | {us(costs[name][1])} | {us(smallest)} |"
+        )
+    lines += [
+        "",
+        "| Graph | What | Runs 1 to 3 (us) | Median (us) |",
+        "|---|---|---|---:|",
+    ]
+    for name, what in SINGLES:
+        values = [
+            next(r["seconds"] for r in rec["rows"] if r["shape"] == name)
+            for rec in runs
+        ]
+        costs[name] = (statistics.median(values), 0.0)
+        lines.append(
+            f"| `{name}` | {what} | "
+            + ", ".join(us(x) for x in values)
+            + f" | {us(costs[name][0])} |"
+        )
+    return lines, costs
+
+
+UNROLL_FORMS = (
+    "unfused/1",
+    "fused/1",
+    "unrolled/2",
+    "unrolled/4",
+    "unrolled/8",
+    "unrolled/16",
+)
+UNROLL_LENGTHS = (0, 1, 2, 4, 8, 16)
+
+
+def t12() -> tuple[list[str], dict[str, dict[str, float]]]:
+    """T12: the unrolled stop's step times, and the loop's cost fitted on the fused form's."""
+    runs = [read_b(f"unroll_{n}.json") for n in COND_RUNS]
+    lines = [
+        "## T12. The step's time by the length of its solve: fused, unfused and unrolled",
+        "",
+        "Class 0's step on each grid's last frame (the stop out of reach, the cap at the "
+        "length: every solve takes that many sweeps, checked below), each measurement the "
+        "device's seconds of 20 steps launched with one wait, divided by 20, nine rounds "
+        "in rotated order after the device was held busy, in three processes; the table "
+        "is the median of the 27 rounds. The unrolled form's number is its prefix of plain "
+        "kernel nodes; the while node takes over past it. `diff` is the fused form's time "
+        "less the unrolled form's: positive where the unrolled form is faster.",
+        "",
+    ]
+    fits: dict[str, dict[str, float]] = {}
+    for grid in GRIDS:
+        pooled: dict[str, list[float]] = {}
+        sweeps_ok = True
+        for rec in runs:
+            g = rec["grids"][grid]
+            for key, values in g["times"].items():
+                pooled.setdefault(key, []).extend(values)
+            for key, value in g["sweeps"].items():
+                sweeps_ok = sweeps_ok and value == int(key.split("/")[2])
+        med = {key: statistics.median(v) for key, v in pooled.items()}
+        lines += [
+            f"### {grid}",
+            "",
+            "| Form / prefix | "
+            + " | ".join(f"{n} sweeps (us)" for n in UNROLL_LENGTHS)
+            + " |",
+            "|---|" + "---:|" * len(UNROLL_LENGTHS),
+        ]
+        for form in UNROLL_FORMS:
+            lines.append(
+                f"| {form} | "
+                + " | ".join(us(med[f"{form}/{n}"]) for n in UNROLL_LENGTHS)
+                + " |"
+            )
+        for form in UNROLL_FORMS[2:]:
+            lines.append(
+                f"| diff, fused less {form} | "
+                + " | ".join(
+                    us(med[f"fused/1/{n}"] - med[f"{form}/{n}"]) for n in UNROLL_LENGTHS
+                )
+                + " |"
+            )
+        lines.append("")
+        lines.append(
+            "Every solve took its length in sweeps: "
+            + ("yes" if sweeps_ok else "NO")
+            + "."
+        )
+        lines.append("")
+        fits[grid] = {}
+        for form in ("unfused/1", "fused/1"):
+            xs = [float(n + 1) for n in UNROLL_LENGTHS]
+            per_iteration, outside = fit(
+                xs, [med[f"{form}/{n}"] for n in UNROLL_LENGTHS]
+            )
+            fits[grid][form] = per_iteration
+            fits[grid][form + "/outside"] = outside
+        lines.append(
+            "A line through the lengths (iterations = sweeps + 1): fused "
+            f"{us(fits[grid]['fused/1'])} us an iteration beside "
+            f"{us(fits[grid]['fused/1/outside'])} us outside the loop; unfused "
+            f"{us(fits[grid]['unfused/1'])} us beside {us(fits[grid]['unfused/1/outside'])} us."
+        )
+        lines.append("")
+    return lines, fits
+
+
+def t13(fits: dict[str, dict[str, float]]) -> list[str]:
+    """T13: each kernel's own time, and what is left of a step's time for the nodes."""
+    runs = [read_b(f"stages_{n}.json") for n in COND_RUNS]
+    grids = {grid: [rec["grids"][grid] for rec in runs] for grid in GRIDS}
+    lines = [
+        "## T13. Where a step's time goes: the kernels' own times",
+        "",
+        "Class 0's fused step on each grid's last frame, the cap at ten, 100 steps under "
+        f"{runs[0]['nsys']} with its node-level graph trace; each kernel's duration is the "
+        "GPU's (start to end), the median over the last 50 steps, then the median of three "
+        "processes. A batch is the three kernels of one sum batch (terms, leaves, "
+        "combine); the iteration is one fused kernel.",
+        "",
+        "| Stage | " + " | ".join(f"{g} (us)" for g in GRIDS) + " |",
+        "|---|" + "---:|" * len(GRIDS),
+    ]
+
+    def kernel(grid: str, key: str) -> float:
+        return statistics.median(r["median_us"][key] for r in grids[grid])
+
+    stage_rows = (
+        ("copy and checks", ["copy_check_kernel#0"]),
+        ("batch a (initial content, intakes)", ["terms_kernel#0", "batch_leaves_kernel#0", "batch_combine_kernel#0"]),
+        ("recirculated inflow", ["recirculate_kernel#0"]),
+        ("fluxes", ["flux_kernel#0"]),
+        ("explicit update", ["update_kernel#0"]),
+        ("batch b (boundary fluxes)", ["terms_kernel#1", "batch_leaves_kernel#1", "batch_combine_kernel#1"]),
+        ("booking and bound", ["book_kernel#0"]),
+        ("implicit system's set-up", ["setup_kernel#0"]),
+        ("final leftover (one block)", ["final_kernel#0"]),
+        ("copy of the iterate", ["finish_kernel#0"]),
+        ("batch c (deposition, content)", ["terms_kernel#2", "batch_leaves_kernel#2", "batch_combine_kernel#2"]),
+        ("close and breach test", ["close_kernel#0"]),
+    )  # fmt: skip
+    totals = {g: 0.0 for g in GRIDS}
+    for label, keys in stage_rows:
+        cells = []
+        for grid in GRIDS:
+            value = sum(kernel(grid, k) for k in keys)
+            totals[grid] += value
+            cells.append(us(value * 1e-6))
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    lines.append(
+        "| **18 kernels outside the loop** | "
+        + " | ".join(us(totals[g] * 1e-6) for g in GRIDS)
+        + " |"
+    )
+    iteration = {
+        g: statistics.median(
+            statistics.median(
+                v for k, v in r["median_us"].items() if k.startswith("fused_kernel")
+            )
+            for r in grids[g]
+        )
+        for g in GRIDS
+    }
+    lines.append(
+        "| one fused iteration | "
+        + " | ".join(us(iteration[g] * 1e-6) for g in GRIDS)
+        + " |"
+    )
+    lines += [
+        "",
+        "| What | " + " | ".join(f"{g} (us)" for g in GRIDS) + " |",
+        "|---|" + "---:|" * len(GRIDS),
+        "| outside the loop, T12's line (the step's time, nodes and gaps included) | "
+        + " | ".join(us(fits[g]["fused/1/outside"]) for g in GRIDS)
+        + " |",
+        "| the 18 kernels' own times | "
+        + " | ".join(us(totals[g] * 1e-6) for g in GRIDS)
+        + " |",
+        "| left for the nodes and the gaps between kernels | "
+        + " | ".join(us(fits[g]["fused/1/outside"] - totals[g] * 1e-6) for g in GRIDS)
+        + " |",
+        "| an iteration, T12's line | "
+        + " | ".join(us(fits[g]["fused/1"]) for g in GRIDS)
+        + " |",
+        "| the fused kernel's own time | "
+        + " | ".join(us(iteration[g] * 1e-6) for g in GRIDS)
+        + " |",
+        "| left for the while node's iteration | "
+        + " | ".join(us(fits[g]["fused/1"] - iteration[g] * 1e-6) for g in GRIDS)
+        + " |",
+    ]
+    return lines
+
+
+def t14() -> list[str]:
+    """T14: the device's object code at the first round's commit and the checkout's."""
+    record = read_b("sass.json")
+    kernels = record["kernels"]
+    same = [name for name, verdict in kernels if verdict == "same"]
+    lines = [
+        "## T14. The device's object code: the first round's commit and the checkout's",
+        "",
+        "`docs/reports/probe101/sass101.py`: the device library built at "
+        f"{record['old']} and at the checkout under -Werror with the same flags, "
+        "`cuobjdump -sass` of `transport.cu.o` in each, the kernels compared one by one. The "
+        "first round's timings (T4 to T7, T10) stand for the code that did not change.",
+        "",
+        "| What | Value |",
+        "|---|---:|",
+        f"| kernels compared (all but the fused kernel) | {len(kernels)} |",
+        f"| of them with the same SASS | {len(same)} |",
+        f"| of them different | {sum(verdict == 'different' for _, verdict in kernels)} |",
+        f"| the fused kernel's `<false>` instantiation equals the old fused kernel | "
+        f"{'yes' if record['fused_false_equals_old'] else 'NO'} |",
+        f"| the old fused kernel's SASS lines | {record['fused_old_lines']} |",
+        f"| the unrolled form's instantiation (`<true>`), SASS lines | "
+        f"{record['fused_true_lines']} |",
+    ]
+    different = [name for name, verdict in kernels if verdict != "same"]
+    if different:
+        lines += [
+            "",
+            "Not the same: " + ", ".join(f"`{name}`" for name in different) + ".",
+        ]
+    return lines
+
+
+TESTER_SETS = (
+    ("own, even", "tp_own_0.json", "the tester's own, even half"),
+    ("own, odd", "tp_own_1.json", "the tester's own, odd half"),
+    ("extra", "tp_extra.json", "the tester's second list"),
+)
+
+
+def t15() -> tuple[list[str], list[str]]:
+    """T15: the tester's planted defects against round 1's head."""
+    lines = [
+        "## T15. The tester's planted defects against round 1's head",
+        "",
+        "The tester's own plants (60: 55 and a second list of 5, one of them run twice in "
+        "test 101), run again with test 101's harness (`results/tester101/plants.py`, its "
+        "tree and archive moved to this checkout's head): each plant an exact-text edit, "
+        "built under -Werror, then the "
+        "`DeviceTransport.*` CTests, for a plant outside `transport.cu` the rest of the `cuda` "
+        "CTests, then the binding's parity module on the planted module, and for a shared "
+        "header the CPU core's CTests and parity. The tree passed every stage unplanted "
+        "before and after each stream.",
+        "",
+        "| Set | What | Plants | Caught | By the build | By `DeviceTransport.*` | "
+        "By the rest | Survived |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    survivors: list[str] = []
+    total = caught_total = 0
+    for label, name, what in TESTER_SETS:
+        rows = read_b(name)["plants"]
+        by_build = sum(r["by"] == "the build" for r in rows)
+        by_class = sum(r["by"] == "DeviceTransport CTests" for r in rows)
+        caught = sum(bool(r["by"]) for r in rows)
+        total += len(rows)
+        caught_total += caught
+        survivors += [f"{r['name']}: {r['what']}" for r in rows if not r["by"]]
+        lines.append(
+            f"| {label} | {what} | {len(rows)} | {caught} | {by_build} | {by_class} | "
+            f"{caught - by_build - by_class} | {len(rows) - caught} |"
+        )
+    lines.append(f"| all | | {total} | {caught_total} | | | | {total - caught_total} |")
+    if survivors:
+        lines += ["", "Survivors:", ""] + [
+            f"- `{x.split(':')[0]}`:{x.split(':', 1)[1]}" for x in survivors
+        ]
+    else:
+        lines += ["", "No plant survived."]
+    return lines, survivors
 
 
 def t10(records: list[dict]) -> list[str]:
@@ -545,6 +947,11 @@ def generate() -> str:
     l5, _ = t5()
     l6, d_time = t6(records)
     l7, e = t7(records)
+    l11, _ = t11()
+    l12, fits = t12()
+    l13 = t13(fits)
+    l14 = t14()
+    l15, _ = t15()
     nodes_fewer = all(
         records[0]["grids"][g]["steps"]["nodes"]["fused"]["per_iteration"]
         < records[0]["grids"][g]["steps"]["nodes"]["unfused"]["per_iteration"]
@@ -596,6 +1003,15 @@ def generate() -> str:
         *t9(),
         "",
         *t10(records),
+        "",
+        *l11,
+        "",
+        *l12,
+        *l13,
+        "",
+        *l14,
+        "",
+        *l15,
         "",
     ]
     return "\n".join(parts)

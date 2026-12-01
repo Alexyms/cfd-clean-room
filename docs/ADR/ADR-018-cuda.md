@@ -337,13 +337,32 @@ test, the leftover's pairwise plan in an IF node and a decision, six nodes an it
 when the max-norm stop holds). Fused, one kernel an iteration: the sweep and each block's largest
 residual, the blocks combined by the last block to finish, which forms the leftover itself when
 the stop holds and sets the loop's flag. Both are the CPU core's bit for bit; the fused form is
-the default and takes less time per iteration on all three grids (the report's T4 to T6). An
-iteration of a while node costs several times a kernel node's slope in a chain (T5), so the
-while node's own cost is most of a fused iteration on the smaller grids. The device's class step
-on 320x120 is about three times the CPU core's speed as the host sees it, not the five prompt 101
-predicted, and on 80x30 the CPU core is the faster (T7): the 21 nodes outside the loop, the while
-node's cost and the host's wait each step set the device's time, its arithmetic much less. The
-march's loop on the device (K, 5) launches a chunk of steps with one wait.
+the default and takes less time per iteration on all three grids (the report's T4 to T6). The
+device's class step on 320x120 is about three times the CPU core's speed as the host sees it, not
+the five prompt 101 predicted, and on 80x30 the CPU core is the faster (T7).
+
+*Round 1 (prompt 101b, 2026-11-30), where the time goes.* The first account above (the nodes and
+the while node set the time) was not what the measurements showed, and round 1 measured it (the
+report's T11 to T13; the machine on mains power, no game or model server, the device held busy
+first). Most of the time outside the loop is the 18 kernels' own durations (T13); what is left
+for the nodes and the gaps between kernels is a few microseconds. The largest kernels are the
+three batches of sums (nine small kernels in sequence), the final leftover (one block), and on the
+two larger grids the flux. A while node's iteration costs about three microseconds beside its
+kernel (T11), and in the step it adds less than a fifth of a fused iteration (T13). The 21 nodes
+outside the loop cost little in the step graph's shape: a conditional node that follows another in a
+graph costs tens of microseconds, if or while, run or skipped, but a conditional node nested in
+another costs a microsecond or two, and the step graph's three are nested one in another; a
+kernel that reads a flag on the device and returns costs a third of a microsecond (T11). The
+first account's figure (prompt 101's T5, a graph with a while node a hundred microseconds dearer
+than a chain of kernels) came from its handle's default-assign flag, which the step graph does
+not use and which costs time at every launch (T11's `_assign` rows). The unrolled form of the
+Jacobi iteration (`jacobi_form::unrolled`: the fused iteration as plain kernel nodes that return
+at once once the solve has ended, then the while node for the sweeps past them; every bit the
+fused form's, tested at three prefixes) gains or loses a few microseconds to some per cent of a
+step by its prefix and the sweeps (T12); fused stays the default, and the unrolled form is an
+option. What cuts the class step's time is in its kernels, not in the node count, and each
+change is a measurement before and after. The march's loop on the device (K, 5) launches a
+chunk of steps with one wait.
 
 ## G. The kernels' form, and the source they share with the CPU core
 
@@ -392,6 +411,13 @@ functions (the QUICK and upwind runs, the conjugate gradients' residual, the ven
 transport solver's step, interval and booking); the vectorisation report counts the same loops,
 the CPU core's results are unchanged, and its class step and flux time inside the spread of
 alternated runs against main's build (the report's T8).
+
+*Alex's decision (2026-11-30, round 1 of prompt 101).* The shared marks stay on the expressions
+both sides call, though they moved the CPU core's object code in 19 of 813 functions (T8): one
+expression cannot drift between the CPU core and the device, and the one kernel that read slower
+(direction 0's flux, about 4% by the medians) lies inside main's range. Option (1)'s stated aim,
+that the CPU build be unchanged, held for prompt 100's marks and does not hold for this pass's;
+the pull request says so.
 
 ## H. Single precision (ADR-017 decision 5)
 

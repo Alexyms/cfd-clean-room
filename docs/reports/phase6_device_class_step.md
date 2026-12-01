@@ -9,6 +9,11 @@ three times the CPU core's speed, not five (T0, T7).
 This is ADR-018 K's fourth item: `transport`'s class step on the device, bit for bit the CPU
 core's (ADR-018 C, Alex's answer 1), the first stage of the solver to leave the host.
 
+Round 1 (prompt 101b, section 8) answered the review and the test of the pass: three behaviours
+no test failed for are pinned, the account of where the device's time goes is restated from
+measurements (T11 to T13; the first account was wrong in what it said of the nodes), and Alex's
+decision on the shared expressions is recorded.
+
 ## The predictions
 
 Set by the orchestrator in prompt 101, and committed alone before any run.
@@ -87,19 +92,23 @@ block, cell) is recorded and goes to Alex.
 
 ## Results
 
-Every number is in `docs/reports/probe101/tables101.md` (T0 to T10), which
-`docs/reports/probe101/tables101.py` generates from the records in `results/builder101/`; its
-`--check` regenerates the tables and compares them, and refuses records made at another commit
-than their group's. The class step's code and its tests are commit 7c98106, the probe 67123ae,
-the CI job's list d220a46;
-the CTest, parity, replay, chain and plant records were made at 7c98106, and the timings with
-that code.
+Every number is in `docs/reports/probe101/tables101.md` (T0 to T13), which
+`docs/reports/probe101/tables101.py` generates from the records in `results/builder101/` and
+`results/builder101b/`; its `--check` regenerates the tables and compares them, and refuses
+records made at another commit than their group's. The class step's code and its tests were
+commit 7c98106, the probe 67123ae, the CI job's list d220a46; round 1 (section 8) changed the
+code and the tests at c55a2d0 and 959a21d. The CTest, parity, replay, chain, Windows and
+CPU-only records were remade at 959a21d, the plant records at 2f09e48 (the plants' own commit),
+round 1's node measurements (T11 to T13) at 959a21d, and the timings of T4 to T7 and T10 stay at
+7c98106: they are the device's seconds for a step and for its parts, which round 1's host-side
+change (a step's buffers kept in the solver) and its unrolled form (a third form beside the
+other two) leave as they were.
 
 ### The predictions scored (T0)
 
 - **(a) HOLDS.** Every block of the class step on the device equals the CPU core's in every bit
-  on every planted input: the 17 `DeviceTransport.*` CTests and the 229 tests of the binding's
-  parity module pass (T1).
+  on every planted input: the `DeviceTransport.*` CTests and the binding's parity module pass
+  (T1).
 - **(b) HOLDS.** All 200 of prompt 90's captured steps equal the CPU core's in every bit: the
   field, the record, the ten budget terms and the breach verdict (T2). None of them is capped
   or breaches; the CTests carry those.
@@ -184,7 +193,7 @@ between steps. The work divides by what fixes it:
   they hold its addresses, freed with the run. CLAUDE.md allows an allocation when an interval is
   set up; a step allocates nothing.
 
-### 2. The fusion and what it saved (T4, T5, T6)
+### 2. The fusion and what it saved (T4, T6, T11, T13)
 
 The **unfused** form composes prompt 100's components: a sweep kernel (the residual and the
 next iterate), the maximum plan's two kernels, a test kernel (the residual counted, the
@@ -197,15 +206,25 @@ the residual, forms the leftover itself by the pairwise plan when the max-norm s
 order: the max-norm test first, then the leftover from that residual in NumPy's order), decides,
 and sets the loop's flag. Every bit is the unfused form's and the CPU core's.
 
-One node's cost on the busy device (T5): a graph of kernels in a chain costs a fixed amount per
-launch and a small slope per node, and an iteration of a while node with two small kernels
-costs several times that slope: the while node's own cost per iteration is most of a small
-iteration's. The fused form's time per iteration is below the unfused form's on every grid,
-and the share it saves falls as the grid grows and the sweep's own work grows (T6).
+The fused form's time per iteration is below the unfused form's on every grid, and the share it
+saves falls as the grid grows and the sweep's own work grows (T6).
+
+What the nodes cost (T5, T11, T13). Round 1 corrected the account this section first gave. T5's
+chain and while graphs made their conditional handle with the default-assign flag, which the step
+graph's handles do not use and which costs time at every launch (T11's `_assign` rows beside the
+others); T5's finding that a graph with a while node costs a hundred microseconds more than a
+chain of kernels was the flag's, and the sentence that the while node's own cost per iteration is
+most of a small iteration's is withdrawn. Made as the step graph makes them, a conditional node
+that follows another in a graph costs tens of microseconds whether it is an if or a while node,
+run or skipped, and one nested in another costs a microsecond or two, so the step graph's three
+(nested one in another) cost little; a kernel that reads a flag on the device and returns costs a
+third of a microsecond; a while node's iteration costs about three microseconds beside its kernel
+(T11). In the step itself, the iteration's time less the fused kernel's own, which is what the
+while node adds, is less than a fifth of it on every grid (T13).
 
 ### 3. The tests (T1)
 
-`core/cuda/tests/test_transport.cpp`, 17 CTests labelled `cuda`. A planted room (a SOLID block on
+`core/cuda/tests/test_transport.cpp`, the class step's CTests labelled `cuda`. A planted room (a SOLID block on
 the floor and a SOLID shelf clear of the floor and the ceiling, so that every orientation of a
 face beside a SOLID cell exists; face velocities of both signs with zeros; inflow values,
 deposition, surface codes and settling planted per class) is stepped by the CPU core and the
@@ -226,12 +245,14 @@ stable step; a negative bound; a step not finite or not positive; an interval's 
 of steps; a step after a refusal in its chunk; a graph recorded again when its fields move or its
 interval changes; the nodes of each form; the device's memory returned; the programming errors.
 
-`tests/test_core_cuda_transport.py`, 229 tests: `_cfdcore.DeviceTransportSolver2` against
+`tests/test_core_cuda_transport.py`: `_cfdcore.DeviceTransportSolver2` against
 `_cfdcore.TransportSolver2` on prompt 90's meshes and cases (`tests/test_core_parity.py`'s): the
 64 class-step cases in both forms, their interval quantities, the recirculation on every kind of
 face, one solver through a source that starts and stops, a flow switch and other vents, a
 breach, the refusals, the resident field advanced in chunks. It skips where the module was built
 without CUDA or finds no device, and fails instead under `CFD_REQUIRE_CUDA=1`.
+
+Round 1's tests (section 8) are in both files.
 
 The CPU core's suites pass on the rebuilt module: its CTest and every parity module (T1), with
 CUDA on and with CUDA off as CI builds it (T1). The Windows suite found one failure, which is
@@ -251,20 +272,22 @@ each step the device's field is read back and compared with the CPU core's, with
 the class's budget. All 15,000 class steps equal, and the CPU core's field equals the reference's
 digest in every one of them (T3).
 
-### 5. The timings (T6, T7, T10)
+### 5. The timings (T6, T7, T10, T12, T13)
 
 Each timing reads the device after it has been held busy (ADR-018 F), the ways in rounds with
 their order rotated, in three processes each started after twenty seconds of idle, on mains
 power with no local model server or game running; the editor was busy as the second process
 started (T10), and the device's own times agree across the three processes (T6). The class step as the host sees it
 (T7): on 320x120 the device's fused step is about three times the CPU core's speed, which fails
-(e); on 160x60 they are close; on 80x30 the CPU core is the faster. The device's step is set by
-three costs that the CPU core's step does not have: the 21 nodes outside the loop, somewhat less
-device time on 320x120 than the loop's ten fused iterations (T6's capped steps against their
-per-iteration slope); the while node's cost per iteration, a large part of a fused iteration on
-the two smaller grids (T5, T6); and the host's launch, wait and read, the difference between T7's
-per-step times and its chunk column. The CPU core's step grows with the cells and the device's much less, so the ratio
-improves with the grid; on the product grid it is three, not five.
+(e); on 160x60 they are close; on 80x30 the CPU core is the faster. Round 1 split the device's
+time (T12, T13). Outside the Jacobi loop, nearly all of the time is the 18 kernels' own
+durations; the nodes and the gaps between kernels are a few microseconds. The largest are the
+three batches of sums (a terms kernel, a leaves kernel and a combine kernel each), the final
+leftover (one block), and on the two larger grids the flux; the set-up of the implicit system
+and the explicit update follow. In the loop, an iteration is mostly the fused kernel. The host's launch, wait and
+read each step are the difference between T7's per-step times and its chunk column. The CPU
+core's step grows with the cells and the device's much less, so the ratio improves with the
+grid; on the product grid it is three, not five.
 
 ### 6. The CPU core's object code (T8)
 
@@ -277,10 +300,10 @@ than the rounds' spread; direction 0's limited QUICK flux, the kernel whose code
 reads a few per cent slower by the medians, its rounds overlapping main's, and direction 1's the
 same (T8). Every run returns the same fields, and the parity modules pass unchanged.
 
-### 7. The planted defects (T9)
+### 7. The planted defects (T9, T15)
 
-The prompt's seven and nine of the builder's, each an exact-text edit of `transport.cu`, each
-caught by the `DeviceTransport.*` tests: the leftover formed before the max-norm test passes
+The prompt's seven and nine of the builder's (round 1's are in section 8), each an exact-text
+edit of `transport.cu`, each caught by the `DeviceTransport.*` tests: the leftover formed before the max-norm test passes
 (the count of leftovers formed); a slot's deposition summed out of order; a recirculation's
 fraction applied to the next discharge; the source added after the solve; the breach tested
 against the step's own supply (the test at the limit); the fused kernel's last block reading
@@ -288,6 +311,68 @@ partials not yet written; the cap's last sweep not flagged (a capped solve recor
 and the cap read before the stop, the stop strict, the final leftover skipped, the vent override
 dropped, the stable step strict, the initial content booked every step, a high domain face read
 at its line's first cell, the graph key ignored and a far SOLID node read as a cell.
+
+### 8. Round 1 (prompt 101b)
+
+Review 101 (APPROVE, six Suggestions) and test 101 (one Bug in three instances, three
+Suggestions, one UNKNOWN) were answered on the same branch.
+
+- **Three untested behaviours (test B1).** CTests and plants for a room with nothing supplied (the
+  acceptance at equality, the breach test's zero leftover, in both forms), a capped solve after a
+  converged one on one solver (the reset of the residual id the leftover was formed from), and a
+  breach at a later step of a chunk (the steps after it not taken, the breach attached to its
+  own record, the field and budget the CPU core's after that step). Each has a plant that fails
+  it (T9).
+- **The tester's other eight rules (test S1).** A NaN bound, a SOLID cell's rate out of the
+  stable step, a discharge named by two recirculations, a field not finite beside a step above
+  the stable step, a system that does not diffuse (review S3), a step after a new interval, and
+  an empty sum's zero are tested, each with a plant (T9). The `diffuses` ternaries of the
+  close, finish and final kernels read the same either way once the set-up has zeroed the words
+  they test, so a plant of each survives (`equivalent_*` in T9); they are kept as the guards of
+  a path no run meets. The same holds for the loop entered on a system that does not
+  diffuse and for the unrolled prefix's nodes returning at every call (results equal, only the
+  time differs).
+- **A fault the new tests found.** A failed `cudaMalloc` leaves its error as the runtime's last
+  error, and the next launch's check (`cudaGetLastError`) reported it as its own: a solver made
+  after an out-of-memory refusal failed at its first kernel. `status_of` now clears it once it
+  has reported it; the CTest and the binding's `DeviceError` test make a solver after the
+  refusal and step it, and the plant `error_left_pending` fails them.
+- **Host buffers (review S2).** A step's host side kept its report buffer and outcomes in
+  vectors made on each call; they are in the solver's state, sized when the solver is created
+  (after the device has agreed to the chunk), so a step allocates nothing on either side. A caller's
+  vector given to `steps` grows only if its capacity is short.
+- **`advance` (review S4).** A refusal that ends a chunk is raised as `step` raises it and the
+  records before it are not returned; the resident field and the budgets hold those steps, and
+  the breaching step, and no step after it. The docstring and the comment say so, and the
+  binding's Python paths (`step_resident`, `timed_steps`, `nodes`, `recordings`, the refusals of
+  a count and of a class, `advance`'s refusal, `DeviceError`, a chunk of none) are tested.
+- **The two fused-form plants in the unfused form (review S6)** are in T9
+  (`leftover_before_test_unfused`, `stop_strict_unfused`).
+- **The plants (T9, T15).** The builder's list is now 39 plants; every one is caught but the five
+  `equivalent_*`, which change nothing the results show (above). The tester's own, run again with
+  its harness against this head (T15), are all caught, the thirteen that survived included.
+- **The first round's timings and the code since (T14).** The device's object code at the head
+  and at 34da87d (the first round's code for the core) was compared kernel by kernel: every
+  kernel of the first two forms is the same, so T4 to T7 and T10 stay at 7c98106.
+- **The tables (test S2).** `tables101.py` counts T3's rows and those that differ, and `COMMITS`
+  names the timings' group.
+- **The shared expressions (review S5), Alex's decision, 2026-11-30.** The shared marks stay on
+  the expressions both sides call, though they moved the CPU core's object code in 19 of 813
+  functions (T8): one expression cannot drift between the CPU core and the device, and the one
+  kernel that read slower (direction 0's flux, about 4% by the medians) lies inside main's
+  range. ADR-018 G records it as built, and the pull request says so.
+- **Where the time goes (review S1), T11 to T13.** Measured on a quiet machine (mains power, no
+  game or model server, the device held busy first; the state is T11 to T13's records). The
+  conditional nodes: T11. The 18 kernels' own times and what is left for the nodes: T13. The
+  unrolled stop, the fused iteration as plain kernel nodes that return at once once the stop has
+  held, with a while node past them (`jacobi_form::unrolled`, the binding's `form = 'unrolled'`
+  and `unroll`; bit for bit the fused form's, run at three prefixes in CTest and the parity
+  module): T12. It gains a few microseconds to some per cent of a step at four sweeps and more, and
+  loses a few microseconds on a solve of none or one when its prefix is long, by the prefix and
+  the sweeps, so fused stays the default. What the nodes cost is small
+  beside the kernels' own work, so the class step's time is cut by its kernels (the sum
+  batches, the one-block final leftover, the flux), not by fewer nodes.
+
 
 ## Deviations and limits
 
@@ -318,22 +403,26 @@ at its line's first cell, the graph key ignored and a far SOLID node read as a c
 - **The timing of (e)** is through the bindings on both sides, Python's call included on both;
   the device's step reads its record and status back each step, as the rule says, and the
   chunk beside it shows what one wait per chunk leaves (T7's last column).
-- **No whole Linux suite** was run: CTest with CUDA on and off, every parity module and the
-  Windows suite were. The Windows suite ran at 7c98106; after the CI fix only its failing test
-  was run again.
+- **The whole suites.** The first round ran no whole Linux suite (CTest with CUDA on and off,
+  every parity module and the Windows suite were; the Windows suite at 7c98106). Round 1 ran
+  both whole suites at 2f09e48, the Windows one and the one under WSL2 with the core and the
+  device required (T1).
 
 ## For Alex
 
 - **(e) fails.** The device's class step on 320x120 is about three times the CPU core's, not
-  five; on 80x30 the CPU core is faster (T7). What the device spends is mostly launches and
-  waits, not arithmetic: the 21 nodes outside the loop, the while node's own cost per iteration,
-  and the host's launch and wait each step (T5, T6, T7). The march's loop on the device (ADR-018
-  K, 5) removes the per-step wait (a chunk of steps, one wait, T7's last column); fewer kernels
-  outside the loop (one terms kernel and one plan pass for the three batches, the copy, flux and
-  update joined) would remove most of the rest, each of them a measurement before and after.
+  five; on 80x30 the CPU core is faster (T7). Round 1's measurement of where the time goes
+  (T11 to T13) corrects the first account: it is the 18 kernels' own durations outside the
+  loop and the fused kernel inside it, with a few microseconds for the nodes and the gaps; the
+  host's launch and wait each step (T7) is beside it. The march's loop on the device (ADR-018
+  K, 5) removes the per-step wait (a chunk of steps, one wait, T7's last column). What cuts
+  the device's time is in the kernels: the three batches of sums (nine small kernels in
+  sequence), the final leftover's single block and the flux on the larger grids;
+  joining the three batches' kernels would save part of the sums' time, each change a
+  measurement before and after (the nodes it removes are not what it saves).
 - **The CPU core's code moved** in 19 functions for the shared expressions, with the same loops
   vectorised; the class step's timing differs by less than the spread, and direction 0's flux
   reads a few per cent slower by the medians (T8). Sharing an expression that the
-  CPU core's block already wrote inline is a change of object code each time; say if you want
-  the rule of prompt 100 (the CPU build's object code main's) kept instead, with a transcription
-  on the device side tested against the CPU core.
+  CPU core's block already wrote inline is a change of object code each time. Alex decided on
+  2026-11-30 that the marks stay (section 8): one expression cannot drift between the CPU core
+  and the device.
