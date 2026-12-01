@@ -284,7 +284,7 @@ PLANTS: list[tuple[str, str, str, str, str]] = [
         "a change of the unrolled prefix's length not recording the graph again",
         CU,
         "    if (!detail::current(slot, detail::key_of(key)) || record.unrolled != unrolled) {\n",
-        "    if (!detail::current(slot, detail::key_of(key))) {\n",
+        "    if (!detail::current(slot, detail::key_of(key)) || unrolled == ~std::size_t{0}) {\n",
     ),
     (
         "equivalent_unrolled_prefix_inert",
