@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 NVCC = "/usr/local/cuda-13.3/bin/nvcc"
 CU = "core/cuda/src/transport.cu"
+PAIR = "core/cuda/src/pairwise.cuh"
 
 # (name, what, file, old, new)
 PLANTS: list[tuple[str, str, str, str, str]] = [
@@ -157,6 +158,168 @@ PLANTS: list[tuple[str, str, str, str, str]] = [
         "            const mask solid_below = at_low ? lanes::none : as_mask(a.g.solid[low_cell - s]);\n",
         "            const mask solid_below = lanes::none;\n"
         "            (void)a.g.solid[low_cell - (at_low ? 0 : s)];\n",
+    ),
+    # Round 1 (prompt 101b). Test 101's B1: the acceptance at equality, the
+    # breach test's zero, the reset of the leftover's id, the chunk's guard and
+    # the breach's record.
+    (
+        "accept_strict",
+        "the leftover accepted only below the bound (< in place of <=): an empty "
+        "room, bound 0, never accepts",
+        CU,
+        "    a.words[w_accepted] = std::fabs(leftover) <= a.reals[r_bound];\n",
+        "    a.words[w_accepted] = std::fabs(leftover) < a.reals[r_bound];\n",
+    ),
+    (
+        "breach_at_zero_leftover",
+        "the breach test without its `leftover != 0`: 0 >= limit * 0 breaches an "
+        "empty room",
+        CU,
+        "    if (b[b_leftover] != 0.0 && std::fabs(b[b_leftover]) >= a.keys.limit * supplied) {\n",
+        "    if (std::fabs(b[b_leftover]) >= a.keys.limit * supplied) {\n",
+    ),
+    (
+        "formed_not_reset",
+        "the id of the residual the leftover was formed from not reset by the "
+        "set-up: a capped solve after a converged one books none",
+        CU,
+        "    a.words[w_formed] = 0;\n",
+        "",
+    ),
+    (
+        "chunk_goes_on_after_refusal",
+        "a step after a refusal in its chunk taken (the guard never true)",
+        CU,
+        "    if (a.report[rep_code] != 0.0) {\n        go = 0;\n",
+        "    if (false) {\n        go = 0;\n",
+    ),
+    (
+        "breach_on_first_record",
+        "a breach in a chunk attached to the first step's record, not the last",
+        CU,
+        "            outcomes.back().refused = refused;\n",
+        "            outcomes.front().refused = refused;\n",
+    ),
+    # Test 101's S1: the rules no test failed for.
+    (
+        "nan_bound_not_refused",
+        "a bound that is NaN taken: only a negative bound refused",
+        CU,
+        "    if (!(bound >= 0.0)) {\n",
+        "    if (bound < 0.0) {\n",
+    ),
+    (
+        "stable_solid_counted",
+        "a SOLID cell's rate kept in the stable step",
+        CU,
+        "    const double kept = lanes::keep(fluid, rate);\n",
+        "    const double kept = rate;\n",
+    ),
+    (
+        "airs_written_last_first",
+        "the recirculating discharges written last one first, so that a face two "
+        "name carries the earlier one's value",
+        CU,
+        "    for (std::int64_t air = 0; air < a.q.airs; ++air) {\n",
+        "    for (std::int64_t order = 0; order < a.q.airs; ++order) {\n"
+        "        const std::int64_t air = a.q.airs - 1 - order;\n",
+    ),
+    (
+        "checks_swapped",
+        "the step above the stable step reported before a field not finite",
+        CU,
+        "    } else if (any_bad) {\n",
+        "    } else if (any_bad && dt <= stable) {\n",
+    ),
+    (
+        "undiffused_recorded_capped",
+        "a system that does not diffuse recorded as not converged",
+        CU,
+        "    record[rec_converged] = diffuses ? static_cast<double>(a.words[w_converged]) : 1.0;\n",
+        "    record[rec_converged] = diffuses ? static_cast<double>(a.words[w_converged]) : 0.0;\n",
+    ),
+    (
+        "diffuses_always",
+        "every system solved, whether or not a cell's diagonal has an extra term",
+        CU,
+        "    const bool diffuses = read_word(&a.words[w_any]) != 0;\n",
+        "    const bool diffuses = read_word(&a.words[w_any]) >= 0;\n",
+    ),
+    (
+        "stepped_kept_over_interval",
+        "the step set for the last interval kept over a new interval",
+        CU,
+        "    s.interval = false;\n    s.stepped = false;\n    s.vents = !each[0].vents[0].empty();\n",
+        "    s.interval = false;\n    s.vents = !each[0].vents[0].empty();\n",
+    ),
+    (
+        "sum_from_negative_zero",
+        "a sum's total started from -0.0, so that an empty sum is -0.0",
+        PAIR,
+        "        double total = 0.0;\n        for (std::int64_t k = p.root_start[s]; k < p.root_start[s + 1]; ++k) {\n",
+        "        double total = -0.0;\n        for (std::int64_t k = p.root_start[s]; k < p.root_start[s + 1]; ++k) {\n",
+    ),
+    # Found by prompt 101b's test of the binding: a failed call's error left as the
+    # runtime's last error, read again by the next launch's check.
+    (
+        "error_left_pending",
+        "a status's error left as the runtime's last error, so that the next launch "
+        "reports it as its own",
+        "core/cuda/src/run.cu",
+        "    (void)cudaGetLastError();\n    return out;\n",
+        "    return out;\n",
+    ),
+    # Review 101's S6: the two fused-form plants in the unfused form too.
+    (
+        "leftover_before_test_unfused",
+        "the leftover formed before the max-norm test passes (unfused form): the "
+        "leftover's node entered every iteration",
+        CU,
+        "    cudaGraphSetConditional(a.met, met ? 1u : 0u);\n",
+        "    cudaGraphSetConditional(a.met, 1u);\n",
+    ),
+    (
+        "stop_strict_unfused",
+        "the max-norm stop strict (< in place of <=), unfused form",
+        CU,
+        "    const bool met = a.reals[r_largest] <= a.reals[r_stop];\n",
+        "    const bool met = a.reals[r_largest] < a.reals[r_stop];\n",
+    ),
+    # Guards of the no-diffusion path that the set-up's zeros make redundant: a
+    # system that does not diffuse leaves the sweeps, the residual count, the
+    # id and the leftover at zero, so each ternary or test below reads the same
+    # either way. Planted to show it (they are expected to survive).
+    (
+        "equivalent_loop_entered",
+        "the Jacobi loop entered for a system that does not diffuse (redundant: "
+        "its one iteration finds a zero residual and every output it could change "
+        "is read through `diffuses`)",
+        CU,
+        "    cudaGraphSetConditional(a.loop, diffuses ? 1u : 0u);\n",
+        "    cudaGraphSetConditional(a.loop, 1u);\n",
+    ),
+    (
+        "equivalent_final_guard",
+        "final_kernel's `w_diffuses == 0` guard dropped (redundant: the ids are both 0)",
+        CU,
+        "    if (a.words[w_diffuses] == 0 || a.words[w_formed] == a.words[w_id]) {\n",
+        "    if (a.words[w_formed] == a.words[w_id]) {\n",
+    ),
+    (
+        "equivalent_finish_ternary",
+        "finish_kernel reading the iterate for a system that does not diffuse "
+        "(redundant: at 0 sweeps the iterate is C*)",
+        CU,
+        "    const double* x = diffuses ? iterate(a, a.words[w_sweeps]) : a.c_star;\n",
+        "    const double* x = diffuses ? iterate(a, a.words[w_sweeps]) : iterate(a, 0);\n",
+    ),
+    (
+        "equivalent_close_leftover",
+        "close_kernel booking the leftover word for a system that does not diffuse "
+        "(redundant: it is 0)",
+        CU,
+        "    const double leftover = diffuses ? a.reals[r_leftover] : 0.0;\n",
+        "    const double leftover = a.reals[r_leftover];\n",
     ),
 ]
 

@@ -102,8 +102,13 @@ def _budget_bits(budgets: list[dict[str, float | None]]) -> list[dict[str, int |
     return [{name: _bits(value) for name, value in terms.items()} for terms in budgets]
 
 
-def _device_like(inputs: StepInputs, form: str) -> "_cfdcore.DeviceTransportSolver2":
-    """A device solver on the inputs' mesh and keys, its interval, step and budgets the CPU core's."""
+def _device_like(
+    inputs: StepInputs, form: str, chunk: int = 4
+) -> "_cfdcore.DeviceTransportSolver2":
+    """A device solver on the inputs' mesh and keys, its interval, step and budgets the CPU core's.
+
+    ``chunk`` is the most steps ``advance`` takes at once.
+    """
     spec = inputs.config.transport
     assert spec is not None
     mesh = inputs.mesh
@@ -127,7 +132,7 @@ def _device_like(inputs: StepInputs, form: str) -> "_cfdcore.DeviceTransportSolv
         [STEP_SETTLING[k] for k in range(n)],
         [STEP_DIFFUSION[k] for k in range(n)],
         (SURFACE_FLOOR, SURFACE_CEILING, SURFACE_WALL),
-        chunk=4,
+        chunk=chunk,
     )
     device.form = form
     _interval_like(inputs, device)
@@ -457,3 +462,227 @@ def test_device_form_is_fused_or_unfused() -> None:
     assert device.form == "fused"
     with pytest.raises(ValueError, match="fused"):
         device.form = "faster"
+
+
+# Round 1 of prompt 101 (review 101's S4): the binding's Python-side paths.
+
+
+def _plain_case(name: str = "80x30", keys: dict[str, float] | None = None) -> StepCase:
+    """A positive field, the configuration's conditions and nothing else, on a mesh."""
+    spec = {k: v for k, v in STEP_VARIANTS["plain"].items() if k != "keys"}
+    return StepCase(name, "umist", keys=tuple((keys or {}).items()), **spec)
+
+
+def _resident(
+    form: str = "fused", chunk: int = 4
+) -> tuple[StepInputs, "_cfdcore.DeviceTransportSolver2", np.ndarray]:
+    """The plain case's CPU core, a device solver on it and class 0's start field."""
+    inputs = _step_inputs(_plain_case())
+    device = _device_like(inputs, form, chunk)
+    return inputs, device, np.array(inputs.fields[0])
+
+
+def _state(
+    device: "_cfdcore.DeviceTransportSolver2", k: int = 0
+) -> tuple[bytes, list[dict[str, int | None]]]:
+    """A class's resident field and every class's budget, as bit patterns."""
+    return (
+        np.ascontiguousarray(device.field(k)).view(np.uint64).tobytes(),
+        _budget_bits(device.budgets()),
+    )
+
+
+@pytest.mark.parametrize("count", [0, -1])
+def test_device_refuses_a_count_below_one(count: int) -> None:
+    """advance and timed_steps take at least one step, and a refusal takes none."""
+    _, device, c = _resident()
+    device.load(0, c)
+    before = _state(device)
+    with pytest.raises(ValueError, match="count is at least 1"):
+        device.advance(0, count)
+    with pytest.raises(ValueError, match="count is at least 1"):
+        device.timed_steps(0, count)
+    assert _state(device) == before
+
+
+def test_device_refuses_a_count_above_the_chunk_or_not_an_int() -> None:
+    """A count above the chunk is a ValueError and a bool or a float a TypeError, no step taken."""
+    _, device, c = _resident(chunk=4)
+    device.load(0, c)
+    before = _state(device)
+    with pytest.raises(ValueError, match="more steps than a chunk holds"):
+        device.advance(0, 5)
+    for bad in (True, 1.5, "2"):
+        with pytest.raises(TypeError, match="count must be an int"):
+            device.advance(0, bad)
+        with pytest.raises(TypeError, match="count must be an int"):
+            device.timed_steps(0, bad)
+    assert _state(device) == before
+
+
+def test_device_refuses_a_chunk_of_no_steps_or_a_negative_one() -> None:
+    """The constructor's chunk is at least one step; a negative one cannot be a size."""
+    inputs = _step_inputs(_plain_case())
+    with pytest.raises(ValueError, match="a chunk holds at least one step"):
+        _device_like(inputs, "fused", 0)
+    with pytest.raises(TypeError):
+        _device_like(inputs, "fused", -1)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda d, k: d.advance(k, 1),
+        lambda d, k: d.step_resident(k),
+        lambda d, k: d.timed_steps(k, 1),
+        lambda d, k: d.nodes(k),
+        lambda d, k: d.recordings(k),
+        lambda d, k: d.field(k),
+        lambda d, k: d.load(k, np.zeros((30, 80))),
+        lambda d, k: d.stable_dt(k),
+    ],
+    ids=[
+        "advance",
+        "step_resident",
+        "timed_steps",
+        "nodes",
+        "recordings",
+        "field",
+        "load",
+        "stable_dt",
+    ],
+)
+@pytest.mark.parametrize("size_class", [3, -1])
+def test_device_refuses_a_class_out_of_range(
+    call: Callable[["_cfdcore.DeviceTransportSolver2", int], object], size_class: int
+) -> None:
+    """Every method that names a class raises IndexError for one the solver does not have."""
+    _, device, _ = _resident()
+    with pytest.raises(IndexError, match="out of range"):
+        call(device, size_class)
+    with pytest.raises(TypeError, match="size_class must be an int"):
+        call(device, True)
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_device_advance_raises_a_breach_and_keeps_the_steps_through_it(
+    form: str,
+) -> None:
+    """A breach that ends a chunk is raised, its records dropped, the field and budgets kept.
+
+    The breach is the first step's: the field and the budgets are the CPU core's
+    after that one step, and the two steps the chunk had left were not taken.
+    """
+    inputs = _step_inputs(_plain_case(keys=BREACH_KEYS))
+    device = _device_like(inputs, form)
+    c = np.array(inputs.fields[0])
+    device.load(0, c)
+    with pytest.raises(_cfdcore.ConservationBreach) as raised:
+        device.advance(0, 3)
+    out = np.full(c.shape, np.nan)
+    with pytest.raises(_cfdcore.ConservationBreach) as want:
+        inputs.core.step(0, c, out)
+    assert str(raised.value) == str(want.value)
+    assert _same_bits(device.field(0), out)
+    assert _budget_bits(device.budgets()) == _budget_bits(inputs.core.budgets())
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_device_advance_raises_a_refusal_and_leaves_the_field(form: str) -> None:
+    """A field that is not finite is raised as step raises it; the field and budgets are as loaded."""
+    _, device, c = _resident(form)
+    c[3, 5] = np.nan
+    device.load(0, c)
+    before = _state(device)
+    with pytest.raises(ValueError, match="C_k must be finite"):
+        device.advance(0, 3)
+    assert _state(device) == before
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("in_place", [False, True])
+def test_device_step_resident_equals_the_cpu_cores_step(
+    form: str, in_place: bool
+) -> None:
+    """step_resident is a step of the resident field: into the spare field, or in place."""
+    inputs, device, c = _resident(form)
+    device.load(0, c)
+    record = device.step_resident(0, in_place)
+    out = np.full(c.shape, np.nan)
+    want = inputs.core.step(0, c, out)
+    assert [_bits(getattr(record, name)) for name in RECORD[2:6]] == [
+        _bits(getattr(want, name)) for name in RECORD[2:6]
+    ]
+    assert (record.sweeps, record.converged, record.leftover_sums) == (
+        want.sweeps,
+        want.converged,
+        want.leftover_sums,
+    )
+    # Out of place the resident field is as loaded, and the booking is made.
+    assert _same_bits(device.field(0), out if in_place else c)
+    assert _budget_bits(device.budgets()) == _budget_bits(inputs.core.budgets())
+
+
+def test_device_step_resident_raises_a_refusal() -> None:
+    """A refusal step_resident meets is raised as step raises it."""
+    _, device, c = _resident()
+    c[3, 5] = np.inf
+    device.load(0, c)
+    with pytest.raises(ValueError, match="C_k must be finite"):
+        device.step_resident(0)
+
+
+def test_device_timed_steps_is_a_positive_time_and_leaves_the_field() -> None:
+    """timed_steps returns the device's seconds; out of place it leaves the resident field."""
+    _, device, c = _resident()
+    device.load(0, c)
+    seconds = device.timed_steps(0, 5)
+    assert isinstance(seconds, float)
+    assert 0.0 < seconds < 10.0
+    assert _same_bits(device.field(0), c)
+    assert device.timed_steps(0, 2, in_place=True) > 0.0
+    assert not _same_bits(device.field(0), c)
+
+
+def test_device_nodes_and_recordings_follow_the_graphs_recorded() -> None:
+    """The nodes are zeros before a step and the form's after it; a graph is recorded once a key."""
+    _, device, c = _resident("fused")
+    device.load(0, c)
+    assert device.nodes(0) == {
+        "outside": 0,
+        "per_iteration": 0,
+        "per_iteration_tested": 0,
+    }
+    assert device.recordings(0) == 0
+    device.step_resident(0)
+    device.step_resident(0)
+    assert device.recordings(0) == 1
+    fused = device.nodes(0)
+    assert (fused["per_iteration"], fused["per_iteration_tested"]) == (1, 1)
+    assert fused["outside"] > 0
+    # Another pair of fields is another recording.
+    device.step_resident(0, in_place=True)
+    assert device.recordings(0) == 2
+    device.form = "unfused"
+    assert device.recordings(0) == 0
+    device.step_resident(0)
+    unfused = device.nodes(0)
+    assert (unfused["per_iteration"], unfused["per_iteration_tested"]) == (6, 9)
+    assert unfused["outside"] == fused["outside"]
+
+
+def test_device_error_carries_the_cuda_errors_numbers() -> None:
+    """A chunk the device cannot hold is _cfdcore.DeviceError, kind out_of_memory, with its numbers."""
+    inputs = _step_inputs(_plain_case())
+    with pytest.raises(_cfdcore.DeviceError) as raised:
+        _device_like(inputs, "fused", 2**36)
+    error = raised.value
+    assert isinstance(error, RuntimeError)
+    assert error.kind == "out_of_memory"
+    assert error.error == 2  # cudaErrorMemoryAllocation
+    assert error.call and error.message
+    assert str(error).startswith("out_of_memory: ")
+    # The failure leaves the device usable.
+    device = _device_like(inputs, "fused")
+    device.load(0, np.array(inputs.fields[0]))
+    assert device.advance(0, 1)[0].sweeps >= 0

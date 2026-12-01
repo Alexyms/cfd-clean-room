@@ -21,6 +21,12 @@ status status_of(cudaError_t error, const char* call) {
     out.error = static_cast<int>(error);
     out.call = call;
     out.message = cudaGetErrorString(error);
+    // A failed call also leaves its error as the runtime's last error, which the
+    // next launch's check (`launched`, cudaGetLastError) would report again as
+    // its own: an out-of-memory refusal of one run's creation would fail the
+    // first kernel of the next. The error is reported here, so it is cleared; a
+    // sticky error (a kernel's fault) is not cleared by the call and stays.
+    (void)cudaGetLastError();
     return out;
 }
 

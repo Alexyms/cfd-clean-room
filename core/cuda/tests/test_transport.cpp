@@ -71,6 +71,11 @@ struct options {
     bool sources = true;    // a source on classes 0 and 2
     bool drift = true;      // a drift on classes 0 and 2
     bool at_rest = false;   // no air velocity, no settling, no drift
+    bool supply = true;     // inflow values on the faces (false: nothing is supplied)
+    bool deposits = true;   // deposition on the faces
+    bool diffusive = true;  // a Brownian diffusion coefficient on every class
+    bool shared_discharge = false;  // recirculations 0 and 1 discharge through the same faces
+    bool empty_intake = false;      // a fourth recirculation that draws from no face
     bool upwind = false;
     double stretch = 1.03;  // the cells' growth along each direction
     std::int64_t max_sweeps = 200;
@@ -232,10 +237,12 @@ struct room {
                                    std::vector<std::int32_t>& surface, std::uint64_t t,
                                    const auto& edge, const auto& beside) {
                 for (std::size_t f = 0; f < inflow.size(); ++f) {
-                    inflow[f] = hashed(f, s + t) < 0.3
+                    inflow[f] = r.opt.supply && hashed(f, s + t) < 0.3
                                     ? std::pow(10.0, -2.0 + 9.0 * hashed(f, s + t + 1))
                                     : 0.0;
-                    if (edge(f) || beside(f)) {
+                    if (!r.opt.deposits) {
+                        // No deposition anywhere: the surface codes still stand.
+                    } else if (edge(f) || beside(f)) {
                         deposition[f] = 1.0e-4 * (0.5 + hashed(f, s + t + 2));
                     } else if (hashed(f, s + t + 3) < 0.1) {
                         deposition[f] = std::pow(10.0, -5.0 + 3.0 * hashed(f, s + t + 4));
@@ -288,9 +295,14 @@ struct room {
         // the left x faces; the third draws from the top y faces and
         // discharges through the top y faces too (a face both intake and
         // discharge). Class 1's fractions are rotated.
+        //
+        // With `shared_discharge`, the first also discharges through the
+        // bottom y faces that the second does, so that the later one's value
+        // is the face's. With `empty_intake`, a fourth draws from no face (its
+        // drawn flux is an empty sum) and discharges through the top y faces.
         void plant_recirculation(const room& r, std::size_t k) {
             const double fractions[3] = {0.0, 0.37, 1.0};
-            for (std::size_t p = 0; p < 3; ++p) {
+            for (std::size_t p = 0; p < (r.opt.empty_intake ? 4u : 3u); ++p) {
                 intake_u.emplace_back(std::make_unique<flags>(r.u.size()));
                 intake_v.emplace_back(std::make_unique<flags>(r.v.size()));
                 discharge_u.emplace_back(std::make_unique<flags>(r.u.size()));
@@ -309,6 +321,12 @@ struct room {
                 (*discharge_v[1])[r.v_face(i, r.shelf_j0)] = true;
                 (*intake_v[2])[r.v_face(i, r.shelf_j1)] = true;
                 (*discharge_v[2])[r.v_face(i, r.shelf_j1)] = true;
+                if (r.opt.shared_discharge) {
+                    (*discharge_v[0])[r.v_face(i, r.shelf_j0)] = true;
+                }
+                if (r.opt.empty_intake) {
+                    (*discharge_v[3])[r.v_face(i, r.shelf_j1)] = true;
+                }
             }
         }
 
@@ -341,6 +359,11 @@ struct room {
     }
 
     std::vector<host::class_physics> physics() const {
+        // (settling, diffusion): a Brownian coefficient is positive in the
+        // product, and zero here only to reach a system that does not diffuse.
+        if (!opt.diffusive) {
+            return {{0.0, 0.0}, {3.0e-4, 0.0}, {2.5e-3, 0.0}};
+        }
         return {{0.0, 2.0e-5}, {3.0e-4, 6.0e-6}, {2.5e-3, 1.1e-7}};
     }
 
@@ -487,6 +510,19 @@ struct pair {
 };
 
 std::vector<double> to_vector(std::span<const double> s) { return {s.begin(), s.end()}; }
+
+// The CPU core's solver alone, its interval set and its step the same share of
+// the smallest stable step as `pair::interval` takes.
+std::unique_ptr<host::solver<2>> cpu_with_interval(const room& r, double share = 0.9) {
+    auto cpu = std::make_unique<host::solver<2>>(*r.scheme, r.spacing(), r.keys(), r.physics());
+    EXPECT_TRUE(cpu->set_interval(r.conditions(), r.input()).ok());
+    double stable = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k < classes; ++k) {
+        stable = std::min(stable, cpu->stable_dt(k));
+    }
+    EXPECT_TRUE(cpu->set_step(std::isfinite(stable) ? share * stable : 0.05).ok());
+    return cpu;
+}
 
 // The budget's ten terms as bits, a missing optional as a marker.
 std::vector<std::uint64_t> budget_bits(const host::budget& b) {
@@ -785,7 +821,7 @@ TEST(DeviceTransport, TheSolveStopsAtEqualityAndOnTheCapsLastSweep) {
     for (const expectation e : {expectation{200, sweeps, true}, expectation{sweeps, sweeps, true},
                                 expectation{sweeps - 1, sweeps - 1, false}}) {
         for (const device::jacobi_form form :
-             {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
             options o = base;
             o.tol = *tol;
             o.max_sweeps = e.cap;
@@ -1028,6 +1064,24 @@ TEST(DeviceTransport, TheDevicesMemoryIsReturnedWhenTheSolverEnds) {
     EXPECT_EQ(before, after);
 }
 
+TEST(DeviceTransport, AChunkTooLargeForTheDeviceIsOutOfMemoryAndLeavesTheDeviceUsable) {
+    REQUIRE_DEVICE();
+    // The records of 2^36 steps are far beyond the device's memory: the creation
+    // is refused as out of memory, as a status and not an exception.
+    const room r(options{});
+    cfdcore::cuda::status st;
+    const auto none = device::solver::create(*r.scheme, r.spacing(), r.keys(), r.physics(),
+                                             std::size_t{1} << 36, st);
+    EXPECT_EQ(none, nullptr);
+    EXPECT_EQ(st.code, cfdcore::cuda::status_code::out_of_memory);
+    EXPECT_EQ(st.error, 2);  // cudaErrorMemoryAllocation
+    // The failed allocation's error is reported once: a solver made after it
+    // takes its steps, and its first launch does not read the old error as its own.
+    pair p(r);
+    ASSERT_TRUE(p.interval().ok());
+    EXPECT_TRUE(step_both(p, 0, r.field(5), false).refused.ok());
+}
+
 TEST(DeviceTransport, ProgrammingErrorsAreRefused) {
     REQUIRE_DEVICE();
     const room r(options{});
@@ -1041,6 +1095,330 @@ TEST(DeviceTransport, ProgrammingErrorsAreRefused) {
     std::vector<device::step_outcome> outcomes;
     EXPECT_THROW(p.dev->steps(0, 9, outcomes), std::invalid_argument);
     EXPECT_THROW(p.dev->stable_dt(classes), std::invalid_argument);
+}
+
+// Round 1 of prompt 101 (test 101's B1 and S1, review 101's S3): the rules the
+// device's kernels write themselves, which no test of the CPU core covers.
+
+TEST(DeviceTransport, ARoomWithNothingSuppliedIsAcceptedAtEqualityAndDoesNotBreach) {
+    REQUIRE_DEVICE();
+    // The state the product meets before every release: no inflow, no source,
+    // a zero field, so that the largest residual, the leftover and the bound
+    // are all zero. The max-norm stop holds at equality (0 <= 0) on the first
+    // residual and the leftover is accepted at equality (0 <= 0), so the solve
+    // makes no sweep and converges; and the breach test, 0 >= limit * 0, is
+    // kept from breaching by its `leftover != 0`.
+    for (const bool vents : {false, true}) {
+        options o;
+        o.supply = false;
+        o.sources = false;
+        o.vents = vents;
+        const room r(o);
+        for (const device::jacobi_form form :
+         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+            pair p(r);
+            p.dev->set_form(form);
+            ASSERT_TRUE(p.interval().ok());
+            for (int n = 0; n < 3; ++n) {
+                for (std::size_t k = 0; k < classes; ++k) {
+                    const stepped s = step_both(p, k, r.field(10 + k, "zero"));
+                    ASSERT_TRUE(s.refused.ok()) << "vents " << vents << " step " << n;
+                    EXPECT_EQ(s.record.sweeps, 0);
+                    EXPECT_TRUE(s.record.converged);
+                    EXPECT_EQ(s.record.leftover, 0.0);
+                    EXPECT_EQ(s.record.supplied, 0.0);
+                    EXPECT_EQ(s.record.bound, 0.0);
+                    EXPECT_EQ(s.record.leftover_sums, 1);
+                }
+            }
+        }
+    }
+}
+
+TEST(DeviceTransport, ACappedSolveAfterAConvergedOneFormsItsLeftover) {
+    REQUIRE_DEVICE();
+    // One solver, class 0: a solve that converges at sweep n, then a solve of
+    // another field that the same stop leaves unconverged at the cap n. Both
+    // count n + 1 residuals, so a leftover formed by the first and not reset
+    // would read as formed from the second's last residual, and the capped
+    // solve would book none. The tolerance and the cap are found on the CPU
+    // core: a tolerance for which field A converges at n >= 1 sweeps and field
+    // B needs more.
+    options base;
+    base.share = 1.0e6;  // the leftover's bound never decides
+    base.limit = 1.0;    // and no leftover breaches
+    const std::size_t k = 0;
+    const std::vector<double> a = room(base).field(41);
+    std::optional<double> tol;
+    std::int64_t cap = 0;
+    std::vector<double> b;
+    for (std::uint64_t stream = 42; stream < 46 && !tol; ++stream) {
+        b = room(base).field(stream);
+        for (int decade = 2; decade < 26 && !tol; ++decade) {
+            options o = base;
+            o.tol = std::pow(10.0, -0.5 * decade);
+            const room r(o);
+            std::int64_t sweeps[2] = {0, 0};
+            bool converged[2] = {false, false};
+            for (int which = 0; which < 2; ++which) {
+                const auto cpu = cpu_with_interval(r);
+                std::vector<double> out(a.size());
+                host::step_record record;
+                ASSERT_TRUE(cpu->step(k, which == 0 ? a : b, out, record).ok());
+                sweeps[which] = record.sweeps;
+                converged[which] = record.converged;
+            }
+            if (converged[0] && converged[1] && sweeps[0] >= 1 && sweeps[0] < sweeps[1]) {
+                tol = o.tol;
+                cap = sweeps[0];
+            }
+        }
+    }
+    ASSERT_TRUE(tol.has_value()) << "no tolerance separates the two fields";
+    for (const device::jacobi_form form :
+         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+        options o = base;
+        o.tol = *tol;
+        o.max_sweeps = cap;
+        const room r(o);
+        pair p(r);
+        p.dev->set_form(form);
+        ASSERT_TRUE(p.interval().ok());
+        const stepped first = step_both(p, k, a, false);
+        ASSERT_TRUE(first.refused.ok());
+        EXPECT_EQ(first.record.sweeps, cap);
+        EXPECT_TRUE(first.record.converged);
+        const stepped second = step_both(p, k, b, false);
+        ASSERT_TRUE(second.refused.ok());
+        EXPECT_EQ(second.record.sweeps, cap);
+        EXPECT_FALSE(second.record.converged);
+        EXPECT_NE(second.record.leftover, 0.0);
+        EXPECT_EQ(second.record.leftover_sums, 1);
+    }
+}
+
+TEST(DeviceTransport, ABreachAtALaterStepOfAChunkEndsTheChunkWithItsOwnRecord) {
+    REQUIRE_DEVICE();
+    // A cap of two sweeps with the bound out of reach: every step books the
+    // leftover of its last residual. The CPU core's steps give each step's
+    // accumulated leftover L and the particles supplied S; a limit between the
+    // largest earlier |L| / S and the |L| / S of step n breaches at step n and
+    // at no step before. The chunk is longer than n + 1: the steps after the
+    // breach must not be taken, and the breach is attached to step n's record.
+    options base;
+    base.share = 1.0e300;
+    base.max_sweeps = 2;
+    base.tol = 0.0;
+    const std::size_t k = 0;
+    const std::size_t chunk = 8;
+    const std::vector<double> start = room(base).field(57);
+    std::vector<double> ratios;
+    {
+        options probe = base;
+        probe.limit = 1.0e-300;  // every step breaches; the records are read
+        const room r(probe);
+        pair p(r);
+        ASSERT_TRUE(p.interval().ok());
+        std::vector<double> c = start;
+        for (std::size_t n = 0; n < chunk; ++n) {
+            std::vector<double> out(c.size());
+            host::step_record record;
+            const host::refusal refused = p.cpu->step(k, c, out, record);
+            ASSERT_TRUE(refused.ok() || refused.code == host::status::breach);
+            ratios.push_back(std::fabs(record.accumulated) / record.supplied);
+            c = out;
+        }
+    }
+    std::size_t at = chunk;
+    double limit = 0.0;
+    double earlier = 0.0;
+    for (std::size_t n = 0; n < chunk - 3 && at == chunk; ++n) {
+        if (n >= 2 && ratios[n] > earlier * (1.0 + 1.0e-3)) {
+            at = n;
+            limit = 0.5 * (earlier + ratios[n]);
+        }
+        earlier = std::max(earlier, ratios[n]);
+    }
+    ASSERT_LT(at, chunk) << "no step is the first to reach a limit that no earlier step reached";
+    for (const device::jacobi_form form :
+         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+        options o = base;
+        o.limit = limit;
+        const room r(o);
+        pair p(r);
+        p.dev->set_form(form);
+        ASSERT_TRUE(p.interval().ok());
+        ASSERT_TRUE(p.dev->upload(p.dev->field(k), start).ok());
+        std::vector<device::step_outcome> outcomes;
+        ASSERT_TRUE(p.dev->steps(k, chunk, outcomes).ok());
+        ASSERT_EQ(outcomes.size(), at + 1);
+        std::vector<double> c = start;
+        for (std::size_t n = 0; n <= at; ++n) {
+            std::vector<double> out(c.size());
+            host::step_record record;
+            const host::refusal refused = p.cpu->step(k, c, out, record);
+            c = out;
+            const device::step_outcome& got = outcomes[n];
+            EXPECT_EQ(refused.code == host::status::breach, n == at) << "step " << n;
+            EXPECT_EQ(static_cast<int>(got.refused.code), static_cast<int>(refused.code))
+                << "step " << n;
+            EXPECT_EQ(got.refused.size_class, refused.size_class) << "step " << n;
+            EXPECT_EQ(got.record.sweeps, record.sweeps) << "step " << n;
+            EXPECT_EQ(got.record.converged, record.converged) << "step " << n;
+            EXPECT_EQ(bits(got.record.leftover), bits(record.leftover)) << "step " << n;
+            EXPECT_EQ(bits(got.record.bound), bits(record.bound)) << "step " << n;
+            EXPECT_EQ(bits(got.record.accumulated), bits(record.accumulated)) << "step " << n;
+            EXPECT_EQ(bits(got.record.supplied), bits(record.supplied)) << "step " << n;
+            EXPECT_EQ(got.record.leftover_sums, record.leftover_sums) << "step " << n;
+        }
+        // The field and the budget are the CPU core's after step `at`: the steps
+        // the chunk had left were not taken.
+        std::vector<double> field(c.size());
+        ASSERT_TRUE(p.dev->download(p.dev->field(k), field).ok());
+        EXPECT_EQ(bits_differing(c, field), 0u);
+        host::budget budget;
+        ASSERT_TRUE(p.dev->budget_of(k, budget).ok());
+        EXPECT_EQ(budget_bits(p.cpu->budget_of(k)), budget_bits(budget));
+    }
+}
+
+TEST(DeviceTransport, ASystemThatDoesNotDiffuseIsNotSolved) {
+    REQUIRE_DEVICE();
+    // No diffusion coefficient, no eddy viscosity and no deposition: no cell's
+    // diagonal has an extra term, so the implicit system is the identity. The
+    // CPU core copies C* and records no sweep, converged, with no leftover and
+    // no leftover formed; the device skips its loop and its leftover alike.
+    options o;
+    o.diffusive = false;
+    o.turbulent = false;
+    o.deposits = false;
+    const room r(o);
+    for (const device::jacobi_form form :
+         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+        pair p(r);
+        p.dev->set_form(form);
+        ASSERT_TRUE(p.interval().ok());
+        std::array<std::vector<double>, classes> fields;
+        for (std::size_t k = 0; k < classes; ++k) {
+            fields[k] = r.field(10 + k);
+        }
+        for (int n = 0; n < 3; ++n) {
+            for (std::size_t k = 0; k < classes; ++k) {
+                const stepped s = step_both(p, k, fields[k]);
+                ASSERT_TRUE(s.refused.ok());
+                EXPECT_EQ(s.record.sweeps, 0);
+                EXPECT_TRUE(s.record.converged);
+                EXPECT_EQ(s.record.leftover, 0.0);
+                EXPECT_EQ(s.record.leftover_sums, 0);
+                fields[k] = s.field;
+            }
+        }
+    }
+}
+
+TEST(DeviceTransport, ANonFiniteFieldIsRefusedBeforeAStepAboveTheStableStep) {
+    REQUIRE_DEVICE();
+    // Both refusals apply: the CPU core checks the field first.
+    const room r(options{});
+    pair p(r);
+    ASSERT_TRUE(p.interval(1.5).ok());
+    std::size_t k = 0;
+    for (std::size_t j = 1; j < classes; ++j) {
+        if (p.cpu->stable_dt(j) < p.cpu->stable_dt(k)) {
+            k = j;
+        }
+    }
+    ASSERT_GT(p.dt, p.cpu->stable_dt(k));
+    std::vector<double> c = r.field(61);
+    c[5] = std::numeric_limits<double>::infinity();
+    const stepped s = step_both(p, k, c);
+    EXPECT_EQ(s.refused.code, host::status::field_not_finite);
+    // The same step on a finite field is the other refusal.
+    EXPECT_EQ(step_both(p, k, r.field(61)).refused.code, host::status::dt_above_stable);
+}
+
+TEST(DeviceTransport, ABoundThatIsNaNIsRefusedAfterTheBooking) {
+    REQUIRE_DEVICE();
+    // A budget whose initial content is NaN makes the particles supplied and
+    // the bound NaN; the refusal is made after the step's source, inflow and
+    // outflow are booked, and the solve is not entered.
+    const room r(options{});
+    for (const device::jacobi_form form :
+         {device::jacobi_form::unfused, device::jacobi_form::fused}) {
+        pair p(r);
+        p.dev->set_form(form);
+        ASSERT_TRUE(p.interval().ok());
+        std::vector<host::budget> planted(classes);
+        planted[1].initial = std::nan("");
+        p.cpu->set_budgets(planted);
+        ASSERT_TRUE(p.dev->set_budgets(planted).ok());
+        const stepped s = step_both(p, 1, r.field(66));
+        EXPECT_EQ(s.refused.code, host::status::bound_negative_or_nan);
+        EXPECT_TRUE(std::isnan(s.refused.value));
+    }
+}
+
+TEST(DeviceTransport, ASolidCellsRateIsNotInTheStableStep) {
+    REQUIRE_DEVICE();
+    // Air at rest but for a large velocity through a vent face of the shelf, a
+    // face between a SOLID cell and a fluid cell: both cells see the velocity,
+    // and the SOLID cell, the narrower of the two, has the larger rate. The
+    // stable step is the fluid cell's; the SOLID cell's counted would make it
+    // smaller.
+    options o;
+    o.at_rest = true;
+    room r(o);
+    const std::size_t face = r.u_face(r.shelf_i1, r.shelf_j0);
+    ASSERT_TRUE(r.solid(r.shelf_i1 - 1, r.shelf_j0) && !r.solid(r.shelf_i1, r.shelf_j0));
+    ASSERT_GT(r.dx[r.shelf_i1], r.dx[r.shelf_i1 - 1]);
+    r.u[face] = 3.0;
+    pair p(r);
+    ASSERT_TRUE(p.interval().ok());
+    for (std::size_t k = 0; k < classes; ++k) {
+        // The fluid cell's rate is |u| / dx; the CPU core's step is cfl over it.
+        EXPECT_EQ(bits(p.cpu->stable_dt(k)), bits(r.keys().cfl / (3.0 / r.dx[r.shelf_i1])))
+            << k;
+        EXPECT_EQ(bits(p.dev->stable_dt(k)), bits(p.cpu->stable_dt(k))) << k;
+    }
+}
+
+TEST(DeviceTransport, ADischargeNamedTwiceTakesTheLaterOnesValueAndAnEmptyIntakeDrawsNothing) {
+    REQUIRE_DEVICE();
+    // Recirculations 0 and 1 discharge through the same y faces, so that the
+    // face carries the value of the one the CPU core writes last (the later
+    // one); a fourth draws from no face, so that its drawn flux is an empty
+    // sum, which is +0.0. Every block, the drawn fluxes and the inflow values
+    // are compared by bits in `three_steps`.
+    options o;
+    o.shared_discharge = true;
+    o.empty_intake = true;
+    three_steps(o);
+}
+
+TEST(DeviceTransport, AStepAfterANewIntervalWaitsForItsStepToBeSet) {
+    REQUIRE_DEVICE();
+    const room r(options{});
+    pair p(r);
+    ASSERT_TRUE(p.interval().ok());
+    std::vector<double> out(r.nx * r.ny);
+    host::step_record record;
+    device::step_outcome o;
+    ASSERT_TRUE(p.cpu->step(0, r.field(1), out, record).ok());
+    ASSERT_TRUE(p.dev->upload(p.dev->field(0), r.field(1)).ok());
+    ASSERT_TRUE(p.dev->step(0, p.dev->field(0), p.dev->spare(), o).ok());
+    // A new interval, its step not yet set: the step set for the last interval
+    // is not kept.
+    host::refusal refused;
+    ASSERT_TRUE(p.cpu->set_interval(r.conditions(), r.input()).ok());
+    ASSERT_TRUE(p.dev->set_interval(r.conditions(), r.input(), refused).ok());
+    EXPECT_THROW(p.cpu->step(0, r.field(1), out, record), std::invalid_argument);
+    EXPECT_THROW(p.dev->step(0, p.dev->field(0), p.dev->spare(), o), std::invalid_argument);
+    std::vector<device::step_outcome> outcomes;
+    EXPECT_THROW(p.dev->steps(0, 2, outcomes), std::invalid_argument);
+    ASSERT_TRUE(p.cpu->set_step(p.dt).ok());
+    ASSERT_TRUE(p.dev->set_step(p.dt, refused).ok());
+    EXPECT_TRUE(p.dev->step(0, p.dev->field(0), p.dev->spare(), o).ok());
+    EXPECT_TRUE(o.refused.ok());
 }
 
 }  // namespace

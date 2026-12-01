@@ -1052,6 +1052,12 @@ struct solver::state {
     std::vector<double> stable;
     // The step graphs: per class, per form.
     std::vector<std::array<graph_record, 2>> graphs;
+    // The host's copy of a chunk's report and the outcomes `step` reads from it,
+    // sized when the solver is created so that a step allocates nothing on the
+    // host either (CLAUDE.md: no allocation inside a step). `steps` fills the
+    // caller's vector, which grows only if the caller's capacity is short.
+    std::vector<double> report_host;
+    std::vector<step_outcome> outcomes_host;
 };
 
 std::size_t solver::arena_bytes(const scalar::scheme<2>& scheme, std::size_t classes,
@@ -1116,6 +1122,12 @@ std::unique_ptr<solver> solver::create(const scalar::scheme<2>& scheme,
     if (s->run == nullptr) {
         return nullptr;
     }
+    // The host's buffers once the device has agreed to the chunk, so that a chunk
+    // too large for the device is its refusal (out of memory), not the host's.
+    // At most one outcome a step of the chunk: a refusal that is not a breach
+    // stands for the step it refused, and a breach is attached to the step taken.
+    s->report_host.assign(report_head + chunk * record_size, 0.0);
+    s->outcomes_host.reserve(chunk);
     device_run<2>& run = *s->run;
     const host::solver<2>& cpu = *s->cpu;
     s->volume = run.cell_field();
@@ -2074,13 +2086,17 @@ status reset_report(solver::state& s) {
     return detail::launched("reset_kernel");
 }
 
-// The report of `count` steps read back, as outcomes.
+// The report of `count` steps (at most the chunk) read back, as outcomes, into
+// the solver's host buffer: nothing is allocated here unless `outcomes` is a
+// caller's vector with too little capacity.
 status read_report(solver::state& s, std::size_t count, std::vector<step_outcome>& outcomes) {
-    std::vector<double> report(report_head + count * record_size);
-    const status st = s.run->download(device_span{s.report.data, report.size()}, report);
+    const std::size_t doubles = report_head + count * record_size;
+    const status st = s.run->download(device_span{s.report.data, doubles},
+                                      std::span<double>(s.report_host.data(), doubles));
     if (!st.ok()) {
         return st;
     }
+    const std::vector<double>& report = s.report_host;
     outcomes.clear();
     const auto taken = static_cast<std::size_t>(report[rep_taken]);
     const auto code = static_cast<host::status>(static_cast<int>(report[rep_code]));
@@ -2133,12 +2149,11 @@ status solver::step(std::size_t k, device_span c, device_span out, step_outcome&
     if (st.ok()) {
         st = replay_step(s, k, form_, c, out);
     }
-    std::vector<step_outcome> outcomes;
     if (st.ok()) {
-        st = read_report(s, 1, outcomes);
+        st = read_report(s, 1, s.outcomes_host);
     }
     if (st.ok()) {
-        outcome = outcomes.empty() ? step_outcome{} : outcomes.front();
+        outcome = s.outcomes_host.empty() ? step_outcome{} : s.outcomes_host.front();
     }
     return st;
 }

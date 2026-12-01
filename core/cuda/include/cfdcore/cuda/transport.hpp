@@ -144,7 +144,10 @@ public:
     // `count` steps of class k in place on field(k), launched without a wait
     // between them, then one wait and the records read (at most `chunk` of
     // them; a step after a refusal does nothing). `outcomes` receives one per
-    // step taken, the last holding the refusal if one ended the chunk.
+    // step taken, the last holding the refusal if one ended the chunk. The
+    // solver allocates nothing in a step or a chunk; `outcomes` grows only if
+    // the caller's capacity is short (a caller that reserves `chunk` allocates
+    // nothing either).
     status steps(std::size_t k, std::size_t count, std::vector<step_outcome>& outcomes);
 
     // A class's budget, read from the device, and every class's set whole.

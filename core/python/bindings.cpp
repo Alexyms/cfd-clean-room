@@ -4031,7 +4031,10 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>> device_transport_field(DeviceTranspo
 }
 
 // `count` steps of the class in place on its resident field, launched with one
-// wait: the records, or the refusal that ended the chunk raised after them.
+// wait: the records of all of them, or, when a refusal ended the chunk, that
+// refusal raised as `step` raises it. The records of the steps before it are
+// not returned: the resident field and the budgets hold those steps (and, for
+// a breach, the step that breached), as `field` and `budgets` read them.
 nb::list device_transport_advance(DeviceTransportSolver2& t, nb::handle size_class,
                                   nb::handle count) {
     const std::size_t k = read_class(size_class, t.solver->classes());
@@ -4430,7 +4433,9 @@ NB_MODULE(_cfdcore, m) {
         .def("advance", &device_transport_advance, nb::arg("size_class"),
              nb::arg("count") = 1,
              "Advance the class's resident field count steps (at most chunk) with one wait:\n"
-             "a list of the steps' records; a refusal raised after them as step raises it.")
+             "a list of the steps' records. A refusal that ends the chunk is raised as step\n"
+             "raises it and the records of the steps before it are not returned; field and\n"
+             "budgets hold those steps, and the breaching step too, and no step after it.")
         .def("budgets", &device_transport_budgets, "TransportSolver2.budgets.")
         .def("restore_budgets", &device_transport_restore_budgets, nb::arg("budgets"),
              "TransportSolver2.restore_budgets.")
