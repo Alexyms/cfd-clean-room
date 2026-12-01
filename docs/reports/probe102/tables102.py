@@ -1,0 +1,509 @@
+"""Prompt 102's tables, generated from the records in results/builder102/.
+
+    python docs/reports/probe102/tables102.py           # writes tables102.md
+    python docs/reports/probe102/tables102.py --check   # regenerates and compares
+
+Every number in ``docs/reports/phase6_device_march.md``'s results is a cell of
+these tables. The predictions are scored here by the rules committed before the
+runs (the report's "How they are scored"). Records that name the commit they
+were made at are refused when it is not their group's commit of record
+(``COMMITS``).
+"""
+
+import json
+import statistics
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+RESULTS = ROOT / "results" / "builder102"
+OUT = HERE / "tables102.md"
+GRIDS = ("80x30", "160x60", "320x120")
+SIDES = ("core", "cuda")
+PROCESSES = (1, 2, 3)
+SCENARIOS = (
+    "clean80",
+    "door80",
+    "dust80",
+    "breach80",
+    "seal80",
+    "clean320",
+    "door320",
+    "dust320",
+    "breach320",
+    "seal320",
+)
+# The commit each group of records was made at.
+PROBE_COMMIT = "808c900"
+COMMITS = {
+    "runs": PROBE_COMMIT,
+    "timing": PROBE_COMMIT,
+    "parts": PROBE_COMMIT,
+    "plants": PROBE_COMMIT,
+    "suites": PROBE_COMMIT,
+}
+# Prediction (d)'s threshold: the core's window at least this many times the device's.
+D_RATIO = 4.0
+
+
+def read_json(path: Path) -> dict:
+    """A record."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_commits() -> list[str]:
+    """The records made at another commit than their group's commit of record."""
+    wrong = []
+    groups = {
+        "runs": [RESULTS / "runs" / s / f"{n}.json" for s in SIDES for n in SCENARIOS]
+        + [
+            RESULTS / "runs" / "restart" / f"door80_c1000{x}.json"
+            for x in ("", "_restart")
+        ],
+        "timing": [RESULTS / "timing" / f"timing_{p}.json" for p in PROCESSES],
+        "parts": [RESULTS / "parts" / "parts.json"],
+        "plants": [RESULTS / "plants.json"],
+    }
+    for group, paths in groups.items():
+        for path in paths:
+            record = read_json(path)
+            made = record.get("commit") or record.get("environment", {}).get(
+                "commit", ""
+            )
+            if not str(made).startswith(COMMITS[group]):
+                wrong.append(
+                    f"{path.relative_to(ROOT)}: {made} (wanted {COMMITS[group]})"
+                )
+    suites = (RESULTS / "suites.commit").read_text(encoding="utf-8").strip()
+    if not suites.startswith(COMMITS["suites"]):
+        wrong.append(f"suites.commit: {suites}")
+    return wrong
+
+
+def junit_counts(path: Path) -> dict[str, int]:
+    """Tests, failures, errors and skips of a JUnit XML record."""
+    root = ET.parse(path).getroot()
+    suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+    out = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+    for s in suites:
+        for key in out:
+            out[key] += int(s.get(key, 0) or 0)
+    return out
+
+
+def us(seconds: float) -> str:
+    return f"{seconds * 1e6:,.0f}"
+
+
+def ms(seconds: float) -> str:
+    return f"{seconds * 1e3:,.1f}"
+
+
+# ---------------------------------------------------------------------------
+
+
+def t1() -> list[str]:
+    """T1: the tests and suites at the code's commit."""
+    rows = [
+        "## T1. The tests",
+        "",
+        "Each suite as its JUnit record counts it, run at the commit of `suites.commit`: the "
+        "core's CTest with CUDA on (the `cuda` label the device's) under `CFD_REQUIRE_CUDA=1`; the "
+        "parity modules and the Linux suite under WSL2 with `CFD_CORE_REQUIRED=1`, "
+        "`CFD_REQUIRE_CUDA=1` and `NPY_DISABLE_CPU_FEATURES=X86_V4`; the Windows suite.",
+        "",
+        "| Suite | Tests | Failures | Errors | Skipped |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for label, name in (
+        ("CTest, CUDA on (all labels)", "ctest.xml"),
+        ("the device march's parity module", "parity_march.xml"),
+        ("the parity modules", "parity_all.xml"),
+        ("the Linux suite", "linux.xml"),
+        ("the Windows suite", "windows.xml"),
+    ):
+        path = RESULTS / name
+        if not path.exists():
+            rows.append(f"| {label} | not run | | | |")
+            continue
+        c = junit_counts(path)
+        rows.append(
+            f"| {label} | {c['tests']} | {c['failures']} | {c['errors']} | {c['skipped']} |"
+        )
+    cuda = [
+        case
+        for case in ET.parse(RESULTS / "ctest.xml").getroot().iter("testcase")
+        if case.get("name", "").startswith("DeviceMarch.")
+    ]
+    failed = [c for c in cuda if c.find("failure") is not None]
+    rows += [
+        "",
+        f"The device march's own CTests (`DeviceMarch.*`): {len(cuda)}, {len(failed)} failed.",
+        "",
+    ]
+    return rows
+
+
+def t2(compare: dict) -> tuple[list[str], bool, bool]:
+    """T2 and T3: the runs' pairs (prediction a) and their sweep counts (c)."""
+    rows = [
+        "## T2. Every scenario under `cuda` against its `core` run (prediction a)",
+        "",
+        "Each pair's files compared dataset by dataset and attribute by attribute. "
+        "Allowed to differ: the dataset `config/yaml` (whose one difference is "
+        "`solver.backend`), and the attributes `config@device_stages`, "
+        "`config@restart_sha256` and `config@sha256`; the attributes a run measures "
+        "(provenance, a flow state's timings) are counted apart and not read.",
+        "",
+        "| Run | Datasets | Only in one | Datasets differing | Attributes differing | "
+        "Configuration's difference | Stages (cuda, core) | Measured attributes apart | "
+        "Wall s, core | Wall s, cuda | Holds |",
+        "|---|---:|---|---|---|---|---|---:|---:|---:|---|",
+    ]
+    every = True
+    for p in compare["a"]:
+        walls = [
+            read_json(RESULTS / "runs" / side / f"{p['name']}.json")["wall_seconds"]
+            for side in SIDES
+        ]
+        only = len(p["only new"]) + len(p["only old"])
+        stages = ", ".join("none" if s is None else str(s) for s in p["stages"])
+        rows.append(
+            f"| {p['name']} | {p['datasets']} | {only} | {', '.join(p['differing datasets'])} | "
+            f"{', '.join(a.split('@')[1] for a in p['differing attributes'])} | "
+            f"{'; '.join(p['configuration'])} | {stages} | "
+            f"{p['measured attributes differing']} | {walls[0]:.1f} | {walls[1]:.1f} | "
+            f"{'yes' if p['holds'] else 'no'} |"
+        )
+        every = every and p["holds"]
+    first = [d for p in compare["a"] for d in p.get("first differences", [])]
+    rows += [
+        "",
+        "First differences beyond the allowed: "
+        + ("none." if not first else json.dumps(first)),
+        "",
+        "## T3. The sweep counts of every pair (prediction c)",
+        "",
+        "`/transport/sweeps/` of each pair: each step's number and each class's sweeps and "
+        "cap flag, compared byte for byte; the counts read from the `cuda` file.",
+        "",
+        "| Run | Steps | One row a step | Classes | Sweeps in all | Capped | Fewest | Most | "
+        "Steps whose classes' sweeps differ | Equal |",
+        "|---|---:|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    counts_equal = True
+    for p in compare["a"]:
+        s = p["sweeps"]
+        differ = s["steps whose classes' sweeps differ"]
+        rows.append(
+            f"| {p['name']} | {s['steps']:,} | {'yes' if s['one row a step'] else 'no'} | "
+            f"{s['classes']} | {s['sweeps']:,} | {s['capped']} | {s['smallest']} | "
+            f"{s['largest']} | {differ:,} | "
+            f"{'yes' if s['equal'] else 'no'} |"
+        )
+        counts_equal = counts_equal and s["equal"] and s["one row a step"]
+    rows.append("")
+    return rows, every, counts_equal
+
+
+def t4(compare: dict) -> tuple[list[str], bool]:
+    """T4: the restart (prediction b)."""
+    b = compare["b"]
+    rows = [
+        "## T4. The door leak under `cuda` restarted from a checkpoint (prediction b)",
+        "",
+        "The door leak on 80x30 checkpointing every 1,000 steps, run whole; run again, stopped "
+        "by an exception after step 1,500, and restarted through the script from its checkpoint.",
+        "",
+        "| Checkpoint step | Datasets | Only in one | Datasets differing | "
+        "Attributes differing | Sweep counts equal | Holds |",
+        "|---:|---:|---:|---|---|---|---|",
+        f"| {b['checkpoint step']:,} | {b['datasets']} | "
+        f"{len(b['only new']) + len(b['only old'])} | "
+        f"{', '.join(b['differing datasets']) or 'none'} | "
+        f"{', '.join(b['differing attributes']) or 'none'} | "
+        f"{'yes' if b['sweeps']['equal'] else 'no'} | {'yes' if b['holds'] else 'no'} |",
+        "",
+    ]
+    return rows, b["holds"]
+
+
+def timing_records() -> list[dict]:
+    return [read_json(RESULTS / "timing" / f"timing_{p}.json") for p in PROCESSES]
+
+
+def t5(records: list[dict]) -> tuple[list[str], bool, dict]:
+    """T5: the march's window, core against cuda (prediction d)."""
+    rows = [
+        "## T5. The march's window, `core` against `cuda` (prediction d)",
+        "",
+        "The dust release's march over a window of steps across the release, from the "
+        "stored `core` run's frame at or before 9.8 s, stepped through `CoreRun` (the monitor "
+        "on the returned readings, the calls to the next frame as the scenario runner makes "
+        "them), the wall clock around the march. Five rounds a process, the sides' order "
+        "rotated, the device held busy for at least two seconds first; three processes. The "
+        "ratio is the median `core` window over the median `cuda` window, per process.",
+        "",
+        "| Grid | Steps | Process | core, median s | cuda, median s | core / cuda | "
+        "core rounds (s) | cuda rounds (s) |",
+        "|---|---:|---:|---:|---:|---:|---|---|",
+    ]
+    ratios: dict[str, list[float]] = {g: [] for g in GRIDS}
+    for record in records:
+        for grid in GRIDS:
+            walls = {
+                side: [
+                    r["wall_s"]
+                    for r in record["rounds"]
+                    if r["grid"] == grid and r["side"] == side
+                ]
+                for side in SIDES
+            }
+            steps = {r["steps"] for r in record["rounds"] if r["grid"] == grid}
+            med = {side: statistics.median(walls[side]) for side in SIDES}
+            ratio = med["core"] / med["cuda"]
+            ratios[grid].append(ratio)
+            rows.append(
+                f"| {grid} | {', '.join(str(s) for s in sorted(steps))} | "
+                f"{record['process']} | {med['core']:.3f} | {med['cuda']:.4f} | {ratio:.2f} | "
+                f"{', '.join(f'{w:.3f}' for w in walls['core'])} | "
+                f"{', '.join(f'{w:.4f}' for w in walls['cuda'])} |"
+            )
+    ends = {
+        (r["grid"], r["side"], r["end"]) for record in records for r in record["rounds"]
+    }
+    same_end = all(len({e for g, s, e in ends if g == grid}) == 1 for grid in GRIDS)
+    holds = all(r >= D_RATIO for r in ratios["320x120"])
+    rows += [
+        "",
+        "Every window of a grid ends in the same fields, on both sides and in every "
+        f"process: {'yes' if same_end else 'no'}.",
+        "",
+    ]
+    return rows, holds and same_end, ratios
+
+
+def t6(records: list[dict]) -> list[str]:
+    """T6: the graph's shapes and the classes apart, on 320x120."""
+    rows = [
+        "## T6. What each shape of the graph saves, on 320x120",
+        "",
+        "The `cuda` window of T5 on 320x120 in each shape of the march's graph, five rounds a "
+        "process in rotated order, the device busy: one launch a chunk with a while node over "
+        "its steps (`outer_while`) or a launch a step; each batch of sums one kernel of leaves "
+        "forming its terms and its nodes combined by the kernel that reads them (`fused_sums`) "
+        "or prompt 101's three kernels. Beside them, the same steps of the window's first "
+        "interval stepped as prompt 101 steps a class, each class's graph its own chunk with "
+        "one wait (`DeviceTransportSolver2.advance`), the classes one after another and no "
+        "observation.",
+        "",
+        "| Shape | Nodes a step | Nodes an iteration | Process 1, median ms | Process 2 | "
+        "Process 3 | Median of the three, ms a step |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    shapes = [
+        (True, True, "a chunk a launch, the sums fused (the default)"),
+        (True, False, "a chunk a launch, prompt 101's sums"),
+        (False, True, "a launch a step, the sums fused"),
+        (False, False, "a launch a step, prompt 101's sums"),
+    ]
+    per_step: dict[tuple[bool, bool], float] = {}
+    for outer, fused, label in shapes:
+        meds = []
+        nodes = None
+        steps = None
+        for record in records:
+            hits = [
+                r
+                for r in record["shapes"]
+                if r["shape"]["outer_while"] == outer
+                and r["shape"]["fused_sums"] == fused
+            ]
+            meds.append(statistics.median(r["wall_s"] for r in hits))
+            nodes = hits[0].get("nodes")
+            steps = hits[0]["steps"]
+        per = statistics.median(meds) / steps
+        per_step[(outer, fused)] = per
+        rows.append(
+            f"| {label} | {nodes['per_step'] if nodes else ''} | "
+            f"{nodes['per_iteration'] if nodes else ''} | "
+            + " | ".join(f"{m * 1e3:.1f}" for m in meds)
+            + f" | {per * 1e3:.3f} |"
+        )
+    apart = [statistics.median(a["wall_s"] for a in r["apart"]) for r in records]
+    steps = records[0]["apart"][0]["steps"]
+    rows += [
+        "| the classes apart, prompt 101's graphs (no observation) | | | "
+        + " | ".join(f"{m * 1e3:.1f}" for m in apart)
+        + f" | {statistics.median(apart) / steps * 1e3:.3f} |",
+        "",
+        "| Choice | Saved a step, ms (the median of the three processes) |",
+        "|---|---:|",
+        f"| a while node over the chunk's steps, against a launch a step | "
+        f"{(per_step[(False, True)] - per_step[(True, True)]) * 1e3:.3f} |",
+        f"| the sums fused, against prompt 101's three kernels a batch | "
+        f"{(per_step[(True, False)] - per_step[(True, True)]) * 1e3:.3f} |",
+        f"| the classes together with their observation, against prompt 101's class graphs "
+        f"without it | {(statistics.median(apart) / steps - per_step[(True, True)]) * 1e3:.3f} |",
+        "",
+    ]
+    return rows
+
+
+def t7() -> list[str]:
+    """T7: the device's time by part, from nsys."""
+    record = read_json(RESULTS / "parts" / "parts.json")
+    kernels = record["kernels"]
+    steps = kernels["close_step_kernel"]["count"]
+    rows = [
+        "## T7. The device's time a step by part, on 320x120 (nsys)",
+        "",
+        "Every kernel and copy of a process that held the device busy and then marched T5's "
+        f"window once, traced by `nsys --cuda-graph-trace=node`: {steps:,} steps (the close "
+        "kernel's count). The class steps are every kernel of the classes-together step, the "
+        "observation the close and the cells' observation (and the entry, once a launch), the "
+        "chunk's copy the device-to-host copies (each launch's report and rows).",
+        "",
+        "| Part | Kernels or copies | Device us a step |",
+        "|---|---:|---:|",
+        f"| the class steps | {sum(v['count'] for n, v in kernels.items() if n not in ('close_step_kernel', 'observe_cells_kernel', 'entry_kernel')):,} | "
+        f"{record['class steps s'] / steps * 1e6:.1f} |",
+        f"| the observation | {sum(kernels[n]['count'] for n in ('close_step_kernel', 'observe_cells_kernel', 'entry_kernel') if n in kernels):,} | "
+        f"{record['observation s'] / steps * 1e6:.1f} |",
+        f"| the chunk's copy | {record['copies device to host']['count']:,} | "
+        f"{record['copies device to host']['seconds'] / steps * 1e6:.2f} |",
+        "",
+        "| Kernel | Launches | Median us | us a step |",
+        "|---|---:|---:|---:|",
+    ]
+    for name, v in sorted(kernels.items(), key=lambda kv: -kv[1]["seconds"]):
+        rows.append(
+            f"| `{name}` | {v['count']:,} | {v['median_us']:.1f} | {v['seconds'] / steps * 1e6:.1f} |"
+        )
+    rows.append("")
+    return rows
+
+
+def t8() -> tuple[list[str], int, int]:
+    """T8: the planted defects."""
+    record = read_json(RESULTS / "plants.json")
+    rows = [
+        "## T8. The planted defects",
+        "",
+        "Each an exact-text edit: a device plant in a scratch copy of `core/`, built under "
+        "`-Werror` and the march's CTests (`DeviceMarch.*`) run; the stage list's in a scratch "
+        "copy of the Python, its tests run against the installed core. Caught: a test fails.",
+        "",
+        "| Plant | What it does | File | Caught | Tests that failed |",
+        "|---|---|---|---|---|",
+    ]
+    caught = 0
+    equivalent = []
+    for p in record["plants"]:
+        failed = p.get("failed") or p.get("summary") or []
+        state = (
+            "not applied"
+            if not p.get("applied")
+            else (
+                "not built"
+                if not p.get("built")
+                else ("yes" if p.get("caught") else "no")
+            )
+        )
+        caught += p.get("caught", False)
+        if "equivalent" in p:
+            state += " (equivalent)"
+            equivalent.append(f"`{p['name']}`: {p['equivalent']}.")
+        rows.append(
+            f"| `{p['name']}` | {p['what']} | `{p['file']}` | {state} | "
+            f"{', '.join(failed) if isinstance(failed, list) else failed} |"
+        )
+    rows += ["", *(f"Equivalent by design, {e}" for e in equivalent), ""]
+    planted = sum(1 for p in record["plants"] if "equivalent" not in p)
+    return rows, caught, planted
+
+
+def t9(records: list[dict]) -> list[str]:
+    """T9: the machine's state through the timing."""
+    rows = [
+        "## T9. The machine's state through the timing",
+        "",
+        "Windows' busiest processes, the power state and the processor's performance before "
+        "and after each timing process, and the fixed calibration loop (prompt 89's).",
+        "",
+        "| Process | Started | Before | After | Calibration before, us | after, us |",
+        "|---:|---|---|---|---:|---:|",
+    ]
+    for r in records:
+        rows.append(
+            f"| {r['process']} | {r['started']} | {'; '.join(r['windows_before'])} | "
+            f"{'; '.join(r['windows_after'])} | "
+            f"{r['calibration_before']['median_s'] * 1e6:.2f} | "
+            f"{r['calibration_after']['median_s'] * 1e6:.2f} |"
+        )
+    rows.append("")
+    return rows
+
+
+def generate() -> str:
+    compare = read_json(RESULTS / "compare.json")
+    records = timing_records()
+    tests = t1()
+    pairs, a_holds, c_holds = t2(compare)
+    restart, b_holds = t4(compare)
+    window, d_holds, ratios = t5(records)
+    shapes = t6(records)
+    parts = t7()
+    plants, caught, planted = t8()
+    machine = t9(records)
+    d_text = ", ".join(f"{r:.2f}" for r in ratios["320x120"])
+    head = [
+        "# Prompt 102's tables",
+        "",
+        "Generated by `docs/reports/probe102/tables102.py` from `results/builder102/`; "
+        "`--check` regenerates and compares. Do not edit by hand.",
+        "",
+        "## T0. The predictions, scored by the rules committed with them",
+        "",
+        "| Prediction | Reading | Verdict |",
+        "|---|---|---|",
+        f"| (a) every `cuda` run equals its `core` run but for the backend's name, the stage "
+        f"list and the hashes | {sum(p['holds'] for p in compare['a'])} of "
+        f"{len(compare['a'])} pairs (T2) | {'HOLDS' if a_holds else 'FAILS'} |",
+        f"| (b) a restarted `cuda` run equals the uninterrupted one | T4 | "
+        f"{'HOLDS' if b_holds else 'FAILS'} |",
+        f"| (c) the device's sweeps of every class equal the CPU core's at every step | "
+        f"T3 | {'HOLDS' if c_holds else 'FAILS'} |",
+        f"| (d) on 320x120 the dust release's window at least {D_RATIO:g} times faster under "
+        f"`cuda` | ratios {d_text} in processes 1 to 3 (T5) | "
+        f"{'HOLDS' if d_holds else 'FAILS'} |",
+        "",
+        f"Planted defects caught: {caught} of {planted}, the equivalent ones apart (T8).",
+        "",
+    ]
+    return "\n".join(
+        head + tests + pairs + restart + window + shapes + parts + plants + machine
+    )
+
+
+def main() -> int:
+    wrong = check_commits()
+    if wrong:
+        print("records made at another commit:", *wrong, sep="\n  ")
+        return 1
+    text = generate()
+    if "--check" in sys.argv:
+        if OUT.read_text(encoding="utf-8") != text:
+            print("tables102.md differs from the records")
+            return 1
+        print("tables102.md matches the records")
+        return 0
+    OUT.write_text(text, encoding="utf-8")
+    print("wrote", OUT.relative_to(ROOT))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1071,6 +1071,27 @@ status run::recovery(recovery_state& out) {
     return st;
 }
 
+status run::last_records(std::vector<cfdcore::transport::step_record>& out) {
+    state& s = *state_;
+    const together::together_view& v = s.view;
+    std::vector<double> reports(v.classes * v.report_stride);
+    const status st =
+        s.solver->run().download(device_span{v.reports, reports.size()}, reports);
+    out.assign(v.classes, cfdcore::transport::step_record{});
+    for (std::size_t k = 0; k < v.classes; ++k) {
+        const double* r = reports.data() + k * v.report_stride + together::report_head;
+        cfdcore::transport::step_record& record = out[k];
+        record.sweeps = static_cast<std::int64_t>(r[together::rec_sweeps]);
+        record.converged = r[together::rec_converged] != 0.0;
+        record.leftover = r[together::rec_leftover];
+        record.bound = r[together::rec_bound];
+        record.accumulated = r[together::rec_accumulated];
+        record.supplied = r[together::rec_supplied];
+        record.leftover_sums = static_cast<std::int64_t>(r[together::rec_sums]);
+    }
+    return st;
+}
+
 void run::set_shape(const shape& s) { state_->form = s; }
 shape run::current_shape() const { return state_->form; }
 graph_nodes run::nodes() const { return state_->nodes; }

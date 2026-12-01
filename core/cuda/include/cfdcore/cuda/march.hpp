@@ -132,6 +132,13 @@ public:
     double time() const;
     bool held() const;
 
+    // Each class's record of the last step the march took (the CPU core's
+    // step_record of that class's step: its sweeps, cap flag, leftover, bound,
+    // accumulated leftover, supply and leftovers formed), read from the device,
+    // one per class. After a breach or a refusal, the records of the step it
+    // stopped in, as far as each class's step went.
+    status last_records(std::vector<cfdcore::transport::step_record>& out);
+
     // The graph's shape for the steps that follow (recorded again).
     void set_shape(const shape& s);
     shape current_shape() const;

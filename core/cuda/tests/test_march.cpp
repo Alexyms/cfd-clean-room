@@ -336,6 +336,60 @@ TEST(DeviceMarch, AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores) {
     EXPECT_TRUE(std::any_of(maps.begin(), maps.end(), [](double x) { return !std::isnan(x); }));
 }
 
+// Each class's record of each step (its sweeps, cap flag, leftover, bound,
+// accumulated leftover, supply and leftovers formed) is the CPU core's class
+// step's, the CPU core's solver stepping the same fields beside the march. The
+// steps' classes stop at different sweeps, so a class whose solve has stopped
+// waits while others sweep: an iteration of it then would form its leftover
+// again, which only the count of leftovers formed shows.
+TEST(DeviceMarch, EachClassesRecordOfAStepIsTheCpuCoresClassSteps) {
+    REQUIRE_DEVICE();
+    const room r(options{});
+    monitor_plan m;
+    m.sensors = live_cells(r, 2);
+    marches p(r, m, 4);
+    const char* kinds[classes] = {"mixed", "mixed", "mixed"};
+    std::vector<double> fields = planted(r, kinds);
+    p.restore(fields);
+    const double dt = 0.9 * smallest_stable(r, r.input());
+    p.interval(r.input(), plan_of(0.0, 8, dt));
+    host::solver<2> cpu(*r.scheme, r.spacing(), r.keys(), r.physics());
+    ASSERT_TRUE(cpu.set_interval(r.conditions(), r.input()).ok());
+    ASSERT_TRUE(cpu.set_step(dt).ok());
+    const std::size_t n = r.nx * r.ny;
+    bool waited = false;
+    for (int step = 0; step < 8; ++step) {
+        p.march(1);
+        std::vector<host::step_record> device;
+        ASSERT_TRUE(p.dev->last_records(device).ok());
+        ASSERT_EQ(device.size(), classes);
+        std::int64_t most = 0;
+        for (std::size_t k = 0; k < classes; ++k) {
+            const std::span<double> field(fields.data() + k * n, n);
+            host::step_record expected;
+            ASSERT_TRUE(cpu.step(k, field, field, expected).ok());
+            const host::step_record& got = device[k];
+            EXPECT_EQ(got.sweeps, expected.sweeps) << "step " << step << " class " << k;
+            EXPECT_EQ(got.converged, expected.converged) << "step " << step << " class " << k;
+            EXPECT_EQ(bits(got.leftover), bits(expected.leftover)) << "step " << step;
+            EXPECT_EQ(bits(got.bound), bits(expected.bound)) << "step " << step;
+            EXPECT_EQ(bits(got.accumulated), bits(expected.accumulated)) << "step " << step;
+            EXPECT_EQ(bits(got.supplied), bits(expected.supplied)) << "step " << step;
+            EXPECT_EQ(got.leftover_sums, expected.leftover_sums)
+                << "step " << step << " class " << k;
+            most = std::max(most, expected.sweeps);
+        }
+        for (std::size_t k = 0; k < classes; ++k) {
+            waited = waited || device[k].sweeps < most;
+        }
+    }
+    EXPECT_TRUE(waited) << "no class stopped while another swept";
+    const auto march_fields = p.cpu->fields();
+    EXPECT_EQ(bits_differing(std::vector<double>(march_fields.begin(), march_fields.end()),
+                             fields),
+              0u);
+}
+
 TEST(DeviceMarch, ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores) {
     REQUIRE_DEVICE();
     options o;

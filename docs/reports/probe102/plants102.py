@@ -169,6 +169,11 @@ PLANTS: dict[str, dict] = {
     "classes_after_a_refusal_step": {
         "file": TRANSPORT,
         "what": "the classes after one refused before its step take the step",
+        # The close puts back every class after the failing one that took the
+        # step (its field and budget as the step found them), so the copy's stop
+        # of the classes after a refused one changes no result: it saves their work.
+        "equivalent": "the close's put-back undoes the step of every class after a "
+        "failing one; the copy's stop of them saves their work and changes no result",
         "edits": [
             (
                 "        if (refused) {\n            all[k].words[w_go] = 0;\n        } else {",
@@ -373,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
             else device_plant(name, plant)
         )
         row["what"] = plant["what"]
+        if "equivalent" in plant:
+            row["equivalent"] = plant["equivalent"]
         row["file"] = plant["file"]
         rows.append(row)
         print(name, "caught" if row.get("caught") else row, flush=True)
