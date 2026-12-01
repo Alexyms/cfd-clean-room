@@ -43,6 +43,10 @@ public:
     // std::invalid_argument for a terms array too short.
     status enqueue(device_resources& run, device_span terms) const;
 
+    // The leaves alone, as enqueue makes them: for a caller whose own one-block
+    // kernel combines the nodes (pairwise_combine) before it reads the sums.
+    status enqueue_leaves(device_resources& run, device_span terms) const;
+
     // The plan as a kernel reads it.
     plan_view view() const;
 

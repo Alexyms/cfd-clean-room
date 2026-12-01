@@ -81,10 +81,12 @@ pytestmark = [pytest.mark.parity, pytest.mark.integration, pytest.mark.cuda]
 
 # The graph's shapes, each the same bits.
 SHAPES = [
-    {"outer_while": outer, "fused_sums": fused}
+    {"outer_while": outer, "sums": sums}
     for outer in (True, False)
-    for fused in (True, False)
+    for sums in ("terms_kernel", "in_leaves", "separate")
 ]
+# The nodes a step holds outside the solves' loop, by the sums' form.
+NODES = {"terms_kernel": 18, "in_leaves": 15, "separate": 21}
 
 
 def _on_device(case: Case) -> Case:
@@ -252,10 +254,10 @@ def test_the_device_march_restored_from_the_cores_state_continues_it(
 
 
 @pytest.mark.parametrize(
-    "shape", SHAPES, ids=lambda s: f"{s['outer_while']}-{s['fused_sums']}"
+    "shape", SHAPES, ids=lambda s: f"{s['outer_while']}-{s['sums']}"
 )
 def test_every_graph_shape_gives_the_cores_bits(shape: dict, tmp_path: Path) -> None:
-    """The graph's shapes (one launch a chunk or a step, the sums fused or not) all equal the core."""
+    """Every shape of the graph (a launch a chunk or a step, each form of the sums) equals the core."""
     case = _case("decay", tmp_path)
     core, device = _pair(case, tmp_path, 4)
     device.core.shape = shape
@@ -266,7 +268,7 @@ def test_every_graph_shape_gives_the_cores_bits(shape: dict, tmp_path: Path) -> 
     _same_result(core.core.march(plan.steps), device.core.march(plan.steps))
     assert _same(_snapshot(core.core), _snapshot(device.core))
     assert device.core.nodes() == {
-        "per_step": 15 if shape["fused_sums"] else 21,
+        "per_step": NODES[shape["sums"]],
         "per_iteration": 1,
     }
 

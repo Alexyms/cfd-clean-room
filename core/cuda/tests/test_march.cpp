@@ -711,10 +711,12 @@ TEST(DeviceMarch, EveryGraphShapeGivesTheSameBits) {
     m.sensors = live_cells(r, 2);
     m.recovery = true;
     const double dt = 0.9 * smallest_stable(r, r.input());
+    using cfdcore::cuda::transport::sums_form;
     for (const bool outer : {true, false}) {
-        for (const bool fused : {true, false}) {
+        for (const sums_form sums :
+             {sums_form::terms_kernel, sums_form::in_leaves, sums_form::separate}) {
             marches p(r, m, 3);
-            p.dev->set_shape(dm::shape{outer, fused});
+            p.dev->set_shape(dm::shape{outer, sums});
             p.restore(clean(r));
             p.interval(r.input(), plan_of(0.0, 7, dt));
             p.march(5);
@@ -740,10 +742,11 @@ TEST(DeviceMarch, TheGraphIsRecordedOnceAnInterval) {
     p.interval(r.input(), plan_of(p.cpu->time(), 4, dt));
     p.march(4);
     EXPECT_EQ(p.dev->recordings(), 2) << "recorded again once an interval clears the slot";
-    // The step outside the solves' loop: the copy, three batches of leaves and
-    // their readers, the fluxes, the update, the set-up, the loop, the final
-    // leftovers, the outputs, the close and the cells' observation.
-    EXPECT_EQ(p.dev->nodes().per_step, 15);
+    // The step outside the solves' loop in the default form: the copy, three
+    // batches of a terms kernel, the leaves and their reader, the fluxes, the
+    // update, the set-up, the loop, the final leftovers, the outputs, the close
+    // and the cells' observation.
+    EXPECT_EQ(p.dev->nodes().per_step, 18);
     EXPECT_EQ(p.dev->nodes().per_iteration, 1);
 }
 

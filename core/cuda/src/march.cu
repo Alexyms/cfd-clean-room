@@ -837,7 +837,7 @@ status build_graph(run::state& s) {
         together::together_control control;
         control.run = s.words.data + m_run;
         together::together_shape shape;
-        shape.fused_sums = s.form.fused_sums;
+        shape.sums = s.form.sums;
         st = together::build_classes_step(*s.solver, root, body, control, shape, counted);
     }
     if (st.ok()) {
@@ -859,16 +859,18 @@ status build_graph(run::state& s) {
     s.nodes.per_iteration = counted.per_iteration;
     // The key: the shape, so that a change of it records the graph again (an
     // interval clears the slot itself, since its arrays move).
-    const device_span key[] = {device_span{nullptr, s.form.outer_while ? 1u : 0u},
-                               device_span{nullptr, s.form.fused_sums ? 1u : 0u}};
+    const device_span key[] = {
+        device_span{nullptr, s.form.outer_while ? 1u : 0u},
+        device_span{nullptr, static_cast<std::size_t>(s.form.sums)}};
     return detail::instantiate(*r.state().graphs[s.slot], owner.release(), detail::key_of(key));
 }
 
 // The march's graph recorded unless it is current.
 status ensure_graph(run::state& s) {
     device_run<2>& r = s.solver->run();
-    const device_span key[] = {device_span{nullptr, s.form.outer_while ? 1u : 0u},
-                               device_span{nullptr, s.form.fused_sums ? 1u : 0u}};
+    const device_span key[] = {
+        device_span{nullptr, s.form.outer_while ? 1u : 0u},
+        device_span{nullptr, static_cast<std::size_t>(s.form.sums)}};
     if (detail::current(*r.state().graphs[s.slot], detail::key_of(key))) {
         return {};
     }

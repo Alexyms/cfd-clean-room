@@ -285,71 +285,89 @@ def t5(records: list[dict]) -> tuple[list[str], bool, dict]:
     return rows, holds and same_end, ratios
 
 
-def t6(records: list[dict]) -> list[str]:
-    """T6: the graph's shapes and the classes apart, on 320x120."""
+DEFAULT_SHAPE = '{"outer_while": true, "sums": "terms_kernel"}'
+A_LAUNCH_A_STEP = '{"outer_while": false, "sums": "terms_kernel"}'
+IN_LEAVES = '{"outer_while": true, "sums": "in_leaves"}'
+SEPARATE = '{"outer_while": true, "sums": "separate"}'
+SHAPE_LABELS = {
+    "core": "the CPU core's `March2`",
+    '{"outer_while": true, "sums": "terms_kernel"}': (
+        "a chunk a launch, a terms kernel and the leaves (the default)"
+    ),
+    '{"outer_while": true, "sums": "in_leaves"}': "a chunk a launch, the leaves forming their terms",
+    '{"outer_while": true, "sums": "separate"}': "a chunk a launch, prompt 101's three kernels",
+    '{"outer_while": false, "sums": "terms_kernel"}': (
+        "a launch a step, a terms kernel and the leaves"
+    ),
+    '{"outer_while": false, "sums": "in_leaves"}': "a launch a step, the leaves forming their terms",
+    '{"outer_while": false, "sums": "separate"}': "a launch a step, prompt 101's three kernels",
+    "apart": "the classes apart: prompt 101's per-class graphs, no observation",
+}
+
+
+def t6(records: list[dict]) -> tuple[list[str], dict[str, float]]:
+    """T6: the march's calls alone, each way, on 160x60 and 320x120."""
     rows = [
-        "## T6. What each shape of the graph saves, on 320x120",
+        "## T6. The march's calls alone: each shape of the graph and what it saves",
         "",
-        "The `cuda` window of T5 on 320x120 in each shape of the march's graph, five rounds a "
-        "process in rotated order, the device busy: one launch a chunk with a while node over "
-        "its steps (`outer_while`) or a launch a step; each batch of sums one kernel of leaves "
-        "forming its terms and its nodes combined by the kernel that reads them (`fused_sums`) "
-        "or prompt 101's three kernels. Beside them, the same steps of the window's first "
-        "interval stepped as prompt 101 steps a class, each class's graph its own chunk with "
-        "one wait (`DeviceTransportSolver2.advance`), the classes one after another and no "
-        "observation.",
+        "The window's last interval on each grid, from the window's first frame, marched by "
+        "direct calls of `march(n)` for all its steps (no `CoreRun`, no row handed to the "
+        "monitor), the host's wall clock around the call: the CPU core's `March2`, the "
+        "device's `DeviceMarch2` in each shape of its graph, and the same steps of each class "
+        "stepped as prompt 101 steps a class (each class's graph its own chunk with one wait, "
+        "`DeviceTransportSolver2.advance`, the classes one after another, no observation). "
+        "Five rounds a process, the ways' order rotated, the device busy first. A step's nodes "
+        "outside the solves' loop and an iteration's are the graph's as recorded.",
         "",
-        "| Shape | Nodes a step | Nodes an iteration | Process 1, median ms | Process 2 | "
-        "Process 3 | Median of the three, ms a step |",
-        "|---|---:|---:|---:|---:|---:|---:|",
     ]
-    shapes = [
-        (True, True, "a chunk a launch, the sums fused (the default)"),
-        (True, False, "a chunk a launch, prompt 101's sums"),
-        (False, True, "a launch a step, the sums fused"),
-        (False, False, "a launch a step, prompt 101's sums"),
-    ]
-    per_step: dict[tuple[bool, bool], float] = {}
-    for outer, fused, label in shapes:
-        meds = []
-        nodes = None
-        steps = None
-        for record in records:
-            hits = [
-                r
-                for r in record["shapes"]
-                if r["shape"]["outer_while"] == outer
-                and r["shape"]["fused_sums"] == fused
+    ratios: dict[str, float] = {}
+    for grid in ("160x60", "320x120"):
+        blocks = [next(d for d in r["direct"] if d["grid"] == grid) for r in records]
+        steps = blocks[0]["steps"]
+        rows += [
+            f"### {grid}: {steps} steps a call",
+            "",
+            "| Way | Nodes a step | Nodes an iteration | Process 1, median ms | Process 2 | "
+            "Process 3 | Median, ms a step |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        per_step: dict[str, float] = {}
+        for way, label in SHAPE_LABELS.items():
+            meds = [
+                statistics.median(x["wall_s"] for x in b["rows"] if x["way"] == way)
+                for b in blocks
             ]
-            meds.append(statistics.median(r["wall_s"] for r in hits))
-            nodes = hits[0].get("nodes")
-            steps = hits[0]["steps"]
-        per = statistics.median(meds) / steps
-        per_step[(outer, fused)] = per
-        rows.append(
-            f"| {label} | {nodes['per_step'] if nodes else ''} | "
-            f"{nodes['per_iteration'] if nodes else ''} | "
-            + " | ".join(f"{m * 1e3:.1f}" for m in meds)
-            + f" | {per * 1e3:.3f} |"
-        )
-    apart = [statistics.median(a["wall_s"] for a in r["apart"]) for r in records]
-    steps = records[0]["apart"][0]["steps"]
-    rows += [
-        "| the classes apart, prompt 101's graphs (no observation) | | | "
-        + " | ".join(f"{m * 1e3:.1f}" for m in apart)
-        + f" | {statistics.median(apart) / steps * 1e3:.3f} |",
-        "",
-        "| Choice | Saved a step, ms (the median of the three processes) |",
-        "|---|---:|",
-        f"| a while node over the chunk's steps, against a launch a step | "
-        f"{(per_step[(False, True)] - per_step[(True, True)]) * 1e3:.3f} |",
-        f"| the sums fused, against prompt 101's three kernels a batch | "
-        f"{(per_step[(True, False)] - per_step[(True, True)]) * 1e3:.3f} |",
-        f"| the classes together with their observation, against prompt 101's class graphs "
-        f"without it | {(statistics.median(apart) / steps - per_step[(True, True)]) * 1e3:.3f} |",
-        "",
-    ]
-    return rows
+            per_step[way] = statistics.median(meds) / steps
+            nodes = blocks[0]["nodes"].get(way)
+            rows.append(
+                f"| {label} | {nodes['per_step'] if nodes else ''} | "
+                f"{nodes['per_iteration'] if nodes else ''} | "
+                + " | ".join(f"{m * 1e3:.1f}" for m in meds)
+                + f" | {per_step[way] * 1e3:.3f} |"
+            )
+        ends = {x["end"] for b in blocks for x in b["rows"] if x["way"] != "apart"}
+        default = per_step[DEFAULT_SHAPE]
+        ratios[grid] = per_step["core"] / default
+        rows += [
+            "",
+            f"Every call's end the same fields, the CPU core's and every shape's: "
+            f"{'yes' if len(ends) == 1 else 'no'}.",
+            "",
+            "| Choice (against the default) | ms a step the default saves |",
+            "|---|---:|",
+            "| a while node over the chunk's steps, against a launch a step | "
+            f"{(per_step[A_LAUNCH_A_STEP] - default) * 1e3:.3f} |",
+            "| a terms kernel and the leaves, against the leaves forming their terms | "
+            f"{(per_step[IN_LEAVES] - default) * 1e3:.3f} |",
+            "| the nodes combined by their reader, against prompt 101's three kernels | "
+            f"{(per_step[SEPARATE] - default) * 1e3:.3f} |",
+            "| the classes together with the observation, against prompt 101's per-class "
+            f"graphs without it | {(per_step['apart'] - default) * 1e3:.3f} |",
+            "",
+            f"The CPU core's call over the device's, the default shape: {ratios[grid]:.2f}.",
+            "",
+        ]
+    return rows, ratios
 
 
 def t7() -> list[str]:
@@ -454,7 +472,7 @@ def generate() -> str:
     pairs, a_holds, c_holds = t2(compare)
     restart, b_holds = t4(compare)
     window, d_holds, ratios = t5(records)
-    shapes = t6(records)
+    shapes, direct_ratios = t6(records)
     parts = t7()
     plants, caught, planted = t8()
     machine = t9(records)
@@ -479,6 +497,11 @@ def generate() -> str:
         f"| (d) on 320x120 the dust release's window at least {D_RATIO:g} times faster under "
         f"`cuda` | ratios {d_text} in processes 1 to 3 (T5) | "
         f"{'HOLDS' if d_holds else 'FAILS'} |",
+        "",
+        "Beside (d), not scored: the march's calls alone (no `CoreRun`), the CPU core's "
+        "over the device's in the default shape, "
+        + ", ".join(f"{g} {r:.2f}" for g, r in direct_ratios.items())
+        + " (T6).",
         "",
         f"Planted defects caught: {caught} of {planted}, the equivalent ones apart (T8).",
         "",

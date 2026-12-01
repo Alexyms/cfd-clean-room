@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "cfdcore/cuda/run.hpp"
+#include "cfdcore/cuda/transport.hpp"
 #include "cfdcore/march.hpp"
 #include "cfdcore/scalar.hpp"
 #include "cfdcore/transport.hpp"
@@ -51,12 +52,12 @@ namespace host = cfdcore::march;
 //
 // outer_while: a chunk's steps are one graph launch, a while node over them;
 //              otherwise the host launches a graph of one step per step
-// fused_sums:  each batch of the step's sums is one kernel of leaves that forms
-//              its terms, its nodes combined by the kernel that reads the sums;
-//              otherwise a terms kernel, the leaves and the nodes, three kernels
+// sums:        how each batch of the step's sums is made (transport.hpp's
+//              sums_form): a terms kernel and the leaves (the default), the
+//              leaves forming their terms, or prompt 101's three kernels
 struct shape {
     bool outer_while = true;
-    bool fused_sums = true;
+    cfdcore::cuda::transport::sums_form sums = cfdcore::cuda::transport::sums_form::terms_kernel;
 };
 
 // The nodes of the march's graph, as last recorded: a step's outside the

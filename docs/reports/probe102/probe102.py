@@ -31,10 +31,11 @@ when it ends (ADR-017 A), with the script's output and a record of the run.
   ``results/builder102/compare.json``.
 - ``timing``: prediction (d): the march's window, ``core`` against ``cuda`` in
   one process, the device held busy first, the ways in rounds with their order
-  rotated, on 80x30, 160x60 and 320x120's dust release; and on 320x120 the graph's
-  shapes against each other and the classes stepped as prompt 101's per-class
-  graphs (the shapes' savings). One process a call; ``results/builder102/timing.sh``
-  runs three, each after twenty seconds of idle.
+  rotated, on 80x30, 160x60 and 320x120's dust release; and on 160x60 and 320x120
+  the march's calls alone (``direct``): the CPU core's, the device's in each shape
+  of its graph and the classes stepped by prompt 101's per-class graphs (the
+  shapes' savings). One process a call; ``results/builder102/timing.sh`` runs
+  three, each after twenty seconds of idle.
 - ``parts``: the window on 320x120 under ``nsys``, the device's time by part (the
   class steps, the observation, the chunk's copy), into ``parts.json``.
 """
@@ -111,11 +112,15 @@ ALLOWED_ATTRIBUTES = ["config@device_stages", "config@restart_sha256", "config@s
 # (just before the release at 10 s), WINDOW_STEPS steps across the onset.
 WINDOW_FROM_T = 9.8
 WINDOW_STEPS = {"80x30": 600, "160x60": 400, "320x120": 300}
+# The stored runs the windows start from: this probe's core runs, read from the
+# Linux file system where the queue wrote them, and prompt 97's 160x60 run.
 WINDOW_RUNS = {
-    "80x30": ("dust80", RUNS / "core" / "dust80.h5"),
+    "80x30": ("dust80", LINUX_RUNS / "core" / "dust80.h5"),
     "160x60": ("dust160", B97 / "runs" / "core" / "dust_160x60.h5"),
-    "320x120": ("dust320", RUNS / "core" / "dust320.h5"),
+    "320x120": ("dust320", LINUX_RUNS / "core" / "dust320.h5"),
 }
+# Each grid's stored frames, read once a process.
+_FRAMES: dict[str, object] = {}
 ROUNDS = 5
 # The device held busy at least this long before a timing (ADR-018 F).
 BUSY_SECONDS = 2.0
@@ -577,7 +582,9 @@ def window_state(grid: str, side: str, path: Path) -> tuple:
     state = kind(config, run_file, None)
     stored = RunFile(stored_path)
     state.flow_states(stored, False)
-    frames = stored.read_frames()
+    if grid not in _FRAMES:
+        _FRAMES[grid] = stored.read_frames()
+    frames = _FRAMES[grid]
     f = int(np.flatnonzero(frames.times <= WINDOW_FROM_T)[-1])
     t = float(frames.times[f])
     step = int(frames.steps[f])
@@ -641,23 +648,54 @@ def keep_busy(grid: str) -> float:
     return time.perf_counter() - started
 
 
-def classes_apart(grid: str, steps: int) -> dict:
-    """The window's first interval's classes stepped as prompt 101 steps them.
+def direct(grid: str, process: int) -> dict:
+    """The march's calls alone on GRID, each way measured alike (T6).
 
-    Each class's step graph of prompt 101 (DeviceTransportSolver2, fused) on its
-    resident field, `steps` steps of each class launched with one wait a class:
-    the classes one after another, with no observation, against the march's
-    classes together.
+    The window's last interval, from the window's first frame, marched by direct
+    calls of ``march(n)`` for its steps (no CoreRun, no row handed to the
+    monitor), the host's wall clock around each call: the CPU core's
+    ``March2``; the device's ``DeviceMarch2`` in each shape of its graph; and the
+    same steps of each class stepped as prompt 101 steps a class, each class's
+    graph its own chunk with one wait (``DeviceTransportSolver2.advance``), the
+    classes one after another and no observation. ROUNDS rounds, the ways'
+    order rotated, the device busy first.
     """
     import _cfdcore
 
     from src import core_backend
 
-    state, plans, _start, fields, budgets, _step, _t = window_state(
-        grid, "cuda", LINUX_RUNS / "timing" / f"{grid}_apart.h5"
-    )
-    plan = plans[0]
-    interval = state.intervals[plan.index]
+    shapes = [
+        {"outer_while": outer, "sums": sums}
+        for outer in (True, False)
+        for sums in ("terms_kernel", "in_leaves", "separate")
+    ]
+    runs = {}
+    for side in SIDES:
+        runs[side] = window_state(
+            grid, side, LINUX_RUNS / "timing" / f"{grid}_{side}_d.h5"
+        )
+    plan = runs["cuda"][1][-1]
+    n = plan.steps
+
+    def fresh(side: str) -> object:
+        state, _, _, fields, budgets, step, t = runs[side]
+        core_backend.restore_march(
+            state.core, fields, budgets, step, t, state.arrival, state.tracker
+        )
+        interval = state.intervals[plan.index]
+        rates = state.manager.sources_at(interval.t_start)
+        core_backend.set_interval(
+            state.core,
+            state.manager.conditions_for(interval),
+            state.faces(plan.fingerprint),
+            state.states[plan.fingerprint].nu_t,
+            [rates[k] if rates[k].any() else None for k in range(state.n_classes)],
+            plan,
+            0,
+        )
+        return state.core
+
+    state, _, _, fields, budgets, _, _ = runs["cuda"]
     arguments = core_backend.march_arguments(
         state.config, state.mesh, state.cells, [0.0], None
     )
@@ -679,9 +717,8 @@ def classes_apart(grid: str, steps: int) -> dict:
         "diffusion",
         "surface_codes",
     ]
-    solver = _cfdcore.DeviceTransportSolver2(
-        **{k: arguments[k] for k in keep}, chunk=steps
-    )
+    solver = _cfdcore.DeviceTransportSolver2(**{k: arguments[k] for k in keep}, chunk=n)
+    interval = state.intervals[plan.index]
     rates = state.manager.sources_at(interval.t_start)
     faces = state.faces(plan.fingerprint)
     solver.set_interval(
@@ -696,17 +733,47 @@ def classes_apart(grid: str, steps: int) -> dict:
         [rates[k] if rates[k].any() else None for k in range(state.n_classes)],
     )
     solver.set_step(plan.dt)
-    solver.restore_budgets([core_backend.terms_of(b) for b in budgets])
-    for k in range(state.n_classes):
-        solver.load(k, np.ascontiguousarray(fields[k]))
-    started = time.perf_counter()
-    for k in range(state.n_classes):
-        solver.advance(k, steps)
-    return {"steps": steps, "wall_s": time.perf_counter() - started}
+
+    def apart() -> float:
+        solver.restore_budgets([core_backend.terms_of(b) for b in budgets])
+        for k in range(state.n_classes):
+            solver.load(k, np.ascontiguousarray(fields[k]))
+        started = time.perf_counter()
+        for k in range(state.n_classes):
+            solver.advance(k, n)
+        return time.perf_counter() - started
+
+    ways = ["core", *[json.dumps(s, sort_keys=True) for s in shapes], "apart"]
+    rows = []
+    for r in range(ROUNDS):
+        for w in range(len(ways)):
+            way = ways[(w + r + process) % len(ways)]
+            if way == "apart":
+                wall = apart()
+                ends = None
+            else:
+                side = "core" if way == "core" else "cuda"
+                core = fresh(side)
+                if side == "cuda":
+                    core.shape = json.loads(way)
+                started = time.perf_counter()
+                result = core.march(n)
+                wall = time.perf_counter() - started
+                assert len(result["step"]) == n, (way, len(result["step"]))
+                ends = probe90.digest(core.class_fields())
+            rows.append({"way": way, "round": r, "wall_s": wall, "end": ends})
+        print(grid, "direct round", r, flush=True)
+    nodes = {}
+    core = fresh("cuda")
+    for s in shapes:
+        core.shape = s
+        core.march(1)
+        nodes[json.dumps(s, sort_keys=True)] = core.nodes()
+    return {"grid": grid, "steps": n, "rows": rows, "nodes": nodes}
 
 
 def timing(process: int) -> None:
-    """The windows, core against cuda, and the shapes, in one process (prediction d)."""
+    """The windows, core against cuda, and the direct calls, in one process (prediction d)."""
     import _cfdcore
 
     record: dict = {
@@ -716,8 +783,7 @@ def timing(process: int) -> None:
         "calibration_before": probe90.calibration(),
         "busy": {},
         "rounds": [],
-        "shapes": [],
-        "apart": [],
+        "direct": [],
     }
     for grid in WINDOW_STEPS:
         record["busy"][grid] = keep_busy(grid)
@@ -728,22 +794,9 @@ def timing(process: int) -> None:
                 row["round"] = r
                 record["rounds"].append(row)
                 print(grid, side, r, f"{row['wall_s']:.3f} s", flush=True)
-    # The shapes on 320x120, the device busy, in rotated order.
-    shapes = [
-        {"outer_while": outer, "fused_sums": fused}
-        for outer in (True, False)
-        for fused in (True, False)
-    ]
-    keep_busy("320x120")
-    for r in range(ROUNDS):
-        for s in range(len(shapes)):
-            shape = shapes[(s + r + process) % len(shapes)]
-            row = timed_window("320x120", "cuda", shape)
-            row["round"] = r
-            record["shapes"].append(row)
-        apart = classes_apart("320x120", WINDOW_STEPS["320x120"])
-        apart["round"] = r
-        record["apart"].append(apart)
+    for grid in ("160x60", "320x120"):
+        keep_busy(grid)
+        record["direct"].append(direct(grid, process))
     record["windows_after"] = probe90.windows_load()
     record["calibration_after"] = probe90.calibration()
     record["environment"] = environment()
@@ -752,20 +805,6 @@ def timing(process: int) -> None:
     (RESULTS / "timing" / f"timing_{process}.json").write_text(
         json.dumps(record, indent=1) + "\n", encoding="utf-8"
     )
-
-
-def medians(record: dict) -> dict:
-    """Each grid's and side's median window over the rounds."""
-    out: dict = {}
-    for grid in WINDOW_STEPS:
-        for side in SIDES:
-            walls = [
-                r["wall_s"]
-                for r in record["rounds"]
-                if r["grid"] == grid and r["side"] == side
-            ]
-            out[f"{grid} {side}"] = statistics.median(walls)
-    return out
 
 
 # ---------------------------------------------------------------------------

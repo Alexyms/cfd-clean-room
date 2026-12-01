@@ -2859,12 +2859,13 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
     const dim3 cells(detail::blocks_for(n), classes);
     const dim3 face_grid(detail::blocks_for(faces), classes);
     const auto launched = [](const char* name) { return detail::launched(name); };
-    // A batch's sums: its leaves forming their terms (the fused sums), or a
-    // terms kernel, the leaves and the nodes (the unfused sums). Batch k reads
-    // the start field (A), no field (B) or the output (C).
+    // A batch's sums in the shape's form (sums_form). Batch k reads the start
+    // field (A), no field (B) or the output (C). The kernel that reads the sums
+    // combines their nodes itself unless the form is `separate`.
+    const bool combine = shape.sums != sums_form::separate;
     const auto sums = [&](int which) -> status {
         const auto& batch = s.batches[which];
-        if (shape.fused_sums) {
+        if (shape.sums == sums_form::in_leaves) {
             leaves_together<<<detail::blocks_for(batch.sums.leaves()), detail::threads, 0,
                               stream>>>(all, c, batch.sums.view(), batch.segments.data,
                                         batch.leaf_segment.data, which);
@@ -2876,7 +2877,11 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
         terms_together<<<grid, detail::threads, 0, stream>>>(all, c, batch.segments.data,
                                                              batch.terms.data, which);
         const status w = launched("terms_together");
-        return w.ok() ? batch.sums.enqueue(run, batch.terms) : w;
+        if (!w.ok()) {
+            return w;
+        }
+        return combine ? batch.sums.enqueue_leaves(run, batch.terms)
+                       : batch.sums.enqueue(run, batch.terms);
     };
     const std::int64_t before = detail::graph_builder::count(body);
     detail::graph_builder build(stream);
@@ -2888,7 +2893,7 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
         }
         if (w.ok()) {
             recirculate_together<<<1, together_threads, 0, stream>>>(
-                all, c, s.batches[0].sums.view(), shape.fused_sums);
+                all, c, s.batches[0].sums.view(), combine);
             w = launched("recirculate_together");
         }
         if (w.ok()) {
@@ -2904,7 +2909,7 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
         }
         if (w.ok()) {
             book_together<<<1, together_threads, 0, stream>>>(all, c, s.batches[1].sums.view(),
-                                                              shape.fused_sums);
+                                                              combine);
             w = launched("book_together");
         }
         if (w.ok()) {
@@ -2936,7 +2941,7 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
             }
             if (w.ok()) {
                 close_together<<<1, together_threads, 0, stream>>>(
-                    all, c, s.batches[2].sums.view(), shape.fused_sums);
+                    all, c, s.batches[2].sums.view(), combine);
                 w = launched("close_together");
             }
             return w;

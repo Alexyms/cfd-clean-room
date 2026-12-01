@@ -4801,19 +4801,34 @@ NB_MODULE(_cfdcore, m) {
                 const device_march::shape s = d.run->current_shape();
                 nb::dict out;
                 out["outer_while"] = s.outer_while;
-                out["fused_sums"] = s.fused_sums;
+                out["sums"] = s.sums == device_transport::sums_form::in_leaves
+                                  ? "in_leaves"
+                                  : (s.sums == device_transport::sums_form::separate
+                                         ? "separate"
+                                         : "terms_kernel");
                 return out;
             },
             [](DeviceMarch2& d, nb::handle shape) {
                 device_march::shape s;
                 s.outer_while = nb::cast<bool>(shape["outer_while"]);
-                s.fused_sums = nb::cast<bool>(shape["fused_sums"]);
+                const std::string sums = nb::cast<std::string>(shape["sums"]);
+                if (sums == "terms_kernel") {
+                    s.sums = device_transport::sums_form::terms_kernel;
+                } else if (sums == "in_leaves") {
+                    s.sums = device_transport::sums_form::in_leaves;
+                } else if (sums == "separate") {
+                    s.sums = device_transport::sums_form::separate;
+                } else {
+                    throw nb::value_error(
+                        "shape's sums is 'terms_kernel', 'in_leaves' or 'separate'");
+                }
                 d.run->set_shape(s);
             },
             "The graph's shape, a dict of outer_while (a chunk's steps in one launch, a\n"
-            "while node over them; else a launch a step) and fused_sums (each batch of sums\n"
-            "one kernel of leaves forming its terms; else a terms kernel, the leaves and\n"
-            "the nodes). Every shape gives the same bits.")
+            "while node over them; else a launch a step) and sums: 'terms_kernel' (a\n"
+            "terms kernel and the leaves, the nodes combined by the kernel that reads the\n"
+            "sums; the default), 'in_leaves' (the leaves forming their terms) or 'separate'\n"
+            "(prompt 101's three kernels). Every shape gives the same bits.")
         .def(
             "nodes",
             [](const DeviceMarch2& d) {

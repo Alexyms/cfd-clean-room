@@ -135,14 +135,10 @@ struct together_view {
     std::size_t classes = 0;
 };
 
-// The classes-together step's shape (prompt 102's measured choices).
-//
-// fused_sums: each batch of sums made by one kernel of leaves that forms its
-//             terms as it reads them, and its nodes combined by the one-block
-//             kernel that reads the sums; otherwise a terms kernel, the leaves
-//             and the combine as prompt 101 made them, three kernels a batch
+// The classes-together step's shape (prompt 102's measured choices): how each
+// batch of sums is made (transport.hpp's sums_form).
 struct together_shape {
-    bool fused_sums = true;
+    sums_form sums = sums_form::terms_kernel;
 };
 
 // The nodes a classes-together step's graph holds outside the solves' while
