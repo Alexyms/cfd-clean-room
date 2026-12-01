@@ -918,6 +918,32 @@ def t15() -> tuple[list[str], list[str]]:
     return lines, survivors
 
 
+def t16() -> list[str]:
+    """T16: the machine's state around round 1's measurements."""
+    lines = [
+        "## T16. The machine during round 1's measurements",
+        "",
+        "The three kinds of measurement of each of three processes, each started after twenty "
+        "seconds of idle (`results/builder101b/cond.sh`): Windows' busiest processes by "
+        "processor share, whether the machine was on mains power, and the processor's "
+        "performance, sampled over two seconds before and after.",
+        "",
+        "| Record | Started | Finished | Windows before | Windows after |",
+        "|---|---|---|---|---|",
+    ]
+    for kind in ("cond", "unroll", "stages"):
+        for n in COND_RUNS:
+            rec = read_b(f"{kind}_{n}.json")
+            lines.append(
+                f"| `{kind}_{n}` | {rec['started']} | {rec['finished']} | "
+                + "; ".join(rec["windows_before"])
+                + " | "
+                + "; ".join(rec["windows_after"])
+                + " |"
+            )
+    return lines
+
+
 def t10(records: list[dict]) -> list[str]:
     """T10: the machine's state during the timings."""
     lines = [
@@ -952,6 +978,7 @@ def generate() -> str:
     l13 = t13(fits)
     l14 = t14()
     l15, _ = t15()
+    l16 = t16()
     nodes_fewer = all(
         records[0]["grids"][g]["steps"]["nodes"]["fused"]["per_iteration"]
         < records[0]["grids"][g]["steps"]["nodes"]["unfused"]["per_iteration"]
@@ -1012,6 +1039,8 @@ def generate() -> str:
         *l14,
         "",
         *l15,
+        "",
+        *l16,
         "",
     ]
     return "\n".join(parts)

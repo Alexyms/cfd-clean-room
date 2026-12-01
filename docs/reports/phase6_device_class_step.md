@@ -92,7 +92,7 @@ block, cell) is recorded and goes to Alex.
 
 ## Results
 
-Every number is in `docs/reports/probe101/tables101.md` (T0 to T13), which
+Every number is in `docs/reports/probe101/tables101.md` (T0 to T16), which
 `docs/reports/probe101/tables101.py` generates from the records in `results/builder101/` and
 `results/builder101b/`; its `--check` regenerates the tables and compares them, and refuses
 records made at another commit than their group's. The class step's code and its tests were
@@ -213,7 +213,7 @@ What the nodes cost (T5, T11, T13). Round 1 corrected the account this section f
 chain and while graphs made their conditional handle with the default-assign flag, which the step
 graph's handles do not use and which costs time at every launch (T11's `_assign` rows beside the
 others); T5's finding that a graph with a while node costs a hundred microseconds more than a
-chain of kernels was the flag's, and the sentence that the while node's own cost per iteration is
+chain of kernels was mostly the flag's, and the sentence that the while node's own cost per iteration is
 most of a small iteration's is withdrawn. Made as the step graph makes them, a conditional node
 that follows another in a graph costs tens of microseconds whether it is an if or a while node,
 run or skipped, and one nested in another costs a microsecond or two, so the step graph's three
@@ -361,9 +361,10 @@ Suggestions, one UNKNOWN) were answered on the same branch.
   functions (T8): one expression cannot drift between the CPU core and the device, and the one
   kernel that read slower (direction 0's flux, about 4% by the medians) lies inside main's
   range. ADR-018 G records it as built, and the pull request says so.
-- **Where the time goes (review S1), T11 to T13.** Measured on a quiet machine (mains power, no
-  game or model server, the device held busy first; the state is T11 to T13's records). The
-  conditional nodes: T11. The 18 kernels' own times and what is left for the nodes: T13. The
+- **Where the time goes (review S1), T11 to T13.** Measured on mains power with no game or
+  model server running and the device held busy first (the state is T16: Windows was busier
+  around the third process, which T11 shows beside the other two, and the tables take the
+  median of the three). The conditional nodes: T11. The 18 kernels' own times and what is left for the nodes: T13. The
   unrolled stop, the fused iteration as plain kernel nodes that return at once once the stop has
   held, with a while node past them (`jacobi_form::unrolled`, the binding's `form = 'unrolled'`
   and `unroll`; bit for bit the fused form's, run at three prefixes in CTest and the parity

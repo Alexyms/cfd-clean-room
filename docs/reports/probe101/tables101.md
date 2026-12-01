@@ -375,3 +375,19 @@ The tester's own plants (60: 55 and a second list of 5, one of them run twice in
 | all | | 60 | 60 | | | | 0 |
 
 No plant survived.
+
+## T16. The machine during round 1's measurements
+
+The three kinds of measurement of each of three processes, each started after twenty seconds of idle (`results/builder101b/cond.sh`): Windows' busiest processes by processor share, whether the machine was on mains power, and the processor's performance, sampled over two seconds before and after.
+
+| Record | Started | Finished | Windows before | Windows after |
+|---|---|---|---|---|
+| `cond_1` | 2026-11-30 18:49:29 | 2026-11-30 18:50:45 | msmpeng 36; code 13; msedge 12; system 12; code 9; msedge 9; code 9; audiodg 8; on mains True; processor performance 87 | msedge 38; msmpeng 34; system 22; msedge 21; msedge 19; asusproart 14; code 14; dwm 8; on mains True; processor performance 83 |
+| `cond_2` | 2026-11-30 18:53:35 | 2026-11-30 18:54:51 | msmpeng 32; system 25; asusproart 18; code 12; msedge 10; claude 9; cpptools 8; msedge 7; on mains True; processor performance 87 | msmpeng 35; msedge 33; code 31; code 12; code 12; code 12; code 12; system 10; on mains True; processor performance 84 |
+| `cond_3` | 2026-11-30 18:57:40 | 2026-11-30 18:59:00 | python 70; python 69; python 67; python 66; python 66; python 63; msmpeng 57; system 39; on mains True; processor performance 101 | msmpeng 156; code 22; python 18; system 17; python 17; code 13; cpptools 12; code 12; on mains True; processor performance 101 |
+| `unroll_1` | 2026-11-30 18:51:04 | 2026-11-30 18:51:51 | system 34; msmpeng 30; msedge 22; msedge 12; asusproart 12; audiodg 7; msedge 6; svchost 6; on mains True; processor performance 88 | system 63; msedge 46; msmpeng 45; msedge 17; claude 15; code 15; msedge 13; code 13; on mains True; processor performance 101 |
+| `unroll_2` | 2026-11-30 18:55:10 | 2026-11-30 18:55:57 | msmpeng 47; code 17; code 9; code 8; system 8; asusproart 8; code 8; dwm 7; on mains True; processor performance 82 | claude 46; msmpeng 32; asusproart 11; code 9; code 9; code 9; claude 9; claude 9; on mains True; processor performance 83 |
+| `unroll_3` | 2026-11-30 18:59:20 | 2026-11-30 19:00:11 | msmpeng 128; code 45; svchost 25; system 22; code 18; code 17; cpptools 16; claude 11; on mains True; processor performance 101 | system 159; python 85; python 83; python 79; msmpeng 70; python 67; code 39; python 29; on mains True; processor performance 101 |
+| `stages_1` | 2026-11-30 18:52:12 | 2026-11-30 18:53:14 | svchost 35; msmpeng 32; system 19; code 18; msedge 14; code 12; code 10; code 9; on mains True; processor performance 100 | msmpeng 44; system 26; msedge 21; code 12; code 11; code 11; msedge 10; code 10; on mains True; processor performance 88 |
+| `stages_2` | 2026-11-30 18:56:17 | 2026-11-30 18:57:18 | msmpeng 31; explorer 16; asusproart 14; system 12; code 8; dwm 7; svchost 6; claude 5; on mains True; processor performance 92 | msmpeng 49; code 23; dwm 17; asusproart 12; system 11; code 10; code 9; code 8; on mains True; processor performance 93 |
+| `stages_3` | 2026-11-30 19:00:32 | 2026-11-30 19:01:37 | msmpeng 155; system 87; cpptools 36; code 32; dwm 16; code 15; asusproart 14; python 13; on mains True; processor performance 100 | msmpeng 105; python 27; code 25; python 19; system 15; asusproart 12; code 12; dwm 12; on mains True; processor performance 95 |
