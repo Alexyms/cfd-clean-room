@@ -1038,37 +1038,16 @@ __global__ void copy_check_together(const step_args* all, together_control c) {
     }
 }
 
-// A batch's leaves with their terms formed as they are read, one leaf per
-// thread: a leaf lies in one segment, `leaf_segment` names it, and the
-// segment's class gives the arrays. `field` names the field the terms read: 0
-// the start field (batch A), 1 none (batch B), 2 the output (batch C). A leaf
-// of a class that does not take the step (or, in batch C, does not solve) is
-// not formed; nothing reads its sum.
-__global__ void leaves_together(const step_args* all, together_control c, detail::plan_view p,
-                                const std::int64_t* segments, const std::int64_t* leaf_segment,
-                                int field) {
-    if (*c.run == 0) {
-        return;
-    }
-    const std::int64_t leaf = blockIdx.x * static_cast<std::int64_t>(blockDim.x) + threadIdx.x;
-    if (leaf >= p.leaves) {
-        return;
-    }
-    const std::int64_t* seg = segments + leaf_segment[leaf] * segment_words;
-    const step_args& a = all[seg[seg_class]];
-    if (a.words[field == 2 ? w_solve : w_go] == 0) {
-        return;
-    }
-    const double* values = field == 0 ? a.start : (field == 2 ? a.out : nullptr);
-    const std::int64_t first = seg[seg_first];
-    const auto at = [&](std::int64_t i) {
-        return term_at(a.g, a.q, seg, values, a.adv[0], a.adv[1], i - first);
-    };
-    p.values[leaf] = detail::pairwise_leaf(at, p.leaf_first[leaf], p.leaf_count[leaf]);
-}
-
-// A batch's terms by a kernel of their own (the unfused sums), one thread per
-// term, blockIdx.y the segment, as terms_kernel writes them.
+// A batch's terms, one thread per term, blockIdx.y the segment, as terms_kernel
+// writes them. `field` names the field the terms read: 0 the start field (batch
+// A), 1 none (batch B), 2 the output (batch C). A term of a class that does not
+// take the step (or, in batch C, does not solve) is not formed; nothing reads
+// its sum.
+//
+// The leaves forming their own terms as they read them, and prompt 101's three
+// kernels a batch (terms, leaves, nodes), were measured against this form: the
+// first was slower and the second level. Both were removed (ADR-018 C); the
+// measurements are T6 of the prompt 102 report.
 __global__ void terms_together(const step_args* all, together_control c,
                                const std::int64_t* segments, double* terms, int field) {
     if (*c.run == 0) {
@@ -1087,17 +1066,14 @@ __global__ void terms_together(const step_args* all, together_control c,
     terms[seg[seg_first] + t] = term_at(a.g, a.q, seg, values, a.adv[0], a.adv[1], t);
 }
 
-// Batch A's sums (their nodes combined here when `combine`), then each class's
-// initial content and recirculation in class order. One block.
+// Batch A's sums (their nodes combined here), then each class's initial content
+// and recirculation in class order. One block.
 __global__ void __launch_bounds__(together_threads)
-    recirculate_together(const step_args* all, together_control c, detail::plan_view sums,
-                         bool combine) {
+    recirculate_together(const step_args* all, together_control c, detail::plan_view sums) {
     if (*c.run == 0) {
         return;
     }
-    if (combine) {
-        detail::pairwise_combine(sums);
-    }
+    detail::pairwise_combine(sums);
     for (std::int64_t k = 0; k < c.classes; ++k) {
         const step_args& a = all[k];
         if (a.words[w_go] != 0) {
@@ -1128,17 +1104,14 @@ __global__ void update_together(const step_args* all, together_control c) {
     }
 }
 
-// Batch B's sums (combined here when `combine`), then each class's booking by
-// thread k. One block.
+// Batch B's sums (combined here), then each class's booking by thread k. One
+// block.
 __global__ void __launch_bounds__(together_threads)
-    book_together(const step_args* all, together_control c, detail::plan_view sums,
-                  bool combine) {
+    book_together(const step_args* all, together_control c, detail::plan_view sums) {
     if (*c.run == 0) {
         return;
     }
-    if (combine) {
-        detail::pairwise_combine(sums);
-    }
+    detail::pairwise_combine(sums);
     for (std::int64_t k = threadIdx.x; k < c.classes; k += blockDim.x) {
         const step_args& a = all[k];
         a.words[w_solve] = a.words[w_go] != 0 ? book_body(a) : 0;
@@ -1195,17 +1168,14 @@ __global__ void finish_together(const step_args* all, together_control c) {
     }
 }
 
-// Batch C's sums (combined here when `combine`), then each class's closing by
-// thread k. One block.
+// Batch C's sums (combined here), then each class's closing by thread k. One
+// block.
 __global__ void __launch_bounds__(together_threads)
-    close_together(const step_args* all, together_control c, detail::plan_view sums,
-                   bool combine) {
+    close_together(const step_args* all, together_control c, detail::plan_view sums) {
     if (*c.run == 0) {
         return;
     }
-    if (combine) {
-        detail::pairwise_combine(sums);
-    }
+    detail::pairwise_combine(sums);
     for (std::int64_t k = threadIdx.x; k < c.classes; k += blockDim.x) {
         const step_args& a = all[k];
         if (a.words[w_solve] != 0) {
@@ -1353,11 +1323,11 @@ struct solver::state {
     device_words together_words, together_counters, launch_counters, field_ptrs, held_ptrs,
         args;
     // Per interval: each batch of the step's sums (A, B, C) over every class's
-    // segments, a class's after the one before, with its segment table, each
-    // leaf's segment, its terms (the unfused sums') and each class's first sum.
+    // segments, a class's after the one before, with its segment table, its
+    // terms and each class's first sum.
     struct together_batch {
         detail::sum_batch sums;
-        device_words segments, leaf_segment;
+        device_words segments;
         device_span terms;
         std::vector<std::size_t> first_sum;
         std::size_t segment_count = 0;
@@ -1863,19 +1833,17 @@ std::size_t batch_bytes(const std::vector<detail::sum_segment>& segments,
 // A batch of every class's sums of one kind (0 for A, 1 for B, 2 for C), planned
 // on the host for the classes-together step: class k's segments after class
 // k - 1's, each moved past the terms before it and its class written in its
-// row, so that each sum is the class's own in its own order; each leaf's
-// segment; each class's first sum.
+// row, so that each sum is the class's own in its own order; each class's first
+// sum.
 struct together_plan {
     std::vector<detail::sum_segment> segments;
     std::vector<std::int64_t> table;
-    std::vector<std::int64_t> leaf_segment;
     std::vector<std::size_t> first_sum;
     std::size_t terms = 0;
     std::int64_t longest = 0;
 
     std::size_t bytes() const {
-        return batch_bytes(segments, table) + device_resources::carve_bytes(leaf_segment.size()) +
-               device_resources::carve_bytes(terms);
+        return batch_bytes(segments, table) + device_resources::carve_bytes(terms);
     }
 };
 
@@ -1899,17 +1867,6 @@ together_plan plan_together(const std::vector<class_plan>& plans, int which) {
         out.terms += terms_of(segments);
     }
     out.longest = longest(out.segments);
-    // A leaf lies in one segment: the last whose first term is at or before the
-    // leaf's first (an empty segment shares its first with the next one).
-    std::vector<std::size_t> firsts;
-    for (const auto& s : out.segments) {
-        firsts.push_back(s.first);
-    }
-    for (const std::int64_t first : detail::plan_of(out.segments).leaf_first) {
-        const auto after = std::upper_bound(firsts.begin(), firsts.end(),
-                                            static_cast<std::size_t>(first));
-        out.leaf_segment.push_back(static_cast<std::int64_t>(after - firsts.begin()) - 1);
-    }
     return out;
 }
 
@@ -2123,13 +2080,11 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
             return st;
         }
         batch.segments = run.carve_interval_words(p.table.size());
-        batch.leaf_segment = run.carve_interval_words(p.leaf_segment.size());
         batch.terms = run.carve_interval(p.terms);
         batch.first_sum = p.first_sum;
         batch.segment_count = p.segments.size();
         batch.longest = p.longest;
         words.emplace_back(batch.segments, p.table);
-        words.emplace_back(batch.leaf_segment, p.leaf_segment);
     }
     for (auto& [to, from] : doubles) {
         st = run.upload(to, from);
@@ -2835,8 +2790,7 @@ internal::together_view internal::view_of(solver& owner) {
 }
 
 status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t body,
-                                    const together_control& given, const together_shape& shape,
-                                    together_nodes& nodes) {
+                                    const together_control& given, together_nodes& nodes) {
     solver::state& s = owner.own_state();
     require_together(s);
     if (!s.stepped) {
@@ -2859,29 +2813,18 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
     const dim3 cells(detail::blocks_for(n), classes);
     const dim3 face_grid(detail::blocks_for(faces), classes);
     const auto launched = [](const char* name) { return detail::launched(name); };
-    // A batch's sums in the shape's form (sums_form). Batch k reads the start
-    // field (A), no field (B) or the output (C). The kernel that reads the sums
-    // combines their nodes itself unless the form is `separate`.
-    const bool combine = shape.sums != sums_form::separate;
+    // A batch's sums: a terms kernel and the leaves, the nodes combined by the
+    // kernel that reads the sums. Batch k reads the start field (A), no field
+    // (B) or the output (C).
     const auto sums = [&](int which) -> status {
         const auto& batch = s.batches[which];
-        if (shape.sums == sums_form::in_leaves) {
-            leaves_together<<<detail::blocks_for(batch.sums.leaves()), detail::threads, 0,
-                              stream>>>(all, c, batch.sums.view(), batch.segments.data,
-                                        batch.leaf_segment.data, which);
-            return launched("leaves_together");
-        }
         const dim3 grid(detail::blocks_for(static_cast<std::size_t>(
                             std::max<std::int64_t>(1, batch.longest))),
                         static_cast<unsigned>(batch.segment_count));
         terms_together<<<grid, detail::threads, 0, stream>>>(all, c, batch.segments.data,
                                                              batch.terms.data, which);
         const status w = launched("terms_together");
-        if (!w.ok()) {
-            return w;
-        }
-        return combine ? batch.sums.enqueue_leaves(run, batch.terms)
-                       : batch.sums.enqueue(run, batch.terms);
+        return w.ok() ? batch.sums.enqueue_leaves(run, batch.terms) : w;
     };
     const std::int64_t before = detail::graph_builder::count(body);
     detail::graph_builder build(stream);
@@ -2893,7 +2836,7 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
         }
         if (w.ok()) {
             recirculate_together<<<1, together_threads, 0, stream>>>(
-                all, c, s.batches[0].sums.view(), combine);
+                all, c, s.batches[0].sums.view());
             w = launched("recirculate_together");
         }
         if (w.ok()) {
@@ -2908,8 +2851,7 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
             w = sums(1);
         }
         if (w.ok()) {
-            book_together<<<1, together_threads, 0, stream>>>(all, c, s.batches[1].sums.view(),
-                                                              combine);
+            book_together<<<1, together_threads, 0, stream>>>(all, c, s.batches[1].sums.view());
             w = launched("book_together");
         }
         if (w.ok()) {
@@ -2941,7 +2883,7 @@ status internal::build_classes_step(solver& owner, cudaGraph_t root, cudaGraph_t
             }
             if (w.ok()) {
                 close_together<<<1, together_threads, 0, stream>>>(
-                    all, c, s.batches[2].sums.view(), combine);
+                    all, c, s.batches[2].sums.view());
                 w = launched("close_together");
             }
             return w;

@@ -60,18 +60,6 @@ namespace host = cfdcore::transport;
 // then the while node for the sweeps past them (prompt 101b).
 enum class jacobi_form { unfused, fused, unrolled };
 
-// How the classes-together step of the march (prompt 102) makes each batch of
-// its sums, every class's sums in one batch, each in its own order:
-//
-// terms_kernel: a kernel of the terms, one thread a term, then the leaves, the
-//               nodes combined by the one-block kernel that reads the sums
-//               (two kernels a batch)
-// in_leaves:    one kernel of leaves that forms its terms as it reads them, the
-//               nodes combined by the kernel that reads the sums (one kernel)
-// separate:     prompt 101's: the terms, the leaves and the nodes, each a kernel
-//               of its own, before the kernel that reads the sums (three)
-enum class sums_form { terms_kernel, in_leaves, separate };
-
 // A recorded step graph's nodes, counted as it is built.
 //
 // outside:        the nodes a step runs outside the Jacobi loop (the

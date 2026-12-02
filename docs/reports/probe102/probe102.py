@@ -709,6 +709,11 @@ def direct(grid: str, process: int) -> dict:
     classes one after another and no observation. ROUNDS rounds, the ways'
     order rotated, each device call timed right after the device has been held
     busy (hold_busy).
+
+    The shapes include the two forms of the sums that lost (the leaves forming
+    their terms, prompt 101's three kernels), which the module no longer has
+    (removed after these records, ADR-018 C), so this function runs only at the
+    commits before the removal. T6 keeps the measurements it made.
     """
     import _cfdcore
 

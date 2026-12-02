@@ -711,17 +711,13 @@ TEST(DeviceMarch, EveryGraphShapeGivesTheSameBits) {
     m.sensors = live_cells(r, 2);
     m.recovery = true;
     const double dt = 0.9 * smallest_stable(r, r.input());
-    using cfdcore::cuda::transport::sums_form;
     for (const bool outer : {true, false}) {
-        for (const sums_form sums :
-             {sums_form::terms_kernel, sums_form::in_leaves, sums_form::separate}) {
-            marches p(r, m, 3);
-            p.dev->set_shape(dm::shape{outer, sums});
-            p.restore(clean(r));
-            p.interval(r.input(), plan_of(0.0, 7, dt));
-            p.march(5);
-            p.march(5);
-        }
+        marches p(r, m, 3);
+        p.dev->set_shape(dm::shape{outer});
+        p.restore(clean(r));
+        p.interval(r.input(), plan_of(0.0, 7, dt));
+        p.march(5);
+        p.march(5);
     }
 }
 

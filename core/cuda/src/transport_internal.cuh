@@ -135,12 +135,6 @@ struct together_view {
     std::size_t classes = 0;
 };
 
-// The classes-together step's shape (prompt 102's measured choices): how each
-// batch of sums is made (transport.hpp's sums_form).
-struct together_shape {
-    sums_form sums = sums_form::terms_kernel;
-};
-
 // The nodes a classes-together step's graph holds outside the solves' while
 // node, and in its body.
 struct together_nodes {
@@ -162,10 +156,12 @@ together_view view_of(solver& s);
 // sums, the recirculation, the fluxes, the explicit update, the booking, the
 // set-up, the solves' while node (its handle made on `root`, the graph that is
 // instantiated), the final leftovers, the outputs and the closing. Every class's
-// resident field is stepped in place. Throws std::invalid_argument for a solver
-// made without the classes-together scratch or before set_step.
+// resident field is stepped in place. A batch of sums, every class's in one
+// batch and each in its own order, is a kernel of the terms (one thread a term)
+// and the leaves; the nodes are combined by the one-block kernel that reads the
+// sums. Throws std::invalid_argument for a solver made without the
+// classes-together scratch or before set_step.
 status build_classes_step(solver& s, cudaGraph_t root, cudaGraph_t body,
-                          const together_control& control, const together_shape& shape,
-                          together_nodes& nodes);
+                          const together_control& control, together_nodes& nodes);
 
 }  // namespace cfdcore::cuda::transport::internal

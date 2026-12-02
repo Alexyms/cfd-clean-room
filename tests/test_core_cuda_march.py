@@ -80,13 +80,10 @@ if _REASON is not None:
 pytestmark = [pytest.mark.parity, pytest.mark.integration, pytest.mark.cuda]
 
 # The graph's shapes, each the same bits.
-SHAPES = [
-    {"outer_while": outer, "sums": sums}
-    for outer in (True, False)
-    for sums in ("terms_kernel", "in_leaves", "separate")
-]
-# The nodes a step holds outside the solves' loop, by the sums' form.
-NODES = {"terms_kernel": 18, "in_leaves": 15, "separate": 21}
+SHAPES = [{"outer_while": outer} for outer in (True, False)]
+# The nodes a step holds outside the solves' loop: the copy, three batches of a
+# terms kernel, the leaves and their reader, and the step's other kernels.
+NODES = 18
 
 
 def _on_device(case: Case) -> Case:
@@ -253,11 +250,9 @@ def test_the_device_march_restored_from_the_cores_state_continues_it(
     assert _same(_snapshot(core.core), _snapshot(device.core))
 
 
-@pytest.mark.parametrize(
-    "shape", SHAPES, ids=lambda s: f"{s['outer_while']}-{s['sums']}"
-)
+@pytest.mark.parametrize("shape", SHAPES, ids=lambda s: str(s["outer_while"]))
 def test_every_graph_shape_gives_the_cores_bits(shape: dict, tmp_path: Path) -> None:
-    """Every shape of the graph (a launch a chunk or a step, each form of the sums) equals the core."""
+    """Every shape of the graph (a launch a chunk or a step) equals the core."""
     case = _case("decay", tmp_path)
     core, device = _pair(case, tmp_path, 4)
     device.core.shape = shape
@@ -267,10 +262,35 @@ def test_every_graph_shape_gives_the_cores_bits(shape: dict, tmp_path: Path) -> 
         _hand(state, plan, case.start[1])
     _same_result(core.core.march(plan.steps), device.core.march(plan.steps))
     assert _same(_snapshot(core.core), _snapshot(device.core))
-    assert device.core.nodes() == {
-        "per_step": NODES[shape["sums"]],
-        "per_iteration": 1,
-    }
+    assert device.core.nodes() == {"per_step": NODES, "per_iteration": 1}
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        {"outer_while": True, "sums": "terms_kernel"},
+        {"outer_while": True, "sums": "in_leaves"},
+        {"sums": "separate"},
+        {},
+        "terms_kernel",
+    ],
+    ids=["sums-key", "removed-form", "no-outer-while", "empty", "not-a-dict"],
+)
+def test_a_shape_beyond_the_one_key_is_refused(shape: object, tmp_path: Path) -> None:
+    """The shape of an earlier build (with its ``sums``) is refused, and nothing is set.
+
+    The leaves forming their terms and prompt 101's three kernels were removed
+    (ADR-018 C), so a dict that still names a form is a caller's mistake that
+    must not be read as the default.
+
+    Defect caught: a shape setter that ignores a key it does not know.
+    """
+    case = _case("decay", tmp_path)
+    _, device = _pair(case, tmp_path, 4)
+    before = device.core.shape
+    with pytest.raises(ValueError, match="one key 'outer_while'"):
+        device.core.shape = shape
+    assert device.core.shape == before
 
 
 def _outcomes(case: Case, tmp: Path) -> Outcome:

@@ -14,9 +14,10 @@
 // refusal or breach, the hold, the chunk's or the interval's end) are read on
 // the device. The host waits for a chunk's launch and its report, then copies
 // the chunk's rows (each step's count, time, budgets, readings, channels,
-// means, sweeps and cap flags) once and waits for the copy. An interval's data (its conditions, faces, eddy viscosity and
-// sources) cross once per interval, as the CPU core's march takes them; a
-// checkpoint, a frame and the end read the fields back.
+// means, sweeps and cap flags) once and waits for the copy. An interval's data
+// (its conditions, faces, eddy viscosity and sources) cross once per interval,
+// as the CPU core's march takes them; a checkpoint, a frame and the end read the
+// fields back.
 //
 // A breach or a refusal stops the march in the step and class it is met, as on
 // the CPU core: the classes before the failing one have taken the step, the
@@ -38,7 +39,6 @@
 #include <vector>
 
 #include "cfdcore/cuda/run.hpp"
-#include "cfdcore/cuda/transport.hpp"
 #include "cfdcore/march.hpp"
 #include "cfdcore/scalar.hpp"
 #include "cfdcore/transport.hpp"
@@ -47,17 +47,13 @@ namespace cfdcore::cuda::march {
 
 namespace host = cfdcore::march;
 
-// The march graph's shape (prompt 102's measured choices). Every shape gives
+// The march graph's shape (prompt 102's measured choice). Every shape gives
 // the same bits.
 //
 // outer_while: a chunk's steps are one graph launch, a while node over them;
 //              otherwise the host launches a graph of one step per step
-// sums:        how each batch of the step's sums is made (transport.hpp's
-//              sums_form): a terms kernel and the leaves (the default), the
-//              leaves forming their terms, or prompt 101's three kernels
 struct shape {
     bool outer_while = true;
-    cfdcore::cuda::transport::sums_form sums = cfdcore::cuda::transport::sums_form::terms_kernel;
 };
 
 // The nodes of the march's graph, as last recorded: a step's outside the
