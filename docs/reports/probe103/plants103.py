@@ -183,7 +183,7 @@ PLANTS: dict[str, dict] = {
             (
                 "        std::int64_t half = n / 2;\n        half -= half % unroll;\n"
                 "        if (((i >> b) & 1) != 0) {",
-                "        std::int64_t half = n / 2;\n"
+                "        std::int64_t half = n / 2;\n        half -= half % (unroll / unroll);\n"
                 "        if (((i >> b) & 1) != 0) {",
             )
         ],
