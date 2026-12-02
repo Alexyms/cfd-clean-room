@@ -34,6 +34,7 @@
 // CFD_CORE_CUDA, which links the CUDA module of core/cuda/ into it (ADR-018 J).
 #ifdef CFDCORE_CUDA
 #include "cfdcore/cuda/device.hpp"
+#include "cfdcore/cuda/march.hpp"
 #include "cfdcore/cuda/transport.hpp"
 #endif
 
@@ -1185,14 +1186,19 @@ nb::ndarray<nb::numpy, double> arrival_maps(const cfdcore::arrival::maps<2>& m, 
     return shaped_copy<double>(m.first_above(), {m.events(), m.channels(), g.cells(1), g.cells(0)});
 }
 
-void require_maps(const Maps& first, const cfdcore::arrival::maps<2>& m, const Grid2& g,
+void require_maps(const Maps& first, std::size_t events, std::size_t channels, const Grid2& g,
                   std::string_view who) {
-    if (first.shape(0) != m.events() || first.shape(1) != m.channels() ||
-        first.shape(2) != g.cells(1) || first.shape(3) != g.cells(0)) {
+    if (first.shape(0) != events || first.shape(1) != channels || first.shape(2) != g.cells(1) ||
+        first.shape(3) != g.cells(0)) {
         throw nb::type_error((std::string(who) + ": first_above is not [events, channels, ny, nx]")
                                  .c_str());
     }
     require_aligned(first.data(), alignof(double), who);
+}
+
+void require_maps(const Maps& first, const cfdcore::arrival::maps<2>& m, const Grid2& g,
+                  std::string_view who) {
+    require_maps(first, m.events(), m.channels(), g, who);
 }
 
 // The recovery's keys from Python: the thresholds, and a dict of the target, the
@@ -1241,15 +1247,19 @@ struct recovery_arrays {
     Array last_above, sensor_time, mean_time, class_since, room_since, t;
 };
 
-recovery_arrays read_recovery(nb::handle state, const cfdcore::recovery::tracker<2>& r,
+recovery_arrays read_recovery(nb::handle state, std::size_t c, std::size_t sensors,
                               const Grid2& g, std::string_view who) {
-    const std::size_t c = r.classes();
     return {state_array(state, "last_above", c * g.fields().cell_count(), who),
-            state_array(state, "sensor_time", c * r.sensors(), who),
+            state_array(state, "sensor_time", c * sensors, who),
             state_array(state, "mean_time", c, who),
             state_array(state, "class_since", c, who),
             state_array(state, "room_since", 1, who),
             state_array(state, "t", 1, who)};
+}
+
+recovery_arrays read_recovery(nb::handle state, const cfdcore::recovery::tracker<2>& r,
+                              const Grid2& g, std::string_view who) {
+    return read_recovery(state, r.classes(), r.sensors(), g, who);
 }
 
 std::span<const double> span_of_array(const Array& a) {
@@ -4127,6 +4137,223 @@ cfdcore::transport::step_record device_transport_step_resident(DeviceTransportSo
     check_device(t.solver->step(k, field, in_place ? field : t.solver->spare(), o));
     return device_outcome(t, k, o);
 }
+
+// --- The march on the device (prompt 102) ------------------------------------
+
+namespace device_march = cfdcore::cuda::march;
+
+// The device's march with the scheme it was built on (kept alive by the
+// binding), the conservation limit its breach reports and its events' count.
+struct DeviceMarch2 {
+    const Scheme2* scheme = nullptr;
+    std::unique_ptr<device_march::run> run;
+    double limit = 0.0;
+    std::size_t events = 0;
+};
+
+void device_march_init(DeviceMarch2* self, const Scheme2& s, const Vector& dx_cell,
+                       const Vector& dy_cell, const Vector& dx_face, const Vector& dy_face,
+                       double cfl, bool upwind, std::int64_t max_sweeps, double tol, double limit,
+                       double share, double horizon, std::optional<double> schmidt,
+                       const std::vector<double>& settling, const std::vector<double>& diffusion,
+                       const std::array<std::int32_t, 3>& surface_codes,
+                       const std::vector<std::vector<std::size_t>>& channels,
+                       const std::vector<double>& thresholds,
+                       const std::vector<std::pair<std::size_t, std::size_t>>& sensors,
+                       const std::vector<double>& onsets, nb::handle recovery,
+                       std::size_t chunk) {
+    constexpr std::string_view who = "DeviceMarch2";
+    const Grid2& g = s.mesh();
+    solver_setup setup = read_solver_setup(who, s, dx_cell, dy_cell, dx_face, dy_face, cfl,
+                                           upwind, max_sweeps, tol, limit, share, horizon,
+                                           schmidt, settling, diffusion, surface_codes);
+    cfdcore::march::monitor_setup monitor;
+    monitor.channels = channels;
+    monitor.thresholds = thresholds;
+    monitor.sensors = sensor_indices(g, sensors, who);
+    monitor.onsets = onsets;
+    if (!recovery.is_none()) {
+        monitor.recovery = recovery_keys(thresholds, recovery);
+    }
+    if (chunk == 0) {
+        throw nb::value_error("DeviceMarch2: a chunk holds at least one step");
+    }
+    cfdcore::cuda::status st;
+    auto run = device_march::run::create(s, setup.spacing, setup.keys, std::move(setup.physics),
+                                         std::move(monitor), chunk, st);
+    check_device(st);
+    new (self) DeviceMarch2{&s, std::move(run), limit, onsets.size()};
+}
+
+void device_march_restore(DeviceMarch2& m, const Cube& fields, nb::handle budgets,
+                          nb::handle step, nb::handle t, const Maps& first_above,
+                          nb::handle arrival_t, nb::handle recovery) {
+    constexpr std::string_view who = "DeviceMarch2.restore";
+    const Grid2& g = m.scheme->mesh();
+    auto& r = *m.run;
+    require_cube(fields, r.classes(), g, who, "fields");
+    require_maps(first_above, m.events, r.classes(), g, who);
+    cfdcore::march::resident state;
+    state.fields = span_of3(fields);
+    state.budgets = read_budgets(budgets, r.classes());
+    state.step = read_count(step, "step");
+    if (state.step < 0) {
+        throw nb::value_error("DeviceMarch2.restore: step is negative");
+    }
+    state.t = read_time(t, "t");
+    state.first_above = std::span<const double>(first_above.data(), first_above.size());
+    // NaN before the maps' first update.
+    state.arrival_t = read_time(arrival_t, "arrival_t", true);
+    std::optional<recovery_arrays> kept;
+    if (r.has_recovery()) {
+        if (recovery.is_none()) {
+            throw nb::value_error("DeviceMarch2.restore: a run with a recovery needs its state");
+        }
+        kept = read_recovery(recovery, r.classes(), r.sensors(), g, who);
+        state.last_above = span_of_array(kept->last_above);
+        state.sensor_time = span_of_array(kept->sensor_time);
+        state.mean_time = span_of_array(kept->mean_time);
+        state.class_since = span_of_array(kept->class_since);
+        state.room_since = kept->room_since.data()[0];
+        state.recovery_t = kept->t.data()[0];
+    } else if (!recovery.is_none()) {
+        throw nb::value_error(
+            "DeviceMarch2.restore: recovery state given to a run without a recovery");
+    }
+    check_device(r.restore(state));
+}
+
+void device_march_interval(DeviceMarch2& m, nb::handle conditions, nb::handle u, nb::handle v,
+                           nb::handle v_ext, nb::handle eddy_viscosity, nb::handle sources,
+                           nb::handle dt, nb::handle steps, nb::handle t_start, nb::handle t_end,
+                           nb::handle first) {
+    const std::int64_t n_steps = read_count(steps, "steps");
+    const std::int64_t first_step = read_count(first, "first");
+    const double start = read_time(t_start, "t_start");
+    const double end = read_time(t_end, "t_end");
+    if (n_steps < 1 || first_step < 0 || first_step >= n_steps) {
+        throw nb::value_error("DeviceMarch2.interval: the first step is not in [0, steps)");
+    }
+    interval_arrays arrays;
+    const interval_read read = read_interval(m.scheme->mesh(), m.run->classes(), conditions, u,
+                                             v, v_ext, eddy_viscosity, sources, arrays);
+    const cfdcore::march::plan p{start, end, read_dt(dt), n_steps, first_step};
+    refusal r;
+    check_device(m.run->interval(read.each, read.input, p, r));
+    if (!r.ok()) {
+        raise_refusal(r);
+    }
+}
+
+// March2.march on the device: the same dict, the steps taken a chunk at a time.
+nb::dict device_march_steps(DeviceMarch2& m, nb::handle steps_asked) {
+    const std::int64_t n = read_count(steps_asked, "n");
+    if (n < 1) {
+        throw nb::value_error("DeviceMarch2.march: n is at least 1");
+    }
+    auto& r = *m.run;
+    const std::size_t rows_n = std::min(static_cast<std::size_t>(n), r.remaining());
+    const std::size_t c = r.classes();
+    const std::size_t s = r.sensors();
+    std::vector<std::int64_t> step(rows_n);
+    std::vector<double> t(rows_n);
+    std::vector<double> budgets(rows_n * c * cfdcore::march::budget_terms);
+    std::vector<double> readings(rows_n * c * s);
+    std::vector<double> channels(rows_n * c * s);
+    std::vector<double> means(r.has_recovery() ? rows_n * c : 0);
+    std::vector<std::int64_t> sweeps(rows_n * c);
+    std::vector<std::uint8_t> converged(rows_n * c);
+    const cfdcore::march::rows out{step, t, budgets, readings, channels, means, sweeps, converged};
+    cfdcore::march::result done;
+    check_device(r.march(static_cast<std::size_t>(n), out, done));
+    if (done.reason == cfdcore::march::stop::refused) {
+        raise_refusal(done.refusal);
+    }
+    const std::size_t m_rows = done.steps;
+    nb::dict result;
+    result["step"] = shaped_copy<std::int64_t>(std::span<const std::int64_t>(step).first(m_rows),
+                                               {m_rows});
+    result["t"] = shaped_copy<double>(std::span<const double>(t).first(m_rows), {m_rows});
+    result["budgets"] = shaped_copy<double>(
+        std::span<const double>(budgets).first(m_rows * c * cfdcore::march::budget_terms),
+        {m_rows, c, cfdcore::march::budget_terms});
+    result["readings"] = shaped_copy<double>(
+        std::span<const double>(readings).first(m_rows * c * s), {m_rows, c, s});
+    result["channels"] = shaped_copy<double>(
+        std::span<const double>(channels).first(m_rows * c * s), {m_rows, c, s});
+    result["means"] = r.has_recovery()
+                          ? nb::cast(shaped_copy<double>(
+                                std::span<const double>(means).first(m_rows * c), {m_rows, c}))
+                          : nb::none();
+    result["sweeps"] = shaped_copy<std::int64_t>(
+        std::span<const std::int64_t>(sweeps).first(m_rows * c), {m_rows, c});
+    auto* copy = new bool[std::max<std::size_t>(m_rows * c, 1)];
+    for (std::size_t i = 0; i < m_rows * c; ++i) {
+        copy[i] = converged[i] != 0;
+    }
+    nb::capsule owner(copy, [](void* p) noexcept { delete[] static_cast<bool*>(p); });
+    const std::array<std::size_t, 2> shape{m_rows, c};
+    result["converged"] = nb::ndarray<nb::numpy, bool>(copy, 2, shape.data(), owner);
+    result["stopped"] = stop_name(done.reason);
+    if (done.reason == cfdcore::march::stop::breach) {
+        nb::dict breach;
+        breach["size_class"] = done.refusal.size_class;
+        breach["leftover"] = done.record.accumulated;
+        breach["supplied"] = done.record.supplied;
+        breach["limit"] = m.limit;
+        result["breach"] = breach;
+    } else {
+        result["breach"] = nb::none();
+    }
+    return result;
+}
+
+nb::ndarray<nb::numpy, double> device_march_fields(DeviceMarch2& m) {
+    const Grid2& g = m.scheme->mesh();
+    std::vector<double> values(m.run->classes() * g.fields().cell_count());
+    check_device(m.run->fields(values));
+    return shaped_copy<double>(values, {m.run->classes(), g.cells(1), g.cells(0)});
+}
+
+nb::list device_march_budgets(DeviceMarch2& m) {
+    nb::list out;
+    for (std::size_t k = 0; k < m.run->classes(); ++k) {
+        cfdcore::transport::budget b;
+        check_device(m.run->budget_of(k, b));
+        out.append(budget_terms(b));
+    }
+    return out;
+}
+
+nb::dict device_march_arrival(DeviceMarch2& m) {
+    const Grid2& g = m.scheme->mesh();
+    std::vector<double> first;
+    double t = 0.0;
+    check_device(m.run->maps(first, t));
+    nb::dict out;
+    out["first_above"] =
+        shaped_copy<double>(first, {m.events, m.run->classes(), g.cells(1), g.cells(0)});
+    out["arrival_t"] = t;
+    return out;
+}
+
+nb::object device_march_recovery(DeviceMarch2& m) {
+    if (!m.run->has_recovery()) {
+        return nb::none();
+    }
+    const Grid2& g = m.scheme->mesh();
+    device_march::recovery_state r;
+    check_device(m.run->recovery(r));
+    const std::size_t c = m.run->classes();
+    nb::dict out;
+    out["last_above"] = shaped_copy<double>(r.last_above, {c, g.cells(1), g.cells(0)});
+    out["sensor_time"] = shaped_copy<double>(r.sensor_time, {c, m.run->sensors()});
+    out["mean_time"] = shaped_copy<double>(r.mean_time, {c});
+    out["class_since"] = shaped_copy<double>(r.class_since, {c});
+    out["room_since"] = shaped_copy<double>(std::span<const double>(&r.room_since, 1), {});
+    out["t"] = shaped_copy<double>(std::span<const double>(&r.t, 1), {});
+    return out;
+}
 #endif
 
 NB_MODULE(_cfdcore, m) {
@@ -4525,6 +4752,85 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("in_place") = false,
              "The device seconds of count steps launched back to back with one wait: in\n"
              "place on the class's resident field, or from it into the spare field.");
+
+    nb::class_<DeviceMarch2>(
+        m, "DeviceMarch2",
+        "The march on the device (prompt 102): March2 bit for bit, the class fields, the\n"
+        "budgets, the arrival maps and the recovery resident on the device, a chunk of\n"
+        "steps one graph launch, its report and rows read once.\n\n"
+        "DeviceMarch2(scheme, dx_cell, ..., onsets, recovery, chunk=1024): March2's\n"
+        "arguments, then the most steps one launch takes (march takes more in several).\n"
+        "Its restore, interval, march, class_fields, budgets, arrival, recovery and held\n"
+        "are March2's; a CUDA error raises _cfdcore.DeviceError. shape chooses the\n"
+        "graph's shape (the same bits in every one), nodes and recordings read it.")
+        .def("__init__", &device_march_init, nb::arg("scheme"), nb::arg("dx_cell").noconvert(),
+             nb::arg("dy_cell").noconvert(), nb::arg("dx_face").noconvert(),
+             nb::arg("dy_face").noconvert(), nb::arg("cfl"), nb::arg("upwind"),
+             nb::arg("max_sweeps"), nb::arg("tol"), nb::arg("limit"), nb::arg("share"),
+             nb::arg("horizon"), nb::arg("schmidt").none(), nb::arg("settling"),
+             nb::arg("diffusion"), nb::arg("surface_codes"), nb::arg("channels"),
+             nb::arg("thresholds"), nb::arg("sensors"), nb::arg("onsets"),
+             nb::arg("recovery").none(), nb::arg("chunk") = 1024, nb::keep_alive<1, 2>())
+        .def_prop_ro("classes", [](const DeviceMarch2& d) { return d.run->classes(); })
+        .def_prop_ro("chunk", [](const DeviceMarch2& d) { return d.run->chunk(); })
+        .def_prop_ro("free_area", [](const DeviceMarch2& d) { return d.run->free_area(); },
+                     "March2.free_area.")
+        .def_prop_ro("step", [](const DeviceMarch2& d) { return d.run->step(); })
+        .def_prop_ro("t", [](const DeviceMarch2& d) { return d.run->time(); })
+        .def_prop_ro("remaining", [](const DeviceMarch2& d) { return d.run->remaining(); },
+                     "March2.remaining.")
+        .def("restore", &device_march_restore, nb::arg("fields").noconvert(), nb::arg("budgets"),
+             nb::arg("step"), nb::arg("t"), nb::arg("first_above").noconvert(),
+             nb::arg("arrival_t"), nb::arg("recovery").none() = nb::none(), "March2.restore.")
+        .def("interval", &device_march_interval, nb::arg("conditions"), nb::arg("u"),
+             nb::arg("v"), nb::arg("v_ext").none() = nb::none(),
+             nb::arg("eddy_viscosity").none() = nb::none(),
+             nb::arg("sources").none() = nb::none(), nb::kw_only(), nb::arg("dt"),
+             nb::arg("steps"), nb::arg("t_start"), nb::arg("t_end"), nb::arg("first") = 0,
+             "March2.interval.")
+        .def("march", &device_march_steps, nb::arg("n"), "March2.march.")
+        .def("class_fields", &device_march_fields, "March2.class_fields.")
+        .def("budgets", &device_march_budgets, "March2.budgets.")
+        .def("arrival", &device_march_arrival, "March2.arrival.")
+        .def("recovery", &device_march_recovery, "March2.recovery.")
+        .def(
+            "held", [](const DeviceMarch2& d) { return d.run->held(); }, "March2.held.")
+        .def_prop_rw(
+            "shape",
+            [](const DeviceMarch2& d) {
+                const device_march::shape s = d.run->current_shape();
+                nb::dict out;
+                out["outer_while"] = s.outer_while;
+                return out;
+            },
+            [](DeviceMarch2& d, nb::handle shape) {
+                // The dict of an earlier build also carried `sums`; the forms it
+                // named are gone (ADR-018 C), so a key beyond the one is refused
+                // and no shape is set from half a dict.
+                if (!nb::isinstance<nb::dict>(shape) || nb::len(shape) != 1 ||
+                    !nb::cast<nb::dict>(shape).contains("outer_while")) {
+                    throw nb::value_error("shape is a dict of the one key 'outer_while'");
+                }
+                device_march::shape s;
+                s.outer_while = nb::cast<bool>(shape["outer_while"]);
+                d.run->set_shape(s);
+            },
+            "The graph's shape, a dict of outer_while (a chunk's steps in one launch, a\n"
+            "while node over them; else a launch a step). Every shape gives the same bits.")
+        .def(
+            "nodes",
+            [](const DeviceMarch2& d) {
+                const device_march::graph_nodes n = d.run->nodes();
+                nb::dict out;
+                out["per_step"] = n.per_step;
+                out["per_iteration"] = n.per_iteration;
+                return out;
+            },
+            "The graph's nodes as last recorded: a step's outside the solves' while node (it\n"
+            "counted) and one iteration's.")
+        .def(
+            "recordings", [](const DeviceMarch2& d) { return d.run->recordings(); },
+            "How many times the graph has been recorded.");
 #endif
 
     // --- The march (prompt 91) ----------------------------------------------

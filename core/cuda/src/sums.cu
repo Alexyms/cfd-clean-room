@@ -126,4 +126,15 @@ status sum_batch::enqueue(device_resources& run, device_span terms) const {
     return launched("batch_combine_kernel");
 }
 
+status sum_batch::enqueue_leaves(device_resources& run, device_span terms) const {
+    if (leaves_ == 0) {
+        return {};
+    }
+    if (terms.size < terms_) {
+        throw std::invalid_argument("sum_batch: the terms array is shorter than the batch reads");
+    }
+    batch_leaves_kernel<<<blocks_for(leaves_), threads, 0, run.stream()>>>(view(), terms.data);
+    return launched("batch_leaves_kernel");
+}
+
 }  // namespace cfdcore::cuda::detail

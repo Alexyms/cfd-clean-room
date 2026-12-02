@@ -521,11 +521,12 @@ def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
     """Every dataset and attribute equal but /config's text, its hashes and its stages.
 
     The text differs in ``solver.backend`` alone; the cuda file names its stages
-    on the device, none, and the core's names none (ADR-018 J). Every other
-    dataset, the sweep counts among them, is the core's bit for bit.
+    on the device, the march (prompt 102), and the core's names none (ADR-018 J).
+    Every other dataset, the sweep counts among them, is the core's bit for bit:
+    the march on the device is the CPU core's.
 
-    Defects caught: a cuda run built on another path than the core's; the stages
-    not recorded.
+    Defects caught: a cuda run built on another path than the core's, or whose
+    march differs from the core's by a bit; the stages not recorded.
     """
     cuda, core = _records(cuda_runs["whole"]), _records(cuda_runs["core"])
     assert set(cuda[0]) == set(core[0]) and set(cuda[1]) == set(core[1])
@@ -548,7 +549,7 @@ def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
     }
     attrs_differ = {k: v for k, v in attrs_differ.items() if v}
     assert attrs_differ == {"config": ["device_stages", "restart_sha256", "sha256"]}
-    assert RunFile(cuda_runs["whole"]).read_config().device_stages == ()
+    assert RunFile(cuda_runs["whole"]).read_config().device_stages == ("march",)
     assert RunFile(cuda_runs["core"]).read_config().device_stages is None
 
 
@@ -570,7 +571,7 @@ def test_a_cuda_restart_carries_its_counts_and_refuses_the_core(
 
 @pytest.mark.cuda
 def test_the_cuda_key_builds_the_cores_parts_where_the_device_is_found() -> None:
-    """Under cuda the run and the solver are the core's; the device query answers."""
+    """Under cuda the solver is the core's and the march the device's (prompt 102)."""
     _need_device()
     from src.config import check_core_module
 
@@ -579,4 +580,12 @@ def test_the_cuda_key_builds_the_cores_parts_where_the_device_is_found() -> None
     mesh = Mesh(config)
     solver = core_backend.steady_solver(mesh, config, StaggeredBoundary(mesh, config))
     assert type(solver) is core_backend.CoreSolver
-    assert core_backend.device_stages(config) == core_backend.DEVICE_STAGES == ()
+    assert (
+        core_backend.device_stages(config) == core_backend.DEVICE_STAGES == ("march",)
+    )
+    import _cfdcore
+
+    for backend, kind in (("cuda", _cfdcore.DeviceMarch2), ("core", _cfdcore.March2)):
+        keyed = SimConfig.from_dict(_raw(backend))
+        march = core_backend.core_march(keyed, Mesh(keyed), [(1, 1)], [0.0], None)
+        assert type(march) is kind, backend

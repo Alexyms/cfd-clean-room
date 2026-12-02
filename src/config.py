@@ -940,8 +940,8 @@ PRESSURE_PRECONDITIONERS: tuple[str, ...] = (PRESSURE_JACOBI, MULTIGRID)
 DEFAULT_PRESSURE_PRECONDITIONER = MULTIGRID
 # Which solver a run builds (ADR-017 E): the NumPy reference, the default, the
 # compiled core (src/core_backend.py), or the core with the stages ported to
-# the CUDA device so far on it (ADR-018 J, option 1; no stage yet, so a cuda
-# run is the core's run). The core carries tier 1's scenario runs and every
+# the CUDA device so far on it (ADR-018 J, option 1; the march since prompt
+# 102, bit for bit the core's run). The core carries tier 1's scenario runs and every
 # steady solve of record, not tier 2's true-time step (ADR-017 F, option 1),
 # and exists only where its module _cfdcore imports (under Linux, built by
 # scripts/build_core.sh; ADR-017 A); cuda needs that module built with

@@ -594,6 +594,7 @@ Format: `type: concise description`
 | `test:` | Adding or modifying tests |
 | `docs:` | Documentation changes |
 | `refactor:` | Code restructuring, no behavior change |
+| `perf:` | A change made for speed, results unchanged, with the measurement that justifies it |
 | `chore:` | Project maintenance, dependency updates |
 | `build:` | Build system, compilation, Makefile changes |
 | `ci:` | CI/CD workflow changes |
