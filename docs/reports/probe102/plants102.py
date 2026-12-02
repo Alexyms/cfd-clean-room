@@ -11,7 +11,8 @@ the checkout's Python (``~/scratch102/py_tree``) and the tests that read the
 stage list run against the installed ``_cfdcore``. A plant is caught when a
 test fails; one whose edit does not apply, or whose build fails, is recorded as
 such and not counted either way. The records go to
-``results/builder102/plants.json`` with the commit they were made at.
+``results/builder102/plants.json`` (``--out`` names another file) with the commit
+they were made at. A Python plant's row names the tests that failed.
 """
 
 import argparse
@@ -346,6 +347,7 @@ def python_plant(name: str, plant: dict) -> dict:
                 "-p",
                 "no:cacheprovider",
                 "--tb=no",
+                "-rfE",
                 *plant["tests"],
             ],
             cwd=PY_TREE,
@@ -368,20 +370,29 @@ def python_plant(name: str, plant: dict) -> dict:
         return {"name": name, "applied": False}
     target.write_text(edited, encoding="utf-8")
     planted = tests()
+    # `-rfE` lists each failed test and each error as `FAILED id - why` or
+    # `ERROR id`. A plant is caught by a test that fails, not by an error of the
+    # setup, which the control would also have shown.
+    lines = planted.stdout.strip().splitlines() if planted.stdout else []
+    failed = [line.split(" ")[1] for line in lines if line.startswith("FAILED ")]
+    errors = [line.split(" ")[1] for line in lines if line.startswith("ERROR ")]
     return {
         "name": name,
         "applied": True,
         "built": True,
         "control": control.stdout.strip().splitlines()[-1:],
         "exit": planted.returncode,
-        "summary": planted.stdout.strip().splitlines()[-1:] if planted.stdout else [],
-        "caught": planted.returncode != 0,
+        "summary": lines[-1:],
+        "failed": failed,
+        "errors": errors,
+        "caught": bool(failed),
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", nargs="*", default=None)
+    parser.add_argument("--out", type=Path, default=RESULTS / "plants.json")
     args = parser.parse_args(argv)
     names = args.only or list(PLANTS)
     device_tree()
@@ -405,9 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         print(name, "caught" if row.get("caught") else row, flush=True)
     out["plants"] = rows
     out["finished"] = datetime.now().isoformat(timespec="seconds")
-    (RESULTS / "plants.json").write_text(
-        json.dumps(out, indent=1) + "\n", encoding="utf-8"
-    )
+    args.out.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     return 0
 
 
