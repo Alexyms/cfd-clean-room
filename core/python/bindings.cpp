@@ -35,6 +35,7 @@
 #ifdef CFDCORE_CUDA
 #include "cfdcore/cuda/device.hpp"
 #include "cfdcore/cuda/march.hpp"
+#include "cfdcore/cuda/pressure.hpp"
 #include "cfdcore/cuda/transport.hpp"
 #endif
 
@@ -1939,6 +1940,8 @@ void require_solved(solve_status status, std::int64_t iterations) {
             throw pressure_breakdown("not_converged", iterations);
         case solve_status::division_by_zero:
             throw pressure_breakdown("division_by_zero", iterations);
+        case solve_status::device_error:
+            throw std::runtime_error("the pressure correction's device failed");
     }
 }
 
@@ -2281,18 +2284,20 @@ NewArray project_mean(const Matrix& x, const BoolMatrix& mask) {
     return out;
 }
 
-void corrector_init(Corrector2* self, const Grid2& g, const Vector& dx_cell, const Vector& dy_cell,
-                    nb::handle outlets, nb::handle fluid, nb::handle rho, nb::handle alpha,
-                    nb::handle rtol, nb::handle floor, nb::handle max_iter, nb::handle method,
-                    nb::handle levels) {
-    constexpr std::string_view who = "PressureCorrector2";
+// The corrector's input from PressureCorrector2's arguments, with every refusal
+// the reference makes of them (`who` names the class in the messages). The
+// outlets' arrays are held in `flags` while the input views them.
+cfdcore::pressure::corrector_input<2> read_corrector_input(
+    std::string_view who, const Grid2& g, const Vector& dx_cell, const Vector& dy_cell,
+    nb::handle outlets, nb::handle fluid, nb::handle rho, nb::handle alpha, nb::handle rtol,
+    nb::handle floor, nb::handle max_iter, nb::handle method, nb::handle levels,
+    std::array<BoolVector, 4>& flags) {
     for (const Vector* v : {&dx_cell, &dy_cell}) {
         require_aligned(v->data(), alignof(double), who);
     }
     if (nb::len(outlets) != 4) {
-        refuse_type("PressureCorrector2: outlets holds the left, right, bottom and top edges");
+        refuse_type(std::string(who) + ": outlets holds the left, right, bottom and top edges");
     }
-    std::array<BoolVector, 4> flags;
     const std::array<const char*, 4> names{"left", "right", "bottom", "top"};
     cfdcore::pressure::corrector_input<2> input;
     for (std::size_t e = 0; e < 4; ++e) {
@@ -2341,6 +2346,17 @@ void corrector_init(Corrector2* self, const Grid2& g, const Vector& dx_cell, con
                      "supply, so the correction cannot converge; one with no supply converges to a "
                      "level nothing fixes");
     }
+    return input;
+}
+
+void corrector_init(Corrector2* self, const Grid2& g, const Vector& dx_cell, const Vector& dy_cell,
+                    nb::handle outlets, nb::handle fluid, nb::handle rho, nb::handle alpha,
+                    nb::handle rtol, nb::handle floor, nb::handle max_iter, nb::handle method,
+                    nb::handle levels) {
+    std::array<BoolVector, 4> flags;
+    const cfdcore::pressure::corrector_input<2> input =
+        read_corrector_input("PressureCorrector2", g, dx_cell, dy_cell, outlets, fluid, rho, alpha,
+                             rtol, floor, max_iter, method, levels, flags);
     new (self) Corrector2(g, input);
 }
 
@@ -3591,6 +3607,15 @@ NewArray effective_viscosity_of(const Matrix& nu_t, const BoolMatrix& live, nb::
 // The solve with its modules, which it keeps alive.
 using FlowSolver2 = cfdcore::flow::solver<2>;
 
+#ifdef CFDCORE_CUDA
+// The device's pressure correction (prompt 103), with the grid it was built on
+// (kept alive by the binding).
+struct DeviceCorrector2 {
+    const Grid2* grid = nullptr;
+    std::unique_ptr<cfdcore::cuda::pressure::corrector> corrector;
+};
+#endif
+
 struct Flow2 {
     Flow2(const Grid2& g, const cfdcore::flow::modules<2>& m,
           const cfdcore::flow::flow_input<2>& input)
@@ -3599,13 +3624,21 @@ struct Flow2 {
     const Grid2* grid;
     bool coupled;
     FlowSolver2 solver;
+#ifdef CFDCORE_CUDA
+    // The device's correction in the corrector's place, or null.
+    DeviceCorrector2* device = nullptr;
+#endif
 };
+
+// Raises the CUDA error a device correction met in a chunk, as
+// `_cfdcore.DeviceError` (defined with the device's bindings below).
+[[noreturn]] void raise_device_correction(const Flow2& self);
 
 void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& corrector,
                const OutletFaces2& outlets, KEpsilon2* model, Boundary2* walls,
                nb::handle fluid, nb::handle mu, nb::handle rho, nb::handle nu,
                nb::handle alpha_turbulence, nb::handle residual_scale, nb::handle rule,
-               const std::optional<Matrix>& mu_eff) {
+               const std::optional<Matrix>& mu_eff, nb::handle device) {
     constexpr std::string_view who = "Flow2";
     if (outlets.grid != &g) {
         refuse_value("Flow2: the outlets are on another grid");
@@ -3613,6 +3646,22 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
     cfdcore::flow::modules<2> m;
     m.predictor = &predictor;
     m.corrector = &corrector;
+#ifdef CFDCORE_CUDA
+    DeviceCorrector2* on_device = nullptr;
+    if (!device.is_none()) {
+        if (!nb::try_cast<DeviceCorrector2*>(device, on_device) || on_device == nullptr) {
+            refuse_type("Flow2: device is a DevicePressureCorrector2 or None");
+        }
+        if (on_device->grid != &g) {
+            refuse_value("Flow2: the device's corrector is on another grid");
+        }
+        m.correction = on_device->corrector.get();
+    }
+#else
+    if (!device.is_none()) {
+        refuse_value("Flow2: a device correction needs _cfdcore built with CFD_CORE_CUDA");
+    }
+#endif
     m.outlets = &outlets.outlets;
     m.model = model == nullptr ? nullptr : &model->model;
     m.walls = walls;
@@ -3655,6 +3704,9 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
         refuse_value(std::string(who) + ": " + std::string(reason));
     }
     new (self) Flow2(g, m, input);
+#ifdef CFDCORE_CUDA
+    self->device = on_device;
+#endif
 }
 
 void flow_state(Flow2& self, const Matrix& u, const Matrix& v, const Matrix& p,
@@ -3745,6 +3797,11 @@ nb::object failure_of(const Flow2& self, const cfdcore::flow::chunk_failure& f) 
                     type = "LinAlgError";
                     message = "not_converged";
                     break;
+                case solve_status::device_error:
+                    // Raised by flow_solve before the failure is read.
+                    type = "RuntimeError";
+                    message = "device_error";
+                    break;
             }
             break;
         case failure::faces_not_finite:
@@ -3799,6 +3856,10 @@ nb::dict flow_solve(Flow2& self, nb::handle max_outer, nb::handle first) {
     }
     std::vector<cfdcore::flow::iteration_record> records(static_cast<std::size_t>(count));
     const cfdcore::flow::chunk_result result = self.solver.run(start, records);
+    if (result.failure.kind == cfdcore::flow::failure::pressure &&
+        result.failure.pressure == solve_status::device_error) {
+        raise_device_correction(self);
+    }
     const auto n = static_cast<std::size_t>(result.outer);
     using record = cfdcore::flow::iteration_record;
     nb::dict out;
@@ -4354,6 +4415,289 @@ nb::object device_march_recovery(DeviceMarch2& m) {
     out["t"] = shaped_copy<double>(std::span<const double>(&r.t, 1), {});
     return out;
 }
+
+// --- The pressure correction on the device (prompt 103) ---------------------
+
+namespace device_pressure = cfdcore::cuda::pressure;
+
+void raise_device_correction(const Flow2& self) {
+    if (self.device == nullptr) {
+        throw std::runtime_error("Flow2: a device error without a device correction");
+    }
+    throw device_failure(self.device->corrector->last_status());
+}
+
+device_pressure::shape read_shape(std::int64_t block_cells) {
+    if (block_cells < 0) {
+        throw nb::value_error("block_cells is at least 0");
+    }
+    return device_pressure::shape{static_cast<std::size_t>(block_cells)};
+}
+
+void device_corrector_init(DeviceCorrector2* self, const Grid2& g, const Vector& dx_cell,
+                           const Vector& dy_cell, nb::handle outlets, nb::handle fluid,
+                           nb::handle rho, nb::handle alpha, nb::handle rtol, nb::handle floor,
+                           nb::handle max_iter, nb::handle method, nb::handle levels,
+                           std::int64_t block_cells, bool coarsest_on_host) {
+    std::array<BoolVector, 4> flags;
+    const cfdcore::pressure::corrector_input<2> input =
+        read_corrector_input("DevicePressureCorrector2", g, dx_cell, dy_cell, outlets, fluid, rho,
+                             alpha, rtol, floor, max_iter, method, levels, flags);
+    cfdcore::cuda::status st;
+    device_pressure::shape form = read_shape(block_cells);
+    form.coarsest_on_host = coarsest_on_host;
+    auto corrector = device_pressure::corrector::create(g, input, st, form);
+    check_device(st);
+    new (self) DeviceCorrector2{&g, std::move(corrector)};
+}
+
+// The device corrector's mirror of check_velocities and check_diagonals, in
+// their words.
+void check_device_faces(const DeviceCorrector2& c, const Array& u, const Array& v,
+                        const char* kind) {
+    const auto u_shape = face_shape(*c.grid, 0);
+    const auto v_shape = face_shape(*c.grid, 1);
+    if (!has_shape(u, u_shape) || !has_shape(v, v_shape)) {
+        if (std::string_view(kind) == "diagonals") {
+            refuse_value("expected diagonals of shapes " + shape_text(u_shape) + " and " +
+                         shape_text(v_shape) + ", got " + shape_text(u) + " and " +
+                         shape_text(v));
+        }
+        refuse_value("expected staggered shapes u " + shape_text(u_shape) + " and v " +
+                     shape_text(v_shape) + ", got u " + shape_text(u) + " and v " +
+                     shape_text(v));
+    }
+    require_aligned(u.data(), alignof(double), "DevicePressureCorrector2");
+    require_aligned(v.data(), alignof(double), "DevicePressureCorrector2");
+}
+
+nb::dict device_corrector_coefficients(DeviceCorrector2& c, const Array& a_p_u,
+                                       const Array& a_p_v) {
+    check_device_faces(c, a_p_u, a_p_v, "diagonals");
+    check_device(c.corrector->assemble({span_of_array(a_p_u), span_of_array(a_p_v)}));
+    System2 s(c.grid->fields());
+    check_device(c.corrector->equation(s));
+    return system_arrays(s);
+}
+
+nb::tuple device_corrector_face_d(DeviceCorrector2& c, const Array& a_p_u, const Array& a_p_v) {
+    check_device_faces(c, a_p_u, a_p_v, "diagonals");
+    check_device(c.corrector->assemble({span_of_array(a_p_u), span_of_array(a_p_v)}));
+    const auto faces = [&](int d) {
+        const auto shape = face_shape(*c.grid, d);
+        NewArray out = new_matrix(shape);
+        check_device(c.corrector->face_d(d, out_span(out)));
+        return out;
+    };
+    return nb::make_tuple(faces(0), faces(1));
+}
+
+NewArray device_corrector_right_hand_side(DeviceCorrector2& c, const Array& u_star,
+                                          const Array& v_star, const Array& a_p_u,
+                                          const Array& a_p_v) {
+    check_device_faces(c, u_star, v_star, "staggered velocities");
+    check_device_faces(c, a_p_u, a_p_v, "diagonals");
+    check_device(c.corrector->assemble({span_of_array(a_p_u), span_of_array(a_p_v)}));
+    NewArray out = new_field(c.grid->fields());
+    check_device(
+        c.corrector->right_hand_side({span_of_array(u_star), span_of_array(v_star)}, out_span(out)));
+    return out;
+}
+
+nb::dict device_corrector_correct(DeviceCorrector2& c, const Array& u_star, const Array& v_star,
+                                  const Array& a_p_u, const Array& a_p_v, const Array& p,
+                                  bool with_p_prime) {
+    check_device_faces(c, u_star, v_star, "staggered velocities");
+    const auto pressure = read_field(p, c.grid->fields(), "p");
+    check_device_faces(c, a_p_u, a_p_v, "diagonals");
+    corrected out(*c.grid);
+    const solve_result result = c.corrector->correct(
+        {span_of_array(u_star), span_of_array(v_star)},
+        {span_of_array(a_p_u), span_of_array(a_p_v)}, pressure, {out_span(out.u), out_span(out.v)},
+        out_span(out.p), with_p_prime ? out_span(out.p_prime) : std::span<double>{});
+    if (result.status == solve_status::device_error) {
+        throw device_failure(c.corrector->last_status());
+    }
+    require_solved(result.status, result.iterations);
+    nb::dict named = out.named();
+    if (!with_p_prime) {
+        named["p_prime"] = nb::none();
+    }
+    named.update(solve_numbers(result));
+    return named;
+}
+
+nb::dict device_corrector_apply(DeviceCorrector2& c, const Array& u_star, const Array& v_star,
+                                const Array& a_p_u, const Array& a_p_v, const Array& p,
+                                const Array& p_prime) {
+    check_device_faces(c, u_star, v_star, "staggered velocities");
+    const auto pressure = read_field(p, c.grid->fields(), "p");
+    const auto solved = read_field(p_prime, c.grid->fields(), "p_prime");
+    check_device_faces(c, a_p_u, a_p_v, "diagonals");
+    check_device(c.corrector->assemble({span_of_array(a_p_u), span_of_array(a_p_v)}));
+    corrected out(*c.grid);
+    std::copy(solved.begin(), solved.end(), out.p_prime.data());
+    check_device(c.corrector->apply({span_of_array(u_star), span_of_array(v_star)}, pressure,
+                                    out_span(out.p_prime), {out_span(out.u), out_span(out.v)},
+                                    out_span(out.p)));
+    return out.named();
+}
+
+nb::dict device_corrector_time_parts(DeviceCorrector2& c) {
+    device_pressure::correction_times t;
+    check_device(c.corrector->time_parts(t));
+    nb::dict out;
+    out["upload"] = t.upload;
+    out["equation"] = t.equation;
+    out["build"] = t.build;
+    out["pseudo_inverse"] = t.pseudo_inverse;
+    out["solve"] = t.solve;
+    out["apply"] = t.apply;
+    out["download"] = t.download;
+    return out;
+}
+
+double device_corrector_time_graph(DeviceCorrector2& c) {
+    double seconds = 0.0;
+    check_device(c.corrector->time_graph(seconds));
+    return seconds;
+}
+
+// A five-point system on the device, with its solver (the parity tests'
+// DeviceMultigrid2 and the device's pressure_cg and friends).
+struct DeviceFivePoint {
+    DeviceFivePoint(const std::array<const Array*, 5>& arrays, bool multigrid,
+                    const cfdcore::multigrid::keys& k, std::int64_t block_cells)
+        : host(arrays) {
+        cfdcore::cuda::status st;
+        solver = device_pressure::solver::create(host.fields, multigrid, k, st,
+                                                 read_shape(block_cells));
+        check_device(st);
+        check_device(solver->load(host.system));
+    }
+    FivePoint host;
+    std::unique_ptr<device_pressure::solver> solver;
+};
+
+NewArray device_five_point_apply(const Array& a_p, const Array& a_e, const Array& a_w,
+                                 const Array& a_n, const Array& a_s, const Array& x) {
+    DeviceFivePoint s({&a_p, &a_e, &a_w, &a_n, &a_s}, false, cfdcore::multigrid::keys{}, 0);
+    const auto field = read_field(x, s.host.fields, "x");
+    NewArray out = new_field(s.host.fields);
+    check_device(s.solver->apply_operator(field, out_span(out)));
+    return out;
+}
+
+nb::dict device_five_point_cg(const Array& a_p, const Array& a_e, const Array& a_w,
+                              const Array& a_n, const Array& a_s, const Array& f, nb::handle rtol,
+                              nb::handle floor, nb::handle max_iter, nb::handle method,
+                              bool project, nb::handle levels, std::int64_t block_cells) {
+    solve_keys k;
+    read_solve_arguments(rtol, floor, max_iter, k);
+    k.method = read_preconditioner(method);
+    DeviceFivePoint s({&a_p, &a_e, &a_w, &a_n, &a_s}, k.method == preconditioner::multigrid,
+                      read_levels(levels), block_cells);
+    const auto right = read_field(f, s.host.fields, "f");
+    NewArray x = new_field(s.host.fields);
+    solve_result result;
+    check_device(s.solver->solve(right, k, project, out_span(x), result));
+    require_solved(result.status, result.iterations);
+    nb::dict out = solve_numbers(result);
+    out["x"] = x;
+    return out;
+}
+
+NewArray device_five_point_precondition(const Array& a_p, const Array& a_e, const Array& a_w,
+                                        const Array& a_n, const Array& a_s, const Array& r,
+                                        nb::handle method, bool project, nb::handle levels,
+                                        std::int64_t block_cells) {
+    solve_keys k;
+    k.max_iter = 1;
+    k.method = read_preconditioner(method);
+    DeviceFivePoint s({&a_p, &a_e, &a_w, &a_n, &a_s}, k.method == preconditioner::multigrid,
+                      read_levels(levels), block_cells);
+    const auto residual = read_field(r, s.host.fields, "r");
+    NewArray z = new_field(s.host.fields);
+    solve_status prepared = solve_status::ok;
+    check_device(s.solver->precondition(k, project, residual, out_span(z), prepared));
+    require_solved(prepared, 0);
+    return z;
+}
+
+NewArray device_pseudo_inverse(const Matrix& matrix, nb::handle rcond) {
+    const std::size_t n = read_square(matrix, "device_pseudo_inverse");
+    NewArray out = new_matrix({n, n});
+    cfdcore::dense::eigen_status eigen{};
+    check_device(device_pressure::pseudo_inverse(span_of(matrix), n, read_number(rcond, "rcond"),
+                                                 out_span(out), eigen));
+    if (eigen != cfdcore::dense::eigen_status::ok) {
+        throw pressure_breakdown("not_converged", 0);
+    }
+    return out;
+}
+
+// The hierarchy of a five-point system on the device (Multigrid2's mirror).
+struct DeviceMultigrid2 {
+    DeviceMultigrid2(const std::array<const Array*, 5>& arrays, const cfdcore::multigrid::keys& k,
+                     std::int64_t block_cells)
+        : s(arrays, true, k, block_cells) {
+        cfdcore::multigrid::build_status built{};
+        check_device(s.solver->build(built));
+        switch (built) {
+            case cfdcore::multigrid::build_status::not_dominant:
+                throw nb::value_error(not_dominant_message);
+            case cfdcore::multigrid::build_status::not_converged:
+                throw pressure_breakdown("not_converged", 0);
+            case cfdcore::multigrid::build_status::ok:
+                break;
+        }
+    }
+    DeviceFivePoint s;
+};
+
+nb::list device_multigrid_levels(DeviceMultigrid2& m) {
+    nb::list out;
+    std::array<std::size_t, 2> sides{m.s.host.fields.cells(0), m.s.host.fields.cells(1)};
+    for (std::size_t l = 0; l < m.s.solver->levels(); ++l) {
+        const Layout2 fields(sides);
+        System2 level(fields);
+        std::vector<double> smoother;
+        check_device(m.s.solver->level(l, level, smoother));
+        nb::dict d = system_arrays(level);
+        d["smoother"] = smoother.empty()
+                            ? nb::none()
+                            : nb::cast(shaped_copy<double>(std::span<const double>(smoother),
+                                                           {sides[1], sides[0]}));
+        out.append(d);
+        sides = {(sides[0] + 1) / 2, (sides[1] + 1) / 2};
+    }
+    return out;
+}
+
+NewArray device_multigrid_cycle(DeviceMultigrid2& m, const Array& r) {
+    const auto residual = read_field(r, m.s.host.fields, "r");
+    NewArray z = new_field(m.s.host.fields);
+    check_device(m.s.solver->cycle(residual, out_span(z)));
+    return z;
+}
+
+nb::dict device_multigrid_time_cycle(DeviceMultigrid2& m, const Array& r, int repeats) {
+    const auto residual = read_field(r, m.s.host.fields, "r");
+    device_pressure::cycle_times t;
+    check_device(m.s.solver->time_cycle(residual, repeats, t));
+    nb::dict out;
+    out["down"] = nb::cast(t.down);
+    out["up"] = nb::cast(t.up);
+    out["block"] = t.block;
+    out["first_block_level"] = t.first_block_level;
+    return out;
+}
+#endif
+
+#ifndef CFDCORE_CUDA
+void raise_device_correction(const Flow2&) {
+    throw std::runtime_error("Flow2: a device error in a build without CFD_CORE_CUDA");
+}
 #endif
 
 NB_MODULE(_cfdcore, m) {
@@ -4831,6 +5175,135 @@ NB_MODULE(_cfdcore, m) {
         .def(
             "recordings", [](const DeviceMarch2& d) { return d.run->recordings(); },
             "How many times the graph has been recorded.");
+
+    nb::class_<DeviceCorrector2>(
+        m, "DevicePressureCorrector2",
+        "The pressure correction on the device (prompt 103), bit for bit the CPU core's\n"
+        "PressureCorrector2.\n\n"
+        "DevicePressureCorrector2(grid, ..., levels, block_cells=600, coarsest_on_host=False):\n"
+        "PressureCorrector2's arguments and refusals; block_cells the V-cycle's shape, the\n"
+        "levels of at most so many cells run in one kernel of one block; coarsest_on_host the\n"
+        "option of the coarsest pseudo-inverse by the CPU core between two launches. A CUDA\n"
+        "error raises _cfdcore.DeviceError.")
+        .def("__init__", &device_corrector_init, nb::arg("grid"), nb::arg("dx_cell").noconvert(),
+             nb::arg("dy_cell").noconvert(), nb::arg("outlets"), nb::arg("fluid"), nb::arg("rho"),
+             nb::arg("alpha"), nb::arg("rtol").none(), nb::arg("floor").none(),
+             nb::arg("max_iter").none(), nb::arg("preconditioner").none(), nb::arg("levels"),
+             nb::arg("block_cells") = 600, nb::arg("coarsest_on_host") = false,
+             nb::keep_alive<1, 2>())
+        .def_prop_ro("needs_pin",
+                     [](const DeviceCorrector2& c) { return c.corrector->needs_pin(); })
+        .def_prop_ro("pin_cell",
+                     [](const DeviceCorrector2& c) {
+                         const std::size_t nx = c.grid->cells(0);
+                         const std::size_t at = c.corrector->pin_cell();
+                         return nb::make_tuple(at / nx, at % nx);
+                     })
+        .def("coefficients", &device_corrector_coefficients, nb::arg("a_p_u").noconvert(),
+             nb::arg("a_p_v").noconvert(), "PressureCorrector2.coefficients on the device.")
+        .def("face_d", &device_corrector_face_d, nb::arg("a_p_u").noconvert(),
+             nb::arg("a_p_v").noconvert(), "PressureCorrector2.face_d on the device.")
+        .def("right_hand_side", &device_corrector_right_hand_side, nb::arg("u_star").noconvert(),
+             nb::arg("v_star").noconvert(), nb::arg("a_p_u").noconvert(),
+             nb::arg("a_p_v").noconvert(), "PressureCorrector2.right_hand_side on the device.")
+        .def("correct", &device_corrector_correct, nb::arg("u_star").noconvert(),
+             nb::arg("v_star").noconvert(), nb::arg("a_p_u").noconvert(),
+             nb::arg("a_p_v").noconvert(), nb::arg("p").noconvert(),
+             nb::arg("with_p_prime") = true,
+             "PressureCorrector2.correct on the device, one graph launch: p_prime is None\n"
+             "where with_p_prime is false, so that it does not cross back.")
+        .def("apply", &device_corrector_apply, nb::arg("u_star").noconvert(),
+             nb::arg("v_star").noconvert(), nb::arg("a_p_u").noconvert(),
+             nb::arg("a_p_v").noconvert(), nb::arg("p").noconvert(),
+             nb::arg("p_prime").noconvert(), "PressureCorrector2.apply on the device.")
+        .def_prop_rw(
+            "block_cells",
+            [](const DeviceCorrector2& c) { return c.corrector->current_shape().block_cells; },
+            [](DeviceCorrector2& c, std::int64_t cells) {
+                device_pressure::shape form = c.corrector->current_shape();
+                form.block_cells = read_shape(cells).block_cells;
+                c.corrector->set_shape(form);
+            },
+            "The V-cycle's shape; a change records the graph again.")
+        .def_prop_rw(
+            "coarsest_on_host",
+            [](const DeviceCorrector2& c) { return c.corrector->current_shape().coarsest_on_host; },
+            [](DeviceCorrector2& c, bool on_host) {
+                device_pressure::shape form = c.corrector->current_shape();
+                form.coarsest_on_host = on_host;
+                c.corrector->set_shape(form);
+            },
+            "The option: the coarsest pseudo-inverse by the CPU core's eigensolver between two\n"
+            "launches; a change records the graphs again.")
+        .def("time_parts", &device_corrector_time_parts,
+             "The last correction's parts by the device's clock, s, each alone outside the\n"
+             "graph: upload, equation, build, pseudo_inverse, solve, apply, download.")
+        .def("time_graph", &device_corrector_time_graph,
+             "The device seconds of one replay of the correction's graph, its crossings in it.")
+        .def(
+            "nodes",
+            [](const DeviceCorrector2& c) {
+                nb::dict out;
+                out["outside"] = c.corrector->nodes_outside();
+                out["per_iteration"] = c.corrector->nodes_per_iteration();
+                return out;
+            },
+            "The correction graph's nodes: outside the iterations' while node (it counted),\n"
+            "and in its body.")
+        .def(
+            "recordings", [](const DeviceCorrector2& c) { return c.corrector->recordings(); },
+            "How many times the correction's graph has been recorded.");
+
+    nb::class_<DeviceMultigrid2>(
+        m, "DeviceMultigrid2",
+        "Multigrid2 on the device (prompt 103): the hierarchy of a five-point system, its\n"
+        "levels, its coarsest matrices and its V-cycle, bit for bit the CPU core's.")
+        .def(
+            "__init__",
+            [](DeviceMultigrid2* self, const Array& a_p, const Array& a_e, const Array& a_w,
+               const Array& a_n, const Array& a_s, nb::handle levels, std::int64_t block_cells) {
+                new (self)
+                    DeviceMultigrid2({&a_p, &a_e, &a_w, &a_n, &a_s}, read_levels(levels),
+                                     block_cells);
+            },
+            nb::arg("a_p").noconvert(), nb::arg("a_e").noconvert(), nb::arg("a_w").noconvert(),
+            nb::arg("a_n").noconvert(), nb::arg("a_s").noconvert(), nb::arg("levels"),
+            nb::arg("block_cells") = 600)
+        .def("levels", &device_multigrid_levels,
+             "Each level's five arrays and smoother (None on the coarsest), finest first.")
+        .def("coarsest_matrix",
+             [](DeviceMultigrid2& self) {
+                 std::vector<double> matrix, inverse;
+                 check_device(self.s.solver->coarsest(matrix, inverse));
+                 return square(matrix);
+             })
+        .def("coarsest_inverse",
+             [](DeviceMultigrid2& self) {
+                 std::vector<double> matrix, inverse;
+                 check_device(self.s.solver->coarsest(matrix, inverse));
+                 return square(inverse);
+             })
+        .def("cycle", &device_multigrid_cycle, nb::arg("r").noconvert(), "One V-cycle: z.")
+        .def("time_cycle", &device_multigrid_time_cycle, nb::arg("r").noconvert(),
+             nb::arg("repeats") = 20,
+             "The V-cycle's device seconds by level (medians over repeats): down and up per\n"
+             "level finer than the one-block kernel's first, and that kernel's.");
+    m.def("device_apply_operator", &device_five_point_apply, nb::arg("a_p").noconvert(),
+          nb::arg("a_e").noconvert(), nb::arg("a_w").noconvert(), nb::arg("a_n").noconvert(),
+          nb::arg("a_s").noconvert(), nb::arg("x").noconvert(), "apply_operator on the device.");
+    m.def("device_pressure_cg", &device_five_point_cg, nb::arg("a_p").noconvert(),
+          nb::arg("a_e").noconvert(), nb::arg("a_w").noconvert(), nb::arg("a_n").noconvert(),
+          nb::arg("a_s").noconvert(), nb::arg("f").noconvert(), nb::arg("rtol").none(),
+          nb::arg("floor").none(), nb::arg("max_iter").none(), nb::arg("preconditioner").none(),
+          nb::arg("project"), nb::arg("levels"), nb::arg("block_cells") = 600,
+          "pressure_cg on the device, its refusals the same.");
+    m.def("device_pressure_precondition", &device_five_point_precondition,
+          nb::arg("a_p").noconvert(), nb::arg("a_e").noconvert(), nb::arg("a_w").noconvert(),
+          nb::arg("a_n").noconvert(), nb::arg("a_s").noconvert(), nb::arg("r").noconvert(),
+          nb::arg("preconditioner"), nb::arg("project"), nb::arg("levels"),
+          nb::arg("block_cells") = 600, "pressure_precondition on the device.");
+    m.def("device_pseudo_inverse", &device_pseudo_inverse, nb::arg("matrix").noconvert(),
+          nb::arg("rcond"), "pseudo_inverse on the device, by the one-block kernel.");
 #endif
 
     // --- The march (prompt 91) ----------------------------------------------
@@ -5331,14 +5804,17 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("corrector"), nb::arg("outlets"), nb::arg("model").none(),
              nb::arg("walls").none(), nb::arg("fluid"), nb::arg("mu"), nb::arg("rho"),
              nb::arg("nu"), nb::arg("alpha_turbulence"), nb::arg("residual_scale"),
-             nb::arg("rule"), nb::arg("mu_eff").none(), nb::keep_alive<1, 2>(),
-             nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(), nb::keep_alive<1, 5>(),
-             nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>(),
+             nb::arg("rule"), nb::arg("mu_eff").none(), nb::arg("device").none() = nb::none(),
+             nb::keep_alive<1, 2>(), nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(),
+             nb::keep_alive<1, 5>(), nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>(),
+             nb::keep_alive<1, 16>(),
              "rule: ('velocity_step', convergence_tol) or ('error_estimate', window,\n"
              "version_without_e, version_with_e, velocity_scale, flux_scale,\n"
              "iteration_error_tol, mass_imbalance_tol). The model and its boundary make\n"
              "the solve coupled; mu_eff a fixed one, refused where it is not finite or\n"
-             "not positive in a non-SOLID cell.")
+             "not positive in a non-SOLID cell. device: a DevicePressureCorrector2 on the\n"
+             "same grid, which makes each outer iteration's correction on the device in the\n"
+             "corrector's place (prompt 103); its CUDA error raises _cfdcore.DeviceError.")
         .def("flow_state", &flow_state, nb::arg("u").noconvert(), nb::arg("v").noconvert(),
              nb::arg("p").noconvert(), nb::arg("k").noconvert().none() = nb::none(),
              nb::arg("eps").noconvert().none() = nb::none(),

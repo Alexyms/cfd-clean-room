@@ -179,7 +179,8 @@ std::string_view solver<D>::check(const grid::grid<D>& g, const modules<D>& m,
     if (m.predictor == nullptr || m.corrector == nullptr || m.outlets == nullptr) {
         return "the predictor, the corrector and the outlets are required";
     }
-    if (&m.predictor->mesh() != &g || &m.corrector->mesh() != &g) {
+    if (&m.predictor->mesh() != &g || &m.corrector->mesh() != &g ||
+        (m.correction != nullptr && &m.correction->mesh() != &g)) {
         return "a module is on another grid";
     }
     const bool coupled = input.mode == viscosity_mode::coupled;
@@ -423,8 +424,11 @@ bool solver<D>::correct(iteration_record& record, chunk_failure& failure) {
         diagonal[c] = diagonal_[c];
         corrected[c] = corrected_[c];
     }
+    // A correction made elsewhere returns no p', which nothing after it reads.
     const pressure::solve_result result =
-        modules_.corrector->correct(star, diagonal, p_, corrected, p_next_, p_prime_);
+        modules_.correction != nullptr
+            ? modules_.correction->correct(star, diagonal, p_, corrected, p_next_, {})
+            : modules_.corrector->correct(star, diagonal, p_, corrected, p_next_, p_prime_);
     if (result.status != pressure::solve_status::ok) {
         failure.kind = failure::pressure;
         failure.pressure = result.status;
