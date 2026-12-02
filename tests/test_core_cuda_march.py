@@ -322,8 +322,11 @@ def test_a_breach_stops_the_device_march_where_it_stops_the_cores(
     4, before any step, after one or after the interval switch, so that in a
     batch it falls inside a chunk.
 
-    Defect caught: a breach that lets the chunk go on; a class after the
-    breaching one left stepped.
+    The error, the steps seen before it and the run file are compared; the state
+    the march is left in is ``test_a_breach_leaves_the_device_marchs_state_as_the_cores``.
+
+    Defect caught: a breach that lets the chunk go on, so that the error, the
+    steps seen or the run file differ from the core's.
     """
     name, limit, size_class, before = BREACHES[label]
     case = dataclasses.replace(_case(name, tmp_path), config=_capped(name, limit))
@@ -333,6 +336,42 @@ def test_a_breach_stops_the_device_march_where_it_stops_the_cores(
         size_class,
     )
     assert len(core.seen) == before
+
+
+@pytest.mark.parametrize("label", list(BREACHES))
+def test_a_breach_leaves_the_device_marchs_state_as_the_cores(
+    label: str, tmp_path: Path
+) -> None:
+    """After a breach the device's march holds the core's state: every class's field and budget.
+
+    The device steps the classes together, so the classes after the breaching
+    one have taken the step when it is found and are put back; the core never
+    stepped them. Each interval of the case is marched whole by direct calls
+    (a chunk of 4, so that the breach falls inside a chunk), and the returned
+    dict and the resident state, which holds every class's field and budget, the
+    maps and the recovery, are compared by bits after the call that breaches.
+
+    Defect caught: a class after the breaching one left stepped, its field or
+    its budget not put back.
+    """
+    name, limit, size_class, _ = BREACHES[label]
+    case = dataclasses.replace(_case(name, tmp_path), config=_capped(name, limit))
+    core, device = _pair(case, tmp_path, 4)
+    stopped = None
+    for index in range(case.start[0], len(case.plans)):
+        plan = case.plans[index]
+        first = case.start[1] if index == case.start[0] else 0
+        for state in (core, device):
+            _hand(state, plan, first)
+        asked = plan.steps - first
+        expected, got = core.core.march(asked), device.core.march(asked)
+        _same_result(expected, got)
+        assert _same(_snapshot(core.core), _snapshot(device.core))
+        if expected["stopped"] == "breach":
+            stopped = expected
+            break
+    assert stopped is not None, "the case never breached"
+    assert stopped["breach"]["size_class"] == size_class
 
 
 def test_a_field_that_is_not_finite_stops_the_device_march_as_the_cores(

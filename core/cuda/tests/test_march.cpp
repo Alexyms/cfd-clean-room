@@ -512,7 +512,14 @@ TEST(DeviceMarch, TheHoldIsTakenAndReleased) {
         at6 = std::max(at6, rows.channels[5 * classes * s + j]);
     }
     ASSERT_GT(at6, 0.0);
-    for (const double hold : {2.5 * dt, 7.5 * dt}) {
+    // The first hold is taken at step 4, before the threshold is met. The other
+    // two are released, and the second is the one that tells the device's own
+    // within-spec test from a `<=`: the room is within spec from step 1, and at
+    // step 6 a sensor reads the threshold exactly. With `<` the room leaves spec
+    // there, after 4 dt, and the hold of 4.75 dt is not reached; with `<=` it
+    // leaves at step 7, after 5 dt at step 6, and the hold is taken at step 6.
+    // The long hold is released either way (7.5 dt), so it cannot tell them.
+    for (const double hold : {2.5 * dt, 4.75 * dt, 7.5 * dt}) {
         monitor_plan m = find;
         m.thresholds[0] = at6;
         m.hold = hold;
@@ -532,6 +539,99 @@ TEST(DeviceMarch, TheHoldIsTakenAndReleased) {
             EXPECT_TRUE(std::isnan(p.cpu->tracker()->room_since()));
         }
     }
+}
+
+// A reading exactly at its threshold is not below it (the local recovery field
+// is above there, `>=`), and a reading exactly at its target is within it (the
+// 100:1 time is taken there, `<=`). Both tests are the CPU core's helpers
+// (march_cells.hpp), which the device calls from its own compilation, so the
+// CPU core's tests do not reach the device's. A decaying field makes the step
+// that meets the value the one that tells the two tests apart: the threshold is
+// a sensor's channel at step 1, which falls after it, so the cell is above only
+// at step 1 and only if equality counts; the target is the same sensor's own
+// reading at step 1, within only at step 1 if equality counts.
+TEST(DeviceMarch, ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt) {
+    REQUIRE_DEVICE();
+    options o;
+    o.sources = false;
+    const room r(o);
+    monitor_plan find;
+    find.sensors = live_cells(r, 12);
+    find.thresholds = {1.0e300, 1.0e300, 1.0e300};
+    find.recovery = true;
+    const char* kinds[classes] = {"mixed", "mixed", "mixed"};
+    const double dt = 0.9 * smallest_stable(r, r.input());
+    constexpr std::size_t steps = 10;
+    const hm::plan plan = plan_of(0.0, steps, dt);
+    marches probe(r, find, 4);
+    probe.restore(planted(r, kinds));
+    probe.interval(r.input(), plan);
+    probe.march(steps);
+    const row_store& rows = *probe.last_rows;
+    const std::size_t s = find.sensors.size();
+    const auto channel = [&](std::size_t row, std::size_t j) {
+        return rows.channels[(row * classes + 0) * s + j];
+    };
+    // A sensor whose channel 0 falls below its first reading at once and stays
+    // below it.
+    std::size_t sensor = s;
+    for (std::size_t j = 0; j < s && sensor == s; ++j) {
+        bool falls = channel(0, j) > 0.0;
+        for (std::size_t row = 1; row < steps && falls; ++row) {
+            falls = channel(row, j) < channel(0, j);
+        }
+        if (falls) {
+            sensor = j;
+        }
+    }
+    ASSERT_LT(sensor, s) << "no sensor's channel 0 stays below its first reading";
+    monitor_plan m = find;
+    m.thresholds[0] = channel(0, sensor);
+    m.target[0] = rows.readings[(0 * classes + 0) * s + sensor];
+    ASSERT_GT(m.target[0], 0.0);
+    marches p(r, m, 4);
+    p.restore(planted(r, kinds));
+    p.interval(r.input(), plan);
+    p.march(steps);
+    // The premise, on the CPU core: both times are the first step's, which the
+    // `>` and `<` of a strict test would not give.
+    const double first = p.last_rows->t[0];
+    EXPECT_EQ(bits(p.cpu->tracker()->last_above()[find.sensors[sensor]]), bits(first));
+    EXPECT_EQ(bits(p.cpu->tracker()->sensor_time()[0 * s + sensor]), bits(first));
+}
+
+// A SOLID cell's channel is zero after a step, so a threshold of zero is met
+// there: only the live mask keeps the arrival maps and the recovery's local
+// field from setting a SOLID cell, and no other threshold of these tests is low
+// enough to show it.
+TEST(DeviceMarch, ASolidCellIsNeverReachedOrAboveWhateverTheThreshold) {
+    REQUIRE_DEVICE();
+    const room r(options{});
+    monitor_plan m;
+    m.sensors = live_cells(r, 2);
+    m.thresholds = {0.0, 1.0e3, 1.0e3};
+    m.recovery = true;
+    marches p(r, m, 3);
+    p.restore(clean(r));
+    p.interval(r.input(), plan_of(0.0, 4, 0.9 * smallest_stable(r, r.input())));
+    p.march(4);
+    std::vector<double> maps;
+    double t = 0.0;
+    ASSERT_TRUE(p.dev->maps(maps, t).ok());
+    dm::recovery_state recovery;
+    ASSERT_TRUE(p.dev->recovery(recovery).ok());
+    std::size_t solid = 0, reached = 0;
+    for (std::size_t cell = 0; cell < p.cells(); ++cell) {
+        if (r.solid(cell)) {
+            ++solid;
+            EXPECT_TRUE(std::isnan(maps[cell])) << "channel 0's map in SOLID cell " << cell;
+            EXPECT_TRUE(std::isnan(recovery.last_above[cell])) << "SOLID cell " << cell;
+        } else if (!std::isnan(maps[cell])) {
+            ++reached;
+        }
+    }
+    EXPECT_GT(solid, 0u);
+    EXPECT_GT(reached, 0u) << "a threshold of zero is met by no live cell";
 }
 
 // The step and class of a breach, chosen from the CPU core's own budgets: with
@@ -608,7 +708,8 @@ TEST(DeviceMarch, ABreachMidChunkStopsTheMarchInItsStepAndClass) {
 
 // The refusals: a field not finite (before the step), a step above a class's
 // stable step, a bound that is negative (after the booking, the classes after
-// it having taken the step on the device and put back).
+// it having taken the step on the device and put back: in class 1 of the three
+// one class follows it, in class 0 two do).
 TEST(DeviceMarch, ARefusalStopsTheMarchInItsStepAndClass) {
     REQUIRE_DEVICE();
     const room r(options{});
@@ -636,6 +737,26 @@ TEST(DeviceMarch, ARefusalStopsTheMarchInItsStepAndClass) {
         EXPECT_EQ(x.reason, hm::stop::refused);
         EXPECT_EQ(x.refusal.code, host::status::bound_negative_or_nan);
         EXPECT_EQ(x.refusal.size_class, 1);
+    }
+    {
+        // The refusing class first: both classes after it have taken the step on
+        // the device, and both are put back, not only the one beside it.
+        marches p(r, m, 4);
+        const char* kinds[classes] = {"negative", "mixed", "mixed"};
+        const std::vector<double> start = planted(r, kinds);
+        p.restore(start);
+        p.interval(r.input(), plan_of(0.0, 5, dt));
+        const hm::result x = p.march(5);
+        EXPECT_EQ(x.reason, hm::stop::refused);
+        EXPECT_EQ(x.refusal.code, host::status::bound_negative_or_nan);
+        EXPECT_EQ(x.refusal.size_class, 0);
+        // The premise, on the CPU core: its classes after the refusing one were
+        // never stepped, so the device's put-back must give their fields back.
+        const std::size_t n = r.nx * r.ny;
+        const auto after = p.cpu->fields();
+        EXPECT_EQ(bits_differing(std::vector<double>(after.begin() + n, after.end()),
+                                 std::vector<double>(start.begin() + n, start.end())),
+                  0u);
     }
     {
         // A step between the classes' stable steps: the first class above it
