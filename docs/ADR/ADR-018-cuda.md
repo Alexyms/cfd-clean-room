@@ -142,6 +142,15 @@ conditions, faces, eddy viscosity and sources cross once per interval; the field
 frame, a checkpoint and the end, when the scenario runner reads them. The binding is
 `_cfdcore.DeviceMarch2`, with `March2`'s interface.
 
+*As built (prompt 103, 2026-12-02; `docs/reports/phase6_device_pressure.md`).* The pressure
+correction runs on the device inside the CPU core's outer iteration, the step toward (1) that
+this item is: each outer iteration the predicted velocities and the momentum diagonals (four face
+fields) and the pressure cross to the device, and the corrected u, v and p cross back, through
+pinned buffers the corrector allocates at set-up. The equation, the hierarchy, the solve and the
+correction stay resident on the device between their passes; nothing of a correction is held from
+one outer iteration to the next but the corrector's arrays. The flow state stays the CPU core's
+until the next item (K, 7) makes the flow solve resident.
+
 ## B. The order of the stages
 
 *Picture.* On the CPU core's 320x120 dust release the march is about seven tenths of the run and
@@ -414,6 +423,34 @@ while node, the three forms of the sums, prompt 101's per-class graphs against t
 together) are the report's T6; every shape gives the same bits, and the classes together save the
 most.
 
+*As built (prompt 103, 2026-12-02).* A correction is one graph: the arguments' copy from the
+pinned buffers, the equation's kernels (d on every face, the couplings and the diagonal, the
+cells with an equation and the right-hand side's mean on a closed domain), the hierarchy's build
+(the finest level's dominance and smoother, a kernel a coarse level for the Galerkin sums, one
+kernel of one block for the levels the V-cycle's block holds and the coarsest dense matrix, and
+one for the coarsest pseudo-inverse), the conjugate gradients (a start, then one while node whose
+body is an iteration: the product and p . q, the update and r . r, the true residual where the
+recursion meets the stop, the V-cycle, r . z and the direction; the stop, the cap and the
+refusals are words the iteration's kernels read and return at once on, and the last kernel sets
+the node's condition), the correction, and the corrected fields' copy back. The host waits once.
+Each dot product is a kernel of a block a row, the row's pairwise sum in shared memory, the rows'
+sums added to 0.0 in order by the last block to finish, which reads the product as the CPU core's
+solve reads it. The closed domain's means are NumPy's pairwise sum over the cells with an
+equation, whose count is the device's: a kernel evaluates the pairwise tree of that count as a
+complete binary tree, a thread a slot, the leaves' sums apart and the nodes by the last block.
+The V-cycle's levels of at most `shape::block_cells` cells (600 by default) and the coarsest
+level's solve run in one kernel of one block, the finer levels a kernel a pass; the V-cycle's
+time by level in each shape is the report's T6, and the default rests on it. The coarsest
+pseudo-inverse is the CPU core's own one-sided Jacobi eigensolver in one kernel of one block, its
+pairs rotated in the CPU core's cyclic order by one warp. It is the correction's largest part by
+far (the report's T5, T7, T8): its rotations are strictly sequential, each a chain of dependent
+double precision operations (two square roots and three divisions among them), and the device
+takes several times the CPU core's time for each, so a correction on 320x120 takes longer on the
+device than on the CPU core and (d) fails (T4). The option `shape::coarsest_on_host` forms the
+coarsest pseudo-inverse by the CPU core's eigensolver between two graph launches, the dense
+matrix crossing to the host and its pseudo-inverse back, every bit the default form's; the
+report's T4 times it beside the default, and the choice between them is put to Alex.
+
 ## G. The kernels' form, and the source they share with the CPU core
 
 *Picture.* The CPU core's blocks are written once as functions of their operands
@@ -468,6 +505,16 @@ expression cannot drift between the CPU core and the device, and the one kernel 
 (direction 0's flux, about 4% by the medians) lies inside main's range. Option (1)'s stated aim,
 that the CPU build be unchanged, held for prompt 100's marks and does not hold for this pass's;
 the pull request says so.
+
+*As built (prompt 103, 2026-12-02).* The pressure correction's kernels are option (2), a
+transcription of each element's expression into `core/cuda/src/pressure_internal.cuh` and
+`pressure.cu`, tested bit for bit against the CPU core's blocks on every planted input, prompt
+93's 50 captured corrections and the scenario runs. The CPU core's `pressure`, `multigrid` and
+`dense` blocks are templates on the direction count whose operands come through row walkers
+(`stencil_row`, the group rows' pointer sets, the padded ends), so sharing their expressions means
+rewriting the CPU core's blocks around per-element helpers, a change to the CPU core's vectorised
+loops (`phase6_pressure.md`, T7) that this pass did not make or measure. Whether to share them, as
+prompt 101 did for the class step, is put to Alex with the report.
 
 ## H. Single precision (ADR-017 decision 5)
 
@@ -551,6 +598,16 @@ so the scenario runner, the monitor (on the returned readings), the frames, the 
 the restart are the orchestration's own, unchanged. The run file's stage list and the restart hash
 carry `["march"]`, so a `cuda` run of this list does not continue a file of the empty list, nor
 the other way. A harness row under `cuda` names the list, though its steady solve runs no march.
+
+*As built (prompt 103, 2026-12-02).* The `cuda` backend's stages are the march and the pressure
+correction (`core_backend.DEVICE_STAGES` is `("march", "pressure")`). Under `cuda`,
+`core_backend.flow_modules` builds a `_cfdcore.DevicePressureCorrector2` beside the CPU core's
+corrector from the same arguments, and `Flow2` calls it in the corrector's place each outer
+iteration (`flow::modules::correction`, the CPU core's `pressure::correction<D>` interface); the
+CPU core's corrector still forms the mass imbalance the stopping rule reads. A CUDA error in a
+correction ends the chunk with the solve status `device_error` and raises `_cfdcore.DeviceError`.
+The run file's stage list and the restart hash carry `["march", "pressure"]`, so a `cuda` run
+continues neither a file of `["march"]` nor the other way.
 
 ## K. The step's prompts, in order
 
