@@ -19,6 +19,7 @@ The module is skipped where ``_cfdcore`` is not built (an error under
 finds no device (a failure under ``CFD_REQUIRE_CUDA=1``).
 """
 
+import copy
 import os
 from types import SimpleNamespace
 
@@ -28,7 +29,7 @@ import pytest
 from src import core_backend
 from src.config import MULTIGRID, PRESSURE_JACOBI
 from src.mesh import FLUID, SOLID
-from src.pressure import RESIDUAL_FLOOR
+from src.pressure import RESIDUAL_FLOOR, PressureCorrector
 
 if os.environ.get("CFD_CORE_REQUIRED") == "1":
     import _cfdcore
@@ -60,6 +61,12 @@ if _REASON is not None:
     pytest.skip(_REASON, allow_module_level=True)
 
 # The CPU core's parity helpers, after the skips above: they need the core.
+from tests.test_core_flow import (  # noqa: E402 -- after the module's skips
+    CASES,
+    _assert_same_solve,
+    _raw,
+    _whole,
+)
 from tests.test_core_pressure import (  # noqa: E402 -- after the module's skips
     CAVITY,
     COARSEST,
@@ -478,3 +485,56 @@ def test_the_calls_refusals_and_statuses_are_the_cores() -> None:
     expected = _raised(lambda: _cfdcore.pressure_cg(*args))
     assert expected is not None and "division_by_zero" in expected[1]
     assert _raised(lambda: _cfdcore.device_pressure_cg(*args)) == expected
+
+
+# ---- A steady solve under cuda ----------------------------------------------------
+
+
+@pytest.mark.parametrize(("name", "mode"), CASES)
+def test_a_steady_solve_under_cuda_is_the_cores(name: str, mode: str) -> None:
+    """Flow2 with the device's correction against the CPU core's: every field and record."""
+    raw = _raw(name, mode, max_simple_iter=60)
+    solves = {}
+    for backend in ("core", "cuda"):
+        keyed = copy.deepcopy(raw)
+        keyed["solver"]["backend"] = backend
+        solves[backend], _kept = _whole(core_backend.CoreSolver, keyed)
+    assert solves["cuda"]._modules.device is not None
+    assert solves["core"]._modules.device is None
+    _assert_same_solve(solves["cuda"], solves["core"])
+    for key in ("pressure_iterations", "pressure_products"):
+        assert solves["cuda"].rule_readings[key] == solves["core"].rule_readings[key]
+
+
+def test_a_flow2_refuses_a_device_correction_of_another_grid_or_kind() -> None:
+    """The device argument of Flow2: a corrector on another grid, or another object."""
+    raw = _raw("cavity", "laminar", max_simple_iter=5)
+    raw["solver"]["backend"] = "cuda"
+    solver, _ = _whole(core_backend.CoreSolver, raw)
+    modules = solver._modules
+    config = solver._config
+    arguments = [
+        modules.grid,
+        modules.predictor,
+        modules.corrector,
+        modules.outlets,
+        None,
+        None,
+        FLUID,
+        config.mu,
+        config.rho,
+        config.mu / config.rho,
+        1.0,
+        solver.reference_velocity,
+        ("velocity_step", 1e-6),
+        None,
+    ]
+    _cfdcore.Flow2(*arguments, device=modules.device)
+    other = PressureCorrector(solver._mesh, config, solver._boundary)
+    elsewhere = core_backend.device_pressure_corrector(
+        solver._mesh, config, solver._boundary, other
+    )
+    with pytest.raises(ValueError, match="another grid"):
+        _cfdcore.Flow2(*arguments, device=elsewhere)
+    with pytest.raises(TypeError, match="DevicePressureCorrector2"):
+        _cfdcore.Flow2(*arguments, device=modules.corrector)

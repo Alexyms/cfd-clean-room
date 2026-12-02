@@ -1150,7 +1150,7 @@ def test_a_cuda_row_names_the_stages_on_the_device(
         for backend in ("reference", "core", "cuda")
     }
     assert rows["cuda"]["params"]["backend"] == "cuda"
-    assert rows["cuda"]["params"]["device_stages"] == ["march"]
+    assert rows["cuda"]["params"]["device_stages"] == ["march", "pressure"]
     for backend in ("reference", "core"):
         assert rows[backend]["params"]["backend"] == backend
         assert "device_stages" not in rows[backend]["params"]

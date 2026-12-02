@@ -549,7 +549,10 @@ def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
     }
     attrs_differ = {k: v for k, v in attrs_differ.items() if v}
     assert attrs_differ == {"config": ["device_stages", "restart_sha256", "sha256"]}
-    assert RunFile(cuda_runs["whole"]).read_config().device_stages == ("march",)
+    assert RunFile(cuda_runs["whole"]).read_config().device_stages == (
+        "march",
+        "pressure",
+    )
     assert RunFile(cuda_runs["core"]).read_config().device_stages is None
 
 
@@ -581,7 +584,9 @@ def test_the_cuda_key_builds_the_cores_parts_where_the_device_is_found() -> None
     solver = core_backend.steady_solver(mesh, config, StaggeredBoundary(mesh, config))
     assert type(solver) is core_backend.CoreSolver
     assert (
-        core_backend.device_stages(config) == core_backend.DEVICE_STAGES == ("march",)
+        core_backend.device_stages(config)
+        == core_backend.DEVICE_STAGES
+        == ("march", "pressure")
     )
     import _cfdcore
 
