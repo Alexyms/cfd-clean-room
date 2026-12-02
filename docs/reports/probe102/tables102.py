@@ -7,7 +7,9 @@ Every number in ``docs/reports/phase6_device_march.md``'s results is a cell of
 these tables. The predictions are scored here by the rules committed before the
 runs (the report's "How they are scored"). Records that name the commit they
 were made at are refused when it is not their group's commit of record
-(``COMMITS``).
+(``COMMITS``). T10 to T16 are round 1's (prompt 102b), read from
+``results/builder102b/``; T8 is read from round 1's record of the builder's
+plants, the first record (376a260) being kept in ``results/builder102/plants_first/``.
 """
 
 import json
@@ -46,11 +48,15 @@ SCENARIOS = (
 RECORDS_COMMIT = "cdd745b"
 TIMING_COMMIT = "0a3e680"
 PLANTS_COMMIT = "376a260"
+# Round 1 (prompt 102b): the records made at the head of its tests, whose later commit
+# holds only this file, the report and the other documents.
+ROUND1 = ROOT / "results" / "builder102b"
+ROUND1_COMMIT = "7fdb8cb"
 COMMITS = {
     "runs": RECORDS_COMMIT,
     "timing": TIMING_COMMIT,
     "parts": TIMING_COMMIT,
-    "plants": PLANTS_COMMIT,
+    "plants": ROUND1_COMMIT,
     "suites": RECORDS_COMMIT,
     "timing_first": RECORDS_COMMIT,
 }
@@ -76,7 +82,7 @@ def check_commits() -> list[str]:
         "timing": [RESULTS / "timing" / f"timing_{p}.json" for p in PROCESSES],
         "timing_first": [FIRST / "timing" / f"timing_{p}.json" for p in PROCESSES],
         "parts": [RESULTS / "parts" / "parts.json"],
-        "plants": [RESULTS / "plants.json"],
+        "plants": [ROUND1 / "plants.json"],
     }
     for group, paths in groups.items():
         for path in paths:
@@ -91,6 +97,27 @@ def check_commits() -> list[str]:
     suites = (RESULTS / "suites.commit").read_text(encoding="utf-8").strip()
     if not suites.startswith(COMMITS["suites"]):
         wrong.append(f"suites.commit: {suites}")
+    round1 = {
+        "round 1's timings": [
+            read_json(path).get("commit", "")
+            for path in sorted(ROUND1.glob("time/*.json"))
+        ],
+        "round 1's pairs": [
+            read_json(ROUND1 / "pairs" / "compare.json").get("commit", "")
+        ],
+        "round 1's tester plants": [
+            (ROUND1 / "plants_own.commit").read_text(encoding="utf-8").strip()
+        ],
+        "round 1's suites": [
+            (ROUND1 / "suites.commit").read_text(encoding="utf-8").strip()
+        ],
+    }
+    for group, commits in round1.items():
+        wrong += [
+            f"{group}: {made} (wanted {ROUND1_COMMIT})"
+            for made in commits
+            if not str(made).startswith(ROUND1_COMMIT)
+        ]
     return wrong
 
 
@@ -462,15 +489,17 @@ def t7() -> list[str]:
 
 
 def t8() -> tuple[list[str], int, int]:
-    """T8: the planted defects."""
-    record = read_json(RESULTS / "plants.json")
+    """T8: the planted defects (the builder's, at round 1's head)."""
+    record = read_json(ROUND1 / "plants.json")
     rows = [
         "## T8. The planted defects",
         "",
         "Each an exact-text edit: a device plant in a scratch copy of `core/`, built under "
         "`-Werror` and the march's CTests (`DeviceMarch.*`) run; the stage list's in a scratch "
         "copy of the checkout, its tests run against the installed core once without the plant "
-        "(a control, which passes) and once with it. Caught: a test fails.",
+        "(a control, which passes) and once with it. Caught: a test fails, and a Python "
+        "plant's row names the tests that failed. Made at round 1's head, with its tests "
+        "(the first record, at 376a260, is kept in `results/builder102/plants_first/`).",
         "",
         "| Plant | What it does | File | Caught | Tests that failed |",
         "|---|---|---|---|---|",
@@ -478,7 +507,8 @@ def t8() -> tuple[list[str], int, int]:
     caught = 0
     equivalent = []
     for p in record["plants"]:
-        failed = p.get("failed") or p.get("summary") or []
+        failed = list(p.get("failed") or p.get("summary") or [])
+        failed += [f"{name} (error)" for name in p.get("errors", [])]
         state = (
             "not applied"
             if not p.get("applied")
@@ -523,6 +553,365 @@ def t9(records: list[dict]) -> list[str]:
     return rows
 
 
+# ---------------------------------------------------------------------------
+# Round 1 (prompt 102b)
+
+
+def t10() -> list[str]:
+    """T10: the vectorisation of the three CPU kernels the branch rewrote (review 102 S3)."""
+    record = read_json(ROUND1 / "vec.json")
+    rows = [
+        "## T10. The CPU kernels the branch rewrote: the compiler's vectorisation report",
+        "",
+        f"`{record['compiler']}`, `-std=c++20 -O2 -ffp-contract=off -march=x86-64-v3 -DNDEBUG "
+        "-fopt-info-vec-optimized` on each file at main and at the head. A loop is one source "
+        "line (the report prints a loop once for each place it was inlined or instantiated, "
+        "so its lines are more than its loops). The kernel is the block function's loop "
+        "over the block's cells: `map_cells` (`arrival.cpp`), `local_cells` (`recovery.cpp`), "
+        "`add_cells` (`channels.cpp`); at the head each calls `march_cells.hpp`'s helpers.",
+        "",
+        "| File | Kernel | Loops vectorised, main | head | Report lines, main | head | "
+        "Basic-block lines, main | head | Kernel's loop at (main, head) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    kernels = {
+        "arrival": "map_cells",
+        "recovery": "local_cells",
+        "channels": "add_cells",
+    }
+    same = True
+    for name, kernel in kernels.items():
+        base, head = record[f"base_{name}"], record[f"head_{name}"]
+        same = same and all(
+            base[k] == head[k]
+            for k in ("loop_lines", "loop_places", "block_lines", "block_places")
+        )
+        rows.append(
+            f"| `{name}.cpp` | `{kernel}` | {base['loop_places']} | {head['loop_places']} | "
+            f"{base['loop_lines']} | {head['loop_lines']} | {base['block_lines']} | "
+            f"{head['block_lines']} | {', '.join(base['loop_at'])}; {', '.join(head['loop_at'])} |"
+        )
+    rows += [
+        "",
+        f"Every count the same at the head as at main: {'yes' if same else 'no'}.",
+        "",
+    ]
+    return rows
+
+
+def round1_timings(which: str, side: str) -> list[dict]:
+    """The records of one build's timing processes, in run order."""
+    paths = sorted(
+        (ROUND1 / "time").glob(f"{which}_{side}_*.json"),
+        key=lambda path: int(path.stem.rsplit("_", 1)[1]),
+    )
+    return [read_json(path) for path in paths]
+
+
+def t11() -> list[str]:
+    """T11: March2.march on 320x120, main's build against the head's (review 102 S3)."""
+    base, head = round1_timings("base", "core"), round1_timings("head", "core")
+    rows = [
+        "## T11. `March2.march` on 320x120: main's build against the head's",
+        "",
+        "The dust release's last interval of T5's window, from the window's first frame, "
+        "marched by one call of `march(n)` for all its steps (the CPU core's `March2`, no "
+        "`CoreRun`, no row handed to the monitor), the host's wall clock around the call. One "
+        "process a build, the two builds alternated, five calls a process after one that is "
+        "not kept, both built with CUDA off and `-Werror` under the core's flags. The ratio "
+        "is the head's median over main's, per pair of processes. A control follows the "
+        "table: main's source built a second time in another directory, timed against the "
+        "first build in the same way.",
+        "",
+        "| Pair | Steps | Main, median s | Head, median s | Head / main | "
+        "Main's calls (s) | Head's calls (s) |",
+        "|---:|---:|---:|---:|---:|---|---|",
+    ]
+    ratios = []
+    for a, b in zip(base, head, strict=True):
+        ma, mb = statistics.median(a["walls_s"]), statistics.median(b["walls_s"])
+        ratios.append(mb / ma)
+        rows.append(
+            f"| {a['run']} | {a['steps']} | {ma:.3f} | {mb:.3f} | {mb / ma:.3f} | "
+            f"{', '.join(f'{w:.3f}' for w in a['walls_s'])} | "
+            f"{', '.join(f'{w:.3f}' for w in b['walls_s'])} |"
+        )
+    ends = {tuple(r["end"]) for r in base + head}
+    rows += [
+        "",
+        f"Head over main, the median of the pairs: {statistics.median(ratios):.3f} "
+        f"(smallest {min(ratios):.3f}, largest {max(ratios):.3f}). Every call ends in the "
+        f"same fields, in both builds: {'yes' if len(ends) == 1 else 'no'}. The builds: "
+        f"`{base[0]['module']}` and `{head[0]['module']}`.",
+        "",
+    ]
+    rows += control_rows(
+        statistics.median(ratios), sum(r > 1 for r in ratios), len(ratios)
+    )
+    rows += kernel_rows()
+    return rows
+
+
+def control_rows(median_ratio: float, slower: int, pairs: int) -> list[str]:
+    """The control of T11: two builds of main's source, the second over the first."""
+    a, b = round1_timings("ctrl_a", "core"), round1_timings("ctrl_b", "core")
+    ratios = [
+        statistics.median(y["walls_s"]) / statistics.median(x["walls_s"])
+        for x, y in zip(a, b, strict=True)
+    ]
+    return [
+        f"The head was slower than main in {slower} of {pairs} pairs. The control, the same "
+        f"object code built twice (second over first), was slower in "
+        f"{sum(r > 1 for r in ratios)} of {len(ratios)} pairs, its median ratio "
+        f"{statistics.median(ratios):.3f} (smallest {min(ratios):.3f}, largest "
+        f"{max(ratios):.3f}), against the head's {median_ratio:.3f}.",
+        "",
+    ]
+
+
+def kernel_rows() -> list[str]:
+    """The three kernels by themselves, main's build and the head's (micro102b.py)."""
+    names = ("channel_fields", "ArrivalMaps2.update", "Recovery2.update")
+    kernels = ("`add_cells`", "`map_cells`", "`local_cells`")
+    records = {
+        which: [
+            read_json(path)
+            for path in sorted(
+                (ROUND1 / "micro").glob(f"{which}_*.json"),
+                key=lambda q: int(q.stem.rsplit("_", 1)[1]),
+            )
+        ]
+        for which in ("base", "head")
+    }
+    first = records["base"][0]
+    rows = [
+        "The three kernels by themselves (`micro102b.py`): each binding's call on the product "
+        f"grid, {first['grid']} with {first['classes']} classes and five channels, the median "
+        f"of {first['repeats']} repeats of {first['calls']} calls, one process a build, the "
+        "builds alternated.",
+        "",
+        "| Call | Kernel | Main, median us | Head, median us | Head / main | Pairs where the "
+        "head was slower |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for name, kernel in zip(names, kernels, strict=True):
+        a = [r["seconds"][name] for r in records["base"]]
+        b = [r["seconds"][name] for r in records["head"]]
+        ratios = [y / x for x, y in zip(a, b, strict=True)]
+        rows.append(
+            f"| `{name}` | {kernel} | {statistics.median(a) * 1e6:.1f} | "
+            f"{statistics.median(b) * 1e6:.1f} | {statistics.median(ratios):.3f} | "
+            f"{sum(r > 1 for r in ratios)} of {len(ratios)} |"
+        )
+    rows.append("")
+    return rows
+
+
+def t12() -> list[str]:
+    """T12: the tester's planted defects, at round 1's head."""
+    plants = []
+    for part in range(3):
+        plants += read_json(ROUND1 / f"plants_own_{part}.json")["plants"]
+    first = read_json(ROUND1 / "tester_survivors.json")
+    by: dict[str, int] = {}
+    for p in plants:
+        key = p["by"] or "not caught"
+        by[key] = by.get(key, 0) + 1
+    rows = [
+        "## T12. The tester's planted defects (test 102), at round 1's head",
+        "",
+        "The tester's 52 plants of `results/tester102/plants.py` (a copy of its runner, "
+        "`results/builder102b/tester_plants.py`, pointed at a tree of the head), each an "
+        "exact-text edit found once, built under `-Werror` and run through the stages in the "
+        "tester's order until one fails.",
+        "",
+        "| Caught by | Plants |",
+        "|---|---:|",
+    ]
+    for key, count in sorted(by.items(), key=lambda kv: -kv[1]):
+        rows.append(f"| {key} | {count} |")
+    rows += [
+        f"| all | {len(plants)} |",
+        "",
+        "The five plants test 102's S1 found that no test failed for, and what fails for "
+        "each now:",
+        "",
+        "| Plant | Caught now by | Tests that failed |",
+        "|---|---|---|",
+    ]
+    by_name = {p["name"]: p for p in plants}
+    for name in first["names"]:
+        p = by_name[name]
+        rows.append(
+            f"| `{name}` | {p['by'] or 'NOT CAUGHT'} | {', '.join(p['failed'][:4])} |"
+        )
+    survivors = [p["name"] for p in plants if not p["caught"]]
+    rows += ["", f"Not caught by any stage: {', '.join(survivors) or 'none'}.", ""]
+    putback = []
+    for name in ("plants_putback_py_builder.json", "plants_putback_py_own.json"):
+        putback += read_json(ROUND1 / name)["plants"]
+    rows += [
+        "Review 102's S2 and test 102's S2: the plants that put a class after the failing one "
+        "back wrongly (the builder's `fields_not_put_back` and `budgets_not_put_back`, the "
+        "tester's `put_back_only_next` and `failing_class_put_back`) each passed the binding's "
+        "parity module and `test_core_backend`'s `cuda` tests at d41db25. Run against those "
+        "two stages alone now:",
+        "",
+        "| Plant | Caught by | Failed tests | Of which |",
+        "|---|---|---:|---|",
+    ]
+    for p in putback:
+        counts: dict[str, int] = {}
+        for test in p["failed"]:
+            function = test.split("[")[0].split("::")[-1]
+            counts[function] = counts.get(function, 0) + 1
+        rows.append(
+            f"| `{p['name']}` | {p['by'] or 'NOT CAUGHT'} | {len(p['failed'])} | "
+            + ", ".join(f"`{f}` x{n}" for f, n in counts.items())
+            + " |"
+        )
+    rows.append("")
+    return rows
+
+
+def t13() -> list[str]:
+    """T13: DeviceMarch2.march on 320x120 before and after the removal of the two forms."""
+    old, new = round1_timings("old", "cuda"), round1_timings("new", "cuda")
+    rows = [
+        "## T13. `DeviceMarch2.march` on 320x120: the module before the removal and after it",
+        "",
+        "T11's window marched by one call on the device, the device held busy first and right "
+        "before each timed call as T5 holds it. One process a build, the two alternated, five "
+        "calls a process after one that is not kept. `old` is the module installed before "
+        "this round, built on 2026-12-01 from the sources of 95e1c3a, whose code d41db25 "
+        "shares (the commits between them change a test, the probe, comments and a docstring); "
+        "`new` is the head's build.",
+        "",
+        "| Pair | Steps | Old, median s | New, median s | New / old | Old's calls (s) | "
+        "New's calls (s) |",
+        "|---:|---:|---:|---:|---:|---|---|",
+    ]
+    ratios = []
+    for a, b in zip(old, new, strict=True):
+        ma, mb = statistics.median(a["walls_s"]), statistics.median(b["walls_s"])
+        ratios.append(mb / ma)
+        rows.append(
+            f"| {a['run']} | {a['steps']} | {ma:.4f} | {mb:.4f} | {mb / ma:.3f} | "
+            f"{', '.join(f'{w:.4f}' for w in a['walls_s'])} | "
+            f"{', '.join(f'{w:.4f}' for w in b['walls_s'])} |"
+        )
+    ends = {tuple(r["end"]) for r in old + new}
+    rows += [
+        "",
+        f"New over old, the median of the pairs: {statistics.median(ratios):.3f} "
+        f"(smallest {min(ratios):.3f}, largest {max(ratios):.3f}). Every call ends in the "
+        f"same fields: {'yes' if len(ends) == 1 else 'no'}.",
+        "",
+    ]
+    return rows
+
+
+def t14() -> list[str]:
+    """T14: the ten pairs and the restart again, the `cuda` side run at round 1's head."""
+    compare = read_json(ROUND1 / "pairs" / "compare.json")
+    rows = [
+        "## T14. The ten pairs and the restart again, at round 1's head",
+        "",
+        "The device's code changed in this round (the removal of the two forms of the sums), "
+        "the CPU core's did not: the five scenarios on both grids were run again under `cuda`, "
+        "and each file compared by `probe102.py compare` with the `core` file of T2's pairs, "
+        "made at cdd745b by code that has not changed. The restart is T4's, run again.",
+        "",
+        "| Run | Datasets | Datasets differing | Attributes differing | Sweeps equal | Holds |",
+        "|---|---:|---|---|---|---|",
+    ]
+    for p in compare["a"]:
+        rows.append(
+            f"| {p['name']} | {p['datasets']} | {', '.join(p['differing datasets'])} | "
+            f"{', '.join(a.split('@')[1] for a in p['differing attributes'])} | "
+            f"{'yes' if p['sweeps']['equal'] else 'no'} | {'yes' if p['holds'] else 'no'} |"
+        )
+    b = compare["b"]
+    rows += [
+        "",
+        f"The restart, from checkpoint step {b['checkpoint step']:,}: "
+        f"{'equal to the uninterrupted run' if b['holds'] else 'DIFFERS'} in "
+        f"{b['datasets']} datasets; every pair's sweep counts equal: "
+        f"{'yes' if all(p['sweeps']['equal'] for p in compare['a']) else 'no'}.",
+        "",
+    ]
+    return rows
+
+
+def t15() -> list[str]:
+    """T15: the suites at round 1's head."""
+    rows = [
+        "## T15. The tests at round 1's head",
+        "",
+        "Each suite as its JUnit record counts it, on the tree the round's last commit holds "
+        "(`suites.commit` is the commit before it): the core's CTest with CUDA on under "
+        "`CFD_REQUIRE_CUDA=1`; the parity modules and the Linux suite under WSL2 with "
+        "`CFD_CORE_REQUIRED=1`, `CFD_REQUIRE_CUDA=1` and `NPY_DISABLE_CPU_FEATURES=X86_V4`; "
+        "the Windows suite.",
+        "",
+        "| Suite | Tests | Failures | Errors | Skipped |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for label, name in (
+        ("CTest, CUDA on (all labels)", "ctest.xml"),
+        ("the device march's parity module", "parity_march.xml"),
+        ("the parity modules", "parity_all.xml"),
+        ("the Linux suite", "linux.xml"),
+        ("the Windows suite", "windows.xml"),
+    ):
+        path = ROUND1 / name
+        if not path.exists():
+            rows.append(f"| {label} | not run | | | |")
+            continue
+        c = junit_counts(path)
+        rows.append(
+            f"| {label} | {c['tests']} | {c['failures']} | {c['errors']} | {c['skipped']} |"
+        )
+    cuda = [
+        case
+        for case in ET.parse(ROUND1 / "ctest.xml").getroot().iter("testcase")
+        if case.get("name", "").startswith("DeviceMarch.")
+    ]
+    failed = [c for c in cuda if c.find("failure") is not None]
+    rows += [
+        "",
+        f"The device march's own CTests (`DeviceMarch.*`): {len(cuda)}, {len(failed)} failed.",
+        "",
+    ]
+    return rows
+
+
+def t16() -> list[str]:
+    """T16: the machine's state through round 1's timings."""
+    rows = [
+        "## T16. The machine's state through round 1's timings",
+        "",
+        "Windows' busiest processes, the power state and the processor's performance before "
+        "and after each timing process, and the fixed calibration loop (prompt 89's).",
+        "",
+        "| Record | Started | Before | After | Calibration before, us | after, us |",
+        "|---|---|---|---|---:|---:|",
+    ]
+    for path in sorted(
+        ROUND1.glob("time/*.json"),
+        key=lambda q: (q.stem.rsplit("_", 1)[0], int(q.stem.rsplit("_", 1)[1])),
+    ):
+        r = read_json(path)
+        rows.append(
+            f"| {path.stem} | {r['started']} | {'; '.join(r['windows_before'])} | "
+            f"{'; '.join(r['windows_after'])} | "
+            f"{r['calibration_before']['median_s'] * 1e6:.2f} | "
+            f"{r['calibration_after']['median_s'] * 1e6:.2f} |"
+        )
+    rows.append("")
+    return rows
+
+
 def generate() -> str:
     compare = read_json(RESULTS / "compare.json")
     records = timing_records()
@@ -543,6 +932,7 @@ def generate() -> str:
         ]
         + records
     )
+    round1 = t10() + t11() + t12() + t13() + t14() + t15() + t16()
     d_text = ", ".join(f"{r:.2f}" for r in ratios["320x120"])
     head = [
         "# Prompt 102's tables",
@@ -584,6 +974,7 @@ def generate() -> str:
         + parts
         + plants
         + machine
+        + round1
     )
 
 

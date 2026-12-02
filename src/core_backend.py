@@ -4,7 +4,8 @@ A run under ``solver.backend: core`` (``SimConfig.backend``) is
 ``time_integration.run`` with two parts in the core: every steady flow solve is a
 ``CoreSolver``, ``StaggeredSolver`` with ``solve_steady``'s outer iterations in a
 ``_cfdcore.Flow2``, and the march is a ``CoreRun``, ``time_integration._Run``
-with its march stepped by a ``_cfdcore.March2``. The plans, the events, the flow
+with its march stepped by a ``_cfdcore.March2`` (or, under ``solver.backend:
+cuda``, a ``_cfdcore.DeviceMarch2``). The plans, the events, the flow
 states' bookkeeping, the alert monitor, the frames, the checkpoints, the restart
 and the end records stay the reference's own code (ADR-017 E). ``steady_solver``
 is the one factory both ``time_integration`` and ``scripts/benchmark.py`` build a
@@ -134,6 +135,10 @@ from src.turbulence import logger as turbulence_logger
 if TYPE_CHECKING:
     import _cfdcore
 
+# The march a run holds: the CPU core's, or the device's under ``solver.backend:
+# cuda``. The device's has the CPU core's interface and its bits (ADR-018 J), so
+# every helper that takes a march takes either.
+type MarchCore = _cfdcore.March2 | _cfdcore.DeviceMarch2
 
 # The stages a cuda run runs on the device (ADR-018 J, option 1), in the order
 # ADR-018 K ports them; the rest run on the CPU core. The march (K, step 5,
@@ -439,7 +444,7 @@ def core_march(
     cells: Sequence[tuple[int, int]],
     onsets: Sequence[float],
     recovery: Mapping[str, object] | None,
-) -> "_cfdcore.March2 | _cfdcore.DeviceMarch2":
+) -> MarchCore:
     """A core run on a configuration's mesh, transport keys, physics and channels.
 
     Under ``solver.backend: cuda`` with the march among the device's stages
@@ -488,7 +493,7 @@ def unstacked(cube: np.ndarray) -> dict[int, np.ndarray]:
 
 
 def restore_march(
-    core: "_cfdcore.March2",
+    core: MarchCore,
     fields: Mapping[int, np.ndarray],
     budgets: Sequence[MassBudget],
     step: int,
@@ -500,7 +505,7 @@ def restore_march(
 
     Parameters
     ----------
-    core : _cfdcore.March2
+    core : _cfdcore.March2 or _cfdcore.DeviceMarch2
         The run.
     fields : Mapping[int, np.ndarray]
         Class to its field, [ny, nx].
@@ -531,7 +536,7 @@ def restore_march(
 
 
 def set_interval(
-    core: "_cfdcore.March2",
+    core: MarchCore,
     boundary: ConcentrationBoundary,
     faces: FaceVelocities,
     eddy_viscosity: np.ndarray | None,
@@ -543,7 +548,7 @@ def set_interval(
 
     Parameters
     ----------
-    core : _cfdcore.March2
+    core : _cfdcore.March2 or _cfdcore.DeviceMarch2
         The run.
     boundary : ConcentrationBoundary
         The interval's concentration boundary (``conditions_for``).
@@ -605,12 +610,12 @@ def breach_error(result: Mapping[str, object]) -> ConservationBreachError | None
     )
 
 
-def arrival_state(core: "_cfdcore.March2", onsets: np.ndarray) -> dict[str, np.ndarray]:
+def arrival_state(core: MarchCore, onsets: np.ndarray) -> dict[str, np.ndarray]:
     """The core's maps in ``ArrivalTracker.state``'s form.
 
     Parameters
     ----------
-    core : _cfdcore.March2
+    core : _cfdcore.March2 or _cfdcore.DeviceMarch2
         The run.
     onsets : np.ndarray
         The tracker's onsets (``ArrivalTracker.onsets``).
@@ -631,7 +636,7 @@ def arrival_state(core: "_cfdcore.March2", onsets: np.ndarray) -> dict[str, np.n
 
 
 def sync_trackers(
-    core: "_cfdcore.March2",
+    core: MarchCore,
     arrival: ArrivalTracker,
     tracker: RecoveryTrackerView | None,
 ) -> None:
@@ -643,7 +648,7 @@ def sync_trackers(
 
     Parameters
     ----------
-    core : _cfdcore.March2
+    core : _cfdcore.March2 or _cfdcore.DeviceMarch2
         The run.
     arrival : ArrivalTracker
         The reference's maps, set from the core's.
@@ -1357,9 +1362,7 @@ class CoreMarch:
             )
 
     @staticmethod
-    def _stop_of(
-        core: "_cfdcore.March2", result: Mapping[str, object], rows: int
-    ) -> str:
+    def _stop_of(core: MarchCore, result: Mapping[str, object], rows: int) -> str:
         """The reason a core march returned, checked against the core's own state.
 
         The reason is the core's claim, so the driver reads it and refuses one
@@ -1370,7 +1373,7 @@ class CoreMarch:
 
         Parameters
         ----------
-        core : _cfdcore.March2
+        core : _cfdcore.March2 or _cfdcore.DeviceMarch2
             The run, after the march.
         result : Mapping[str, object]
             The march's returned dict.

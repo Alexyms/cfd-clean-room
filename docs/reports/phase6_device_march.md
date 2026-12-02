@@ -3,7 +3,8 @@
 **Date:** 2026-12-01
 **Prompt:** 102 (`docs/prompts/cc-prompt-102-device-march.md`)
 **Branch:** `phase6/device-march`
-**Status:** done. (a) to (d) hold (T0); (d) on the timing's second record (T5a).
+**Status:** done. (a) to (d) hold (T0); (d) on the timing's second record (T5a). Round 1 (prompt
+102b, 2026-12-02), after review and test 102: see "Round 1" below.
 
 This is ADR-018 K's fifth item: the CPU core's `march(n)` on the device, bit for bit (ADR-018 C),
 so that whole scenario runs go through `solver.backend: cuda` for the first time, the march on the
@@ -73,16 +74,19 @@ cell) is recorded and goes to Alex.
 
 ## Results
 
-Every number is in `docs/reports/probe102/tables102.md` (T0 to T9), which
-`docs/reports/probe102/tables102.py` generates from the records in `results/builder102/`; its
-`--check` regenerates the tables and compares them, and refuses a record made at another commit
-than its group's. The runs, the restart, the suites and the timing's first record were made at
-cdd745b, the code and the tests as they stand; the timing of record and the trace at 0a3e680 and
-the plants at 376a260, whose changes since cdd745b are the probe's alone (the device held busy
-before each timed call; the Python plant run in a whole copy of the checkout, with a control). A
-first pass of the runs at earlier commits (a smoke run of the probe) is kept in
-`results/builder102/smoke/`, and the plants' first record in `results/builder102/plants_first/`;
-the tables read neither.
+Every number is in `docs/reports/probe102/tables102.md` (T0 to T16), which
+`docs/reports/probe102/tables102.py` generates from the records in `results/builder102/` (T0 to
+T7 and T9) and, for round 1, `results/builder102b/` (T8 and T10 to T16); its `--check`
+regenerates the tables and compares them, and refuses a record made at another commit than its
+group's. The runs, the restart, the suites and the timing's first record were made at cdd745b,
+the code and the tests as they stand; the timing of record and the trace at 0a3e680, whose
+change since cdd745b is the probe's alone (the device held busy before each timed call). Round
+1's records (the plants, the timings and the tests of T8 and T10 to T16) were made at 7fdb8cb,
+whose changes since 0a3e680 are the removal of two forms of the sums, the tests, and the
+plants script's list of failed tests (see "Round 1"). A first pass of the runs at earlier
+commits (a smoke run of the probe) is kept in `results/builder102/smoke/`, and the plants'
+first records in `results/builder102/plants_first/` (the first, whose Python plant errored at
+import, and the one made at 376a260, which T8 replaced); the tables read neither.
 
 ### The predictions scored (T0)
 
@@ -177,8 +181,9 @@ ending in the same fields, the CPU core's:
   works through its terms one by one, and a batch has few leaves, so the device stays mostly
   idle. A kernel of the terms (one thread a term) and then the leaves, the nodes combined by the
   reader, is the default; prompt 101's three kernels a batch (terms, leaves, nodes, then the
-  reader) take within a few microseconds of it (T6). All three are kept as a shape of the graph
-  (`sums_form`), every one the same bits.
+  reader) take within a few microseconds of it (T6). All three were built as a shape of the
+  graph, every one the same bits. Alex decided on 2026-12-01 to remove the two that lost (round
+  1, below); the march has the one form, and T6 keeps the measurements.
 - **The while node over the chunk's steps** against a launch of a one-step graph per step (the
   host enqueuing them without a wait): it saves little, since the host's launches run ahead of
   the device's work (T6).
@@ -209,11 +214,18 @@ and the steps left) compared by their bits:
 - a channel's members added in the channel's order: a room at rest holding 1, 1e-16 and -1 at a
   cell, whose channel reaches a threshold of 1e-16 in one order and not in the other;
 - the hold taken (and a march after it taking no step) and released (the room leaving its spec
-  before the hold time);
+  before the hold time), and, from round 1, released at the step a sensor reads the threshold
+  exactly (a hold of 4.75 steps, which a `<=` in the device's own within-spec test would take);
 - a breach mid-chunk, its step and class chosen from the CPU core's own budgets, the class after
   it put back;
 - the refusals: a field not finite, a bound negative (after the booking, the class after it put
-  back), a step above a class's stable step;
+  back; from round 1 also in the first class, which puts back two), a step above a class's
+  stable step;
+- from round 1, a threshold of zero, which a SOLID cell's zero channel meets, so that only the
+  live mask keeps its arrival map and recovery field unset; and a decaying field whose first
+  reading is the recovery's threshold and the first class's 100:1 target exactly, so that the
+  device's own `>=` and `<=` (the shared helpers, compiled for the device) are told from a
+  strict test;
 - a run restored mid-interval from the CPU core's state, going on as the uninterrupted one;
 - every shape of the graph giving the same bits; the graph recorded once an interval, its nodes;
 - the device's memory returned; the CPU core's programming errors refused alike.
@@ -221,15 +233,17 @@ and the steps left) compared by their bits:
 `tests/test_core_cuda_march.py`, the binding's parity module, marked `cuda`: `DeviceMarch2` and
 `March2` driven by the same `CoreRun` through `tests/test_core_march.py`'s six planted marches
 (every step's every output, and in batches), calls longer than a chunk, the device's march
-restored from the CPU core's state mid-interval, every shape, every breach of
-`test_core_march.BREACHES` and the two refused steps with the error, the steps before it and the
-run file, and the binding's refusals. `tests/test_core_backend.py`'s `cuda` tests now run the
+restored from the CPU core's state mid-interval, both shapes of the graph (and a refusal of a
+shape that is not the one key `outer_while`), every breach of `test_core_march.BREACHES` and the
+two refused steps with the error, the steps before it and the run file, every breach again by
+direct calls with the whole resident state compared after it (round 1: the classes after the
+breaching one put back), and the binding's refusals. `tests/test_core_backend.py`'s `cuda` tests now run the
 device's march: a short dust release under `cuda` equals its `core` run, and its restart equals
 it uninterrupted. A run under `cuda` where no device is found is refused before it writes a file
 (`tests/test_time_integration.py`, prompt 99's test, now refusing the device's march).
 
-The planted defects (T8): the prompt's seven (the channel's order planted twice, in the cells and at
-the sensors) and six of the builder's, each an exact-text edit.
+The planted defects (T8, remade at round 1's head): the prompt's seven (the channel's order planted
+twice, in the cells and at the sensors) and six of the builder's, each an exact-text edit.
 Every one that can change a result is caught. One is equivalent by design: the copy's stop of the
 classes after one refused before its step only saves their work, since the close puts back every
 class after a failing one. A stopped class swept again changes no field, budget or sweep count
@@ -279,7 +293,13 @@ machine the ratios may differ, since this laptop's timings move with its state.
 
 - **The sums' form.** The prompt's "fewer, wider launches" for the sums was built first as one
   kernel of leaves forming their terms; the measurement showed it slower than a separate terms
-  kernel, and the default is the measured best (section 2). The three forms are kept as a shape.
+  kernel, and the default is the measured best (section 2). The three forms were built as a
+  shape; the two that lost were removed in round 1, on Alex's decision.
+- **Two waits a chunk, not one.** ADR-018 F recommended that the host wait once a chunk. The
+  host waits for the launch and its report, then for the copy of the rows taken, whose size is
+  the number of steps the report carries: two waits (section 1). The copy is under a
+  microsecond a step (T7), and no decision rests on the count; ADR-018 F and A say it as built
+  (round 1).
 - **The class step's kernels are shared bodies.** Prompt 101's single-class kernels and the
   classes-together kernels call one function each for their work (`transport.cu`), and the
   single-class kernels' bits are unchanged (prompt 101's CTests and its parity module pass).
@@ -294,6 +314,79 @@ machine the ratios may differ, since this laptop's timings move with its state.
   back the classes after the failing one; the scenario runner raises and reads no field after it.
 - **`last_records`** is a read of the classes' last records for the tests; nothing in the run
   reads it.
+
+## Round 1 (prompt 102b)
+
+Review 102 and test 102 found no Critical and no Bug (APPROVE; 20 PASS and one UNKNOWN), review 102
+with eight Suggestions and test 102 with three. Round 1 carries out
+`docs/prompts/cc-prompt-102b-round1-fixes.md` in four commits: 7da6600 (the removal), 264795b (the
+tests), 7fdb8cb (the plants script's list of failed tests) and the one that holds this report, the
+records' tables and the other documents. The records are in `results/builder102b/`; T8 and T10 to
+T16 of `docs/reports/probe102/tables102.md` are made from them.
+
+**Alex's decision (2026-12-01).** The two forms of the march's sums that lost are removed: the
+leaves forming their own terms (slower than the default, T6) and prompt 101's three kernels (level
+with it, T6). Each is another path that must stay bit for bit under every later test, and neither
+is a faster variant worth measuring against the band (ADR-018 C). `refactor: remove the march's two
+losing sums forms` (7da6600) removes the `sums_form` choice, the kernel of leaves with its per-leaf
+segment table, the `combine` flag of the three kernels that read the sums and the shape's `sums`
+key; `DeviceMarch2.shape` is the one key `outer_while`, and a dict that holds another key, or none,
+is refused. The default form's code is the same, apart from a branch that was always taken. T13:
+the march's time on the device with the module before the removal and with the one after it, in
+pairs, is the same within the spread of the pairs. T14: the ten pairs and the restart, run again
+under `cuda` against the `core` files of T2 (the CPU core's code did not change), all hold. T6
+keeps the measurements and git the code. ADR-018 C records the decision as Alex's, as built.
+
+**Tests (test 102 S1 and S2, review 102 S5).**
+
+- *The five rules no test failed for* are pinned (section 3): the hold's within-spec reading at
+  equality (a third hold in `TheHoldIsTakenAndReleased`, which a `<=` at `march.cu:274` takes at
+  step 6), a refusal in the first class (two classes put back, where a put-back of the next class
+  alone passed), a threshold of zero in a SOLID cell (the live mask), and the device's own recovery
+  and 100:1 tests at equality, in a decaying field whose first reading is the threshold and the
+  target (the shared helpers compiled for the device, which the CPU core's tests do not reach).
+  The tester's 52 plants are caught by the head's tests (T12), the five that survived among them
+  each by the test named for it.
+- *The breach test's docstring* said that it caught a class left stepped after the breaching one,
+  and its comparisons could not. The docstring says what the test compares, and
+  `test_a_breach_leaves_the_device_marchs_state_as_the_cores` marches each breach case by direct
+  calls and compares the whole resident state after it. Four plants that put a class back wrongly,
+  each of which passed the module and the backend's tests at d41db25, now fail it (T12).
+- *The stage-list plant's row* names the tests (T8): the plants script (`plants102.py`) lists each
+  failed test and each error and is caught by a failed test. The row shows one failed test
+  (`test_time_integration.py`'s stage-list test) and the error of `test_core_backend.py`'s `cuda`
+  fixture, whose restart the plant makes refuse; the control, run without the plant, passes both.
+
+**The CPU kernels the branch rewrote (review 102 S3).** `map_cells`, `local_cells` and `add_cells`
+call `march_cells.hpp`'s helpers. T10: GCC's report for each file at main and at the head names
+the same loops, vectorised, and the same lines of basic blocks. T11: `March2.march` on 320x120 in
+main's build and the head's, alternated, 16 pairs of processes: the head's median is within about
+two per cent of main's, inside the spread that two builds of main's own source show against each
+other (the control), and each of the three kernels' own calls has a median within three per cent
+of main's. The time of this laptop moves from process to process by more than that, and one
+process of main's build had two calls at half the time of its others (pair 5; T11 keeps it). No
+change of the kernels' speed is shown, and none is excluded below a few per cent.
+
+**Text and types.** Review S1: the march helpers of `core_backend.py` are typed `MarchCore`, the
+CPU core's march or the device's (`type MarchCore`), and the module's docstring says so. Review S2:
+ADR-018 F's "one wait" is reworded to the two waits as built, ADR-018 A says the rows are copied
+after the first wait, and "Deviations and limits" above lists the second wait. Review S6 is
+recorded as scope and left as it is (`A test widened`): 27.7 ms was read for a 30 ms sleep. Review
+S7: the 122-character comment of `march.hpp` is reflowed (in the removal's commit). Review S8:
+`perf:` is a commit type in CLAUDE.md. `pytest tests/test_system_map.py -k check_mode_agrees`
+passes at the head; SYSTEM.md's section 3 was regenerated for `core_backend.py`.
+
+**Reruns at the head (T15).** CTest with CUDA on under `CFD_REQUIRE_CUDA=1`, the device march's
+parity module, the parity modules, both suites, `tables102.py --check`, `ruff`,
+`gen_system_map.py --check`. The ten scenario pairs and the restart were run again because the
+device's code changed (T14); the CPU core's did not. The plants, the builder's and the tester's,
+are T8 and T12.
+
+**Not repeated.** Review S4 asked for the timing of (d) on a quiet machine before it is quoted
+outside the report; round 1 did not repeat it. T13 and T11 were made on mains power with no game
+or local model server (T16); Windows' own background work (Defender, OneDrive, the editor) is in
+T16's lists. T6's last row and T7 were not measured again (test 102 S3), and no decision rests on
+either.
 
 ## For Alex
 
@@ -312,8 +405,9 @@ machine the ratios may differ, since this laptop's timings move with its state.
 - **The sums' form.** The first form built (the leaves forming their own terms) was measured
   slower than a separate terms kernel, so the default is the measured best and the prompt's
   "fewer, wider launches" is met by widening each batch over every class rather than by fusing
-  its kernels. All three forms are kept as a shape of the graph, each tested to give the same
-  bits; whether to keep the two slower ones is yours to decide.
+  its kernels. You decided on 2026-12-01 to remove the two that lost, which round 1 did
+  (ADR-018 C records it as your decision); the report keeps their measurements (T6) and git
+  their code.
 - **A test widened.** Prompt 100b's `CudaRun.DeviceSecondsIncludesTheHostsWaitInsideTheWork`
   read 27.7 ms for a 30 ms host sleep in one run of five today, under its 28 ms bound; the bound is
   25 ms now, its comment saying why (cdd745b).

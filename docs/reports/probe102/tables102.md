@@ -193,24 +193,24 @@ Every kernel and copy of a process that held the device busy and then marched T5
 
 ## T8. The planted defects
 
-Each an exact-text edit: a device plant in a scratch copy of `core/`, built under `-Werror` and the march's CTests (`DeviceMarch.*`) run; the stage list's in a scratch copy of the checkout, its tests run against the installed core once without the plant (a control, which passes) and once with it. Caught: a test fails.
+Each an exact-text edit: a device plant in a scratch copy of `core/`, built under `-Werror` and the march's CTests (`DeviceMarch.*`) run; the stage list's in a scratch copy of the checkout, its tests run against the installed core once without the plant (a control, which passes) and once with it. Caught: a test fails, and a Python plant's row names the tests that failed. Made at round 1's head, with its tests (the first record, at 376a260, is kept in `results/builder102/plants_first/`).
 
 | Plant | What it does | File | Caught | Tests that failed |
 |---|---|---|---|---|
 | `channel_cells_reversed` | a channel's field summed in another order (its members reversed) | `cuda/src/march.cu` | yes | DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder |
-| `channel_readings_reversed` | a channel's sensor reading summed in another order | `cuda/src/march.cu` | yes | DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
-| `arrival_one_step_late` | an arrival read one step late (the map given the step before's time) | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
+| `channel_readings_reversed` | a channel's sensor reading summed in another order | `cuda/src/march.cu` | yes | DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
+| `arrival_one_step_late` | an arrival read one step late (the map given the step before's time) | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.ASolidCellIsNeverReachedOrAboveWhateverTheThreshold, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
 | `hold_before_recovery` | the hold read before the step's recovery fields are formed | `cuda/src/march.cu` | yes | DeviceMarch.TheHoldIsTakenAndReleased |
 | `stopped_class_swept` | a stopped class swept again while others sweep | `cuda/src/transport.cu` | yes | DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps |
-| `rows_copied_before_last_step` | the chunk's records copied before its last step (one row short) | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
+| `rows_copied_before_last_step` | the chunk's records copied before its last step (one row short) | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.ASolidCellIsNeverReachedOrAboveWhateverTheThreshold, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
 | `breach_lets_the_chunk_continue` | a breach that lets the chunk continue (the close's stop skips a breach) | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass |
-| `stage_list_left_out` | the stage list left out of the run file | `src/time_integration.py` | yes | 1 failed, 1 error in 83.73s (0:01:23) |
+| `stage_list_left_out` | the stage list left out of the run file | `src/time_integration.py` | yes | tests/test_time_integration.py::TestBackendKeyInTheRun::test_run_hands_a_cuda_runs_stages_to_its_file_and_its_restart_check, tests/test_core_backend.py::test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages (error) |
 | `fields_not_put_back` | the fields of the classes after a failing one not put back | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.ARefusalStopsTheMarchInItsStepAndClass |
 | `budgets_not_put_back` | the budgets of the classes after a failing one not put back | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.ARefusalStopsTheMarchInItsStepAndClass |
 | `classes_after_a_refusal_step` | the classes after one refused before its step take the step | `cuda/src/transport.cu` | no (equivalent) |  |
-| `interval_end_not_t_end` | the interval's last step at t_start + steps dt, not at t_end | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
+| `interval_end_not_t_end` | the interval's last step at t_start + steps dt, not at t_end | `cuda/src/march.cu` | yes | DeviceMarch.ABreachMidChunkStopsTheMarchInItsStepAndClass, DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt, DeviceMarch.AReleaseWithTheVentsRecirculationMarchesAsTheCpuCores, DeviceMarch.ARoomWithoutVentsOnTheUpwindLaminarPathMarchesAsTheCpuCores, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.ASolidCellIsNeverReachedOrAboveWhateverTheThreshold, DeviceMarch.AnArrivalIsSetAtTheStepAReadingReachesItsThresholdAndAtEquality, DeviceMarch.EachClassesRecordOfAStepIsTheCpuCoresClassSteps, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheGraphIsRecordedOnceAnInterval, DeviceMarch.TheHoldIsTakenAndReleased |
 | `budget_saved_after_booking` | a class's budget saved for putting back after its source is booked | `cuda/src/transport.cu` | yes | DeviceMarch.ARefusalStopsTheMarchInItsStepAndClass |
-| `means_of_the_step_before` | the recovery's means read from the budgets saved before the step | `cuda/src/march.cu` | yes | DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheHoldIsTakenAndReleased |
+| `means_of_the_step_before` | the recovery's means read from the budgets saved before the step | `cuda/src/march.cu` | yes | DeviceMarch.AChannelIsItsMembersAddedInTheChannelsOrder, DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt, DeviceMarch.ARunRestoredMidIntervalGoesOnAsTheUninterruptedOne, DeviceMarch.ASolidCellIsNeverReachedOrAboveWhateverTheThreshold, DeviceMarch.EveryGraphShapeGivesTheSameBits, DeviceMarch.TheDevicesMemoryIsReturnedWhenTheRunEnds, DeviceMarch.TheHoldIsTakenAndReleased |
 
 Equivalent by design, `classes_after_a_refusal_step`: the close's put-back undoes the step of every class after a failing one; the copy's stop of them saves their work and changes no result.
 
@@ -226,3 +226,211 @@ Windows' busiest processes, the power state and the processor's performance befo
 | 1 | 2026-12-01 10:59:55 | python 97; python 94; python 93; system 74; python 66; msmpeng 66; asusproart 49; python 46; on mains True; processor performance 101 | memory compression 113; python 98; python 92; python 85; python 82; python 81; python 79; msmpeng 78; on mains True; processor performance 101 | 8.57 | 9.07 |
 | 2 | 2026-12-01 11:04:07 | python 99; python 98; python 76; python 71; system 65; msmpeng 53; python 51; asusproart 42; on mains True; processor performance 101 | python 98; python 95; system 95; python 87; python 80; python 76; msmpeng 71; svchost 50; on mains True; processor performance 101 | 8.93 | 9.31 |
 | 3 | 2026-12-01 11:08:13 | python 99; python 99; python 99; python 98; python 97; python 82; python 81; msmpeng 46; on mains True; processor performance 101 | python 95; python 95; python 92; python 88; python 80; python 77; python 75; python 74; on mains True; processor performance 101 | 9.33 | 9.31 |
+
+## T10. The CPU kernels the branch rewrote: the compiler's vectorisation report
+
+`g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0`, `-std=c++20 -O2 -ffp-contract=off -march=x86-64-v3 -DNDEBUG -fopt-info-vec-optimized` on each file at main and at the head. A loop is one source line (the report prints a loop once for each place it was inlined or instantiated, so its lines are more than its loops). The kernel is the block function's loop over the block's cells: `map_cells` (`arrival.cpp`), `local_cells` (`recovery.cpp`), `add_cells` (`channels.cpp`); at the head each calls `march_cells.hpp`'s helpers.
+
+| File | Kernel | Loops vectorised, main | head | Report lines, main | head | Basic-block lines, main | head | Kernel's loop at (main, head) |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `arrival.cpp` | `map_cells` | 1 | 1 | 2 | 2 | 12 | 12 | arrival.cpp:28; arrival.cpp:30 |
+| `recovery.cpp` | `local_cells` | 1 | 1 | 2 | 2 | 14 | 14 | recovery.cpp:36; recovery.cpp:38 |
+| `channels.cpp` | `add_cells` | 1 | 1 | 2 | 2 | 2 | 2 | channels.cpp:27; channels.cpp:28 |
+
+Every count the same at the head as at main: yes.
+
+## T11. `March2.march` on 320x120: main's build against the head's
+
+The dust release's last interval of T5's window, from the window's first frame, marched by one call of `march(n)` for all its steps (the CPU core's `March2`, no `CoreRun`, no row handed to the monitor), the host's wall clock around the call. One process a build, the two builds alternated, five calls a process after one that is not kept, both built with CUDA off and `-Werror` under the core's flags. The ratio is the head's median over main's, per pair of processes. A control follows the table: main's source built a second time in another directory, timed against the first build in the same way.
+
+| Pair | Steps | Main, median s | Head, median s | Head / main | Main's calls (s) | Head's calls (s) |
+|---:|---:|---:|---:|---:|---|---|
+| 1 | 240 | 1.561 | 1.594 | 1.021 | 1.561, 1.545, 1.607, 1.561, 1.675 | 1.566, 1.631, 1.594, 1.749, 1.537 |
+| 2 | 240 | 1.653 | 1.609 | 0.973 | 1.680, 1.653, 1.564, 1.706, 1.573 | 1.647, 1.637, 1.609, 1.532, 1.576 |
+| 3 | 240 | 1.516 | 1.572 | 1.037 | 1.502, 1.516, 1.566, 1.501, 1.622 | 1.529, 1.572, 1.503, 1.572, 1.612 |
+| 4 | 240 | 1.514 | 1.537 | 1.016 | 1.506, 1.603, 1.481, 1.514, 1.592 | 1.529, 1.532, 1.706, 1.593, 1.537 |
+| 5 | 240 | 1.411 | 1.564 | 1.108 | 1.529, 1.575, 1.411, 0.858, 0.828 | 1.525, 1.564, 1.555, 1.615, 1.649 |
+| 6 | 240 | 1.622 | 1.605 | 0.990 | 1.637, 1.690, 1.589, 1.590, 1.622 | 1.538, 1.625, 1.616, 1.604, 1.605 |
+| 7 | 240 | 1.598 | 1.735 | 1.086 | 1.529, 1.598, 1.535, 1.623, 1.672 | 1.688, 1.781, 1.663, 1.822, 1.735 |
+| 8 | 240 | 1.576 | 1.599 | 1.014 | 1.575, 1.665, 1.642, 1.576, 1.535 | 1.591, 1.633, 1.599, 1.612, 1.558 |
+| 9 | 240 | 1.574 | 1.603 | 1.019 | 1.532, 1.654, 1.574, 1.624, 1.557 | 1.579, 1.666, 1.633, 1.534, 1.603 |
+| 10 | 240 | 1.570 | 1.583 | 1.008 | 1.570, 1.661, 1.515, 1.520, 1.621 | 1.569, 1.613, 1.663, 1.583, 1.569 |
+| 11 | 240 | 1.529 | 1.566 | 1.024 | 1.496, 1.531, 1.482, 1.529, 1.587 | 1.503, 1.606, 1.461, 1.636, 1.566 |
+| 12 | 240 | 1.618 | 1.570 | 0.970 | 1.520, 1.633, 1.535, 1.650, 1.618 | 1.570, 1.596, 1.533, 1.569, 1.586 |
+| 13 | 240 | 1.619 | 1.623 | 1.002 | 1.682, 1.619, 1.587, 1.623, 1.614 | 1.676, 1.532, 1.536, 1.623, 1.638 |
+| 14 | 240 | 1.502 | 1.666 | 1.109 | 1.552, 1.501, 1.671, 1.479, 1.502 | 1.666, 1.602, 1.531, 1.697, 1.667 |
+| 15 | 240 | 1.607 | 1.590 | 0.989 | 1.695, 1.607, 1.522, 1.606, 1.630 | 1.541, 1.597, 1.528, 1.590, 1.590 |
+| 16 | 240 | 1.506 | 1.573 | 1.044 | 1.499, 1.579, 1.482, 1.506, 1.565 | 1.550, 1.573, 1.618, 1.640, 1.559 |
+
+Head over main, the median of the pairs: 1.017 (smallest 0.970, largest 1.109). Every call ends in the same fields, in both builds: yes. The builds: `/home/tomat/builder102b/cpu-base/_cfdcore.cpython-313-x86_64-linux-gnu.so` and `/home/tomat/builder102b/cpu-head/_cfdcore.cpython-313-x86_64-linux-gnu.so`.
+
+The head was slower than main in 12 of 16 pairs. The control, the same object code built twice (second over first), was slower in 8 of 16 pairs, its median ratio 0.992 (smallest 0.725, largest 1.686), against the head's 1.017.
+
+The three kernels by themselves (`micro102b.py`): each binding's call on the product grid, 320x120 with 5 classes and five channels, the median of 9 repeats of 100 calls, one process a build, the builds alternated.
+
+| Call | Kernel | Main, median us | Head, median us | Head / main | Pairs where the head was slower |
+|---|---|---:|---:|---:|---:|
+| `channel_fields` | `add_cells` | 1292.9 | 1291.1 | 0.998 | 3 of 6 |
+| `ArrivalMaps2.update` | `map_cells` | 294.5 | 302.3 | 1.026 | 4 of 6 |
+| `Recovery2.update` | `local_cells` | 293.3 | 299.6 | 1.025 | 5 of 6 |
+
+## T12. The tester's planted defects (test 102), at round 1's head
+
+The tester's 52 plants of `results/tester102/plants.py` (a copy of its runner, `results/builder102b/tester_plants.py`, pointed at a tree of the head), each an exact-text edit found once, built under `-Werror` and run through the stages in the tester's order until one fails.
+
+| Caught by | Plants |
+|---|---:|
+| DeviceMarch CTests | 42 |
+| the binding's parity module | 7 |
+| the CPU core's CTests | 2 |
+| the backend key's tests of test_time_integration | 1 |
+| all | 52 |
+
+The five plants test 102's S1 found that no test failed for, and what fails for each now:
+
+| Plant | Caught now by | Tests that failed |
+|---|---|---|
+| `within_le` | DeviceMarch CTests | DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt, DeviceMarch.TheHoldIsTakenAndReleased |
+| `put_back_only_next` | DeviceMarch CTests | DeviceMarch.ARefusalStopsTheMarchInItsStepAndClass |
+| `live_ignored` | DeviceMarch CTests | DeviceMarch.ASolidCellIsNeverReachedOrAboveWhateverTheThreshold |
+| `device_recovery_strict` | DeviceMarch CTests | DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt |
+| `device_hundred_strict` | DeviceMarch CTests | DeviceMarch.ARecoveryReadingAtItsThresholdOrItsTargetIsTakenAsTheCpuCoreTakesIt |
+
+Not caught by any stage: none.
+
+Review 102's S2 and test 102's S2: the plants that put a class after the failing one back wrongly (the builder's `fields_not_put_back` and `budgets_not_put_back`, the tester's `put_back_only_next` and `failing_class_put_back`) each passed the binding's parity module and `test_core_backend`'s `cuda` tests at d41db25. Run against those two stages alone now:
+
+| Plant | Caught by | Failed tests | Of which |
+|---|---|---:|---|
+| `fields_not_put_back` | the binding's parity module | 5 | `test_a_breach_leaves_the_device_marchs_state_as_the_cores` x5 |
+| `budgets_not_put_back` | the binding's parity module | 5 | `test_a_breach_leaves_the_device_marchs_state_as_the_cores` x5 |
+| `put_back_only_next` | the binding's parity module | 5 | `test_a_breach_leaves_the_device_marchs_state_as_the_cores` x5 |
+| `failing_class_put_back` | the binding's parity module | 6 | `test_a_breach_leaves_the_device_marchs_state_as_the_cores` x6 |
+
+## T13. `DeviceMarch2.march` on 320x120: the module before the removal and after it
+
+T11's window marched by one call on the device, the device held busy first and right before each timed call as T5 holds it. One process a build, the two alternated, five calls a process after one that is not kept. `old` is the module installed before this round, built on 2026-12-01 from the sources of 95e1c3a, whose code d41db25 shares (the commits between them change a test, the probe, comments and a docstring); `new` is the head's build.
+
+| Pair | Steps | Old, median s | New, median s | New / old | Old's calls (s) | New's calls (s) |
+|---:|---:|---:|---:|---:|---|---|
+| 1 | 240 | 0.1791 | 0.1787 | 0.998 | 0.1787, 0.1791, 0.1791, 0.1799, 0.1865 | 0.1787, 0.1788, 0.1784, 0.1790, 0.1783 |
+| 2 | 240 | 0.1788 | 0.1793 | 1.003 | 0.1788, 0.1788, 0.1787, 0.1797, 0.1794 | 0.1795, 0.1793, 0.1787, 0.1796, 0.1788 |
+| 3 | 240 | 0.1795 | 0.1796 | 1.000 | 0.1787, 0.1795, 0.1795, 0.1793, 0.1802 | 0.1787, 0.1787, 0.1798, 0.1796, 0.1797 |
+| 4 | 240 | 0.1795 | 0.1789 | 0.997 | 0.1793, 0.1790, 0.1795, 0.1797, 0.1796 | 0.1789, 0.1785, 0.1788, 0.1796, 0.1792 |
+| 5 | 240 | 0.1815 | 0.1795 | 0.989 | 0.1796, 0.1798, 0.1817, 0.1815, 0.1817 | 0.1787, 0.1785, 0.1806, 0.1795, 0.1798 |
+
+New over old, the median of the pairs: 0.998 (smallest 0.989, largest 1.003). Every call ends in the same fields: yes.
+
+## T14. The ten pairs and the restart again, at round 1's head
+
+The device's code changed in this round (the removal of the two forms of the sums), the CPU core's did not: the five scenarios on both grids were run again under `cuda`, and each file compared by `probe102.py compare` with the `core` file of T2's pairs, made at cdd745b by code that has not changed. The restart is T4's, run again.
+
+| Run | Datasets | Datasets differing | Attributes differing | Sweeps equal | Holds |
+|---|---:|---|---|---|---|
+| clean80 | 43 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| door80 | 40 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| dust80 | 34 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| breach80 | 34 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| seal80 | 40 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| clean320 | 43 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| door320 | 40 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| dust320 | 34 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| breach320 | 34 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+| seal320 | 40 | config/yaml | device_stages, restart_sha256, sha256 | yes | yes |
+
+The restart, from checkpoint step 1,000: equal to the uninterrupted run in 40 datasets; every pair's sweep counts equal: yes.
+
+## T15. The tests at round 1's head
+
+Each suite as its JUnit record counts it, on the tree the round's last commit holds (`suites.commit` is the commit before it): the core's CTest with CUDA on under `CFD_REQUIRE_CUDA=1`; the parity modules and the Linux suite under WSL2 with `CFD_CORE_REQUIRED=1`, `CFD_REQUIRE_CUDA=1` and `NPY_DISABLE_CPU_FEATURES=X86_V4`; the Windows suite.
+
+| Suite | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| CTest, CUDA on (all labels) | 356 | 0 | 0 | 0 |
+| the device march's parity module | 38 | 0 | 0 | 0 |
+| the parity modules | 6459 | 0 | 0 | 17 |
+| the Linux suite | 9850 | 0 | 0 | 17 |
+| the Windows suite | 3400 | 0 | 0 | 41 |
+
+The device march's own CTests (`DeviceMarch.*`): 15, 0 failed.
+
+## T16. The machine's state through round 1's timings
+
+Windows' busiest processes, the power state and the processor's performance before and after each timing process, and the fixed calibration loop (prompt 89's).
+
+| Record | Started | Before | After | Calibration before, us | after, us |
+|---|---|---|---|---:|---:|
+| base_core_1 | 2026-12-02 08:19:51 | msmpeng 62; code 46; system 15; code 13; code 9; msedge 7; svchost 6; msedge 6; on mains True; processor performance 90 | msedge 42; msmpeng 31; asusproart 19; code 15; code 13; code 13; code 12; system 12; on mains True; processor performance 95 | 8.47 | 8.86 |
+| base_core_2 | 2026-12-02 08:20:57 | msmpeng 33; asusproart 12; claude 12; audiodg 7; lsass 7; system 6; claude 6; svchost 5; on mains True; processor performance 86 | claude 75; msmpeng 43; claude 28; code 12; asusproart 11; system 9; claude 9; dwm 9; on mains True; processor performance 83 | 8.69 | 8.47 |
+| base_core_3 | 2026-12-02 08:21:18 | msmpeng 32; svchost 28; cpptools 27; msedge 18; msedge 15; code 12; code 12; svchost 11; on mains True; processor performance 81 | msmpeng 29; claude 18; code 14; code 13; code 13; claude 12; code 12; code 11; on mains True; processor performance 94 | 8.48 | 8.79 |
+| base_core_4 | 2026-12-02 08:22:22 | msmpeng 27; system 27; code 26; obsidian 22; obsidian 22; explorer 18; dwm 15; obsidian 15; on mains True; processor performance 93 | msmpeng 37; system 18; code 15; code 14; code 13; code 12; code 12; explorer 9; on mains True; processor performance 83 | 8.48 | 8.48 |
+| base_core_5 | 2026-12-02 08:22:42 | msmpeng 32; obsidian 17; system 15; svchost 12; obsidian 10; asusproart 9; code 8; svchost 8; on mains True; processor performance 86 | svchost 97; snippingtool 19; msmpeng 18; dwm 17; discord 6; asusproart 6; system 6; svchost 5; on mains True; processor performance 93 | 8.86 | 8.49 |
+| base_core_6 | 2026-12-02 08:29:16 | svchost 58; cpptools 35; msmpeng 33; vmmemwsl 22; asusproart 22; system 21; msedge 17; claude 12; on mains True; processor performance 93 | msmpeng 30; claude 15; dwm 15; system 13; claude 12; svchost 11; code 9; code 8; on mains True; processor performance 89 | 8.83 | 8.87 |
+| base_core_7 | 2026-12-02 08:29:38 | msmpeng 32; msedge 29; code 22; system 22; msedge 19; msedge 19; explorer 18; svchost 17; on mains True; processor performance 96 | msmpeng 92; code 36; system 19; asusproart 10; code 9; claude 8; claude 8; code 7; on mains True; processor performance 92 | 8.78 | 8.86 |
+| base_core_8 | 2026-12-02 08:30:45 | msmpeng 28; msedge 18; code 15; msedge 15; dwm 13; code 12; msedge 10; asusproart 10; on mains True; processor performance 101 | msmpeng 52; system 17; claude 15; code 11; asusproart 11; code 9; code 7; svchost 5; on mains True; processor performance 87 | 8.46 | 8.83 |
+| base_core_9 | 2026-12-02 08:31:52 | msedge 55; msmpeng 48; msedge 18; system 16; dwm 11; code 10; code 10; conhost 10; on mains True; processor performance 86 | explorer 61; msmpeng 41; system 18; code 15; code 15; code 15; code 15; code 14; on mains True; processor performance 91 | 8.47 | 8.50 |
+| base_core_10 | 2026-12-02 08:32:59 | git 184; msmpeng 36; vmmem 35; code 29; claude 28; system 18; asusproart 18; discord 16; on mains True; processor performance 101 | git 175; msmpeng 41; vmmem 35; system 22; code 19; code 14; code 14; code 12; on mains True; processor performance 101 | 8.49 | 8.86 |
+| base_core_11 | 2026-12-02 08:33:19 | git 165; msmpeng 45; claude 18; dwm 18; code 18; explorer 17; system 15; discord 12; on mains True; processor performance 100 | msmpeng 68; code 18; code 15; code 15; code 14; claude 13; code 13; code 12; on mains True; processor performance 88 | 8.52 | 8.83 |
+| base_core_12 | 2026-12-02 08:34:25 | msmpeng 76; python 66; cpptools 36; code 23; msedge 19; code 15; code 15; asusproart 15; on mains True; processor performance 101 | python 90; code 76; msmpeng 40; system 15; code 13; code 12; code 11; code 10; on mains True; processor performance 101 | 8.54 | 8.57 |
+| base_core_13 | 2026-12-02 08:34:47 | msmpeng 45; code 14; code 14; system 13; claude 9; claude 8; code 7; code 7; on mains True; processor performance 95 | msmpeng 149; code 45; system 24; claude 17; code 15; code 14; code 13; windowsterminal 10; on mains True; processor performance 88 | 8.78 | 8.85 |
+| base_core_14 | 2026-12-02 08:35:52 | code 155; code 113; msmpeng 69; system 37; powershell 17; dwm 16; cpptools 13; code 12; on mains True; processor performance 101 | code 95; msmpeng 53; system 17; claude 11; code 11; code 10; code 10; asusproart 9; on mains True; processor performance 101 | 8.55 | 8.47 |
+| base_core_15 | 2026-12-02 08:36:15 | code 95; msmpeng 36; cpptools 21; code 20; claude 17; code 16; svchost 15; code 14; on mains True; processor performance 101 | msmpeng 131; code 42; system 30; svchost 25; onedrive.sync.service 21; asusproart 13; code 13; code 13; on mains True; processor performance 101 | 8.84 | 8.83 |
+| base_core_16 | 2026-12-02 08:37:20 | code 69; msmpeng 52; python 36; svchost 34; system 20; code 18; code 14; code 13; on mains True; processor performance 101 | python 96; code 50; system 38; msmpeng 36; msedge 26; code 16; dwm 15; msedge 14; on mains True; processor performance 101 | 8.86 | 8.51 |
+| ctrl_a_core_1 | 2026-12-02 08:42:34 | msmpeng 35; asusproart 14; code 14; code 13; code 12; system 12; code 11; svchost 10; on mains True; processor performance 91 | code 55; msmpeng 31; asusproart 16; code 12; code 8; system 8; explorer 6; code 5; on mains True; processor performance 91 | 8.77 | 8.75 |
+| ctrl_a_core_2 | 2026-12-02 08:43:40 | msmpeng 32; cpptools 27; code 15; asusproart 14; system 12; code 12; claude 6; code 5; on mains True; processor performance 86 | msmpeng 33; msedge 26; code 12; asusproart 12; system 8; code 6; code 6; svchost 5; on mains True; processor performance 90 | 8.82 | 8.78 |
+| ctrl_a_core_3 | 2026-12-02 08:44:01 | code 39; msmpeng 37; cpptools 36; code 13; code 13; code 13; code 12; claude 12; on mains True; processor performance 88 | startmenuexperiencehost 36; msmpeng 36; system 22; searchhost 19; dwm 13; svchost 12; asusproart 11; msedgewebview2 10; on mains True; processor performance 151 | 8.86 | 4.87 |
+| ctrl_a_core_4 | 2026-12-02 08:45:03 | msmpeng 32; cpptools 13; code 12; svchost 12; claude 10; code 8; asusproart 7; code 6; on mains True; processor performance 89 | msedge 145; msedge 45; system 40; msmpeng 35; msedge 26; dwm 20; code 18; code 13; on mains True; processor performance 99 | 8.47 | 8.50 |
+| ctrl_a_core_5 | 2026-12-02 08:45:25 | code 131; system 45; msmpeng 36; msedge 32; msedge 32; code 22; msedge 18; asusproart 15; on mains True; processor performance 101 | msmpeng 36; vmmemwsl 30; msedge 22; system 20; code 14; asusproart 14; code 13; code 12; on mains True; processor performance 98 | 8.80 | 8.84 |
+| ctrl_a_core_6 | 2026-12-02 08:46:31 | msmpeng 34; obsidian 16; asusproart 14; onedrive.sync.service 13; code 12; code 12; code 12; code 12; on mains True; processor performance 94 | svchost 47; msmpeng 34; system 22; code 14; code 13; code 12; code 11; obsidian 8; on mains True; processor performance 96 | 8.53 | 8.48 |
+| ctrl_a_core_7 | 2026-12-02 08:46:53 | msmpeng 28; code 13; code 12; code 12; system 11; claude 10; asusproart 8; code 8; on mains True; processor performance 91 | msmpeng 38; system 18; code 15; code 14; asusproart 14; claude 14; code 14; svchost 13; on mains True; processor performance 85 | 8.92 | 8.56 |
+| ctrl_a_core_8 | 2026-12-02 08:47:57 | msmpeng 31; asusproart 14; system 12; code 12; code 12; code 12; claude 11; code 7; on mains True; processor performance 92 | claude 54; msmpeng 38; claude 19; system 18; code 15; code 13; code 13; dwm 9; on mains True; processor performance 97 | 8.86 | 8.49 |
+| ctrl_a_core_9 | 2026-12-02 08:48:19 | svchost 55; claude 50; msmpeng 32; system 14; claude 12; claude 12; svchost 12; code 9; on mains True; processor performance 93 | svchost 60; msmpeng 30; asusproart 14; system 13; code 12; code 10; claude 8; svchost 7; on mains True; processor performance 96 | 8.84 | 8.83 |
+| ctrl_a_core_10 | 2026-12-02 08:49:24 | msmpeng 42; svchost 34; system 18; code 15; code 14; code 13; asusproart 12; explorer 9; on mains True; processor performance 89 | msmpeng 42; msedge 32; system 17; msedge 14; code 14; code 13; code 13; msedge 12; on mains True; processor performance 99 | 8.51 | 8.51 |
+| ctrl_a_core_11 | 2026-12-02 08:49:45 | msmpeng 33; code 13; code 11; code 10; system 10; cpptools 8; asusproart 7; code 7; on mains True; processor performance 92 | msmpeng 33; system 18; asusproart 17; code 13; code 10; code 9; wmiprvse 7; svchost 5; on mains True; processor performance 82 | 8.84 | 8.89 |
+| ctrl_a_core_12 | 2026-12-02 08:50:48 | svchost 48; msmpeng 26; code 22; msedge 22; asusproart 17; msedge 14; system 13; dwm 12; on mains True; processor performance 84 | snippingtool 57; msmpeng 42; system 39; explorer 22; onedrive.sync.service 19; msrdc 17; asusproart 15; dwm 15; on mains True; processor performance 131 | 8.51 | 8.88 |
+| ctrl_a_core_13 | 2026-12-02 08:51:08 | msmpeng 43; system 18; code 11; code 11; code 11; code 11; svchost 10; code 8; on mains True; processor performance 132 | msmpeng 33; claude 21; system 12; asusproart 12; svchost 8; code 8; claude 5; shellexperiencehost 5; on mains True; processor performance 94 | 4.85 | 8.76 |
+| ctrl_a_core_14 | 2026-12-02 08:52:13 | msmpeng 26; cpptools 17; code 13; msedge 12; code 12; msedge 12; asusproart 12; system 10; on mains True; processor performance 101 | msmpeng 37; system 14; svchost 11; code 11; code 10; code 10; code 9; asusproart 8; on mains True; processor performance 81 | 8.86 | 8.48 |
+| ctrl_a_core_15 | 2026-12-02 08:52:35 | msmpeng 33; cpptools 15; code 11; svchost 11; code 9; system 9; code 9; asusproart 9; on mains True; processor performance 89 | msmpeng 42; asusproart 15; system 11; svchost 8; code 8; svchost 7; code 6; code 6; on mains True; processor performance 80 | 8.85 | 8.87 |
+| ctrl_a_core_16 | 2026-12-02 08:53:41 | msmpeng 35; svchost 33; svchost 12; code 12; code 11; code 9; system 8; code 8; on mains True; processor performance 92 | msmpeng 32; system 14; code 12; claude 12; code 11; svchost 10; code 10; asusproart 10; on mains True; processor performance 91 | 8.78 | 8.47 |
+| ctrl_b_core_1 | 2026-12-02 08:42:55 | msmpeng 22; msedge 17; system 14; snippingtool 14; microsoftsecurityapp 10; amdrsserv 9; code 9; asusproart 9; on mains True; processor performance 102 | claude 49; msmpeng 40; asusproart 19; system 15; code 14; code 13; code 13; code 12; on mains True; processor performance 95 | 8.78 | 8.79 |
+| ctrl_b_core_2 | 2026-12-02 08:43:18 | claude 46; msmpeng 30; system 20; dwm 17; claude 14; asusproart 14; svchost 8; code 8; on mains True; processor performance 93 | msmpeng 42; system 23; claude 22; code 13; code 13; code 12; asusproart 12; code 12; on mains True; processor performance 91 | 8.82 | 8.48 |
+| ctrl_b_core_3 | 2026-12-02 08:44:19 | msmpeng 36; obsidian 29; obsidian 18; system 15; code 12; code 11; code 9; code 9; on mains True; processor performance 92 | msmpeng 37; system 14; code 13; code 13; code 12; code 12; claude 12; code 11; on mains True; processor performance 95 | 4.86 | 8.50 |
+| ctrl_b_core_4 | 2026-12-02 08:44:41 | msmpeng 29; asusproart 11; autocathost 10; system 9; workloadssessionhost 9; claude 8; svchost 7; claude 6; on mains True; processor performance 87 | msmpeng 39; code 14; claude 13; system 13; code 12; code 11; code 11; code 10; on mains True; processor performance 80 | 9.96 | 8.51 |
+| ctrl_b_core_5 | 2026-12-02 08:45:48 | memory compression 32; msmpeng 29; msedge 25; system 18; asusproart 15; svchost 12; msedge 11; code 9; on mains True; processor performance 100 | msmpeng 39; system 27; asusproart 19; msedge 19; claude 15; dwm 12; code 12; code 11; on mains True; processor performance 89 | 8.80 | 8.48 |
+| ctrl_b_core_6 | 2026-12-02 08:46:10 | msedge 37; msmpeng 36; msedge 19; code 14; code 13; code 12; asusproart 11; claude 9; on mains True; processor performance 97 | msmpeng 75; system 22; svchost 19; claude 12; explorer 12; asusproart 11; code 10; obsidian 8; on mains True; processor performance 101 | 8.48 | 8.76 |
+| ctrl_b_core_7 | 2026-12-02 08:47:14 | claude 41; msmpeng 32; claude 18; system 14; code 13; onedrive.sync.service 12; cpptools 12; dwm 11; on mains True; processor performance 100 | msmpeng 39; code 16; code 14; code 13; asusproart 13; code 12; svchost 11; code 10; on mains True; processor performance 78 | 8.81 | 8.90 |
+| ctrl_b_core_8 | 2026-12-02 08:47:35 | msmpeng 28; system 14; asusproart 12; claude 11; claude 8; code 7; wmiprvse 6; code 6; on mains True; processor performance 89 | msmpeng 36; svchost 15; code 14; asusproart 13; code 13; code 13; code 12; code 12; on mains True; processor performance 83 | 8.85 | 8.56 |
+| ctrl_b_core_9 | 2026-12-02 08:48:41 | msmpeng 35; claude 24; claude 20; msedge 18; system 15; dwm 13; code 12; code 9; on mains True; processor performance 97 | claude 99; code 36; msmpeng 35; claude 21; system 18; dwm 14; code 12; code 12; on mains True; processor performance 83 | 8.85 | 8.51 |
+| ctrl_b_core_10 | 2026-12-02 08:49:02 | msmpeng 33; claude 20; claude 15; code 14; dwm 13; system 12; code 12; code 10; on mains True; processor performance 96 | msmpeng 38; msedge 20; system 20; msedge 18; asusproart 18; svchost 12; code 11; msedge 10; on mains True; processor performance 87 | 8.81 | 8.82 |
+| ctrl_b_core_11 | 2026-12-02 08:50:07 | msmpeng 37; audiodg 14; code 14; code 13; code 13; code 12; code 12; system 12; on mains True; processor performance 88 | msmpeng 49; system 16; asusproart 15; code 13; code 12; code 12; code 9; explorer 6; on mains True; processor performance 94 | 8.77 | 8.47 |
+| ctrl_b_core_12 | 2026-12-02 08:50:29 | msmpeng 40; system 18; msedge 16; msedge 15; msedge 12; code 12; svchost 10; code 8; on mains True; processor performance 81 | msmpeng 36; asusproart 12; code 12; code 12; system 12; svchost 12; code 9; code 7; on mains True; processor performance 95 | 8.48 | 8.83 |
+| ctrl_b_core_13 | 2026-12-02 08:51:31 | msmpeng 32; cpptools 26; claude 17; claude 15; code 15; code 14; code 14; code 13; on mains True; processor performance 94 | svchost 39; msmpeng 38; system 29; explorer 19; claude 13; dwm 13; asusproart 12; code 11; on mains True; processor performance 99 | 8.74 | 8.82 |
+| ctrl_b_core_14 | 2026-12-02 08:51:52 | msmpeng 38; msedge 14; code 13; code 12; code 12; code 12; asusproart 11; code 11; on mains True; processor performance 95 | svchost 86; msmpeng 37; system 14; code 9; asusproart 9; code 8; code 8; svchost 8; on mains True; processor performance 86 | 8.58 | 8.86 |
+| ctrl_b_core_15 | 2026-12-02 08:52:57 | msedge 48; msmpeng 38; cpptools 15; code 15; asusproart 14; code 13; code 13; code 13; on mains True; processor performance 96 | msmpeng 29; claude 20; searchindexer 20; claude 19; searchprotocolhost 19; workloadssessionhost 17; svchost 16; autocathost 15; on mains True; processor performance 100 | 8.78 | 8.85 |
+| ctrl_b_core_16 | 2026-12-02 08:53:18 | msmpeng 113; code 57; code 35; system 32; code 31; code 28; code 17; code 13; on mains True; processor performance 93 | msmpeng 35; system 13; asusproart 11; code 11; code 10; code 9; code 6; code 6; on mains True; processor performance 93 | 8.78 | 8.48 |
+| head_core_1 | 2026-12-02 08:20:13 | msmpeng 46; msedge 37; system 23; msedge 23; msedge 22; dwm 18; explorer 14; code 12; on mains True; processor performance 97 | msmpeng 34; system 14; code 12; svchost 12; explorer 10; asusproart 8; dwm 7; msedge 6; on mains True; processor performance 83 | 8.76 | 8.88 |
+| head_core_2 | 2026-12-02 08:20:35 | claude 35; msmpeng 31; claude 15; code 13; asusproart 12; code 12; code 12; code 12; on mains True; processor performance 85 | claude 74; msmpeng 55; system 25; claude 15; claude 15; code 14; code 12; code 12; on mains True; processor performance 96 | 8.46 | 8.46 |
+| head_core_3 | 2026-12-02 08:21:40 | msedge 35; msmpeng 30; claude 19; claude 15; system 14; dwm 14; code 8; svchost 6; on mains True; processor performance 101 | msmpeng 69; asusproart 25; code 14; code 13; system 13; code 12; svchost 12; code 10; on mains True; processor performance 86 | 8.46 | 8.47 |
+| head_core_4 | 2026-12-02 08:22:01 | msmpeng 40; memory compression 33; asusproart 14; code 14; system 14; code 12; code 12; code 12; on mains True; processor performance 101 | msmpeng 40; code 13; claude 13; code 13; code 13; claude 12; dwm 12; system 10; on mains True; processor performance 92 | 8.50 | 8.85 |
+| head_core_5 | 2026-12-02 08:23:04 | onedrive.sync.service 79; system 42; msmpeng 40; cpptools 36; code 29; explorer 19; claude 17; code 14; on mains True; processor performance 101 | code 98; msmpeng 42; system 29; code 23; code 19; asusproart 14; code 12; code 11; on mains True; processor performance 93 | 8.47 | 8.53 |
+| head_core_6 | 2026-12-02 08:28:54 | memory compression 47; msmpeng 45; msedge 32; system 28; msedge 16; asusproart 15; code 13; code 12; on mains True; processor performance 87 | msmpeng 39; system 18; code 12; explorer 12; asusproart 11; msedge 11; dwm 10; code 7; on mains True; processor performance 92 | 8.54 | 8.82 |
+| head_core_7 | 2026-12-02 08:30:01 | msmpeng 61; svchost 39; system 18; explorer 16; claude 15; asusproart 13; dwm 12; code 12; on mains True; processor performance 101 | msmpeng 76; system 27; claude 17; msedge 17; msedge 16; asusproart 14; code 12; svchost 12; on mains True; processor performance 89 | 8.48 | 8.86 |
+| head_core_8 | 2026-12-02 08:30:23 | code 91; msmpeng 35; msedge 22; code 14; cpptools 13; code 13; code 13; msedge 12; on mains True; processor performance 98 | msmpeng 32; code 12; code 10; code 8; system 8; asusproart 8; code 7; wmiprvse 5; on mains True; processor performance 86 | 8.47 | 8.86 |
+| head_core_9 | 2026-12-02 08:32:15 | msmpeng 29; code 24; system 22; explorer 19; msedge 19; msedge 16; msedge 12; asusproart 9; on mains True; processor performance 94 | svchost 45; code 37; msmpeng 33; code 16; code 12; code 12; code 11; code 11; on mains True; processor performance 96 | 8.90 | 8.46 |
+| head_core_10 | 2026-12-02 08:32:37 | msmpeng 47; code 18; code 18; system 18; code 12; asusproart 12; code 12; claude 9; on mains True; processor performance 95 | git 170; nvcontainer 83; msmpeng 43; code 28; system 21; code 14; code 13; code 13; on mains True; processor performance 101 | 8.48 | 8.49 |
+| head_core_11 | 2026-12-02 08:33:42 | msmpeng 32; memory compression 21; system 17; code 12; asusproart 12; cpptools 10; code 9; code 8; on mains True; processor performance 101 | msmpeng 63; code 43; msedge 29; code 26; msedge 26; claude 22; dwm 19; msedge 18; on mains True; processor performance 94 | 8.76 | 8.45 |
+| head_core_12 | 2026-12-02 08:34:04 | python 64; msmpeng 63; code 23; code 19; system 17; code 16; dwm 15; code 15; on mains True; processor performance 101 | msmpeng 84; python 56; code 30; system 21; code 17; code 17; code 17; code 16; on mains True; processor performance 101 | 8.47 | 8.81 |
+| head_core_13 | 2026-12-02 08:35:09 | msmpeng 57; cpptools 25; claude 18; code 15; system 13; code 13; code 12; code 12; on mains True; processor performance 95 | code 97; claude 48; msmpeng 45; system 28; asusproart 19; msedge 17; msedge 15; svchost 13; on mains True; processor performance 94 | 8.50 | 8.53 |
+| head_core_14 | 2026-12-02 08:35:31 | msmpeng 32; asusproart 27; code 21; code 20; system 18; code 13; code 13; code 12; on mains True; processor performance 99 | msmpeng 72; system 30; code 22; asusproart 18; explorer 15; dwm 15; code 15; code 15; on mains True; processor performance 96 | 8.83 | 8.53 |
+| head_core_15 | 2026-12-02 08:36:36 | svchost 76; code 51; msmpeng 30; explorer 25; python 22; code 19; dwm 15; system 15; on mains True; processor performance 101 | python 92; msmpeng 52; claude 28; system 16; code 15; dwm 15; claude 14; code 13; on mains True; processor performance 101 | 8.47 | 8.56 |
+| head_core_16 | 2026-12-02 08:36:58 | msmpeng 45; python 40; svchost 32; code 19; system 17; claude 13; dwm 12; svchost 11; on mains True; processor performance 101 | msmpeng 40; msedge 36; system 36; python 31; python 26; msedge 22; dwm 19; code 19; on mains True; processor performance 98 | 8.88 | 8.50 |
+| new_cuda_1 | 2026-12-02 08:23:59 | svchost 70; claude 61; msmpeng 32; system 15; claude 15; asusproart 13; code 11; svchost 10; on mains True; processor performance 97 | msmpeng 42; code 42; code 39; system 19; code 18; dwm 16; code 15; code 14; on mains True; processor performance 93 | 8.87 | 8.47 |
+| new_cuda_2 | 2026-12-02 08:24:26 | msmpeng 71; code 46; system 30; code 29; cpptools 25; code 19; dwm 16; code 15; on mains True; processor performance 101 | msmpeng 148; code 46; code 34; system 28; code 25; svchost 12; asusproart 12; code 11; on mains True; processor performance 101 | 8.53 | 8.81 |
+| new_cuda_3 | 2026-12-02 08:25:49 | cpptools 30; msedge 29; msmpeng 28; system 18; code 14; asusproart 14; code 13; code 12; on mains True; processor performance 89 | msmpeng 39; system 20; code 13; msedge 8; code 7; audiodg 6; asusproart 6; svchost 5; on mains True; processor performance 83 | 8.85 | 8.51 |
+| new_cuda_4 | 2026-12-02 08:26:16 | cpptools 42; msmpeng 36; code 16; code 13; code 13; system 13; asusproart 11; code 11; on mains True; processor performance 91 | msmpeng 72; vmmem 64; system 28; onedrive.sync.service 15; code 14; vmwp 13; msedge 13; code 13; on mains True; processor performance 95 | 8.48 | 8.83 |
+| new_cuda_5 | 2026-12-02 08:27:38 | svchost 93; wmiprvse 64; msmpeng 42; code 32; system 17; code 11; code 11; code 10; on mains True; processor performance 101 | svchost 44; msedge 39; msmpeng 35; system 30; msedge 19; asusproart 17; code 12; dwm 11; on mains True; processor performance 88 | 8.50 | 8.77 |
+| old_cuda_1 | 2026-12-02 08:23:31 | msmpeng 23; claude 16; code 13; claude 13; code 10; system 10; asusproart 9; dwm 9; on mains True; processor performance 93 | msmpeng 37; code 14; code 14; code 13; code 13; code 13; asusproart 9; code 8; on mains True; processor performance 89 | 8.51 | 8.52 |
+| old_cuda_2 | 2026-12-02 08:24:53 | code 128; msmpeng 81; code 65; cpptools 53; code 35; system 28; code 22; code 19; on mains True; processor performance 101 | msmpeng 65; code 22; asusproart 17; code 15; claude 15; system 15; docker 13; code 12; on mains True; processor performance 96 | 8.63 | 8.46 |
+| old_cuda_3 | 2026-12-02 08:25:22 | msmpeng 124; vmmem 75; code 70; code 65; system 65; claude 48; code 32; vmwp 30; on mains True; processor performance 101 | claude 75; msmpeng 40; msedge 12; system 11; code 10; code 10; svchost 7; svchost 5; on mains True; processor performance 87 | 8.83 | 8.82 |
+| old_cuda_4 | 2026-12-02 08:26:43 | vmmem 73; msmpeng 40; system 40; cpptools 38; vmwp 22; msedge 15; code 12; asusproart 12; on mains True; processor performance 101 | vmmem 176; system 41; msmpeng 32; vmwp 15; code 13; code 12; asusproart 12; code 12; on mains True; processor performance 98 | 8.82 | 8.69 |
+| old_cuda_5 | 2026-12-02 08:27:11 | vmmem 207; msmpeng 51; cpptools 42; system 35; code 31; vmwp 22; code 15; code 12; on mains True; processor performance 101 | svchost 88; vmmem 70; msmpeng 49; svchost 41; system 30; vmwp 15; asusproart 13; msedge 13; on mains True; processor performance 101 | 8.78 | 8.54 |

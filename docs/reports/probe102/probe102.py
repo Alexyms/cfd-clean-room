@@ -70,10 +70,13 @@ import probe90  # noqa: E402 -- follows sys.path.insert
 from src.config import SimConfig  # noqa: E402 -- follows sys.path.insert
 from src.io_manager import RunFile  # noqa: E402 -- follows sys.path.insert
 
-RESULTS = ROOT / "results" / "builder102"
+# PROBE102_RESULTS and PROBE102_RUNS name another directory of records and of run
+# files (round 1 of prompt 102 reruns the `cuda` runs into its own); the
+# defaults are prompt 102's.
+RESULTS = Path(os.environ.get("PROBE102_RESULTS", ROOT / "results" / "builder102"))
 CONFIGS = RESULTS / "configs"
 RUNS = RESULTS / "runs"
-LINUX_RUNS = Path.home() / "scratch102" / "runs"
+LINUX_RUNS = Path(os.environ.get("PROBE102_RUNS", Path.home() / "scratch102" / "runs"))
 B97 = ROOT / "results" / "builder97"
 B99 = ROOT / "results" / "builder99"
 PYTHON = Path.home() / ".venvs" / "cfd_clean_room" / "bin" / "python"

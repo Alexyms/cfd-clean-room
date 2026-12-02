@@ -136,7 +136,8 @@ way to (1): the march is resident on the device and the flow solve stays on the 
 `cuda::march::run` (`core/cuda/include/cfdcore/cuda/march.hpp`) holds the class fields, the
 budgets, the arrival maps and the recovery's fields and times on the device from `restore` to the
 run's end, and the host receives what the CPU core's `march(n)` returns, each step's count, time,
-budgets, readings, channels, means, sweeps and cap flags, copied once a chunk. An interval's
+budgets, readings, channels, means, sweeps and cap flags, copied a chunk at a time after it has
+waited for the chunk's launch and its report (F). An interval's
 conditions, faces, eddy viscosity and sources cross once per interval; the fields cross at a
 frame, a checkpoint and the end, when the scenario runner reads them. The binding is
 `_cfdcore.DeviceMarch2`, with `March2`'s interface.
@@ -203,6 +204,18 @@ go through the pairwise plan, several sums to a batch of two kernels; the max-no
 maximum, exact in any order. Each element's arithmetic is one expression the CPU core's blocks
 and the kernels share (G), and the inputs of an interval are checked by the CPU core's own
 checks, so a refusal is the CPU core's by construction.
+
+*As built (prompt 102, 2026-12-01), and Alex's decision of the same day.* The march's sums have
+one form: a kernel of the terms, one thread a term, then the leaves, the nodes combined by the
+kernel that reads the sums (F). Two other forms were built and measured as shapes of the graph,
+each bit for bit the same: the leaves forming their own terms, which was slower, and prompt
+101's three kernels a batch, which was level with the default (the report's T6). Alex decided,
+after the measurement, to remove both. Each is another path that must stay bit for bit under
+every later test, and neither is a faster variant worth measuring against the band, which is
+the rule of this section for an option. The report keeps their measurements and git their
+code: the commit `refactor: remove the march's two losing sums forms` removed the
+`sums_form` choice, the kernel of leaves, the per-leaf segment table and the shape's `sums`
+key, and the binding's shape setter now refuses a dict that is not the one key `outer_while`.
 
 ## D. The elementary functions
 
@@ -372,7 +385,8 @@ fused form's, tested at three prefixes) gains or loses a few microseconds to som
 step by its prefix and the sweeps (T12); fused stays the default, and the unrolled form is an
 option. What cuts the class step's time is in its kernels, not in the node count, and each
 change is a measurement before and after. The march's loop on the device (K, 5) launches a
-chunk of steps with one wait.
+chunk of steps as one graph. It was meant to wait once a chunk; as built it waits twice (the
+as-built note below).
 
 *As built (prompt 102, 2026-12-01).* A chunk of the march is one graph launch: an entry kernel,
 then one while node over the chunk's steps, whose body is every class's step and the step's
@@ -386,15 +400,19 @@ work, sweeps and bits are its own step's. Each batch of the step's sums covers e
 (each in its own order): a kernel of the terms, one thread a term, then the leaves, the nodes
 combined by the one-block kernel that reads the sums, eighteen nodes a step outside the solves'
 loop and one an iteration. The first form built, one kernel of leaves forming each leaf's terms
-in its own thread, was measured slower and is kept as an option beside prompt 101's three
-kernels a batch (`sums_form`). The stops a step can make are read on the device by the
-step's close: a class's refusal or breach (the first in class order, the classes after it put
+in its own thread, was measured slower, and prompt 101's three kernels a batch level with the
+default; both were measured as shapes of the graph and then removed (C, Alex's decision of
+2026-12-01), so the march has the one form. The stops a step can make are read on the device by
+the step's close: a class's refusal or breach (the first in class order, the classes after it put
 back as the step found them, since they were stepped beside it), the clean-out's hold, the
 chunk's and the interval's end. The host waits twice a chunk, for the launch with its report and
-then for the copy of the rows taken. The shapes measured against each
-other (a launch a step against the while node, the three forms of the sums, prompt 101's
-per-class graphs against the classes together) are the report's T6; every shape gives the same
-bits, and the classes together save the most.
+then for the copy of the rows taken, where the recommendation above had one wait: the rows' copy
+is sized by the number of steps taken, which the report carries and the host reads after the
+first wait. The chunk's copy is under a microsecond a step (the report's T7), and no decision
+rests on the count of waits. The shapes measured against each other (a launch a step against the
+while node, the three forms of the sums, prompt 101's per-class graphs against the classes
+together) are the report's T6; every shape gives the same bits, and the classes together save the
+most.
 
 ## G. The kernels' form, and the source they share with the CPU core
 
