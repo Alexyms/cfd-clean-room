@@ -1038,3 +1038,43 @@ def test_a_hierarchy_of_one_level_leaves_solid_cells_at_zero_as_the_core_does(
             assert _same_correction(got, expected) == {}
             compared += 1
     assert compared >= 10, compared
+
+
+def _equal_but_for_nan_bits(a: np.ndarray, b: np.ndarray) -> bool:
+    """Whether two arrays are NaN in the same places and equal in every bit elsewhere."""
+    nan = np.isnan(a)
+    return bool(np.array_equal(nan, np.isnan(b))) and _differ(a[~nan], b[~nan]) == 0
+
+
+def test_a_nan_in_a_velocity_is_a_nan_in_the_same_places_as_the_cores() -> None:
+    """The right-hand side and the correction of a predicted velocity that holds a NaN.
+
+    The CPU core's invalid operations write a NaN with its sign bit set and the
+    device's without (ADR-018 C), so two NaNs differ in that bit and in no other
+    value. The comparison reads whether a value is a NaN, not a NaN's bits; no
+    state the solver accepts holds one.
+    """
+    room = _closed(NAMES[0])
+    inputs = _planted(room, np.random.default_rng([SEED, 1044]))
+    u = inputs.u_star.copy()
+    u[3, 5] = np.nan
+    device = _device(room)
+    expected = room.core.right_hand_side(u, inputs.v_star, *inputs.diagonals)
+    got = device.right_hand_side(u, inputs.v_star, *inputs.diagonals)
+    # The guard: the NaN reaches the right-hand side the two are to share.
+    assert np.isnan(expected).any()
+    assert _equal_but_for_nan_bits(got, expected)
+    arguments = (u, inputs.v_star, *inputs.diagonals, inputs.p)
+    expected = _outcome(lambda: room.core.correct(*arguments))
+    got = _outcome(lambda: device.correct(*arguments))
+    if isinstance(expected, tuple):
+        assert got == expected
+        return
+    assert all(
+        _equal_but_for_nan_bits(got[name], expected[name])
+        for name in FIELDS
+        if name != "p_prime"
+    )
+    assert {k: got[k] for k in ("iterations", "reached_cap", "products")} == {
+        k: expected[k] for k in ("iterations", "reached_cap", "products")
+    }
