@@ -40,6 +40,16 @@ __global__ void spin_kernel(unsigned long long nanoseconds) {
     } while (now - start < nanoseconds);
 }
 
+// CUDA's own log, exp and pow (function 0, 1, 2), which the device form
+// replaces: the elementary tests show their sets tell the two apart.
+__global__ void cuda_library_kernel(int function, const double* x, const double* y, double* out,
+                                    std::size_t n) {
+    const std::size_t i = blockIdx.x * static_cast<std::size_t>(blockDim.x) + threadIdx.x;
+    if (i < n) {
+        out[i] = function == 0 ? ::log(x[i]) : function == 1 ? ::exp(x[i]) : ::pow(x[i], y[i]);
+    }
+}
+
 }  // namespace
 
 template <int D>
@@ -65,6 +75,15 @@ cfdcore::cuda::status refused(cfdcore::cuda::device_resources& run) {
 cfdcore::cuda::status spin(cfdcore::cuda::device_resources& run, std::int64_t nanoseconds) {
     spin_kernel<<<1, 1, 0, run.stream()>>>(static_cast<unsigned long long>(nanoseconds));
     return cfdcore::cuda::detail::launched("spin_kernel");
+}
+
+cfdcore::cuda::status cuda_library(cfdcore::cuda::device_resources& run, int function,
+                                   cfdcore::cuda::device_span x, cfdcore::cuda::device_span y,
+                                   cfdcore::cuda::device_span out) {
+    cuda_library_kernel<<<cfdcore::cuda::detail::blocks_for(out.size),
+                          cfdcore::cuda::detail::threads, 0, run.stream()>>>(
+        function, x.data, y.data, out.data, out.size);
+    return cfdcore::cuda::detail::launched("cuda_library_kernel");
 }
 
 template cfdcore::cuda::status index_map<1>(cfdcore::cuda::device_run<1>&,

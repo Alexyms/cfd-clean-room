@@ -112,13 +112,16 @@ if(CFD_CORE_CUDA)
     # The device module: the toolchain's query and arithmetic (prompt 98), the
     # run object, the reduction plans, the planted solve and the shared face
     # value (prompt 100), the sum batches and the class step (prompt 101), the
-    # march (prompt 102), the pressure correction (prompt 103).
+    # march (prompt 102), the pressure correction (prompt 103), the elementary
+    # functions and the momentum predictor (prompt 104).
     # planted.cpp is the planted solve's CPU side, built by the host compiler
     # under the core's flags.
     add_library(cfdcore_cuda STATIC
         cuda/src/device.cu
+        cuda/src/elementary.cu
         cuda/src/faces.cu
         cuda/src/march.cu
+        cuda/src/momentum.cu
         cuda/src/planted.cpp
         cuda/src/planted.cu
         cuda/src/pressure.cu
@@ -204,9 +207,11 @@ if(CFD_CORE_TESTS)
     if(CFD_CORE_CUDA)
         add_executable(cfdcore_cuda_tests
             cuda/tests/test_device.cpp
+            cuda/tests/test_elementary.cpp
             cuda/tests/test_faces.cpp
             cuda/tests/test_kernels.cu
             cuda/tests/test_march.cpp
+            cuda/tests/test_momentum.cpp
             cuda/tests/test_planted.cpp
             cuda/tests/test_pressure.cpp
             cuda/tests/test_reductions.cpp

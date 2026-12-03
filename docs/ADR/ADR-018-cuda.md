@@ -266,6 +266,24 @@ runner included); the device is compared with the CPU core on the machine of rec
 device form is not bit for bit, CUDA's functions are used for those blocks at level 1's 1e-12,
 with the reason recorded.
 
+*As built (prompt 104, 2026-12-03; `docs/reports/phase6_device_elementary.md`).* Option (1). This
+machine's processes call glibc 2.39's FMA variants of `log`, `exp` and `pow` (the IFUNC resolvers'
+choice on a processor with FMA and AVX2, read from the PLT slots at run time; the report's T1).
+Those variants are Arm's optimized-routines built with `-mfma`, so they fuse not only where Arm's
+source calls `fma` (once in `log`, three times in `pow`) but wherever GCC contracts a multiply
+into the add that reads it: 23, 9 and 21 fused instructions (T3). The device form
+(`core/cuda/src/elementary.cuh`) transcribes Arm's `math/log.c`, `exp.c` and `pow.c` at the
+release `v26.07`, the nine files taken and the licence kept in
+`core/cuda/third_party/optimized-routines/` under MIT, with an explicit `__fma_rn` at each of the
+variants' fused instructions (its address beside it) and every other operation rounded on its own
+under `--fmad=false`; the one product GCC left unfused, `scale * tmp` in the subnormal range of
+`exp`'s and `pow`'s special case, is left unfused. Its tables are generated from Arm's data files
+and equal the loaded library's value for value (T2). It equals the C library bit for bit on prompt
+98's captured arguments, on the CTests' planted ones and on ten random sets of 10^8 (T4), a NaN
+compared by its being one (C's rule); CUDA's own functions fail the same sets. The device form is
+this machine's library's: another processor's variant or another glibc can differ in the last bit,
+and the device is compared with the CPU core on the machine of record only.
+
 ## E. The reductions
 
 *Picture.* The fixed-order reductions are bit for bit on the device (T9). Their cost against a
@@ -555,6 +573,14 @@ tests can fail (the report's T9 and T15). Because CI has no device, CLAUDE.md ga
 any change under `core/` runs, before its pull request merges, the build with CUDA on, CTest's
 `cuda` label under `CFD_REQUIRE_CUDA=1` and the device's parity modules, and its report gives
 the counts; the orchestrator's check and the review confirm them.
+
+*As built (prompt 104, 2026-12-03).* The momentum predictor's kernels are option (2), as the
+pressure correction's: each element's expression transcribed into `core/cuda/src/momentum.cu`
+beside the name of the CPU core's block function it comes from, the CPU core's row walkers and
+vectorised loops left as they are (no file of the CPU core's library changed), the two copies held
+together by the bitwise tests on planted rooms and prompt 92's 40 captured calls, and the plants
+showing those tests fail (`phase6_device_elementary.md`, T7). The elementary functions are the
+device's alone: the CPU core keeps calling the system C library (D), so nothing is shared there.
 
 ## H. Single precision (ADR-017 decision 5)
 

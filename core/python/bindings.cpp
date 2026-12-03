@@ -35,12 +35,14 @@
 #ifdef CFDCORE_CUDA
 #include "cfdcore/cuda/device.hpp"
 #include "cfdcore/cuda/march.hpp"
+#include "cfdcore/cuda/momentum.hpp"
 #include "cfdcore/cuda/pressure.hpp"
 #include "cfdcore/cuda/transport.hpp"
 #endif
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1587,11 +1589,20 @@ cfdcore::momentum::edge_condition read_edge(nb::handle edge, std::size_t n,
     return condition;
 }
 
-void momentum_init(Predictor2* self, const Grid2& g, const Vector& dx_cell, const Vector& dy_cell,
-                   const Vector& dx_face, const Vector& dy_face, nb::handle rho, nb::handle mu,
-                   nb::handle alpha, nb::handle sweeps, nb::handle tangential,
-                   const std::optional<BoolMatrix>& held_u,
-                   const std::optional<BoolMatrix>& held_v) {
+// A predictor's arguments read as MomentumPredictor2 reads them, and the
+// arrays its input views, kept while a predictor is built from it.
+struct momentum_arguments {
+    cfdcore::momentum::predictor_input<2> input;
+    std::vector<BoolVector> flags;
+    std::vector<Vector> values;
+};
+
+void read_momentum_arguments(momentum_arguments& out, const Grid2& g, const Vector& dx_cell,
+                             const Vector& dy_cell, const Vector& dx_face,
+                             const Vector& dy_face, nb::handle rho, nb::handle mu,
+                             nb::handle alpha, nb::handle sweeps, nb::handle tangential,
+                             const std::optional<BoolMatrix>& held_u,
+                             const std::optional<BoolMatrix>& held_v) {
     constexpr std::string_view who = "MomentumPredictor2";
     for (const Vector* v : {&dx_cell, &dy_cell, &dx_face, &dy_face}) {
         require_aligned(v->data(), alignof(double), who);
@@ -1599,11 +1610,11 @@ void momentum_init(Predictor2* self, const Grid2& g, const Vector& dx_cell, cons
     if (nb::len(tangential) != 4) {
         refuse_type("MomentumPredictor2: tangential holds the bottom, top, left and right edges");
     }
-    std::vector<BoolVector> flags;
-    std::vector<Vector> values;
+    std::vector<BoolVector>& flags = out.flags;
+    std::vector<Vector>& values = out.values;
     flags.reserve(4);
     values.reserve(4);
-    cfdcore::momentum::predictor_input<2> input;
+    cfdcore::momentum::predictor_input<2>& input = out.input;
     input.cell_widths = {as_span(dx_cell), as_span(dy_cell)};
     input.face_widths = {as_span(dx_face), as_span(dy_face)};
     const std::size_t along_x = g.cells(0) + 1;
@@ -1624,8 +1635,18 @@ void momentum_init(Predictor2* self, const Grid2& g, const Vector& dx_cell, cons
     input.mu = read_number(mu, "mu");
     input.alpha = read_number(alpha, "alpha");
     input.sweeps = read_count(sweeps, "sweeps");
+}
+
+void momentum_init(Predictor2* self, const Grid2& g, const Vector& dx_cell, const Vector& dy_cell,
+                   const Vector& dx_face, const Vector& dy_face, nb::handle rho, nb::handle mu,
+                   nb::handle alpha, nb::handle sweeps, nb::handle tangential,
+                   const std::optional<BoolMatrix>& held_u,
+                   const std::optional<BoolMatrix>& held_v) {
+    momentum_arguments arguments;
+    read_momentum_arguments(arguments, g, dx_cell, dy_cell, dx_face, dy_face, rho, mu, alpha,
+                            sweeps, tangential, held_u, held_v);
     // The core's reason, the reference's message among them, is a ValueError.
-    new (self) Predictor2(g, input);
+    new (self) Predictor2(g, arguments.input);
 }
 
 // The field's refusals in the reference's order (`_check_mu_eff`), or its span.
@@ -1782,6 +1803,7 @@ nb::dict momentum_coefficients(Predictor2& m, int component, const Array& u, con
         out[names[which]] = shaped_copy<double>(m.neighbour(which).first(a_p.size()), sizes);
     }
     out["a_p"] = a_p;
+    out["source"] = shaped_copy<double>(m.source().first(a_p.size()), sizes);
     return out;
 }
 
@@ -4692,6 +4714,165 @@ nb::dict device_multigrid_time_cycle(DeviceMultigrid2& m, const Array& r, int re
     out["first_block_level"] = t.first_block_level;
     return out;
 }
+
+// --- The momentum predictor on the device (prompt 104) ----------------------
+
+namespace device_momentum = cfdcore::cuda::momentum;
+
+struct DeviceMomentum2 {
+    std::unique_ptr<device_momentum::predictor> predictor;
+    const Predictor2& cpu() const { return std::as_const(*predictor).cpu(); }
+};
+
+void device_momentum_init(DeviceMomentum2* self, const Grid2& g, const Vector& dx_cell,
+                          const Vector& dy_cell, const Vector& dx_face, const Vector& dy_face,
+                          nb::handle rho, nb::handle mu, nb::handle alpha, nb::handle sweeps,
+                          nb::handle tangential, const std::optional<BoolMatrix>& held_u,
+                          const std::optional<BoolMatrix>& held_v) {
+    momentum_arguments arguments;
+    read_momentum_arguments(arguments, g, dx_cell, dy_cell, dx_face, dy_face, rho, mu, alpha,
+                            sweeps, tangential, held_u, held_v);
+    cfdcore::cuda::status st;
+    auto made = device_momentum::predictor::create(g, arguments.input, st);
+    check_device(st);
+    new (self) DeviceMomentum2{std::move(made)};
+}
+
+nb::tuple device_momentum_predict(DeviceMomentum2& d, const Array& u, const Array& v,
+                                  const Array& p, nb::handle mu_eff, nb::handle wall_mu,
+                                  nb::handle transient) {
+    check_fields(d.cpu(), u, v, p);
+    const auto u_shape = face_shape(d.cpu().mesh(), 0);
+    const auto v_shape = face_shape(d.cpu().mesh(), 1);
+    viscosity_arrays arrays;
+    const viscosities mu = read_viscosities(d.cpu(), mu_eff, wall_mu, arrays);
+    if (!transient.is_none()) {
+        PyErr_SetString(PyExc_NotImplementedError,
+                        "the device's predictor is the steady path: a transient prediction "
+                        "stays on the reference (ADR-017 F)");
+        throw nb::python_error();
+    }
+    auto u_star = new_matrix(u_shape);
+    auto v_star = new_matrix(v_shape);
+    auto a_p_u = new_matrix(u_shape);
+    auto a_p_v = new_matrix(v_shape);
+    check_device(d.predictor->predict({span_of_array(u), span_of_array(v)}, span_of_array(p),
+                                      mu.field, mu.walls, {out_span(u_star), out_span(v_star)},
+                                      {out_span(a_p_u), out_span(a_p_v)}));
+    return nb::make_tuple(u_star, v_star, a_p_u, a_p_v);
+}
+
+nb::dict device_momentum_coefficients(DeviceMomentum2& d, int component, const Array& u,
+                                      const Array& v, const Array& p, nb::handle mu_eff,
+                                      nb::handle wall_mu) {
+    const int c = direction(component);
+    check_fields(d.cpu(), u, v, p);
+    viscosity_arrays arrays;
+    const viscosities mu = read_viscosities(d.cpu(), mu_eff, wall_mu, arrays);
+    const auto shape = face_shape(d.cpu().mesh(), c);
+    auto a_p = new_matrix(shape);
+    std::array<NewArray, 4> neighbours{new_matrix(shape), new_matrix(shape), new_matrix(shape),
+                                       new_matrix(shape)};
+    auto source = new_matrix(shape);
+    check_device(d.predictor->equations(
+        c, {span_of_array(u), span_of_array(v)}, span_of_array(p), mu.field, mu.walls,
+        out_span(a_p),
+        {out_span(neighbours[0]), out_span(neighbours[1]), out_span(neighbours[2]),
+         out_span(neighbours[3])},
+        out_span(source)));
+    nb::dict out;
+    const std::array<const char*, 4> names{"a_s_plus", "a_s_minus", "a_t_plus", "a_t_minus"};
+    for (int which = 0; which < 4; ++which) {
+        out[names[which]] = neighbours[which];
+    }
+    out["a_p"] = a_p;
+    out["source"] = source;
+    return out;
+}
+
+nb::dict device_momentum_stencil_viscosity(DeviceMomentum2& d, nb::handle mu_eff) {
+    Array keep;
+    const std::span<const double> field = read_mu_eff(d.cpu(), mu_eff, keep);
+    const Grid2& g = d.cpu().mesh();
+    auto u = new_matrix({g.cells(1) + 1, g.cells(0) + 1});
+    auto v = new_matrix({g.cells(1) + 1, g.cells(0) + 1});
+    check_device(d.predictor->stencil_viscosity(field, {{{out_span(u)}, {out_span(v)}}}));
+    nb::dict out;
+    out["u"] = u;
+    out["v"] = v;
+    return out;
+}
+
+void device_momentum_upload(DeviceMomentum2& d, const Array& u, const Array& v, const Array& p,
+                            nb::handle mu_eff, nb::handle wall_mu) {
+    check_fields(d.cpu(), u, v, p);
+    viscosity_arrays arrays;
+    const viscosities mu = read_viscosities(d.cpu(), mu_eff, wall_mu, arrays);
+    check_device(d.predictor->upload({span_of_array(u), span_of_array(v)}, span_of_array(p),
+                                     mu.field, mu.walls));
+}
+
+nb::tuple device_momentum_download(DeviceMomentum2& d) {
+    const auto u_shape = face_shape(d.cpu().mesh(), 0);
+    const auto v_shape = face_shape(d.cpu().mesh(), 1);
+    auto u_star = new_matrix(u_shape);
+    auto v_star = new_matrix(v_shape);
+    auto a_p_u = new_matrix(u_shape);
+    auto a_p_v = new_matrix(v_shape);
+    check_device(d.predictor->download({out_span(u_star), out_span(v_star)},
+                                       {out_span(a_p_u), out_span(a_p_v)}));
+    return nb::make_tuple(u_star, v_star, a_p_u, a_p_v);
+}
+
+// The host's seconds of `repeats` resident calls, each a launch and the wait
+// for it, measured one by one by the steady clock.
+std::vector<double> device_momentum_time_calls(DeviceMomentum2& d, bool field, bool wall,
+                                               int repeats) {
+    if (repeats < 1) {
+        throw nb::value_error("repeats is at least 1");
+    }
+    const device_momentum::viscosities kind{field, wall};
+    std::vector<double> out;
+    out.reserve(static_cast<std::size_t>(repeats));
+    for (int k = 0; k < repeats; ++k) {
+        const auto start = std::chrono::steady_clock::now();
+        check_device(d.predictor->launch(kind));
+        check_device(d.predictor->synchronize());
+        const auto end = std::chrono::steady_clock::now();
+        out.push_back(std::chrono::duration<double>(end - start).count());
+    }
+    return out;
+}
+
+// The host's seconds of `repeats` calls of the CPU core's predict on the given
+// arguments (the CPU core's predictor the device's was built beside, the same
+// set-up), each measured as a resident call is, for the probe's comparison in
+// one session.
+std::vector<double> device_momentum_time_cpu(DeviceMomentum2& d, const Array& u, const Array& v,
+                                             const Array& p, nb::handle mu_eff,
+                                             nb::handle wall_mu, int repeats) {
+    if (repeats < 1) {
+        throw nb::value_error("repeats is at least 1");
+    }
+    check_fields(d.cpu(), u, v, p);
+    viscosity_arrays arrays;
+    const viscosities mu = read_viscosities(d.cpu(), mu_eff, wall_mu, arrays);
+    Predictor2& cpu = d.predictor->cpu();
+    const std::size_t nu = span_of_array(u).size();
+    const std::size_t nv = span_of_array(v).size();
+    std::vector<double> su(nu), sv(nv), au(nu), av(nv);
+    std::vector<double> out;
+    out.reserve(static_cast<std::size_t>(repeats));
+    for (int k = 0; k < repeats; ++k) {
+        const auto start = std::chrono::steady_clock::now();
+        cpu.predict({span_of_array(u), span_of_array(v)}, span_of_array(p), mu.field, mu.walls,
+                    {std::span<double>(su), std::span<double>(sv)},
+                    {std::span<double>(au), std::span<double>(av)});
+        const auto end = std::chrono::steady_clock::now();
+        out.push_back(std::chrono::duration<double>(end - start).count());
+    }
+    return out;
+}
 #endif
 
 #ifndef CFDCORE_CUDA
@@ -5304,6 +5485,78 @@ NB_MODULE(_cfdcore, m) {
           nb::arg("block_cells") = 600, "pressure_precondition on the device.");
     m.def("device_pseudo_inverse", &device_pseudo_inverse, nb::arg("matrix").noconvert(),
           nb::arg("rcond"), "pseudo_inverse on the device, by the one-block kernel.");
+
+    nb::class_<DeviceMomentum2>(
+        m, "DeviceMomentumPredictor2",
+        "The momentum predictor on the device (prompt 104), bit for bit the CPU core's\n"
+        "MomentumPredictor2.\n\n"
+        "DeviceMomentumPredictor2(grid, dx_cell, ..., held_u=None, held_v=None):\n"
+        "MomentumPredictor2's arguments and refusals. predict, coefficients and\n"
+        "stencil_viscosity are MomentumPredictor2's, the arguments crossing to the device and\n"
+        "the outputs back; coefficients also returns the source. upload, launch, synchronize\n"
+        "and download are the resident call's steps. A CUDA error raises\n"
+        "_cfdcore.DeviceError.")
+        .def("__init__", &device_momentum_init, nb::arg("grid"), nb::arg("dx_cell").noconvert(),
+             nb::arg("dy_cell").noconvert(), nb::arg("dx_face").noconvert(),
+             nb::arg("dy_face").noconvert(), nb::arg("rho"), nb::arg("mu"), nb::arg("alpha"),
+             nb::arg("sweeps"), nb::arg("tangential"), nb::arg("held_u").noconvert() = nb::none(),
+             nb::arg("held_v").noconvert() = nb::none(), nb::keep_alive<1, 2>())
+        .def("predict", &device_momentum_predict, nb::arg("u").noconvert(),
+             nb::arg("v").noconvert(), nb::arg("p").noconvert(), nb::arg("mu_eff") = nb::none(),
+             nb::arg("wall_mu") = nb::none(), nb::arg("transient") = nb::none(),
+             "MomentumPredictor2.predict on the device: (u_star, v_star, a_p_u, a_p_v).")
+        .def("coefficients", &device_momentum_coefficients, nb::arg("component"),
+             nb::arg("u").noconvert(), nb::arg("v").noconvert(), nb::arg("p").noconvert(),
+             nb::arg("mu_eff") = nb::none(), nb::arg("wall_mu") = nb::none(),
+             "MomentumPredictor2.coefficients on the device, with the source (\"source\"), read\n"
+             "at the unknowns.")
+        .def("stencil_viscosity", &device_momentum_stencil_viscosity, nb::arg("mu_eff").none(),
+             "MomentumPredictor2.stencil_viscosity on the device.")
+        .def("upload", &device_momentum_upload, nb::arg("u").noconvert(),
+             nb::arg("v").noconvert(), nb::arg("p").noconvert(), nb::arg("mu_eff") = nb::none(),
+             nb::arg("wall_mu") = nb::none(),
+             "A call's arguments onto the resident arrays, checked as predict checks them.")
+        .def(
+            "launch",
+            [](DeviceMomentum2& d, bool field, bool wall) {
+                check_device(d.predictor->launch({field, wall}));
+            },
+            nb::arg("field"), nb::arg("wall"),
+            "The resident call's graph (with mu_eff, with wall_mu) launched, without a wait.")
+        .def(
+            "synchronize", [](DeviceMomentum2& d) { check_device(d.predictor->synchronize()); },
+            "Waits for the resident call.")
+        .def("download", &device_momentum_download,
+             "The resident call's outputs: (u_star, v_star, a_p_u, a_p_v).")
+        .def(
+            "time_resident",
+            [](DeviceMomentum2& d, bool field, bool wall) {
+                double seconds = 0.0;
+                check_device(d.predictor->time_resident({field, wall}, seconds));
+                return seconds;
+            },
+            nb::arg("field"), nb::arg("wall"),
+            "The device seconds of one resident call, by CUDA events.")
+        .def("time_calls", &device_momentum_time_calls, nb::arg("field"), nb::arg("wall"),
+             nb::arg("repeats"),
+             "The host's seconds of each of `repeats` resident calls, a launch and its wait.")
+        .def("time_cpu", &device_momentum_time_cpu, nb::arg("u").noconvert(),
+             nb::arg("v").noconvert(), nb::arg("p").noconvert(), nb::arg("mu_eff") = nb::none(),
+             nb::arg("wall_mu") = nb::none(), nb::arg("repeats") = 1,
+             "The host's seconds of each of `repeats` calls of the CPU core's predict on these\n"
+             "arguments, timed as time_calls times the device's.")
+        .def(
+            "nodes",
+            [](const DeviceMomentum2& d, bool field, bool wall) {
+                return d.predictor->nodes({field, wall});
+            },
+            nb::arg("field"), nb::arg("wall"), "The resident graph's nodes.")
+        .def(
+            "recordings",
+            [](const DeviceMomentum2& d, bool field, bool wall) {
+                return d.predictor->recordings({field, wall});
+            },
+            nb::arg("field"), nb::arg("wall"), "How many times the graph was recorded.");
 #endif
 
     // --- The march (prompt 91) ----------------------------------------------
@@ -5461,7 +5714,8 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("u").noconvert(), nb::arg("v").noconvert(), nb::arg("p").noconvert(),
              nb::arg("mu_eff") = nb::none(), nb::arg("wall_mu") = nb::none(),
              "The neighbour coefficients and the diagonal of component 0 (u) or 1 (v), named as\n"
-             "MomentumCoefficients names them, for the parity tests.")
+             "MomentumCoefficients names them, and the source the sweeps read (\"source\", read\n"
+             "at the unknowns alone), for the parity tests.")
         .def("fixed", &momentum_fixed, nb::arg("name"), nb::arg("component"),
              "A quantity computed once at construction, for the parity tests: the weights, the\n"
              "means' fractions, the scalar conductances, the distances and the masks (0 or 1).");
