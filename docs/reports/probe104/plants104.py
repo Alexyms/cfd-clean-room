@@ -195,7 +195,7 @@ def prepare() -> None:
     shutil.copytree(ROOT / "core", COPY / "core")
     probe = COPY / "probe104"
     probe.mkdir()
-    for name in ("CMakeLists.txt", "elementary104.cpp"):
+    for name in ("CMakeLists.txt", "elementary104.cpp", "division104.cu"):
         shutil.copy(HERE / name, probe / name)
     # The probe's CMakeLists finds the core three levels up; the copy's is beside it.
     text = (probe / "CMakeLists.txt").read_text(encoding="utf-8")
