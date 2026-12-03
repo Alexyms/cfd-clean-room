@@ -235,6 +235,10 @@ public:
     std::int64_t nodes_outside() const;
     std::int64_t nodes_per_iteration() const;
     std::int64_t recordings() const;
+    // For the tests: forgets the option's second graph, the state a second
+    // recording that failed leaves (the first graph recorded, the second not).
+    // The next correction records both again.
+    void forget_second_recording();
 
     struct state;
 

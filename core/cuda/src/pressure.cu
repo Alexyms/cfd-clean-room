@@ -1317,12 +1317,15 @@ solver::~solver() = default;
 namespace {
 
 // The depth of a complete binary tree that holds the pairwise tree of any count
-// of terms up to n: a node of m terms above a leaf's 128 splits into two of at
-// most m / 2 + 7, so at depth d every node has at most n / 2^d + 14 terms, a
-// leaf once that is at most 128.
+// of terms up to n. A node of m = 16k + r terms above a leaf's 128 splits into
+// a left of 8k and a right of 8k + r, so its larger child has at most
+// m / 2 + 7.5 terms (r = 15 is the worst), and by induction every node at depth
+// d has fewer than n / 2^d + 15 terms: at most (n >> d) + 15 of them, a leaf once
+// that is at most 128. A depth more than a tree needs costs a few slots, since
+// the mean's kernel finds no node under a leaf.
 int mean_depth_of(std::size_t n) {
     int d = 0;
-    while ((n >> d) + 14 > detail::pairwise_block) {
+    while ((n >> d) + 15 > detail::pairwise_block) {
         ++d;
     }
     return d;
@@ -2259,7 +2262,12 @@ status record_correction(corrector::state& c) {
     solver::state& s = c.s();
     const device_span key[] = {device_span{nullptr, static_cast<std::size_t>(s.v.first_block)},
                                device_span{nullptr, c.form.coarsest_on_host ? 1u : 0u}};
-    if (detail::current(*run.state().graphs[c.slot], detail::key_of(key))) {
+    // Under the option both graphs must be current. The first alone is what a
+    // second recording that failed leaves, and replaying the second then would
+    // launch a graph that was never made; both are recorded again instead.
+    if (detail::current(*run.state().graphs[c.slot], detail::key_of(key)) &&
+        (!c.form.coarsest_on_host ||
+         detail::current(*run.state().graphs[c.second_slot], detail::key_of(key)))) {
         return {};
     }
     if (c.form.coarsest_on_host) {
@@ -2721,6 +2729,10 @@ std::int64_t corrector::nodes_outside() const { return state_->nodes_outside; }
 std::int64_t corrector::nodes_per_iteration() const { return state_->nodes_body; }
 std::int64_t corrector::recordings() const {
     return state_->solve->internals().run->recordings(state_->slot);
+}
+
+void corrector::forget_second_recording() {
+    state_->run().state().graphs[state_->second_slot]->clear();
 }
 
 }  // namespace cfdcore::cuda::pressure
