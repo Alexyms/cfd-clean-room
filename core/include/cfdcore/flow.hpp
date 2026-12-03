@@ -119,11 +119,15 @@ struct flow_input {
 };
 
 // The modules a solver calls, which must outlive it and be built on its grid; the
-// turbulence model and its boundary only for the coupled solve.
+// turbulence model and its boundary only for the coupled solve. `correction`, when
+// given, makes each outer iteration's correction in the corrector's place (the
+// device's, prompt 103), the corrector still forming the mass imbalance the
+// stopping rule reads.
 template <int D>
 struct modules {
     momentum::predictor<D>* predictor = nullptr;
     pressure::corrector<D>* corrector = nullptr;
+    pressure::correction<D>* correction = nullptr;
     const walls::outlets<D>* outlets = nullptr;
     turbulence::model<D>* model = nullptr;
     walls::boundary<D>* walls = nullptr;

@@ -142,6 +142,15 @@ conditions, faces, eddy viscosity and sources cross once per interval; the field
 frame, a checkpoint and the end, when the scenario runner reads them. The binding is
 `_cfdcore.DeviceMarch2`, with `March2`'s interface.
 
+*As built (prompt 103, 2026-12-02; `docs/reports/phase6_device_pressure.md`).* The pressure
+correction runs on the device inside the CPU core's outer iteration, the step toward (1) that
+this item is: each outer iteration the predicted velocities and the momentum diagonals (four face
+fields) and the pressure cross to the device, and the corrected u, v and p cross back, through
+pinned buffers the corrector allocates at set-up. The equation, the hierarchy, the solve and the
+correction stay resident on the device between their passes; nothing of a correction is held from
+one outer iteration to the next but the corrector's arrays. The flow state stays the CPU core's
+until the next item (K, 7) makes the flow solve resident.
+
 ## B. The order of the stages
 
 *Picture.* On the CPU core's 320x120 dust release the march is about seven tenths of the run and
@@ -216,6 +225,15 @@ the rule of this section for an option. The report keeps their measurements and 
 code: the commit `refactor: remove the march's two losing sums forms` removed the
 `sums_form` choice, the kernel of leaves, the per-leaf segment table and the shape's `sums`
 key, and the binding's shape setter now refuses a dict that is not the one key `outer_while`.
+
+*A NaN's sign (round 1 of prompt 103, 2026-12-02; the orchestrator).* Where an input holds a
+NaN, the CPU core writes the NaN of an invalid operation with its sign bit set (the negation in
+the right-hand side's imbalance is one) and the device writes it without, so two NaNs can differ
+in that bit and in no other value (test 103, S2: a predicted velocity that holds a NaN). The bit
+is a difference of the two machines' arithmetic on an invalid operation, not of the code. The
+tests compare whether a value is a NaN, not a NaN's bits, and the parity module has the test
+that says so. No state the solver accepts holds a NaN: a solve whose fields hold one ends
+without a state.
 
 ## D. The elementary functions
 
@@ -414,6 +432,57 @@ while node, the three forms of the sums, prompt 101's per-class graphs against t
 together) are the report's T6; every shape gives the same bits, and the classes together save the
 most.
 
+*As built (prompt 103, 2026-12-02).* A correction is one graph: the arguments' copy from the
+pinned buffers, the equation's kernels (d on every face, the couplings and the diagonal, the
+cells with an equation and the right-hand side's mean on a closed domain), the hierarchy's build
+(the finest level's dominance and smoother, a kernel a coarse level for the Galerkin sums, one
+kernel of one block for the levels the V-cycle's block holds and the coarsest dense matrix, and
+one for the coarsest pseudo-inverse), the conjugate gradients (a start, then one while node whose
+body is an iteration: the product and p . q, the update and r . r, the true residual where the
+recursion meets the stop, the V-cycle, r . z and the direction; the stop, the cap and the
+refusals are words the iteration's kernels read and return at once on, and the last kernel sets
+the node's condition), the correction, and the corrected fields' copy back. The host waits once.
+Each dot product is a kernel of a block a row, the row's pairwise sum in shared memory, the rows'
+sums added to 0.0 in order by the last block to finish, which reads the product as the CPU core's
+solve reads it. The closed domain's means are NumPy's pairwise sum over the cells with an
+equation, whose count is the device's: a kernel evaluates the pairwise tree of that count as a
+complete binary tree, a thread a slot, the leaves' sums apart and the nodes by the last block.
+The V-cycle's levels of at most `shape::block_cells` cells (600 by default) and the coarsest
+level's solve run in one kernel of one block, the finer levels a kernel a pass; the V-cycle's
+time by level in each shape is the report's T6, and the default rests on it. The coarsest
+pseudo-inverse is the CPU core's own one-sided Jacobi eigensolver in one kernel of one block, its
+pairs rotated in the CPU core's cyclic order by one warp. It is the correction's largest part by
+far (the report's T5, T7, T8): its rotations are strictly sequential, each a chain of dependent
+double precision operations (two square roots and three divisions among them), and the device
+takes several times the CPU core's time for each, so a correction on 320x120 takes longer on the
+device than on the CPU core and (d) fails (T4). The option `shape::coarsest_on_host` forms the
+coarsest pseudo-inverse by the CPU core's eigensolver between two graph launches, the dense
+matrix crossing to the host and its pseudo-inverse back, every bit the default form's; the
+report's T4 times it beside the default, and the choice between them is put to Alex.
+
+*Round 1 of prompt 103 (2026-12-02): the form of the coarsest pseudo-inverse, reopened (Alex).*
+Alex first chose the CPU core's form, the option, on T4: a correction late in a solve
+warm-started from a converged run, on a device held busy before the timed call. Test 103 (B3)
+showed that T4 does not describe a correction inside a solve, and the choice is reopened. The
+two differ in the conjugate gradients' iterations (the call has five, where a solve from rest
+averages twenty) and in the device's state (a solve leaves the device idle for the host's own
+work between corrections). Round 1 measured both (the report's T13, T13b and T14). The
+iterations count for the default form: its fixed cost is the eigensolver's, and at a solve's
+iterations it is level with the CPU core, where T4's short call showed it far slower. The
+idle counts against the option. A replay of a solve's first corrections for a second or two
+after a hold reads the option at its T4 time (T13), but the same replay carried on for
+twenty seconds, with 15 ms of host work before each correction, takes the option's time up
+with the seconds to the default form's or above it, while the default form's does not move
+(T13b). That is the device settling over seconds to the short bursts of work it is given, as
+its clocks would (they were not read), and a solve is minutes of such bursts. On 320x120,
+whose host work between corrections is about the replay's 15 ms, the option's time in a
+whole solve is the replay's settled time (T14); on the two smaller grids the host work
+between corrections is short and the solves keep the device warm. Both forms give the same
+bits (T2, T3 and the parity modules), so the choice is of speed alone and can be changed at
+any time. Both stay, the device form the default as built, and the choice is made at the
+seventh item of K, measured inside resident solves, where the device does not idle between
+corrections.
+
 ## G. The kernels' form, and the source they share with the CPU core
 
 *Picture.* The CPU core's blocks are written once as functions of their operands
@@ -468,6 +537,24 @@ expression cannot drift between the CPU core and the device, and the one kernel 
 (direction 0's flux, about 4% by the medians) lies inside main's range. Option (1)'s stated aim,
 that the CPU build be unchanged, held for prompt 100's marks and does not hold for this pass's;
 the pull request says so.
+
+*As built (prompt 103, 2026-12-02).* The pressure correction's kernels are option (2), a
+transcription of each element's expression into `core/cuda/src/pressure_internal.cuh` and
+`pressure.cu`, tested bit for bit against the CPU core's blocks on every planted input, prompt
+93's 50 captured corrections and the scenario runs. The CPU core's `pressure`, `multigrid` and
+`dense` blocks are templates on the direction count whose operands come through row walkers
+(`stencil_row`, the group rows' pointer sets, the padded ends), so sharing their expressions means
+rewriting the CPU core's blocks around per-element helpers, a change to the CPU core's vectorised
+loops (`phase6_pressure.md`, T7) that this pass did not make or measure. Whether to share them, as
+prompt 101 did for the class step, is put to Alex with the report.
+
+*Decision (2026-12-02, round 1 of prompt 103; Alex left it to the orchestrator).* The pressure
+and multigrid expressions stay transcribed (option 2), and the CPU core's vectorised loops are
+left as they are. The bitwise tests hold the two copies together, and the plants show those
+tests can fail (the report's T9 and T15). Because CI has no device, CLAUDE.md gains a rule:
+any change under `core/` runs, before its pull request merges, the build with CUDA on, CTest's
+`cuda` label under `CFD_REQUIRE_CUDA=1` and the device's parity modules, and its report gives
+the counts; the orchestrator's check and the review confirm them.
 
 ## H. Single precision (ADR-017 decision 5)
 
@@ -552,6 +639,16 @@ the restart are the orchestration's own, unchanged. The run file's stage list an
 carry `["march"]`, so a `cuda` run of this list does not continue a file of the empty list, nor
 the other way. A harness row under `cuda` names the list, though its steady solve runs no march.
 
+*As built (prompt 103, 2026-12-02).* The `cuda` backend's stages are the march and the pressure
+correction (`core_backend.DEVICE_STAGES` is `("march", "pressure")`). Under `cuda`,
+`core_backend.flow_modules` builds a `_cfdcore.DevicePressureCorrector2` beside the CPU core's
+corrector from the same arguments, and `Flow2` calls it in the corrector's place each outer
+iteration (`flow::modules::correction`, the CPU core's `pressure::correction<D>` interface); the
+CPU core's corrector still forms the mass imbalance the stopping rule reads. A CUDA error in a
+correction ends the chunk with the solve status `device_error` and raises `_cfdcore.DeviceError`.
+The run file's stage list and the restart hash carry `["march", "pressure"]`, so a `cuda` run
+continues neither a file of `["march"]` nor the other way.
+
 ## K. The step's prompts, in order
 
 1. Prompt 98 (this pass): the toolchain, the device measured, parity measured, this record.
@@ -567,7 +664,8 @@ the other way. A harness row under `cuda` names the list, though its steady solv
    bit for bit the CPU core's runs (C), the march's time.
 6. The pressure correction and its multigrid on the device, the coarse levels in one kernel.
 7. The momentum predictor, the turbulence update with the wall functions and D's measurement, the
-   stopping rule and the outer iteration: the flow solve resident.
+   stopping rule and the outer iteration: the flow solve resident. The form of the coarsest
+   pseudo-inverse (F, round 1 of prompt 103) is chosen here, measured inside resident solves.
 8. Single precision stage by stage (H), the flux first.
 9. The end-to-end benchmark on the device in every precision used, the wall time on the three
    grids, and Phase 6's gate.

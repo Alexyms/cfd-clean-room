@@ -41,13 +41,17 @@ where prompts 90 to 95 built them.
 
 ``solver.backend: cuda`` (prompt 99, ADR-018 J) builds the same run and solver:
 the stages ported to the device so far (``DEVICE_STAGES``: the march, prompt
-102) run there, the rest (every flow solve) on the CPU core, and a cuda run is
-the core's run bit for bit. Its march is a ``_cfdcore.DeviceMarch2``, which has
-``March2``'s interface and its bits. It is refused where the module was built
-without ``CFD_CORE_CUDA`` or finds no device (``require_core``); the run file
-records the stages, and the restart hash covers them. Either march hands
-``flush`` each step's sweep counts and cap flags (ADR-018 I), the core's as
-``march(n)`` returns them.
+102, and the pressure correction, prompt 103) run there, the rest (the flow
+solve's other stages) on the CPU core, and a cuda run is the core's run bit for
+bit. Its march is a ``_cfdcore.DeviceMarch2``, which has ``March2``'s interface
+and its bits; each outer iteration's correction is a
+``_cfdcore.DevicePressureCorrector2``'s, which ``Flow2`` calls in the CPU
+core's corrector's place, the predicted velocities and the diagonals crossing
+to the device and the corrected u, v and p back. It is refused where the module
+was built without ``CFD_CORE_CUDA`` or finds no device (``require_core``); the
+run file records the stages, and the restart hash covers them. Either march
+hands ``flush`` each step's sweep counts and cap flags (ADR-018 I), the core's
+as ``march(n)`` returns them.
 """
 
 import dataclasses
@@ -143,11 +147,14 @@ type MarchCore = _cfdcore.March2 | _cfdcore.DeviceMarch2
 # The stages a cuda run runs on the device (ADR-018 J, option 1), in the order
 # ADR-018 K ports them; the rest run on the CPU core. The march (K, step 5,
 # prompt 102: every class's step and the step's observation) is the first: the
-# class step alone (K, step 4) ran no scenario on the device. The run file
-# records the list (``RunFile.write_config``) and the restart hash covers it,
-# so a run does not continue on another set of stages.
+# class step alone (K, step 4) ran no scenario on the device. The pressure
+# correction (K, step 6, prompt 103) is the second: each outer iteration's
+# correction, inside the CPU core's outer iteration. The run file records the
+# list (``RunFile.write_config``) and the restart hash covers it, so a run does
+# not continue on another set of stages.
 MARCH_STAGE = "march"
-DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE,)
+PRESSURE_STAGE = "pressure"
+DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE, PRESSURE_STAGE)
 
 
 def device_stages(config: SimConfig) -> tuple[str, ...] | None:
@@ -773,6 +780,50 @@ def pressure_corrector(
     )
 
 
+def device_pressure_corrector(
+    mesh: Mesh,
+    config: SimConfig,
+    boundary: StaggeredBoundary,
+    reference: PressureCorrector,
+    grid: "_cfdcore.Grid2 | None" = None,
+) -> "_cfdcore.DevicePressureCorrector2":
+    """The device's pressure correction from ``PressureCorrector``'s own arguments (prompt 103).
+
+    Parameters
+    ----------
+    mesh, config, boundary, reference, grid
+        As ``pressure_corrector`` takes them.
+
+    Returns
+    -------
+    _cfdcore.DevicePressureCorrector2
+        The corrector on the device, ``pressure_corrector``'s bit for bit, in its
+        default shape; its grid lives as long.
+
+    Raises
+    ------
+    _cfdcore.DeviceError
+        Where the device cannot hold it.
+    """
+    import _cfdcore
+
+    outlets = boundary.pressure_outlets()
+    return _cfdcore.DevicePressureCorrector2(
+        core_grid(mesh) if grid is None else grid,
+        mesh.dx_cell,
+        mesh.dy_cell,
+        [outlets[edge].is_outlet for edge in ("left", "right", "bottom", "top")],
+        FLUID,
+        config.rho,
+        config.alpha_pressure,
+        config.pressure_rtol,
+        RESIDUAL_FLOOR * reference.flux_scale,
+        config.max_pressure_iter,
+        config.pressure_preconditioner,
+        MULTIGRID_LEVELS,
+    )
+
+
 def outlet_faces(
     mesh: Mesh, boundary: StaggeredBoundary, grid: "_cfdcore.Grid2 | None" = None
 ) -> "_cfdcore.OutletFaces2":
@@ -1105,7 +1156,11 @@ def error_estimate_rule(
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class FlowModules:
-    """The core's modules of a steady solve, built on one grid, which a ``Flow2`` calls."""
+    """The core's modules of a steady solve, built on one grid, which a ``Flow2`` calls.
+
+    ``device`` is the device's correction under ``solver.backend: cuda``
+    (prompt 103), which ``Flow2`` calls in the corrector's place; None otherwise.
+    """
 
     grid: "_cfdcore.Grid2"
     predictor: "_cfdcore.MomentumPredictor2"
@@ -1113,6 +1168,7 @@ class FlowModules:
     outlets: "_cfdcore.OutletFaces2"
     model: "_cfdcore.KEpsilon2 | None"
     walls: "_cfdcore.TurbulenceBoundary2 | None"
+    device: "_cfdcore.DevicePressureCorrector2 | None" = None
 
 
 def flow_modules(
@@ -1134,10 +1190,13 @@ def flow_modules(
     -------
     FlowModules
         The predictor, the corrector, the outlets and, with the turbulence
-        section, the model and its boundary.
+        section, the model and its boundary; under ``solver.backend: cuda`` the
+        device's correction too (``DEVICE_STAGES``' pressure stage).
     """
     grid = core_grid(mesh)
     turbulent = config.turbulence is not None
+    stages = device_stages(config)
+    on_device = stages is not None and PRESSURE_STAGE in stages
     return FlowModules(
         grid,
         momentum_predictor(mesh, config, boundary, grid),
@@ -1145,6 +1204,11 @@ def flow_modules(
         outlet_faces(mesh, boundary, grid),
         k_epsilon(mesh, config, boundary, grid) if turbulent else None,
         turbulence_boundary(mesh, config, boundary, grid) if turbulent else None,
+        (
+            device_pressure_corrector(mesh, config, boundary, corrector, grid)
+            if on_device
+            else None
+        ),
     )
 
 
@@ -1219,6 +1283,7 @@ def flow_solver(
             max(reference_velocity, ZERO_SCALE),
             rule,
             mu_eff,
+            device=modules.device,
         )
     except ValueError as error:
         # The core reads a fixed viscosity when the solver is built; the reference

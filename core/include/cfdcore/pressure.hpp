@@ -67,8 +67,10 @@ std::span<const std::size_t> cells_with_equation(std::span<const double> centre,
 // is not weakly diagonally dominant, `not_converged` a coarsest level whose
 // eigenvalues do not converge (LAPACK's error there), and `division_by_zero` a
 // step or a direction whose denominator is zero, where the reference's own
-// division raises.
-enum class solve_status { ok, not_dominant, not_converged, division_by_zero };
+// division raises. `device_error` is a correction made elsewhere than the CPU
+// core (`correction`) that could not run, its cause held by whoever ran it; the
+// CPU core's own solve never returns it.
+enum class solve_status { ok, not_dominant, not_converged, division_by_zero, device_error };
 
 // What a solve returns (`ConjugateGradientResult` without its field).
 //
@@ -324,6 +326,28 @@ private:
     std::span<const std::size_t> active_;
     std::vector<double> zeros_;
     solver<D> solver_;
+};
+
+// A correction made elsewhere than the CPU core (the device's, prompt 103):
+// what the outer iteration calls in place of `corrector::correct` when it is
+// given one (flow::modules::correction), on the same grid and with the same
+// contract. The CPU core's corrector still supplies the mass imbalance the
+// stopping rule reads.
+template <int D>
+class correction {
+public:
+    virtual ~correction() = default;
+
+    // `corrector::correct`'s arguments and results, but that `p_prime` may be
+    // empty where the caller does not read p'.
+    virtual solve_result correct(const std::array<std::span<const double>, D>& star,
+                                 const std::array<std::span<const double>, D>& diagonal,
+                                 std::span<const double> p,
+                                 const std::array<std::span<double>, D>& velocity,
+                                 std::span<double> p_next, std::span<double> p_prime) = 0;
+
+    // The grid it corrects on.
+    virtual const grid::grid<D>& mesh() const = 0;
 };
 
 extern template class solver<1>;

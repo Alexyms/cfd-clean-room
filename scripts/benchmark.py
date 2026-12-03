@@ -26,9 +26,10 @@ ADR-017 E): the NumPy reference, or the compiled core under ``--backend core``,
 built by the one factory ``time_integration`` uses (``core_backend.steady_solver``).
 Rows of schema 2 and before carry no backend and ran on the reference. Under
 ``--backend cuda`` the solve is the core's, and the row names the stages ported
-to the device so far in ``params.device_stages`` (ADR-018 J): the march alone
-(prompt 102), which a row's steady solve does not run, so that a CPU timing
-under the key does not read as a device's.
+to the device so far in ``params.device_stages`` (ADR-018 J): the march (prompt
+102), which a row's steady solve does not run, and the pressure correction
+(prompt 103), which it does, so that a CPU timing under the key does not read
+as a device's.
 
 Seven case families. Poiseuille and the cavity are scored from the
 cell-centred field, every trajectory sample and the row alike. The Annex 20
@@ -309,8 +310,8 @@ def solver_parameters(config: SimConfig) -> dict:
     """
     params = {name: getattr(config, name) for name in SOLVER_KEYS}
     # A cuda row names the stages on the device (the march, which a steady solve
-    # does not run), so that a timing of the CPU core under the key cannot read
-    # as a device's (review 99 S5).
+    # does not run, and the pressure correction, which it does), so that a timing
+    # of the CPU core under the key cannot read as a device's (review 99 S5).
     stages = device_stages(config)
     if stages is not None:
         params["device_stages"] = list(stages)
@@ -1429,8 +1430,8 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "The solver to build (solver.backend, ADR-017 E); recorded with each "
             "row. cuda is the core's with the stages in the row's "
-            "params.device_stages on the device (the march, which a steady "
-            "solve does not run)"
+            "params.device_stages on the device (the march and the "
+            "pressure correction)"
         ),
     )
     parser.add_argument("--results", type=Path, default=RESULTS_PATH)
