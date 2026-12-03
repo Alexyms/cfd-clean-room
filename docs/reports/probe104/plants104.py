@@ -236,7 +236,10 @@ def prepare() -> None:
     if COPY.exists():
         shutil.rmtree(COPY)
     COPY.mkdir(parents=True)
-    shutil.copytree(ROOT / "core", COPY / "core")
+    # Copied without the checkout's times (shutil.copy, not copy2): every file is
+    # newer than any object an earlier run left in the build trees, so that the
+    # control is built from the checkout and not from the last plant's objects.
+    shutil.copytree(ROOT / "core", COPY / "core", copy_function=shutil.copy)
     probe = COPY / "probe104"
     probe.mkdir()
     for name in ("CMakeLists.txt", "elementary104.cpp", "division104.cu"):
