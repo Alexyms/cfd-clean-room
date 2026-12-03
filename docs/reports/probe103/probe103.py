@@ -13,6 +13,7 @@
     python docs/reports/probe103/probe103.py idle-capture
     python docs/reports/probe103/probe103.py idle <process>
     python docs/reports/probe103/probe103.py idle-solve <order>
+    python docs/reports/probe103/probe103.py idle-settle <process>
 
 Run under WSL2 with the Linux environment from the checkout's root, one BLAS
 thread and NumPy's AVX-512 loops off (``results/builder102/py.sh``), with
@@ -52,6 +53,10 @@ when they end (ADR-017 A).
   takes its calls), after the host's 15 ms of work between corrections, and
   cold (the device left idle for two seconds); and whole solves from rest in
   each form, the pressure stage's seconds a correction.
+- ``idle-settle``: from a cold device, the captured sequence replayed round and
+  round with the host's 15 ms of work before each correction for twenty seconds,
+  each form, the corrections' time by the second it was made in: where the
+  device's clocks settle between short bursts of work.
 """
 
 import argparse
@@ -901,6 +906,88 @@ def idle_solve(order: int) -> None:
     )
 
 
+# How long a form is replayed with the host's gap before each correction, and the
+# stretches of that time the corrections are read in, s.
+SETTLE_SECONDS = 20.0
+SETTLE_WINDOWS = ((0.0, 1.0), (1.0, 3.0), (3.0, 10.0), (10.0, 20.0))
+
+
+def idle_settle(process: int) -> None:
+    """Each form's corrections for twenty seconds of the host's gaps, from a cold device.
+
+    The replay of ``idle`` lasts a second or two after a hold, so it reads the
+    device while its clocks are still where the hold left them. A solve keeps
+    the device in short bursts for minutes: here each form's sequence is
+    replayed round and round, IDLE_GAP of host work before each correction,
+    after the device has been left idle for COLD_IDLE, and the corrections'
+    time read by the stretch of the twenty seconds it was made in.
+    """
+    before = probe90.windows_load()
+    started = datetime.now().isoformat(timespec="seconds")
+    grids = {}
+    for grid in GRIDS:
+        calls = idle_calls(grid)
+        cpu, devices = correctors(SimConfig(GRIDS[grid][1]))
+        iterations = [int(cpu.correct(*c)["iterations"]) for c in calls]
+        runs = {"core": lambda a, c=cpu: c.correct(*a)}
+        for way, device in devices.items():
+            runs[way] = lambda a, d=device: d.correct(*a, with_p_prime=False)
+        ways = list(runs)
+        ways = ways[process % len(ways) :] + ways[: process % len(ways)]
+        rows = {}
+        for way in ways:
+            time.sleep(COLD_IDLE)
+            begun = time.perf_counter()
+            elapsed: list[float] = []
+            times: list[float] = []
+            its: list[int] = []
+            i = 0
+            while time.perf_counter() - begun < SETTLE_SECONDS:
+                spin(IDLE_GAP)
+                at = time.perf_counter()
+                runs[way](calls[i % len(calls)])
+                done = time.perf_counter()
+                elapsed.append(at - begun)
+                times.append(done - at)
+                its.append(iterations[i % len(calls)])
+                i += 1
+            windows = []
+            for low, high in SETTLE_WINDOWS:
+                chosen = [k for k, t in enumerate(elapsed) if low <= t < high]
+                spent = sum(times[k] for k in chosen)
+                windows.append(
+                    {
+                        "from_s": low,
+                        "to_s": high,
+                        "corrections": len(chosen),
+                        "mean_s": spent / len(chosen),
+                        "per_iteration_s": spent / sum(its[k] for k in chosen),
+                    }
+                )
+            rows[way] = {"windows": windows, "elapsed_s": elapsed, "times_s": times}
+            print(
+                grid,
+                way,
+                [round(w["mean_s"] * 1e3, 2) for w in windows],
+                flush=True,
+            )
+        grids[grid] = {"order": ways, "iterations": iterations, "ways": rows}
+    write(
+        f"idle_settle_{process}.json",
+        {
+            "process": process,
+            "started": started,
+            "gap_s": IDLE_GAP,
+            "cold_idle_s": COLD_IDLE,
+            "seconds": SETTLE_SECONDS,
+            "windows_before": before,
+            "windows_after": probe90.windows_load(),
+            "grids": grids,
+        },
+        ROUND1,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -920,6 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
             "idle-capture",
             "idle",
             "idle-solve",
+            "idle-settle",
         ),
     )
     parser.add_argument("args", nargs="*")
@@ -953,6 +1041,8 @@ def main(argv: list[str] | None = None) -> int:
         idle(int(a.args[0]))
     elif a.command == "idle-solve":
         idle_solve(int(a.args[0]))
+    elif a.command == "idle-settle":
+        idle_settle(int(a.args[0]))
     print(platform.node(), "done", flush=True)
     return 0
 
