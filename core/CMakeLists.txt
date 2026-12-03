@@ -121,6 +121,7 @@ if(CFD_CORE_CUDA)
         cuda/src/elementary.cu
         cuda/src/faces.cu
         cuda/src/march.cu
+        cuda/src/momentum.cu
         cuda/src/planted.cpp
         cuda/src/planted.cu
         cuda/src/pressure.cu
@@ -210,6 +211,7 @@ if(CFD_CORE_TESTS)
             cuda/tests/test_faces.cpp
             cuda/tests/test_kernels.cu
             cuda/tests/test_march.cpp
+            cuda/tests/test_momentum.cpp
             cuda/tests/test_planted.cpp
             cuda/tests/test_pressure.cpp
             cuda/tests/test_reductions.cpp

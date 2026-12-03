@@ -135,4 +135,5 @@ jobs:
             tests/test_core_backend.py \
             tests/test_core_cuda_transport.py \
             tests/test_core_cuda_march.py \
+            tests/test_core_cuda_momentum.py \
             tests/test_core_cuda_pressure.py
