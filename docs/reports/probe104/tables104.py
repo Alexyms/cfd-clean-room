@@ -7,8 +7,9 @@ Every number in ``docs/reports/phase6_device_elementary.md``'s results is a cell
 of these tables. The predictions are scored here by the rules committed before
 the runs (the report's "How they are scored"). A record that names the commit it
 was made at is refused when that is not its group's commit of record
-(``COMMITS``): the probe's records at the probe's commit, the plants and the
-suites at the plants runner's correction, which changes the runner alone.
+(``COMMITS``): the probe's records at the probe's commit, the plants at the
+plants runner's last correction, which changes the runner alone. The suites'
+record names its own commit, which T8 states.
 """
 
 import json
@@ -21,7 +22,7 @@ ROOT = HERE.parents[2]
 RESULTS = ROOT / "results" / "builder104"
 OUT = HERE / "tables104.md"
 PROBE_COMMIT = "2f3e0c6"
-PLANTS_COMMIT = "PLANTS"
+PLANTS_COMMIT = "7138bdb"
 COMMITS = {
     "libm.json": PROBE_COMMIT,
     "elementary.json": PROBE_COMMIT,
@@ -345,10 +346,12 @@ def plants_table() -> list[str]:
         "### T7. The planted defects, each built in a copy of `core/`, and the nets that catch them",
         "",
         f"Control (no edit) passes every net: {'yes' if record['control_passes'] else 'no'}. "
-        f"Caught: {record['caught']} of {record['plants']}.",
+        f"Caught: {record['caught']} of {record['plants']}. The deep net runs only where the "
+        "quick nets (CTest, the captured sets and a million random arguments a function) see no "
+        "difference: the probe's random sets of the plant's function at 10^8 arguments each.",
         "",
-        "| Plant | What it plants | CTest's failing tests (Elementary, DeviceMomentum) | elementary104: sets differing | Parity module: first failing | Replay: calls equal | Caught |",
-        "|---|---|---|---|---|---|---|",
+        "| Plant | What it plants | CTest's failing tests (Elementary, DeviceMomentum) | elementary104: sets differing | Deep net: sets differing, of 10^8 | Parity module: first failing | Replay: calls equal | Caught |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for row in record["rows"]:
         ctest = row.get("ctest", {})
@@ -366,6 +369,13 @@ def plants_table() -> list[str]:
             if elementary is None
             else ", ".join(f"{k} {v}" for k, v in elementary.items() if v) or "none"
         )
+        deep = row.get("deep")
+        deep_text = (
+            "-"
+            if deep is None
+            else ", ".join(f"{k} {v['differ']}" for k, v in deep.items() if v["differ"])
+            or "none"
+        )
         predictor = row.get("predictor")
         if predictor is None:
             parity_text = replay_text = "-"
@@ -373,7 +383,8 @@ def plants_table() -> list[str]:
             parity_text = ", ".join(predictor["parity_first_failed"]) or "none"
             replay_text = f"{predictor['replay_predict_equal']} of {predictor['replay_predict_calls']}"
         lines.append(
-            f"| {row['plant']} | {row['what']} | {ctest_text} | {elementary_text} | {parity_text} | "
+            f"| {row['plant']} | {row['what']} | {ctest_text} | {elementary_text} | {deep_text} | "
+            f"{parity_text} | "
             f"{replay_text} | {'yes' if row['caught'] is True else 'no' if row['caught'] is False else row['caught']} |"
         )
     lines.append("")
