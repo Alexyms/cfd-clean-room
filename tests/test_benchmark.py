@@ -1130,9 +1130,8 @@ def test_a_cuda_row_names_the_stages_on_the_device(
 
     The compiled module is a stand-in that finds a device, and the factory
     builds the reference's solver, so the row is a CPU timing under the cuda
-    key: its parameters name the stages on the device, the march alone, which a
-    steady solve does not run, so that it cannot read as a device's (review 99
-    S5).
+    key: its parameters name the stages on the device, the march and the pressure
+    correction, so that it cannot read as a device's (review 99 S5).
 
     Defect caught: a cuda row indistinguishable from the CPU core's.
     """
