@@ -3,7 +3,7 @@
 **Date:** 2026-12-02
 **Prompt:** 103 (`docs/prompts/cc-prompt-103-device-pressure.md`)
 **Branch:** `phase6/device-pressure`
-**Status:** done. (a) to (c) hold; (d) fails (T0).
+**Status:** done. (a) to (c) hold; (d) fails (T0). Round 1 (prompt 103b) is below.
 
 This is ADR-018 K's sixth item, the first part of the flow solve on the device: the CPU core's
 `pressure`, `multigrid` and `dense` modules on the device, bit for bit (ADR-018 C, Alex's answer
@@ -89,7 +89,7 @@ level, the CG iteration, the cell) is recorded and goes to Alex.
 
 ## Results
 
-Every number is in `docs/reports/probe103/tables103.md` (T0 to T11), which
+Every number is in `docs/reports/probe103/tables103.md` (T0 to T16), which
 `docs/reports/probe103/tables103.py` generates from the records in `results/builder103/`; its
 `--check` regenerates the tables, compares them, and refuses a record made at another commit
 than its group's. The code, its wiring and its tests are ecf691a's, where CTest ran
@@ -334,18 +334,174 @@ ratios agree (T4), and the verdict is far from its threshold either way.
   reads the record made at 32dd71c.
 - **No step needed `sudo`.**
 
+## Round 1 (prompt 103b)
+
+Review 103 (REQUEST_CHANGES: one Bug, four Suggestions) and test 103 (19 PASS, 2 FAIL, 1 UNKNOWN;
+three Bugs, four Suggestions) found no wrong computed result: no difference between the device's
+correction and the CPU core's by any route but a NaN's sign bit. The Bugs were two load-bearing
+paths that no test failed for and the basis of a decision. Round 1 carries out
+`docs/prompts/cc-prompt-103b-round1-fixes.md` in the commits below; the records are in
+`results/builder103b/`, and T12 to T16 of `docs/reports/probe103/tables103.md` are made from them.
+
+| Commit | What |
+|---|---|
+| 497e000 | the option's second graph recorded again where it is missing; the mean's tree depth by its bound |
+| 8870441 | the tests of B1, B2, S1, S2 and S3 below |
+| 8b005a3 | the prose that named the march as the only stage on the device |
+| a079902 | the probe's idle measurement (`idle-capture`, `idle`, `idle-solve`); T13 and T14's records |
+| 60abf7a | the probe's `idle-settle`; T13b's records |
+| 2c2e26e | the NaN's sign test |
+| 9e1c0a8 | SYSTEM.md's generated map, after the prose commit; the suites, the plants and the pairs of T12, T15 and T16 were run here |
+| this commit | this report, the tables, ADR-018, CLAUDE.md and the plan |
+
+The commits run past the prompt's three (`test:`, `perf:` and `docs:`): the two code changes of
+review S3 and S4 come first, the second probe commit is the settling measurement that the first
+one's result called for, the NaN test was added when the suites had just been started (they were
+stopped and started again), and the generated map follows the suites' first complete run (below).
+
+**Decisions (2026-12-02), recorded in ADR-018.**
+
+1. *The coarsest pseudo-inverse's form, reopened (Alex).* He first chose the CPU core's form on
+   T4, one late correction on a busy device. Test B3 showed that T4 does not describe a correction
+   inside a solve. Both forms stay, the device form the default as built, and the choice is made at
+   ADR-018 K's seventh item, measured inside resident solves, where the device does not idle between
+   corrections. The forms give the same bits, so the choice is of speed alone and reversible (F).
+2. *Transcribed device arithmetic (left to the orchestrator).* The expressions stay transcribed
+   (G, option 2), and the CPU core's loops are as they were. Because CI has no device, CLAUDE.md
+   gains the rule that any change under `core/` runs the CUDA build, CTest's `cuda` label and the
+   device's parity modules under `CFD_REQUIRE_CUDA=1` before its pull request merges, and its report
+   gives the counts. They are in the last section of this one.
+3. *A NaN's sign (orchestrator).* The CPU core writes the NaN of an invalid operation with its sign
+   bit set and the device without. ADR-018 C records it as a difference of the hardware, and
+   `test_a_nan_in_a_velocity_is_a_nan_in_the_same_places_as_the_cores` compares whether a value is a
+   NaN, not a NaN's bits.
+
+### 1. The idle device, measured (test B3)
+
+T13 replays the first 60 corrections of a solve from rest on each grid, in each form, busy (a hold of
+a second, then back to back, as T4 takes its calls), after 15 ms of host work before each
+correction (an outer iteration's momentum and turbulence work on 320x120), and cold (the device left
+idle for 2 s). T13b carries the second condition on for twenty seconds from a cold device, and T14
+times whole solves from rest in each form, the tester's measurement again, with the host's work
+between corrections (T14's column) beside it.
+
+**Does the idle explain B3's figures? Yes for the option, and not by the 15 ms.** T4's call
+differs from a correction in a solve in two ways, and the two forms answer them differently.
+
+- *The iterations.* T4's call has 5 conjugate gradient iterations and a solve's corrections average
+  about 20. This is the default form's difference: its time is a fixed eigensolver cost plus an
+  iteration's, and at a solve's iterations it is level with the CPU core (T13's lines, T14), as the
+  tester found. The option's own T13 line, at the same iterations, is a third of the CPU core's.
+- *The idle.* A correction after 15 ms of host work costs a little more than a busy one (T13's
+  ratio column), so a gap of that length does not slow it by itself. What the device does is to
+  take longer over the seconds in which it is given short bursts of work, which is what the device's
+  clocks settling would do (ADR-018 F's idle state; the clocks themselves were not read). The option
+  keeps the device busy for a small share of each outer iteration, and T13b shows its corrections'
+  time rising with the seconds of such gaps until it is the default form's or above it, where the
+  default form's does not move. On 320x120 the whole solve's option time is the settled replay's
+  (T14). On 80x30 and 160x60 the host's work between corrections is under three milliseconds
+  (T14), not the replay's 15, and the solves keep the device warm.
+- *Cold.* A correction made after the device has idled for two seconds is several times slower than
+  a warm one in both device forms (T13's cold column). It is not what a solve's corrections meet,
+  but it is what a correction meets after the host has been away from the device, between two
+  chunks of a run or after a checkpoint.
+
+No form changed in this measurement. The conclusion for decision 1: T4's ratios
+belong to a warm device and a short call; inside a 320x120 solve the CPU core, the default form
+and the option are within about one part in five of one another (T14), and a resident flow solve,
+which keeps the device busy for the whole iteration, is where the forms are to be measured again.
+
+### 2. Tests
+
+Each test is named for what it pins; T15 lists the plants each fails for.
+
+- **B1 (both reports): the restart after a missed confirmation.** Relative tolerances of 1e-14,
+  1e-15 and 1e-16 with no floor, at the cap of 400 and of 12, on planted rooms (closed and open,
+  eight shapes), under both preconditioners: `pressure_cg` against `device_pressure_cg`
+  (`test_the_solve_restarts_after_a_missed_confirmation_as_the_core_does`), and the corrector in
+  its three forms (Jacobi, multigrid and multigrid with the pseudo-inverse on the host:
+  `test_a_correction_restarts_after_a_missed_confirmation_as_the_core_does`), with a guard that the
+  sweeps end at a stop and at the cap after a missed confirmation. The same in CTest
+  (`TheRestartAfterAMissedConfirmation...`, the solve and the corrector in both forms). The tester's
+  three plants and this round's three more (the restart never spent, the restart's direction, the
+  restart flag not copied) are caught (T15).
+- **B2 (test): the outlets and the cap where they bind.** `test_a_steady_solve_with_an_outlet_on_one_edge_is_the_cores`:
+  the flow tests' small room with a pressure outlet on each edge alone, to the stop and at a cap of
+  two, under `core` and `cuda`, every field and record the same and the cap hit where the core's is;
+  `test_a_capped_steady_solve_under_cuda_is_the_cores`: the product room and the cavity at a cap of
+  three. The tester's outlets-swapped and cap-plus-one plants and two of this round's (the bottom
+  and top swapped, the four reversed) are caught.
+- **S1 (test): the device's corrector was called.** Each `cuda` solve of the module asserts that the
+  corrector recorded its graph once, which a solve whose corrections ran on the CPU core does not
+  (`_assert_solved_on_the_device`). The tester's three plants are caught.
+- **S2 (review): the failure paths.** A CUDA error in a correction reaches `_cfdcore.DeviceError`:
+  `test_a_cuda_error_in_a_correction_is_a_device_error` faults the context from outside the module (a
+  kernel of hand-written PTX that stores through a null pointer, launched by the driver's API in a
+  process of its own, since the fault is sticky) on a recording, a replay and a flow solve, and reads
+  the error's kind, number, call and message. The eigensolver's `not_converged` is reachable for
+  finite input: a matrix whose two eigenvalues are so far apart that the square of their
+  difference overflows, with a coupling that keeps the pair from being taken as orthogonal, rotates
+  by zero until the sweeps run out. The tests take such matrices as a pseudo-inverse (Python and
+  CTest) and as a correction in both forms, and the correction after the failure is the CPU core's.
+- **S3 (test): the four corners.** A right-hand side of zero velocities, of either sign of zero (the
+  mean's sum starts from 0.0); a pin cell with no diagonal on any of its faces, through `apply`; a
+  NaN or an infinity above the diagonal of a matrix, which the CPU core does not read; and a
+  hierarchy of one level where outlet flags sit at the edges of SOLID cells (two of the tester's fuzz
+  cases, as fixtures). All four are caught by the plants the tester named for them.
+- **S4 (review): the second graph.** `ASecondGraphThatWasNotRecordedIsRecordedAgain` (CTest) makes the
+  state a failed second recording leaves, by the seam `corrector::forget_second_recording`, and
+  requires that the next correction record both graphs and equal the CPU core's. The old check
+  (replay whenever the first graph is current) is a plant, and fails it.
+
+### 3. Text, and the mean's tree
+
+Review S1: the stale prose is changed in the eight places the review named (`scripts/benchmark.py`
+three, `src/io_manager.py` two, `src/config.py`, and the docstrings of `tests/test_benchmark.py` and
+`tests/test_core_backend.py`). Review S3: the tree's depth took n / 2^d + 14 as the largest node of
+the pairwise tree at depth d, which the split rule does not give; a node of 16k + r terms has a
+larger child of 8k + r, so the bound is n / 2^d + 15. The loop and its comment use 15. The depth
+differs from the old one only for counts whose n >> d is 114 at the depth the old loop stopped
+at, and then by one level, which costs a few slots and changes no sum, since the mean's kernel
+finds no node under a leaf; the ten scenario rooms' counts of cells with an equation give the
+same depth under both and under the tree's own (`results/builder103b/mean_counts.py`). The
+`cuda` pairs below ran at the head all the same. Test S4 (text): the one table line that
+called an outer count a dataset is corrected, and T1's commit labels are noted as written by hand,
+not read from the files.
+
+### 4. Reruns at the head
+
+CTest with CUDA on, `CFD_REQUIRE_CUDA=1`: 377 tests, 0 failed (the
+`cuda` label alone: 106). The device's three parity modules: 651 tests, 0 failed. The whole
+suite on WSL2 with the core and the device required: 10126 tests, 0 failed, 17 skipped; on Windows:
+3401 tests, 0 failed, 42 skipped (T12). `ruff format --check`, `ruff check` and
+`gen_system_map.py --check` pass, and `tables103.py --check` passes. The ten scenario pairs and the
+restart were run again at the head, because the device's code changed (T16); their `core` sides are
+the earlier run's files, the CPU core's code being unchanged. The plants: prompt 103's 17, the
+tester's 45 and this round's 14, rebuilt at the head under `-Werror`: 74 of
+76 caught (T15). The two not caught are the tester's, as they were at d4361c2:
+`cutoff_keeps_equal` (an eigenvalue exactly at the cutoff kept, which no input of these tests or of the
+tester's fuzz reaches) and `binding_other_grid_accepted` (the binding's own refusal of a corrector on
+another grid dropped, which `flow.cpp`'s check refuses with words the test's pattern matches: a second
+guard of one rule). The tester's list has 45 entries, not 44: `rhs_unmasked`, whose edit left a
+variable unused and did not build, stands beside `rhs_unmasked_builds`, and is caught by the build alone.
+
+**The suites' first run.** Both suites were first run at 2c2e26e, and each failed one test,
+`test_system_map.py::...::test_check_mode_agrees`: the prose commit changed the line counts of
+`src/config.py` and `src/io_manager.py`, which SYSTEM.md's generated map carries. 9e1c0a8
+regenerated the map, `gen_system_map.py --check` passes, and the suites were run again there; T12
+reads those, with no failure. The first run's records are in
+`results/builder103b/suites_at_2c2e26e/`.
+
+**Not repeated.** T5 to T8 and T10 (the device's clock by part, the V-cycle by level, the rotations'
+count, the trace) were not measured again (test 103, the UNKNOWN): no prediction rests on them,
+and the default block size rests on T6, where the sizes in question read the same.
+
 ## For Alex
 
-1. **The coarsest pseudo-inverse.** The device form the prompt specifies makes a correction on
-   320x120 slower on the device than on the CPU core (T4), the one-block eigensolver being most
-   of it (T5, T8). The option forms it with the CPU core's eigensolver between two launches, same
-   bits (T2, T3 read the default; the tests and T2 read both). Keep the device form as the
-   default, make the option the default, or keep one form alone (each form is a code path every
-   later test reads)?
-2. **The transcribed kernels.** Share the pressure correction's per-element expressions with the
-   CPU core (`CFDCORE_SHARED` headers, as `scalar_cells.hpp` and `transport_cells.hpp`), with the
-   CPU core's vectorisation and timing checked as prompt 101 did, or keep the transcription and
-   its tests?
+Both questions this pass put to Alex are answered (round 1, decisions 1 and 2). The two forms of the
+coarsest pseudo-inverse stay, the device form the default, and the choice between them is made on
+resident solves (ADR-018 K, item 7); the kernels stay transcribed, with the rule for changes under
+`core/` in CLAUDE.md. Nothing from this pass is open for Alex.
 
 ## Files
 
@@ -362,3 +518,8 @@ ratios agree (T4), and the verdict is far from its threshold either way.
   `tests/test_time_integration.py`.
 - `docs/reports/probe103/`: `probe103.py`, `plants103.py`, `tables103.py`, `tables103.md`.
 - `results/builder103/` (untracked): the records, the run files and their logs, the scripts.
+- Round 1: `core/cuda/src/pressure.cu`, `core/cuda/include/cfdcore/cuda/pressure.hpp`,
+  `core/cuda/tests/test_pressure.cpp`, `tests/test_core_cuda_pressure.py`, the prose of
+  `scripts/benchmark.py`, `src/config.py`, `src/io_manager.py` and two test files, the probe's
+  `idle` commands, `tables103.py`; `results/builder103b/` (untracked): the records, the plants'
+  runner and the scripts that made them.

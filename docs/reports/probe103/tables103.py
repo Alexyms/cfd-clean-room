@@ -17,6 +17,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RESULTS = ROOT / "results" / "builder103"
@@ -105,6 +107,8 @@ def t1() -> list[str]:
     lines = [
         "## T1. The tests",
         "",
+        "The commits in the table are written by hand, not read from the files.",
+        "",
         "| Suite | Where | Tests | Failed | Errors | Skipped |",
         "|---|---|---|---|---|---|",
     ]
@@ -164,13 +168,16 @@ def t2(replay: dict) -> tuple[list[str], bool]:
     return [*lines, ""], holds
 
 
-def t3(compare: dict) -> tuple[list[str], bool]:
+def t3(
+    compare: dict,
+    title: str = "## T3. The scenario runs under `cuda` against their `core` runs (prediction c)",
+) -> tuple[list[str], bool]:
     lines = [
-        "## T3. The scenario runs under `cuda` against their `core` runs (prediction c)",
+        title,
         "",
         "Every dataset and attribute compared; the measured attributes listed apart and not "
-        "read. A flow state's outer count is a dataset of the file, compared with the rest, and "
-        "shown here per flow state.",
+        "read. A flow state's outer count is an attribute of its group in the file, compared with "
+        "the rest, and shown here per flow state.",
         "",
         "| Run | Datasets | Differing datasets | Differing attributes | Measured attributes "
         "differing | Stage lists (cuda, core) | Flow states' outer iterations (cuda / core) "
@@ -474,6 +481,307 @@ def t11(records: list[dict]) -> list[str]:
     return [*lines, ""]
 
 
+# ---------------------------------------------------------------------------
+# Round 1 (prompt 103b): the idle device, whole solves, the tests and the plants at the head
+
+ROUND1 = ROOT / "results" / "builder103b"
+# The commits round 1's records were made at: the idle measurement's, the settling's (its
+# command added to the probe alone) and the suites' and plants' (the last test added).
+IDLE_COMMIT = "a079902"
+SETTLE_COMMIT = "60abf7a"
+ROUND1_COMMIT = "9e1c0a8"
+ROUND1_IDLE_PROCESSES = (1, 2, 3)
+ROUND1_SOLVE_PASSES = (0, 1)
+CONDITIONS = ("busy", "idle", "cold")
+CONDITION_NAMES = {
+    "busy": "busy: held busy a second, then back to back",
+    "idle": "after 15 ms: the host spins 15 ms before each correction",
+    "cold": "cold: the device left idle 2 s before each correction",
+}
+
+
+def read_round1(name: str) -> dict:
+    return json.loads((ROUND1 / name).read_text(encoding="utf-8"))
+
+
+def check_round1_commits() -> list[str]:
+    """Round 1's records made at another commit than their group's."""
+    wrong = []
+    groups = {"idle_capture.json": IDLE_COMMIT}
+    for p in ROUND1_IDLE_PROCESSES:
+        groups[f"idle_{p}.json"] = IDLE_COMMIT
+        groups[f"idle_settle_{p}.json"] = SETTLE_COMMIT
+    for p in ROUND1_SOLVE_PASSES:
+        groups[f"idle_solve_{p}.json"] = IDLE_COMMIT
+    for name in (
+        "plants_builder.json",
+        "plants_own.json",
+        "plants_mine.json",
+        "pairs/compare.json",
+    ):
+        groups[name] = ROUND1_COMMIT
+    for name, commit in groups.items():
+        record = read_round1(name)
+        made = record.get("commit") or record_commit(record)
+        if not str(made).startswith(commit):
+            wrong.append(f"{name}: {made}")
+    return wrong
+
+
+def t12() -> list[str]:
+    """Round 1's suites at the head."""
+    lines = [
+        "## T12. Round 1: the tests at the head",
+        "",
+        "| Suite | Where | Tests | Failed | Errors | Skipped |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name, where in [
+        ("ctest.xml", "CTest, the CUDA build, `CFD_REQUIRE_CUDA=1`"),
+        ("ctest_cuda.xml", "CTest, label `cuda` alone, `CFD_REQUIRE_CUDA=1`"),
+        (
+            "parity_cuda.xml",
+            "the device's three parity modules, WSL2, the device required",
+        ),
+        ("linux.xml", "the whole suite, WSL2, the core and the device required"),
+        ("windows.xml", "the whole suite, Windows"),
+    ]:
+        root = ET.parse(ROUND1 / name).getroot()
+        suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+        c = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+        for suite in suites:
+            for key in c:
+                c[key] += int(suite.get(key, 0) or 0)
+        lines.append(
+            f"| `{name}` | {where} | {c['tests']} | {c['failures']} | {c['errors']} | "
+            f"{c['skipped']} |"
+        )
+    return [*lines, ""]
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return 0.5 * (ordered[middle - 1] + ordered[middle])
+
+
+def idle_cell(
+    records: list[dict], grid: str, way: str, condition: str, key: str
+) -> float:
+    """The median over every round of every process of one reading."""
+    return _median(
+        [
+            row[way][condition][key]
+            for record in records
+            for row in record["grids"][grid]["rounds"]
+        ]
+    )
+
+
+def idle_fit(
+    records: list[dict], grid: str, way: str, condition: str
+) -> tuple[float, float]:
+    """The least-squares line time = a + b * iterations over every replayed correction."""
+    its: list[float] = []
+    times: list[float] = []
+    for record in records:
+        for row in record["grids"][grid]["rounds"]:
+            cell = row[way][condition]
+            its += cell["iterations"]
+            times += cell["times_s"]
+    slope, intercept = np.polyfit(np.array(its), np.array(times), 1)
+    return float(intercept), float(slope)
+
+
+def t13(records: list[dict]) -> tuple[list[str], dict]:
+    lines = [
+        "## T13. Round 1: a solve's corrections replayed busy, after the host's 15 ms, and cold",
+        "",
+        "The first 60 corrections of a solve from rest on each grid (the reference solver's own "
+        "arguments, in order), each timed alone by the CPU core's corrector and by the device's "
+        "in its two forms. Medians over every round of every process (3 rounds, 3 processes); "
+        "`its` is the conjugate gradients' mean iterations a correction in the sequence replayed. "
+        "The cold column replays the first 5 corrections only.",
+        "",
+        "| Grid | Way | Its (busy, idle) | Busy ms | Busy ms/it | After 15 ms ms | After 15 ms ms/it "
+        "| After 15 ms / busy | Cold ms | Cold its |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for grid in GRIDS:
+        for way in WAYS:
+            its = idle_cell(records, grid, way, "busy", "mean_iterations")
+            busy = idle_cell(records, grid, way, "busy", "mean_s")
+            gap = idle_cell(records, grid, way, "idle", "mean_s")
+            cold = idle_cell(records, grid, way, "cold", "mean_s")
+            lines.append(
+                f"| {grid} | {way} | {its:.1f} | {ms(busy)} | "
+                f"{ms(idle_cell(records, grid, way, 'busy', 'per_iteration_s'))} | {ms(gap)} | "
+                f"{ms(idle_cell(records, grid, way, 'idle', 'per_iteration_s'))} | "
+                f"{gap / busy:.2f} | {ms(cold)} | "
+                f"{idle_cell(records, grid, way, 'cold', 'mean_iterations'):.1f} |"
+            )
+    lines += [
+        "",
+        "Each condition's correction time as a line, time = a + b * (the correction's "
+        "conjugate gradients' iterations), over every replayed correction (a in ms, b in ms "
+        "an iteration):",
+        "",
+        "| Grid | Way | Busy a | Busy b | After 15 ms a | After 15 ms b |",
+        "|---|---|---|---|---|---|",
+    ]
+    fits = {}
+    for grid in GRIDS:
+        for way in WAYS:
+            busy_a, busy_b = idle_fit(records, grid, way, "busy")
+            gap_a, gap_b = idle_fit(records, grid, way, "idle")
+            fits[(grid, way)] = (gap_a, gap_b)
+            lines.append(
+                f"| {grid} | {way} | {ms(busy_a)} | {ms(busy_b)} | {ms(gap_a)} | {ms(gap_b)} |"
+            )
+    return [*lines, ""], fits
+
+
+def t14(solves: list[dict], fits: dict, settles: list[dict]) -> tuple[list[str], dict]:
+    lines = [
+        "## T14. Round 1: whole solves from rest, the pressure stage's ms a correction",
+        "",
+        "Each form's steady solve from rest alone on the machine (`core_backend.steady_solver`, "
+        "the stage's own seconds over its corrections), two passes with the forms' order "
+        "rotated. `Predicted` is T13's line after 15 ms (a replay of a second or two) at the "
+        "solve's mean iterations a correction. `Settled` is T13b's last stretch, 10 to 20 "
+        "seconds of such gaps, at the replay's own mean iterations, which are higher than the "
+        "solve's. Every form's fields are the same (`fields_sha256`).",
+        "",
+        "| Grid | Form | Corrections | Mean its | Host ms between corrections | Pass 1 ms | "
+        "Pass 2 ms | Median ms | Predicted, after 15 ms | Measured / predicted | "
+        "Settled, 10 to 20 s | Measured / settled | Ratio to the CPU core |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    summary = {}
+    for grid in GRIDS:
+        core_ms = _median(
+            [
+                s["grids"][grid]["forms"]["core"]["pressure_ms_per_correction"]
+                for s in solves
+            ]
+        )
+        hashes = {
+            s["grids"][grid]["forms"][w]["fields_sha256"] for s in solves for w in WAYS
+        }
+        for way in WAYS:
+            rows = [s["grids"][grid]["forms"][way] for s in solves]
+            measured = _median([r["pressure_ms_per_correction"] for r in rows])
+            its = rows[0]["cg_iterations"] / rows[0]["corrections"]
+            a, b = fits[(grid, way)]
+            predicted = 1e3 * (a + b * its)
+            settled = 1e3 * _median(
+                [
+                    s["grids"][grid]["ways"][way]["windows"][-1]["mean_s"]
+                    for s in settles
+                ]
+            )
+            summary[(grid, way)] = (measured, predicted, settled, core_ms)
+            cells = " | ".join(f"{r['pressure_ms_per_correction']:.3f}" for r in rows)
+            host = _median(
+                [1e3 * (r["wall_s"] - r["pressure_s"]) / r["outer"] for r in rows]
+            )
+            lines.append(
+                f"| {grid} | {way} | {rows[0]['corrections']} | {its:.1f} | {host:.1f} | {cells} | "
+                f"{measured:.3f} | {predicted:.3f} | {measured / predicted:.2f} | "
+                f"{settled:.3f} | {measured / settled:.2f} | {core_ms / measured:.2f} |"
+            )
+        lines.append(
+            f"| {grid} | (fields) | | | | {len(hashes)} distinct SHA-256 over all forms and passes "
+            "| | | | | | | |"
+        )
+    return [*lines, ""], summary
+
+
+def t15() -> tuple[list[str], int, int]:
+    lines = [
+        "## T15. Round 1: the planted defects at the head",
+        "",
+        "Prompt 103's seventeen, the tester's 44 and this round's own, each an exact-text edit "
+        "rebuilt under `-Werror`, then every stage run (the pressure CTests, the parity module, "
+        "and for a plant in the binding, `flow.cpp` or `src/` the backend's cuda tests and the "
+        "backend key's tests). A plant is caught when the build or a stage fails.",
+        "",
+        "| Set | Plants | Caught | Not caught |",
+        "|---|---|---|---|",
+    ]
+    total = caught = 0
+    notes = []
+    for label, name in (
+        ("prompt 103's (the builder's)", "plants_builder.json"),
+        ("the tester's", "plants_own.json"),
+        ("round 1's", "plants_mine.json"),
+    ):
+        rows = read_round1(name)["plants"]
+        missed = [r["name"] for r in rows if not r["caught"]]
+        total += len(rows)
+        caught += len(rows) - len(missed)
+        lines.append(
+            f"| {label} | {len(rows)} | {len(rows) - len(missed)} | "
+            f"{', '.join(f'`{m}`' for m in missed) or 'none'} |"
+        )
+        notes += [(label, r) for r in rows if not r["caught"]]
+    lines += ["", f"Caught {caught} of {total}.", ""]
+    mine = read_round1("plants_mine.json")["plants"]
+    lines += [
+        "Round 1's own, by the stages that fail:",
+        "",
+        "| Plant | What | Caught by |",
+        "|---|---|---|",
+    ]
+    for r in mine:
+        lines.append(
+            f"| `{r['name']}` | {r['what']} | {', '.join(r['by']) or 'not caught'} |"
+        )
+    return [*lines, ""], caught, total
+
+
+def t13b(settles: list[dict]) -> list[str]:
+    lines = [
+        "## T13b. Round 1: the corrections by the second, from a cold device with the host's 15 ms before each",
+        "",
+        "Each form's captured sequence replayed round and round for twenty seconds, 15 ms of "
+        "host work before each correction, after the device had been left idle for 2 s; the "
+        "corrections read by the stretch of the twenty seconds they were made in. Mean ms a "
+        "correction, the median of three processes (the first form of each process rotates).",
+        "",
+        "| Grid | Way | 0 to 1 s | 1 to 3 s | 3 to 10 s | 10 to 20 s | Corrections in 10 to 20 s | "
+        "Mean its |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for grid in GRIDS:
+        for way in WAYS:
+            cells = []
+            for k in range(len(settles[0]["grids"][grid]["ways"][way]["windows"])):
+                cells.append(
+                    _median(
+                        [
+                            s["grids"][grid]["ways"][way]["windows"][k]["mean_s"]
+                            for s in settles
+                        ]
+                    )
+                )
+            counts = _median(
+                [
+                    s["grids"][grid]["ways"][way]["windows"][-1]["corrections"]
+                    for s in settles
+                ]
+            )
+            its = settles[0]["grids"][grid]["iterations"]
+            lines.append(
+                f"| {grid} | {way} | "
+                + " | ".join(ms(c) for c in cells)
+                + f" | {counts:.0f} | {sum(its) / len(its):.1f} |"
+            )
+    return [*lines, ""]
+
+
 def generate() -> str:
     replay = read_json("replay.json")
     compare = read_json("compare.json")
@@ -494,6 +802,20 @@ def generate() -> str:
     planted, caught, total = t9(plants)
     machine = t10(records)
     nodes = t11(records)
+    idle_records = [read_round1(f"idle_{p}.json") for p in ROUND1_IDLE_PROCESSES]
+    settle_records = [
+        read_round1(f"idle_settle_{p}.json") for p in ROUND1_IDLE_PROCESSES
+    ]
+    solve_records = [read_round1(f"idle_solve_{p}.json") for p in ROUND1_SOLVE_PASSES]
+    round1_tests = t12()
+    idle_table, fits = t13(idle_records)
+    settle_table = t13b(settle_records)
+    solve_table, _summary = t14(solve_records, fits, settle_records)
+    plant_table, _caught1, _total1 = t15()
+    pair_table, _pairs_hold = t3(
+        read_round1("pairs/compare.json"),
+        "## T16. Round 1: the ten pairs and the restart again at the head (prediction c, as T3)",
+    )
     a_fails = sum(
         junit(n)["failures"] + junit(n)["errors"]
         for n in ("ctest.xml", "parity_cuda.xml")
@@ -502,8 +824,9 @@ def generate() -> str:
     head = [
         "# Prompt 103's tables",
         "",
-        "Generated by `docs/reports/probe103/tables103.py` from `results/builder103/`; "
-        "`--check` regenerates and compares. Do not edit by hand.",
+        "Generated by `docs/reports/probe103/tables103.py` from `results/builder103/` and, for "
+        "round 1 (T12 to T16), `results/builder103b/`; `--check` regenerates and compares. "
+        "Do not edit by hand.",
         "",
         "## T0. The predictions, scored by the rules committed with them",
         "",
@@ -545,11 +868,17 @@ def generate() -> str:
         + planted
         + machine
         + nodes
+        + round1_tests
+        + idle_table
+        + settle_table
+        + solve_table
+        + plant_table
+        + pair_table
     )
 
 
 def main() -> int:
-    wrong = check_commits()
+    wrong = check_commits() + check_round1_commits()
     if wrong:
         print("records made at another commit:", *wrong, sep="\n  ")
         return 1

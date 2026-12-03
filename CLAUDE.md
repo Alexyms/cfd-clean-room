@@ -372,6 +372,8 @@ The parity tests of the blocks that call `log` or `pow` (the turbulence model an
 
 The CUDA module's tests (CTest label `cuda`, built with `CFD_CORE_CUDA=ON` and run on the machine of record, not in CI) skip where no device is found; under `CFD_REQUIRE_CUDA=1` that skip is a failure, so a device wrongly reported absent cannot leave CTest green (ADR-018).
 
+CI has no device (ADR-017 A), so a green CI says nothing of the CUDA module. Any change under `core/` therefore runs, before its pull request merges, the build with `CFD_CORE_CUDA=ON`, CTest's `cuda` label under `CFD_REQUIRE_CUDA=1` and the device's parity modules (`tests/test_core_cuda_*.py`) under `CFD_REQUIRE_CUDA=1`, and its report gives the three counts. The orchestrator's check and the review confirm them.
+
 ### Tier 1: Unit Tests
 
 Every module gets unit tests that verify individual functions and classes in isolation. These test correctness of logic, error handling, edge cases, and interface compliance. They do not require a running simulation or interaction between modules.
