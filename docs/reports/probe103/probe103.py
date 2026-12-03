@@ -10,6 +10,9 @@
     python docs/reports/probe103/probe103.py timing <process>
     python docs/reports/probe103/probe103.py levels
     python docs/reports/probe103/probe103.py parts
+    python docs/reports/probe103/probe103.py idle-capture
+    python docs/reports/probe103/probe103.py idle <process>
+    python docs/reports/probe103/probe103.py idle-solve <order>
 
 Run under WSL2 with the Linux environment from the checkout's root, one BLAS
 thread and NumPy's AVX-512 loops off (``results/builder102/py.sh``), with
@@ -43,10 +46,17 @@ when they end (ADR-017 A).
   rotations and pairs on each grid.
 - ``parts``: a process of 320x120 corrections in each form under ``nsys``, each
   kernel's device time, the fixed-order dots' share among them.
+- ``idle-capture``, ``idle``, ``idle-solve`` (prompt 103b, test B3; records in
+  ``results/builder103b/``): the first corrections of a solve from rest on each
+  grid, replayed in each form busy (back to back after a hold, as ``timing``
+  takes its calls), after the host's 15 ms of work between corrections, and
+  cold (the device left idle for two seconds); and whole solves from rest in
+  each form, the pressure stage's seconds a correction.
 """
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import platform
@@ -126,14 +136,15 @@ def environment() -> dict:
     return probe102.environment()
 
 
-def write(name: str, record: dict) -> None:
-    """A record into results/builder103/, with its environment."""
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / name).write_text(
+def write(name: str, record: dict, directory: Path | None = None) -> None:
+    """A record into results/builder103/ (or ``directory``), with its environment."""
+    directory = RESULTS if directory is None else directory
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / name).write_text(
         json.dumps({**record, "environment": environment()}, indent=1) + "\n",
         encoding="utf-8",
     )
-    print("wrote", RESULTS / name)
+    print("wrote", directory / name)
 
 
 def _bits(a: np.ndarray) -> np.ndarray:
@@ -640,6 +651,256 @@ def parts() -> None:
     write("parts.json", out)
 
 
+# ---------------------------------------------------------------------------
+# The idle device (prompt 103b, test B3): a correction after the host's own work
+
+ROUND1 = ROOT / "results" / "builder103b"
+IDLE_CALLS = ROUND1 / "idle_calls"
+# The corrections of a solve from rest that each grid's measurement replays, in order.
+IDLE_COUNT = {"80x30": 60, "160x60": 60, "320x120": 60}
+# The host's work between two corrections of a solve (the momentum prediction and
+# the turbulence step of an outer iteration, about 15 ms on 320x120), spun, s.
+IDLE_GAP = 0.015
+# A cold correction: the device left idle this long before it, s, and how many.
+COLD_IDLE = 2.0
+COLD_COUNT = 5
+IDLE_ROUNDS = 3
+IDLE_CONDITIONS = ("busy", "idle", "cold")
+
+
+def spin(seconds: float) -> None:
+    """The host busy for ``seconds``, as the outer iteration's own work keeps it."""
+    until = time.perf_counter() + seconds
+    while time.perf_counter() < until:
+        pass
+
+
+def idle_capture() -> None:
+    """The first corrections of a reference solve from rest on each grid, in order."""
+    import probe92
+    import probe93
+
+    IDLE_CALLS.mkdir(parents=True, exist_ok=True)
+    record = {}
+    for grid, (_run_file, scenario) in GRIDS.items():
+        config = SimConfig(scenario)
+        _mesh, _boundary, solver = probe92.solver_of(config)
+        recorder = probe93.Recorder(IDLE_COUNT[grid])
+        recorder.install()
+        started = time.perf_counter()
+        try:
+            with contextlib.suppress(probe92.CapturedError):
+                solver.solve_steady()
+        finally:
+            recorder.uninstall()
+        calls = recorder.kept
+        np.savez(
+            IDLE_CALLS / f"{grid}.npz",
+            **{f"call{i}/{k}": c[k] for i, c in enumerate(calls) for k in ARGUMENTS},
+        )
+        record[grid] = {
+            "scenario": str(scenario.relative_to(ROOT)),
+            "corrections": len(calls),
+            "reference_iterations": [int(c["out_iterations"]) for c in calls],
+            "seconds": time.perf_counter() - started,
+        }
+        print(grid, len(calls), "corrections", flush=True)
+    write("idle_capture.json", record, ROUND1)
+
+
+def idle_calls(grid: str) -> list[list[np.ndarray]]:
+    """A grid's captured sequence of corrections: each call's arguments."""
+    with np.load(IDLE_CALLS / f"{grid}.npz") as z:
+        count = IDLE_COUNT[grid]
+        return [
+            [np.ascontiguousarray(z[f"call{i}/{k}"]) for k in ARGUMENTS]
+            for i in range(count)
+        ]
+
+
+def idle_replay(
+    run: object,
+    calls: list[list[np.ndarray]],
+    iterations: list[int],
+    condition: str,
+    hold: object,
+) -> dict:
+    """Each correction of a captured sequence timed in turn, in one condition.
+
+    Parameters
+    ----------
+    run : callable
+        ``run(arguments)`` makes one correction.
+    calls : list[list[np.ndarray]]
+        The sequence's arguments.
+    iterations : list[int]
+        The conjugate gradients' iterations each correction takes (the CPU core's).
+    condition : str
+        ``busy``: held busy first, the corrections back to back, the way the
+        one-call timing (T4) takes them. ``idle``: held busy first, then the host
+        spins for IDLE_GAP before each, as the outer iteration's own work keeps
+        it. ``cold``: the first COLD_COUNT corrections each after the device has
+        been left idle for COLD_IDLE.
+    hold : callable or None
+        Holds the device busy for HOLD_SECONDS; None for the CPU core.
+    """
+    if hold is not None and condition != "cold":
+        hold()
+    chosen = range(COLD_COUNT) if condition == "cold" else range(len(calls))
+    times = []
+    for i in chosen:
+        if condition == "idle":
+            spin(IDLE_GAP)
+        elif condition == "cold":
+            time.sleep(COLD_IDLE)
+        started = time.perf_counter()
+        run(calls[i])
+        times.append(time.perf_counter() - started)
+    its = [iterations[i] for i in chosen]
+    return {
+        "corrections": len(times),
+        "times_s": times,
+        "iterations": its,
+        "mean_s": statistics.fmean(times),
+        "median_s": statistics.median(times),
+        "per_iteration_s": sum(times) / sum(its),
+        "mean_iterations": statistics.fmean(its),
+    }
+
+
+def idle(process: int) -> None:
+    """The captured sequence of a solve from rest, in each form, busy, after an idle and cold."""
+    before = probe90.windows_load()
+    calibration_before = probe90.calibration()
+    started = datetime.now().isoformat(timespec="seconds")
+    grids = {}
+    for grid in GRIDS:
+        calls = idle_calls(grid)
+        cpu, devices = correctors(SimConfig(GRIDS[grid][1]))
+        expected = [cpu.correct(*c) for c in calls]
+        iterations = [int(e["iterations"]) for e in expected]
+        equal = {
+            way: all(
+                compared(e, d.correct(*c))["equal"]
+                for c, e in zip(calls[:3], expected[:3], strict=True)
+            )
+            for way, d in devices.items()
+        }
+        runs = {"core": lambda a, c=cpu: c.correct(*a)}
+        holds: dict[str, object] = {"core": None}
+        for way, device in devices.items():
+            runs[way] = lambda a, d=device: d.correct(*a, with_p_prime=False)
+            holds[way] = lambda d=device, a=calls[0]: hold_busy(d, a)
+        ways = list(runs)
+        rounds = []
+        for r in range(IDLE_ROUNDS):
+            order = ways[r % len(ways) :] + ways[: r % len(ways)]
+            row: dict[str, object] = {"order": order}
+            for way in order:
+                # The CPU core's own warm-up, as T4's timed loop has it.
+                if way == "core":
+                    for c in calls[:5]:
+                        runs[way](c)
+                row[way] = {
+                    condition: idle_replay(
+                        runs[way], calls, iterations, condition, holds[way]
+                    )
+                    for condition in IDLE_CONDITIONS
+                }
+            rounds.append(row)
+            print(
+                grid,
+                r,
+                {
+                    w: {
+                        c: round(row[w][c]["per_iteration_s"] * 1e3, 3)
+                        for c in IDLE_CONDITIONS
+                    }
+                    for w in ways
+                },
+                flush=True,
+            )
+        grids[grid] = {
+            "equal": equal,
+            "iterations": iterations,
+            "rounds": rounds,
+        }
+    record = {
+        "process": process,
+        "started": started,
+        "gap_s": IDLE_GAP,
+        "cold_idle_s": COLD_IDLE,
+        "windows_before": before,
+        "windows_after": probe90.windows_load(),
+        "calibration_before": calibration_before,
+        "calibration_after": probe90.calibration(),
+        "grids": grids,
+    }
+    write(f"idle_{process}.json", record, ROUND1)
+
+
+def idle_solve(order: int) -> None:
+    """Whole steady solves from rest in each form: the pressure stage's seconds a correction.
+
+    The basis of test B3: the same solve under the CPU core, under cuda and under
+    cuda with the coarsest pseudo-inverse on the host, one after another alone on
+    the machine, the forms' order rotated by ``order``.
+    """
+    before = probe90.windows_load()
+    grids = {}
+    for grid in GRIDS:
+        scenario = GRIDS[grid][1]
+        forms = ["core", "device", "device_host"]
+        forms = forms[order % 3 :] + forms[: order % 3]
+        rows = {}
+        for form in forms:
+            config = SimConfig(scenario)
+            config.backend = "core" if form == "core" else "cuda"
+            mesh = Mesh(config)
+            boundary = StaggeredBoundary(mesh, config)
+            solver = core_backend.steady_solver(mesh, config, boundary)
+            device = solver._modules.device
+            if form == "device_host":
+                device.coarsest_on_host = True
+            started = time.perf_counter()
+            solver.solve_steady()
+            wall = time.perf_counter() - started
+            reads = solver.rule_readings["pressure_iterations"]
+            seconds = float(solver.stage_seconds["pressure"])
+            state = solver.flow_state
+            digest = hashlib.sha256()
+            for a in (state.u, state.v, state.p):
+                digest.update(np.ascontiguousarray(a).tobytes())
+            rows[form] = {
+                "wall_s": wall,
+                "pressure_s": seconds,
+                "outer": int(state.outer),
+                "corrections": len(reads),
+                "cg_iterations": int(sum(reads)),
+                "cg_median": float(statistics.median(reads)),
+                "pressure_ms_per_correction": 1e3 * seconds / len(reads),
+                "fields_sha256": digest.hexdigest(),
+                "recordings": None if device is None else int(device.recordings()),
+            }
+            print(
+                grid,
+                form,
+                round(rows[form]["pressure_ms_per_correction"], 3),
+                flush=True,
+            )
+        grids[grid] = {"order": forms, "forms": rows}
+    write(
+        f"idle_solve_{order}.json",
+        {
+            "order": order,
+            "windows_before": before,
+            "windows_after": probe90.windows_load(),
+            "grids": grids,
+        },
+        ROUND1,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -656,6 +917,9 @@ def main(argv: list[str] | None = None) -> int:
             "levels",
             "parts",
             "parts-run",
+            "idle-capture",
+            "idle",
+            "idle-solve",
         ),
     )
     parser.add_argument("args", nargs="*")
@@ -683,6 +947,12 @@ def main(argv: list[str] | None = None) -> int:
         parts()
     elif a.command == "parts-run":
         parts_run(a.args[0])
+    elif a.command == "idle-capture":
+        idle_capture()
+    elif a.command == "idle":
+        idle(int(a.args[0]))
+    elif a.command == "idle-solve":
+        idle_solve(int(a.args[0]))
     print(platform.node(), "done", flush=True)
     return 0
 
