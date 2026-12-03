@@ -3,7 +3,7 @@
 **Date:** 2026-12-03
 **Prompt:** 104 (`docs/prompts/cc-prompt-104-device-elementary.md`)
 **Branch:** `phase6/device-elementary`
-**Status:** predictions committed; no run made.
+**Status:** built; (a) to (d) hold. The suites, the plants and the probe's records are in T0 to T9.
 
 This is the first half of ADR-018 K's seventh item: a device form of the C library's `log`, `exp`
 and `pow`, taken from Arm's optimized-routines and tested bit for bit against this machine's C
@@ -241,9 +241,12 @@ sets and on a million random arguments of each function, and where none of those
 probe's random sets of the plant's function at 10^8 each (the deep net); for a plant in the
 predictor, the parity module and the replay of prompt 92's calls with the plant's module.
 
-The nine plants the prompt names are all built, with two more of the kinds where the first
-proved silent, and five more in the predictor (T7). Every predictor plant fails CTest and the
-parity module. One of them, the relaxation term's products in another order, passes the replay:
+Every kind of defect the prompt names is planted (T7): in the functions, a contraction the
+library does not make (two sites), a missing one (three sites), a table entry changed (three
+entries) and a cube by products; in the predictor, a coefficient's direction swapped, the wall
+stencil dropped and a sweep reading the iterate it writes, with six more of the builder's (an
+obstacle's form, the far wall, an edge's value, a vent face, the harmonic mean beside a SOLID
+cell, the relaxation term's order). Every predictor plant fails CTest and the parity module. One of them, the relaxation term's products in another order, passes the replay:
 prompt 92's calls all ran at an under-relaxation of 0.5, where the relaxation factor is 1 and the
 order cannot show; the planted rooms at 0.7 catch it. In the functions, five plants fail the
 tests and the captured sets: the subnormal range's product fused where GCC leaves it apart, the
@@ -272,7 +275,12 @@ them would have to be constructed, not drawn; none was sought in this pass.
 
 ### 4. The suites (T8)
 
-SUITES_PARAGRAPH
+CLAUDE.md's rule for a change under `core/`: the build of record with CUDA on and `-Werror`
+(`CFD_CORE_CUDA=ON bash scripts/build_core.sh`), CTest whole and its `cuda` label under
+`CFD_REQUIRE_CUDA=1`, and the device's four parity modules under `CFD_REQUIRE_CUDA=1`, then the
+whole suite on WSL2 and on Windows, all at da53c27, the commit of the report's first text, whose
+code is 5d793da's (T8). No test fails; the skips are the suites' own (on Windows, the modules that
+need the compiled core, the new one among them).
 
 ## Deviations and limits
 
