@@ -1044,4 +1044,199 @@ TEST(DevicePressureConjugateGradient, ThePreconditionerEqualsTheCPUCores) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The restart after a missed confirmation (prompt 103b, test B1)
+
+// A stop is confirmed on the true residual; where the recursion's residual met
+// the level and the true one did not, the direction restarts from the true
+// residual and the confirmation counts as a product. Tolerances at the edge of
+// double precision reach the branch (the CPU core's module takes them down to
+// 1e-16); a solve that missed has products beyond its iterations and one.
+struct endings {
+    int stopped_after_a_miss = 0;
+    int capped_after_a_miss = 0;
+
+    void count(const solve_result& r) {
+        if (r.status == solve_status::ok && r.products - r.iterations - 1 > 0) {
+            ++(r.reached_cap ? capped_after_a_miss : stopped_after_a_miss);
+        }
+    }
+};
+
+TEST(DevicePressureConjugateGradient, TheRestartAfterAMissedConfirmationEqualsTheCPUCores) {
+    REQUIRE_DEVICE();
+    endings seen;
+    std::size_t seed = 1200;
+    for (const auto& [nx, ny] : shapes) {
+        for (const bool open : {false, true}) {
+            const layout<2> fields({nx, ny});
+            system<2> s(fields);
+            fill(s, ++seed, open);
+            std::vector<double> f = field(nx * ny, 40 + seed);
+            for (std::size_t i = 0; i < f.size(); ++i) {
+                f[i] = s.centre[i] > 0.0 ? f[i] : 0.0;
+            }
+            const keys levels = level_keys(4, 1);
+            auto dev = device_solver(fields, true, levels);
+            DEVICE_OK(dev->load(s));
+            for (const auto method : {preconditioner::jacobi, preconditioner::multigrid}) {
+                for (const double rtol : {1e-14, 1e-15, 1e-16}) {
+                    for (const std::int64_t cap : {400, 12}) {
+                        solve_result h;
+                        expect_solve(s, f, keys_of(method, rtol, 0.0, cap), !open, *dev, levels,
+                                     "restart", &h);
+                        seen.count(h);
+                    }
+                }
+            }
+        }
+    }
+    // The guard: the solves above reach the branch, ending at a stop and at the
+    // cap, so that a restart or a count of the products that is wrong fails them.
+    EXPECT_GT(seen.stopped_after_a_miss, 0);
+    EXPECT_GT(seen.capped_after_a_miss, 0);
+}
+
+// The corrector in each form of its graph, on the planted rooms.
+TEST(DevicePressureCorrection, TheRestartAfterAMissedConfirmationEqualsTheCPUCoresInBothForms) {
+    REQUIRE_DEVICE();
+    endings seen[2];
+    for (auto& [name, r] : rooms()) {
+        for (const auto method : {preconditioner::jacobi, preconditioner::multigrid}) {
+            for (const double rtol : {1e-14, 1e-15, 1e-16}) {
+                for (const std::int64_t cap : {400, 12}) {
+                    r.method = method;
+                    r.rtol = rtol;
+                    r.floor = 0.0;
+                    r.max_iter = cap;
+                    const auto g = r.grid();
+                    corrector<2> host(g, r.input());
+                    std::vector<double> hu(r.u.size()), hv(r.v.size()), hn(r.p.size()),
+                        hp(r.p.size());
+                    const solve_result h =
+                        host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
+                    for (const bool on_host : {false, true}) {
+                        if (on_host && method == preconditioner::jacobi) {
+                            continue;
+                        }
+                        cfdcore::cuda::status st;
+                        auto dev = device::corrector::create(g, r.input(), st,
+                                                             device::shape{600, on_host});
+                        ASSERT_TRUE(st.ok());
+                        std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()),
+                            dp(r.p.size());
+                        const solve_result d =
+                            dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
+                        expect_same(d, h, name);
+                        if (h.status == solve_status::ok) {
+                            expect_bits(du, hu, name);
+                            expect_bits(dv, hv, name);
+                            expect_bits(dn, hn, name);
+                            expect_bits(dp, hp, name);
+                        }
+                        seen[on_host ? 1 : 0].count(h);
+                    }
+                }
+            }
+        }
+    }
+    for (const endings& form : seen) {
+        EXPECT_GT(form.stopped_after_a_miss, 0);
+        EXPECT_GT(form.capped_after_a_miss, 0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The eigensolver's status, and a second graph that was not recorded
+// (prompt 103b, review S2 and S4)
+
+// Finite matrices whose rotations cannot turn: two eigenvalues so far apart that
+// the square of their difference overflows, with a coupling large enough that
+// the pair is not taken for orthogonal. The rotation's t comes out zero, nothing
+// turns, and the sweeps run out: the CPU core's status not_converged.
+TEST(DevicePseudoInverse, NotConvergedOnFiniteMatricesIsTheCPUCoresStatus) {
+    REQUIRE_DEVICE();
+    const std::vector<std::pair<std::vector<double>, std::size_t>> matrices{
+        {{1e155, 1e149, 1e149, 1e145}, 2},
+        {{1e155, 1e150, 0.0, 1e150, 1e146, 0.0, 0.0, 0.0, 1.0}, 3}};
+    for (const auto& [matrix, n] : matrices) {
+        cfdcore::dense::semidefinite eigen(n);
+        std::vector<double> host(n * n, nan_value);
+        ASSERT_EQ(eigen.pseudo_inverse(matrix, 1e-15, host),
+                  cfdcore::dense::eigen_status::not_converged);
+        std::vector<double> got(n * n, nan_value);
+        cfdcore::dense::eigen_status d{};
+        DEVICE_OK(device::pseudo_inverse(matrix, n, 1e-15, got, d));
+        EXPECT_EQ(d, cfdcore::dense::eigen_status::not_converged);
+        // Neither writes its output after the status.
+        expect_bits(got, host, "not converged");
+    }
+}
+
+// Momentum diagonals of 1e-155: the coarsest matrix's entries overflow the
+// rotations, and the correction ends as the CPU core's does, in either form.
+TEST(DevicePressureCorrection, ACoarsestLevelThatDoesNotConvergeEndsAsTheCPUCoresDoes) {
+    REQUIRE_DEVICE();
+    int not_converged = 0;
+    for (auto& [name, r] : rooms()) {
+        for (double& a : r.a_u) {
+            a *= 1e-155;
+        }
+        for (double& a : r.a_v) {
+            a *= 1e-155;
+        }
+        r.method = preconditioner::multigrid;
+        const auto g = r.grid();
+        corrector<2> host(g, r.input());
+        std::vector<double> hu(r.u.size()), hv(r.v.size()), hn(r.p.size()), hp(r.p.size());
+        const solve_result h = host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
+        not_converged += h.status == solve_status::not_converged ? 1 : 0;
+        for (const bool on_host : {false, true}) {
+            cfdcore::cuda::status st;
+            auto dev =
+                device::corrector::create(g, r.input(), st, device::shape{600, on_host});
+            ASSERT_TRUE(st.ok());
+            std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
+            const solve_result d =
+                dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
+            ASSERT_TRUE(dev->last_status().ok()) << name;
+            expect_same(d, h, name);
+        }
+    }
+    // The guard: the planted rooms reach the status the device is to share.
+    EXPECT_GT(not_converged, 0);
+}
+
+// Under the option a correction makes two graphs. A second recording that fails
+// leaves the first current and the second not; the next correction must record
+// both, not replay a graph that was never made.
+TEST(DevicePressureCorrection, ASecondGraphThatWasNotRecordedIsRecordedAgain) {
+    REQUIRE_DEVICE();
+    auto rs = rooms();
+    room& r = rs[6].r;  // closed, large: many levels, the projection
+    const auto g = r.grid();
+    corrector<2> host(g, r.input());
+    std::vector<double> hu(r.u.size()), hv(r.v.size()), hn(r.p.size()), hp(r.p.size());
+    const solve_result h = host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
+    cfdcore::cuda::status st;
+    auto dev = device::corrector::create(g, r.input(), st, device::shape{600, true});
+    ASSERT_TRUE(st.ok());
+    std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
+    expect_same(dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp), h, "first");
+    EXPECT_EQ(dev->recordings(), 1);
+    dev->forget_second_recording();
+    std::vector<double> eu(r.u.size()), ev(r.v.size()), en(r.p.size()), ep(r.p.size());
+    const solve_result again = dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {eu, ev}, en, ep);
+    ASSERT_TRUE(dev->last_status().ok()) << dev->last_status().message;
+    expect_same(again, h, "after");
+    expect_bits(eu, hu, "after");
+    expect_bits(ev, hv, "after");
+    expect_bits(en, hn, "after");
+    expect_bits(ep, hp, "after");
+    EXPECT_EQ(dev->recordings(), 2);
+    // And a graph that is current is not recorded again.
+    dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {eu, ev}, en, ep);
+    EXPECT_EQ(dev->recordings(), 2);
+}
+
 }  // namespace

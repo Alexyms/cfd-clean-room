@@ -19,17 +19,26 @@ The module is skipped where ``_cfdcore`` is not built (an error under
 finds no device (a failure under ``CFD_REQUIRE_CUDA=1``).
 """
 
+import collections
 import copy
+import dataclasses
+import itertools
+import json
 import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from src import core_backend
+from src.boundary_staggered import StaggeredBoundary
 from src.config import MULTIGRID, PRESSURE_JACOBI
 from src.mesh import FLUID, SOLID
 from src.pressure import RESIDUAL_FLOOR, PressureCorrector
+from src.solver_staggered import StaggeredSolver
 
 if os.environ.get("CFD_CORE_REQUIRED") == "1":
     import _cfdcore
@@ -63,13 +72,16 @@ if _REASON is not None:
 # The CPU core's parity helpers, after the skips above: they need the core.
 from tests.test_core_flow import (  # noqa: E402 -- after the module's skips
     CASES,
+    SMALL,
     _assert_same_solve,
+    _configured,
     _raw,
     _whole,
 )
 from tests.test_core_pressure import (  # noqa: E402 -- after the module's skips
     CAVITY,
     COARSEST,
+    EDGES,
     FIELDS,
     FIVE,
     LEVELS,
@@ -78,6 +90,7 @@ from tests.test_core_pressure import (  # noqa: E402 -- after the module's skips
     SPREADS,
     Room,
     _closed,
+    _handed,
     _open,
     _planted,
     _small_room,
@@ -105,27 +118,47 @@ def _differ(a: object, b: object) -> int:
     return int(np.count_nonzero(_bits(x) != _bits(y)))
 
 
-def _device(
-    room: Room, block_cells: int = 600, on_host: bool = False
-) -> "_cfdcore.DevicePressureCorrector2":
-    """The device's corrector built from the room's own arguments, in a shape."""
+def _arguments(room: Room, **changed: object) -> tuple[object, ...]:
+    """The arguments both correctors are built from: the room's own, some replaced.
+
+    Parameters
+    ----------
+    room : Room
+        Supplies the mesh, the outlets and the configuration.
+    **changed : object
+        Any of ``rtol``, ``floor``, ``max_iter`` and ``method`` in place of the
+        room's own.
+    """
     config = room.config
-    grid = core_backend.core_grid(room.mesh)
-    return _cfdcore.DevicePressureCorrector2(
-        grid,
+    keys = {
+        "rtol": config.pressure_rtol,
+        "floor": RESIDUAL_FLOOR * room.reference.flux_scale,
+        "max_iter": config.max_pressure_iter,
+        "method": config.pressure_preconditioner,
+        **changed,
+    }
+    return (
+        core_backend.core_grid(room.mesh),
         room.mesh.dx_cell,
         room.mesh.dy_cell,
         _outlets(room),
         FLUID,
         config.rho,
         config.alpha_pressure,
-        config.pressure_rtol,
-        RESIDUAL_FLOOR * room.reference.flux_scale,
-        config.max_pressure_iter,
-        config.pressure_preconditioner,
+        keys["rtol"],
+        keys["floor"],
+        keys["max_iter"],
+        keys["method"],
         LEVELS,
-        block_cells=block_cells,
-        coarsest_on_host=on_host,
+    )
+
+
+def _device(
+    room: Room, block_cells: int = 600, on_host: bool = False, **changed: object
+) -> "_cfdcore.DevicePressureCorrector2":
+    """The device's corrector built from the room's own arguments, in a shape."""
+    return _cfdcore.DevicePressureCorrector2(
+        *_arguments(room, **changed), block_cells=block_cells, coarsest_on_host=on_host
     )
 
 
@@ -364,6 +397,118 @@ def test_the_pseudo_inverse_of_planted_coarsest_systems_is_the_cores(
         ).all()
 
 
+# ---- The conjugate gradients' restart after a missed confirmation ----------------
+
+# Relative tolerances at the edge of what double precision reaches, where the
+# recursion's residual meets the stop and the true residual does not: the loop
+# confirms a stop on the true residual, restarts its direction from it where it
+# misses, and counts the confirmation as a product. The CPU core's own module
+# reaches the branch by LEVELS_OF_RTOL (test_core_pressure.py); a device whose
+# restart, or whose count of the products after a miss, was wrong would pass
+# every tolerance above 1e-12 (prompt 103b, test B1).
+RESTART_RTOLS = (1e-14, 1e-15, 1e-16)
+RESTART_CAPS = (400, 12)
+RESTART_SHAPES = [
+    (2, 5),
+    (3, 7),
+    (9, 13),
+    (12, 40),
+    (9, 9),
+    (30, 33),
+    (5, 33),
+    (17, 12),
+]
+# The least a sweep must take of each ending, so that a change of the planted
+# rooms or of the arithmetic that stops them reaching the branch fails here and
+# does not leave the tests below checking nothing.
+RESTART_LEAST = {("stop", True): 4, ("cap", True): 8}
+
+
+def _ending(got: dict) -> tuple[str, bool]:
+    """How a solve ended, and whether a confirmation missed on the way.
+
+    A stop is confirmed on the true residual once at least, and the solve's
+    products are its iterations and its confirmations; at the cap they are the
+    iterations, the confirmations that missed and the cap's own. Either way
+    the products beyond the iterations and one are the misses.
+    """
+    missed = got["products"] - got["iterations"] - 1
+    return ("cap" if got["reached_cap"] else "stop", missed > 0)
+
+
+def _outcome(call: object) -> object:
+    """What a solve returned, or the breakdown it raised by type and words."""
+    try:
+        return call()
+    except _cfdcore.PressureBreakdown as error:
+        return type(error), str(error)
+
+
+def _restart_rooms(preconditioner: str) -> list[tuple[bool, Room, object]]:
+    """Small rooms of RESTART_SHAPES, closed and open, with a planted correction each."""
+    out = []
+    for opened in (False, True):
+        for index, shape in enumerate(RESTART_SHAPES):
+            rng = np.random.default_rng(
+                [SEED, 1037, int(opened), len(preconditioner), index]
+            )
+            room = _small_room(*shape, rng, opened, preconditioner)
+            out.append((opened, room, _planted(room, rng)))
+    return out
+
+
+@pytest.mark.parametrize("preconditioner", [PRESSURE_JACOBI, MULTIGRID])
+def test_the_solve_restarts_after_a_missed_confirmation_as_the_core_does(
+    preconditioner: str,
+) -> None:
+    """pressure_cg at the edge of double precision: counts, flag and x the core's (test B1)."""
+    endings: collections.Counter = collections.Counter()
+    for opened, room, inputs in _restart_rooms(preconditioner):
+        _c, five = _system(room, inputs)
+        f = _handed(room, inputs)
+        for rtol, cap in itertools.product(RESTART_RTOLS, RESTART_CAPS):
+            arguments = (*five, f, rtol, 0.0, cap, preconditioner, not opened, LEVELS)
+            expected = _outcome(lambda a=arguments: _cfdcore.pressure_cg(*a))
+            got = _outcome(lambda a=arguments: _cfdcore.device_pressure_cg(*a))
+            if isinstance(expected, tuple):
+                assert got == expected
+                continue
+            assert _differ(got["x"], expected["x"]) == 0
+            assert {k: got[k] for k in COUNTS} == {k: expected[k] for k in COUNTS}
+            endings[_ending(expected)] += 1
+    for ending, least in RESTART_LEAST.items():
+        assert endings[ending] >= least, (ending, dict(endings))
+
+
+@pytest.mark.parametrize(
+    ("preconditioner", "on_host"),
+    [(PRESSURE_JACOBI, False), (MULTIGRID, False), (MULTIGRID, True)],
+    ids=["jacobi", "multigrid", "multigrid-host-inverse"],
+)
+def test_a_correction_restarts_after_a_missed_confirmation_as_the_core_does(
+    preconditioner: str, on_host: bool
+) -> None:
+    """The corrector in each form of its graph, to the edge of double precision (test B1)."""
+    endings: collections.Counter = collections.Counter()
+    for _opened, room, inputs in _restart_rooms(preconditioner):
+        for rtol, cap in itertools.product(RESTART_RTOLS, RESTART_CAPS):
+            # No floor: the stop is the tolerance's alone, which is the one a
+            # missed confirmation needs.
+            changed = {"rtol": rtol, "floor": 0.0, "max_iter": cap}
+            core = _cfdcore.PressureCorrector2(*_arguments(room, **changed))
+            device = _device(room, 600, on_host, **changed)
+            arguments = inputs.arguments
+            expected = _outcome(lambda c=core, a=arguments: c.correct(*a))
+            got = _outcome(lambda d=device, a=arguments: d.correct(*a))
+            if isinstance(expected, tuple):
+                assert got == expected
+                continue
+            assert _same_correction(got, expected) == {}
+            endings[_ending(expected)] += 1
+    for ending, least in RESTART_LEAST.items():
+        assert endings[ending] >= least, (ending, dict(endings))
+
+
 # ---- The refusals ---------------------------------------------------------------
 
 
@@ -499,11 +644,8 @@ def test_a_steady_solve_under_cuda_is_the_cores(name: str, mode: str) -> None:
         keyed = copy.deepcopy(raw)
         keyed["solver"]["backend"] = backend
         solves[backend], _kept = _whole(core_backend.CoreSolver, keyed)
-    assert solves["cuda"]._modules.device is not None
     assert solves["core"]._modules.device is None
-    _assert_same_solve(solves["cuda"], solves["core"])
-    for key in ("pressure_iterations", "pressure_products"):
-        assert solves["cuda"].rule_readings[key] == solves["core"].rule_readings[key]
+    _assert_solved_on_the_device(solves)
 
 
 def test_a_flow2_refuses_a_device_correction_of_another_grid_or_kind() -> None:
@@ -538,3 +680,361 @@ def test_a_flow2_refuses_a_device_correction_of_another_grid_or_kind() -> None:
         _cfdcore.Flow2(*arguments, device=elsewhere)
     with pytest.raises(TypeError, match="DevicePressureCorrector2"):
         _cfdcore.Flow2(*arguments, device=modules.corrector)
+
+
+def _one_outlet_raw(edge: str, **solver: object) -> dict:
+    """The flow tests' small room with its pressure outlet on one edge alone.
+
+    The room has an outlet on every edge, which a corrector handed two edges'
+    flags in each other's order solves the same; with one edge's alone the
+    order is read (prompt 103b, test B2).
+    """
+    raw = _raw(SMALL, "laminar", **solver)
+    raw["boundaries"] = {
+        name: spec
+        for name, spec in raw["boundaries"].items()
+        if spec["type"] != "pressure_outlet" or spec["location"] == edge
+    }
+    return raw
+
+
+def _solved_under(raw: dict) -> dict[str, StaggeredSolver]:
+    """A steady solve of one configuration under each backend."""
+    solves = {}
+    for backend in ("core", "cuda"):
+        keyed = copy.deepcopy(raw)
+        keyed["solver"]["backend"] = backend
+        solves[backend], _kept = _whole(core_backend.CoreSolver, keyed)
+    return solves
+
+
+def _assert_solved_on_the_device(solves: dict[str, StaggeredSolver]) -> None:
+    """The cuda solve is the core's, and its corrections were the device's own."""
+    # The graph is recorded when the first correction is made and replayed after:
+    # one recording means the device's corrector was called, where a solve whose
+    # corrections ran on the CPU core (a corrector not handed to the flow solve)
+    # leaves none.
+    assert solves["cuda"]._modules.device.recordings() == 1
+    _assert_same_solve(solves["cuda"], solves["core"])
+    for key in ("pressure_iterations", "pressure_products"):
+        assert solves["cuda"].rule_readings[key] == solves["core"].rule_readings[key]
+
+
+@pytest.mark.parametrize("cap", [None, 2], ids=["to the stop", "capped"])
+@pytest.mark.parametrize("edge", EDGES)
+def test_a_steady_solve_with_an_outlet_on_one_edge_is_the_cores(
+    edge: str, cap: int | None
+) -> None:
+    """Each edge's outlet alone, to the stop and at a cap that binds (test B2)."""
+    keys: dict[str, object] = {"max_simple_iter": 15}
+    if cap is not None:
+        keys["max_pressure_iter"] = cap
+    raw = _one_outlet_raw(edge, **keys)
+    mesh, config = _configured(copy.deepcopy(raw))
+    outlets = StaggeredBoundary(mesh, config).pressure_outlets()
+    assert {e: bool(o.is_outlet.any()) for e, o in outlets.items()} == {
+        e: e == edge for e in EDGES
+    }
+    solves = _solved_under(raw)
+    _assert_solved_on_the_device(solves)
+    if cap is not None:
+        # The cap binds where the solve says it did, and the solve is the core's.
+        assert solves["core"].pressure_cap_hits > 0
+        assert solves["cuda"].pressure_cap_hits == solves["core"].pressure_cap_hits
+
+
+@pytest.mark.parametrize(("name", "mode"), CASES)
+def test_a_capped_steady_solve_under_cuda_is_the_cores(name: str, mode: str) -> None:
+    """The product room and the cavity at a cap of three iterations a correction (test B2)."""
+    raw = _raw(name, mode, max_simple_iter=15, max_pressure_iter=3)
+    solves = _solved_under(raw)
+    _assert_solved_on_the_device(solves)
+    assert solves["core"].pressure_cap_hits > 0
+    assert solves["cuda"].pressure_cap_hits == solves["core"].pressure_cap_hits
+
+
+# ---- The eigensolver's status, and a CUDA error in a correction ----------------
+
+# Finite matrices whose rotations cannot turn: two eigenvalues so far apart that
+# the square of their difference overflows, with a coupling large enough that
+# the pair is not taken for orthogonal. t comes out zero, nothing rotates, and
+# the sweeps run out, which is the status not_converged (prompt 103b, review S2).
+RUNAWAY = [
+    np.array([[1e155, 1e149], [1e149, 1e145]]),
+    np.array([[1e155, 1e150, 0.0], [1e150, 1e146, 0.0], [0.0, 0.0, 1.0]]),
+]
+
+
+def test_a_matrix_whose_rotations_overflow_is_not_converged_as_the_core_says() -> None:
+    """pseudo_inverse of finite matrices the eigensolver runs out of sweeps on."""
+    for matrix in RUNAWAY:
+        assert np.isfinite(matrix).all()
+        expected = _outcome(
+            lambda m=matrix: _cfdcore.pseudo_inverse(m, core_backend.PINV_RCOND)
+        )
+        # The guard: the CPU core ends in the status the device is to share.
+        assert isinstance(expected, tuple) and "not_converged" in expected[1]
+        got = _outcome(
+            lambda m=matrix: _cfdcore.device_pseudo_inverse(m, core_backend.PINV_RCOND)
+        )
+        assert got == expected
+
+
+@pytest.mark.parametrize(
+    "on_host", [False, True], ids=["device-inverse", "host-inverse"]
+)
+@pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
+def test_a_coarsest_level_that_does_not_converge_ends_the_correction_as_the_cores_does(
+    opened: bool, on_host: bool
+) -> None:
+    """Momentum diagonals of 1e-155: the coarsest matrix's entries overflow the rotations."""
+    room = _rooms(NAMES[0])[int(opened)]
+    rng = np.random.default_rng([SEED, 1038, int(opened)])
+    inputs = _planted(room, rng)
+    runaway = dataclasses.replace(
+        inputs, a_p_u=inputs.a_p_u * 1e-155, a_p_v=inputs.a_p_v * 1e-155
+    )
+    device = _device(room, 600, on_host)
+    expected = _outcome(lambda: room.core.correct(*runaway.arguments))
+    assert isinstance(expected, tuple) and "not_converged" in expected[1]
+    assert _outcome(lambda: device.correct(*runaway.arguments)) == expected
+    # The failure leaves the corrector as it was: the next correction is the core's.
+    assert (
+        _same_correction(
+            device.correct(*inputs.arguments), room.core.correct(*inputs.arguments)
+        )
+        == {}
+    )
+
+
+_POISON_CHILD = """
+import ctypes, json, sys
+
+import numpy as np
+
+import _cfdcore
+from src import core_backend
+from tests.test_core_cuda_pressure import _device
+from tests.test_core_flow import _configured, _raw, _solver
+from tests.test_core_pressure import CAVITY, SEED, _closed, _planted
+
+PTX = b'''
+.version 7.0
+.target sm_50
+.address_size 64
+.visible .entry fault()
+{
+    .reg .u64 %rd<2>;
+    .reg .u32 %r<2>;
+    mov.u64 %rd1, 0;
+    mov.u32 %r1, 1;
+    st.global.u32 [%rd1], %r1;
+    ret;
+}
+'''
+
+
+def poison():
+    # A kernel that stores through a null pointer, on the context the module
+    # runs in: its fault is sticky, so every later call of the process fails.
+    cuda = ctypes.CDLL("libcuda.so.1")
+    module, function = ctypes.c_void_p(), ctypes.c_void_p()
+    assert cuda.cuModuleLoadData(ctypes.byref(module), PTX) == 0
+    assert cuda.cuModuleGetFunction(ctypes.byref(function), module, b"fault") == 0
+    assert cuda.cuLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, None, None, None) == 0
+    return cuda.cuCtxSynchronize()
+
+
+def failure(call):
+    try:
+        call()
+    except _cfdcore.DeviceError as error:
+        return {
+            "kind": error.kind,
+            "error": error.error,
+            "call": error.call,
+            "message": error.message,
+            "text": str(error),
+            "runtime": isinstance(error, RuntimeError),
+        }
+    return None
+
+
+scenario = sys.argv[1]
+room = _closed(CAVITY)
+inputs = _planted(room, np.random.default_rng([SEED, 1039]))
+if scenario == "solve":
+    raw = _raw("cavity", "laminar", max_simple_iter=5)
+    raw["solver"]["backend"] = "cuda"
+    mesh, config = _configured(raw)
+    solver = _solver(core_backend.CoreSolver, mesh, config)
+    poisoned = poison()
+    raised = failure(solver.solve_steady)
+else:
+    device = _device(room)
+    if scenario == "replay":
+        device.correct(*inputs.arguments)
+    poisoned = poison()
+    raised = failure(lambda: device.correct(*inputs.arguments))
+print(json.dumps({"poisoned": poisoned, "raised": raised}))
+"""
+
+
+@pytest.mark.parametrize("scenario", ["record", "replay", "solve"])
+def test_a_cuda_error_in_a_correction_is_a_device_error(scenario: str) -> None:
+    """A fault in the context ends the correction as _cfdcore.DeviceError (review S2).
+
+    The fault is made from outside the module, by the driver, in a process of its
+    own because it is sticky: ``record`` meets it as the first correction records
+    its graph, ``replay`` as a recorded graph is launched, and ``solve`` as the
+    flow solve's first correction, which must carry it out of ``solve_steady``.
+    """
+    root = Path(__file__).resolve().parents[1]
+    ran = subprocess.run(
+        [sys.executable, "-c", _POISON_CHILD, scenario],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        timeout=600,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    result = json.loads(ran.stdout.strip().splitlines()[-1])
+    # 700 is cudaErrorIllegalAddress: the fault itself, so the test made one.
+    assert result["poisoned"] == 700
+    raised = result["raised"]
+    assert raised is not None, "the correction returned after the context was faulted"
+    assert raised["kind"] == "device_error"
+    assert raised["error"] == 700
+    assert raised["call"] and raised["message"] and raised["runtime"]
+    assert raised["text"].startswith("device_error: ")
+
+
+# ---- Corners the planted inputs above do not reach (test S3) --------------------
+
+
+@pytest.mark.parametrize("zero", [0.0, -0.0], ids=["+0", "-0"])
+def test_the_right_hand_side_of_velocities_at_rest_is_the_cores(zero: float) -> None:
+    """A closed room at rest: the mean's sum starts from +0.0, so no value is -0.0."""
+    for name in NAMES[:3]:
+        room = _closed(name)
+        inputs = _planted(room, np.random.default_rng([SEED, 1040]))
+        rest = tuple(np.full_like(a, zero) for a in inputs.stars)
+        got = _device(room).right_hand_side(*rest, *inputs.diagonals)
+        expected = room.core.right_hand_side(*rest, *inputs.diagonals)
+        assert _differ(got, expected) == 0
+
+
+def test_a_pin_cell_without_an_equation_is_corrected_as_the_core_does() -> None:
+    """The pin's own update, where its cell has no diagonal on any of its four faces."""
+    room = _closed(NAMES[0])
+    assert room.core.needs_pin
+    device = _device(room)
+    j, i = room.core.pin_cell
+    rng = np.random.default_rng([SEED, 1041])
+    inputs = _planted(room, rng)
+    a_u, a_v = inputs.a_p_u.copy(), inputs.a_p_v.copy()
+    a_u[j, i] = a_u[j, i + 1] = 0.0
+    a_v[j, i] = a_v[j + 1, i] = 0.0
+    bare = dataclasses.replace(inputs, a_p_u=a_u, a_p_v=a_v)
+    # The guard: no equation at the pin, in the core's own assembly.
+    assert room.core.coefficients(a_u, a_v)["a_p"][j, i] == 0.0
+    solved = rng.standard_normal(inputs.p.shape)
+    got = device.apply(*bare.arguments, solved)
+    expected = room.core.apply(*bare.arguments, solved)
+    assert {n: _differ(got[n], expected[n]) for n in FIELDS} == dict.fromkeys(FIELDS, 0)
+
+
+def test_a_value_above_the_diagonal_is_not_read_by_the_pseudo_inverse() -> None:
+    """The CPU core reads the lower triangle alone: a NaN or an infinity above it is no matter."""
+    rng = np.random.default_rng([SEED, 1042])
+    b = rng.standard_normal((6, 4))
+    matrix = b @ b.T
+    expected = _cfdcore.pseudo_inverse(matrix, core_backend.PINV_RCOND)
+    assert np.isfinite(expected).all()
+    for bad in (np.nan, np.inf, -np.inf):
+        above = matrix.copy()
+        above[0, 3] = bad
+        got = _cfdcore.device_pseudo_inverse(above, core_backend.PINV_RCOND)
+        assert _differ(got, expected) == 0
+        assert (
+            _differ(_cfdcore.pseudo_inverse(above, core_backend.PINV_RCOND), expected)
+            == 0
+        )
+
+
+# Rooms of the tester's fuzz (prompt 103's test round, seeds 164 and 431) where a
+# hierarchy of one level meets cells without an equation: SOLID cells whose edges
+# carry outlet flags. The solve of the single level must leave those cells at zero;
+# left unmasked it answered 5.7e-169 at one and -1.9e-13 at another, and the
+# correction's count of iterations changed. Each is (x faces, y faces, cell types,
+# outlets as left, right, bottom, top, rho, alpha, rtol, floor, cap, levels).
+ONE_LEVEL_ROOMS = {
+    "a column of four cells, two SOLID between": (
+        [0.0, 0.06445987921826125],
+        [
+            0.0,
+            0.05652342848665846,
+            0.11904329662996421,
+            0.1881957528292363,
+            0.26468443299457156,
+        ],
+        [[FLUID], [SOLID], [SOLID], [FLUID]],
+        [[False, False, True, False], [True, True, True, False], [False], [False]],
+        (1.0, 0.8760626179972671, 0.999, 1e-09, 400, (64, 1, 1.0 / 3.0, 1e-06, 1e-15)),
+    ),
+    "three by two cells, three SOLID": (
+        [0.0, 0.16197905292360798, 0.32395810584721596, 0.48593715877082394],
+        [0.0, 0.14730500645640623, 0.29461001291281247],
+        [[FLUID, FLUID, SOLID], [SOLID, FLUID, SOLID]],
+        [[False, False], [False, False], [True, True, True], [False, False, False]],
+        (0.7737737947400556, 0.7, 1e-13, 1e-13, 8, (64, 2, 0.8, 1e-06, 0.0)),
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "on_host", [False, True], ids=["device-inverse", "host-inverse"]
+)
+@pytest.mark.parametrize("room", list(ONE_LEVEL_ROOMS))
+def test_a_hierarchy_of_one_level_leaves_solid_cells_at_zero_as_the_core_does(
+    room: str, on_host: bool
+) -> None:
+    """Outlet flags at the edges of SOLID cells, one level: every draw of the planted inputs."""
+    x, y, types, outlets, keys = ONE_LEVEL_ROOMS[room]
+    rho, alpha, rtol, floor, cap, levels = keys
+    cell = np.array(types, dtype=np.int32)
+    x, y = np.array(x), np.array(y)
+    grid = _cfdcore.Grid2(
+        x, 0.5 * (x[:-1] + x[1:]), y, 0.5 * (y[:-1] + y[1:]), cell, SOLID
+    )
+    arguments = (
+        grid,
+        np.diff(x),
+        np.diff(y),
+        [np.array(flags, dtype=bool) for flags in outlets],
+        FLUID,
+        rho,
+        alpha,
+        rtol,
+        floor,
+        cap,
+        MULTIGRID,
+        levels,
+    )
+    core = _cfdcore.PressureCorrector2(*arguments)
+    device = _cfdcore.DevicePressureCorrector2(*arguments, coarsest_on_host=on_host)
+    standing = SimpleNamespace(mesh=SimpleNamespace(cell_type=cell))
+    rng = np.random.default_rng([SEED, 1043, len(room), int(on_host)])
+    compared = 0
+    for faces in ("unknowns", "some", "any"):
+        for _draw in range(15):
+            inputs = _planted(standing, rng, faces=faces)
+            expected = _outcome(lambda i=inputs: core.correct(*i.arguments))
+            got = _outcome(lambda i=inputs: device.correct(*i.arguments))
+            if isinstance(expected, tuple):
+                assert got == expected
+                continue
+            assert _same_correction(got, expected) == {}
+            compared += 1
+    assert compared >= 10, compared
