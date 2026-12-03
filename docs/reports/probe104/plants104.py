@@ -11,7 +11,10 @@ builds are made again (only what the edit touches recompiles), and the nets run:
 - CTest's device tests of this pass (the ``Elementary*`` and ``DeviceMomentum*``
   GoogleTest suites), every test that fails named;
 - for a plant in the elementary functions, ``elementary104`` on prompt 98's
-  captured sets and on a million random arguments of each function;
+  captured sets and on a million random arguments of each function; and where
+  none of those differs, the probe's random sets of the plant's function at
+  10^8 arguments each (the deep net), to tell a plant the tests cannot see from
+  one that changes no result;
 - for a plant in the predictor, the parity module
   ``tests/test_core_cuda_momentum.py`` (stopped at its first failure) and the
   probe's replay of prompt 92's captured calls, both with the plant's module.
@@ -87,6 +90,20 @@ PLANTS = {
         "",
         "exp's table: the tail of 2^(50/128), its last bit flipped",
     ),
+    "exp_final_unfused": (
+        "elementary",
+        CUH,
+        "    const double scale = as_double(sbits);\n    return __fma_rn(scale, tmp, scale);\n",
+        "    const double scale = as_double(sbits);\n    return scale + scale * tmp;\n",
+        "exp and pow: the result scale + scale tmp unfused, a contraction GCC makes",
+    ),
+    "exp_table_scale_entry": (
+        "elementary",
+        TABLES,
+        "exp_table:101",
+        "",
+        "exp's table: the scale bits of 2^(50/128), their last bit flipped",
+    ),
     "cube_by_products": (
         "elementary",
         CUH,
@@ -128,14 +145,14 @@ PLANTS = {
         "predictor",
         MOMENTUM,
         "        q = lanes::select(positive & o.blocked_pos[cell], alt_pos, q);\n",
-        "",
+        "        q = lanes::select(positive & o.blocked_pos[cell] & lanes::none, alt_pos, q);\n",
         "the cells' deferred correction without the obstacles' form toward s+",
     ),
     "far_wall_dropped": (
         "predictor",
         MOMENTUM,
         "        value = lanes::select(positive & q.far_wall_low[k], wall_pos, value);\n",
-        "",
+        "        value = lanes::select(positive & q.far_wall_low[k] & lanes::none, wall_pos, value);\n",
         "the corners' deferred correction without the wall as the far node",
     ),
     "edge_value_dropped": (
@@ -149,7 +166,7 @@ PLANTS = {
         "predictor",
         MOMENTUM,
         "            out[f] = lanes::select(unknown, next, lanes::keep(o.held[f], own[f]));\n",
-        "            out[f] = lanes::keep(unknown, next);\n",
+        "            out[f] = lanes::select(unknown, next, lanes::keep(o.held[f] & lanes::none, own[f]));\n",
         "a vent face the sweeps keep set to zero",
     ),
     "harmonic_solid_dropped": (
@@ -181,6 +198,33 @@ def commit() -> str:
         if line.endswith(head[5:]):
             return line.split()[0]
     return "unknown"
+
+
+# The probe's random sets of each function (probe104.RANDOM_SETS), at 10^8.
+DEEP = {
+    "log": (("log_positive", 1041), ("log_all", 1042)),
+    "exp": (("exp_finite", 1044), ("exp_all", 1043)),
+    "pow": (
+        ("pow_band", 1045),
+        ("pow_cube", 1047),
+        ("pow_three_halves", 1048),
+        ("pow_square", 1049),
+        ("pow_quarter", 1050),
+        ("pow_all", 1046),
+    ),
+}
+FUNCTION_OF = {
+    "pow_extra_contraction": "pow",
+    "exp_subnormal_contraction": "exp",
+    "log_missing_contraction": "log",
+    "exp_missing_contraction": "exp",
+    "log_table_entry": "log",
+    "exp_table_entry": "exp",
+    "exp_final_unfused": "exp",
+    "exp_table_scale_entry": "exp",
+    "cube_by_products": "pow",
+}
+DEEP_COUNT = 100_000_000
 
 
 def shell(command: list[str], **keys: object) -> subprocess.CompletedProcess:
@@ -365,6 +409,22 @@ def predictor_nets(name: str) -> dict:
     }
 
 
+def deep_nets(function: str) -> dict:
+    """The probe's random sets of one function at 10^8 arguments each, each set's differing count."""
+    program = str(PROBE_BUILD / "elementary104")
+    out = {}
+    for name, seed in DEEP[function]:
+        row = json.loads(
+            shell([program, "random", name, str(DEEP_COUNT), str(seed)]).stdout
+        )
+        out[name] = {
+            "values": row["values"],
+            "differ": row["differ"],
+            "first": row["first"][:1],
+        }
+    return out
+
+
 def run_one(name: str | None) -> dict:
     """One plant (None: the control), its builds and its nets."""
     kind = "control" if name is None else PLANTS[name][0]
@@ -391,6 +451,10 @@ def run_one(name: str | None) -> dict:
         caught = bool(row["ctest"]["failed"])
         if "elementary" in row:
             caught = caught or any(row["elementary"].values())
+            if not caught and name is not None:
+                row["deep"] = deep_nets(FUNCTION_OF[name])
+                if any(d["differ"] for d in row["deep"].values()):
+                    caught = "by the deep net alone"
         if "predictor" in row:
             p = row["predictor"]
             caught = (
