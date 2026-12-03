@@ -10,6 +10,8 @@
 // refused:   a launch of more threads per block than any device allows
 // spin:      a kernel that holds the run's stream for `nanoseconds` on the device's
 //            global timer, without waiting for it
+// cuda_library: CUDA's own log, exp or pow (function 0, 1 or 2) over device
+//            arrays, out[i] = f(x[i]) or pow(x[i], y[i]); y is read for pow alone
 
 #pragma once
 
@@ -23,5 +25,8 @@ cfdcore::cuda::status index_map(cfdcore::cuda::device_run<D>& run,
 cfdcore::cuda::status fault(cfdcore::cuda::device_resources& run);
 cfdcore::cuda::status refused(cfdcore::cuda::device_resources& run);
 cfdcore::cuda::status spin(cfdcore::cuda::device_resources& run, std::int64_t nanoseconds);
+cfdcore::cuda::status cuda_library(cfdcore::cuda::device_resources& run, int function,
+                                   cfdcore::cuda::device_span x, cfdcore::cuda::device_span y,
+                                   cfdcore::cuda::device_span out);
 
 }  // namespace cuda_tests
