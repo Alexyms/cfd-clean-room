@@ -169,6 +169,20 @@ PLANTS = {
 }
 
 
+def commit() -> str:
+    """HEAD's hash read from the checkout's files (git runs on Windows only)."""
+    head = (ROOT / ".git" / "HEAD").read_text().strip()
+    if not head.startswith("ref: "):
+        return head
+    ref = ROOT / ".git" / head[5:]
+    if ref.exists():
+        return ref.read_text().strip()
+    for line in (ROOT / ".git" / "packed-refs").read_text().splitlines():
+        if line.endswith(head[5:]):
+            return line.split()[0]
+    return "unknown"
+
+
 def shell(command: list[str], **keys: object) -> subprocess.CompletedProcess:
     return subprocess.run(command, capture_output=True, text=True, **keys)
 
@@ -415,9 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         "plants": len(rows) - 1,
         "caught": sum(1 for r in rows[1:] if r["caught"]),
         "rows": rows,
-        "commit": subprocess.run(
-            ["cat", str(ROOT / ".git" / "HEAD")], capture_output=True, text=True
-        ).stdout.strip(),
+        "commit": commit(),
     }
     (RESULTS / "plants.json").write_text(
         json.dumps(record, indent=1) + "\n", encoding="utf-8"
