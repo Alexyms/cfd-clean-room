@@ -218,7 +218,13 @@ if(CFD_CORE_TESTS)
             cuda/tests/test_run.cpp
             cuda/tests/test_transport.cpp)
         target_link_libraries(cfdcore_cuda_tests PRIVATE cfdcore_cuda cfdcore_cuda_flags
-            cfdcore_cxx_flags GTest::gtest_main)
+            cfdcore_cxx_flags GTest::gtest_main ${CMAKE_DL_LIBS})
+        # The elementary test counts the fused instructions of the device form
+        # in its own SASS and of the C library's variants (prompt 105).
+        find_program(CFDCORE_CUOBJDUMP cuobjdump HINTS "${CUDAToolkit_BIN_DIR}" REQUIRED)
+        find_program(CFDCORE_OBJDUMP objdump REQUIRED)
+        target_compile_definitions(cfdcore_cuda_tests PRIVATE
+            CFDCORE_CUOBJDUMP="${CFDCORE_CUOBJDUMP}" CFDCORE_OBJDUMP="${CFDCORE_OBJDUMP}")
         gtest_discover_tests(cfdcore_cuda_tests PROPERTIES LABELS cuda)
     endif()
 endif()

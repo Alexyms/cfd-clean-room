@@ -226,11 +226,12 @@ does (T5).
 
 **The time (T6).** On 320x120 the device's resident call is several times faster than the CPU
 core's, in every round of three runs, the device held busy for a second before each of its sets
-and its SM clock at its boost through each (T6); the CPU core's sets ran with the device at its
-idle clock. The device's own time of the call by CUDA events is close to the host's (T6b), so the
+and its SM clock at its boost through each (T6); the CPU core's sets read the idle clock in the
+first round of each run and the boost clock in the other twelve rounds, the device's sets
+preceding them. The device's own time of the call by CUDA events is close to the host's (T6b), so the
 host's launch and wait add little. The call with the crossings, which the next prompt removes, is
 about twice as fast as the CPU core's. Where the device's time goes among its kernels was not
-measured; the predictor is a small share of an outer iteration.
+measured.
 
 ### 3. The planted defects (T7)
 
@@ -249,9 +250,11 @@ obstacle's form, the far wall, an edge's value, a vent face, the harmonic mean b
 cell, the relaxation term's order). Every predictor plant fails CTest and the parity module. One of them, the relaxation term's products in another order, passes the replay:
 prompt 92's calls all ran at an under-relaxation of 0.5, where the relaxation factor is 1 and the
 order cannot show; the planted rooms at 0.7 catch it. In the functions, five plants fail the
-tests and the captured sets: the subnormal range's product fused where GCC leaves it apart, the
-result's fused multiply-add left apart, an entry of `log`'s table and a scale of `exp`'s, and the
-cube by products. Four change no result in any test, captured set or random set, the deep net's
+tests: the subnormal range's product fused where GCC leaves it apart, the result's fused
+multiply-add left apart, an entry of `log`'s table and a scale of `exp`'s, and the cube by
+products. Three of them differ on the captured sets too (the result's fused multiply-add left
+apart, the scale of `exp`'s and the cube by products); the other two differ on the random sets of
+a million arguments and on no captured set (T7). Four change no result in any test, captured set or random set, the deep net's
 two to six sets of 10^8 included:
 
 - **`exp_table_entry`**, the last bit of a tail word of `exp`'s table. The tail is a correction
