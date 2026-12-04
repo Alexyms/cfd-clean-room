@@ -538,41 +538,50 @@ def flow_outer(a: Path, b: Path) -> list[list[int]]:
 
 @contextlib.contextmanager
 def sampled_clocks(into: list[dict]) -> object:
-    """nvidia-smi's samples of the device's clocks while the block runs."""
-    proc = subprocess.Popen(
-        [
-            "nvidia-smi",
-            "--query-gpu=timestamp,clocks.sm,clocks.mem,utilization.gpu,power.draw,temperature.gpu",
-            "--format=csv,noheader,nounits",
-            f"-lms={SAMPLE_MS}",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
-    try:
-        yield
-    finally:
-        proc.terminate()
-        text, _ = proc.communicate(timeout=10)
-        for line in text.splitlines():
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) != 6:
-                continue
-            try:
-                stamp = datetime.strptime(parts[0], "%Y/%m/%d %H:%M:%S.%f").timestamp()
-                into.append(
-                    {
-                        "t": stamp,
-                        "sm": float(parts[1]),
-                        "mem": float(parts[2]),
-                        "util": float(parts[3]),
-                        "power": float(parts[4]),
-                        "temp": float(parts[5]),
-                    }
-                )
-            except ValueError:
-                continue
+    """nvidia-smi's samples of the device's clocks while the block runs.
+
+    The samples go to a file, read when the block ends: a pipe read only then
+    fills after about 1,200 samples (64 KB), and nvidia-smi then blocks and samples
+    no more, which the first timing record showed.
+    """
+    LINUX.mkdir(parents=True, exist_ok=True)
+    path = LINUX / f"clocks_{os.getpid()}.csv"
+    with path.open("w", encoding="utf-8") as sink:
+        proc = subprocess.Popen(
+            [
+                "nvidia-smi",
+                "--query-gpu=timestamp,clocks.sm,clocks.mem,utilization.gpu,power.draw,temperature.gpu",
+                "--format=csv,noheader,nounits",
+                f"-lms={SAMPLE_MS}",
+            ],
+            stdout=sink,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            yield
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+    text = path.read_text(encoding="utf-8")
+    path.unlink()
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) != 6:
+            continue
+        try:
+            stamp = datetime.strptime(parts[0], "%Y/%m/%d %H:%M:%S.%f").timestamp()
+            into.append(
+                {
+                    "t": stamp,
+                    "sm": float(parts[1]),
+                    "mem": float(parts[2]),
+                    "util": float(parts[3]),
+                    "power": float(parts[4]),
+                    "temp": float(parts[5]),
+                }
+            )
+        except ValueError:
+            continue
 
 
 def _summary(samples: list[dict], start: float, end: float) -> dict:
