@@ -2170,8 +2170,8 @@ def steady_solver(
     Returns
     -------
     StaggeredSolver
-        A ``CoreSolver`` under ``core`` and ``cuda`` (no stage of the flow solve
-        is on the device yet, ADR-018 K), else ``reference``'s instance.
+        A ``CoreSolver`` under ``core`` and ``cuda`` (under ``cuda`` its flow
+        solve runs on the device, ADR-018 K), else ``reference``'s instance.
     """
     if config.backend in COMPILED_BACKENDS:
         return CoreSolver(mesh, config, boundary)

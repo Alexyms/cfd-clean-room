@@ -626,7 +626,8 @@ def timed_solve(grid: str, way: str, samples: list[dict]) -> dict:
     config = _grid_config(grid, "core" if way == "core" else "cuda")
     core_backend.COARSEST_ON_HOST = way == "cuda_host"
     mesh = Mesh(config)
-    solver = core_backend.CoreSolver(mesh, config, StaggeredBoundary(mesh, config))
+    # The product's factory, as prediction (d) names it.
+    solver = core_backend.steady_solver(mesh, config, StaggeredBoundary(mesh, config))
     held = hold_busy() if way != "core" else 0.0
     start = time.time()
     started = time.perf_counter()
