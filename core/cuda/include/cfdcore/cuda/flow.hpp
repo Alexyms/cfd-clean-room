@@ -117,8 +117,8 @@ public:
     status window(std::vector<double>& steps, std::vector<double>& viscosity_steps);
 
     // The resident faces and eddy viscosity, for the march on the device
-    // (march.hpp's `interval_from_device`): device arrays valid while the solver
-    // is.
+    // (march.hpp's `interval` with a run.hpp `flow_source`): device arrays valid
+    // while the solver is.
     device_span velocity(int c) const;
     device_span eddy_viscosity() const;
 
