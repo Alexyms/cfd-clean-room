@@ -5906,7 +5906,8 @@ NB_MODULE(_cfdcore, m) {
                 c.corrector->set_shape(form);
             },
             "The option: the coarsest pseudo-inverse by the CPU core's eigensolver between two\n"
-            "launches; a change records the graphs again.")
+            "launches; a change records the graphs again. Refused (ValueError) once a\n"
+            "DeviceFlow2 is built on the corrector, whose graph holds the form.")
         .def("time_parts", &device_corrector_time_parts,
              "The last correction's parts by the device's clock, s, each alone outside the\n"
              "graph: upload, equation, build, pseudo_inverse, solve, apply, download.")

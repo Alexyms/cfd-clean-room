@@ -302,6 +302,7 @@ void expect_step(const room& r, device::model& m) {
     ASSERT_EQ(want.status, got.status);
     for (int q = 0; q < 2; ++q) {
         EXPECT_EQ(want.solves[q].iterations, got.solves[q].iterations) << q;
+        EXPECT_EQ(want.solves[q].restarts, got.solves[q].restarts) << q;
         EXPECT_EQ(want.solves[q].converged, got.solves[q].converged) << q;
         EXPECT_EQ(want.solves[q].fallbacks, got.solves[q].fallbacks) << q;
         EXPECT_EQ(want.solves[q].fallback_sweeps, got.solves[q].fallback_sweeps) << q;

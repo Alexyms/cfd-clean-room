@@ -216,6 +216,8 @@ public:
     // it is pinned at, the first typed FLUID (0 where there is none), as an
     // index into the cell field.
     bool needs_pin() const { return needs_pin_; }
+    // Air's density, kg/m^3, as the corrector was built with it.
+    double rho() const { return rho_; }
     std::size_t pin_cell() const { return pin_; }
 
     // The mass imbalance of every cell from the face velocities

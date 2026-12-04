@@ -20,9 +20,11 @@
 // (--fmad=false), and each sum in the CPU core's order, so every value, count
 // and status is the CPU core's.
 //
-// One departure: the implicit solves form no leftover. The CPU core's solve
-// forms one for a caller that books it (the class step); the model's solves
-// have no bound and nothing reads their leftover.
+// One departure: the implicit solves form no leftover, so a step's
+// `leftover` and `leftover_sums` stay zero. The CPU core's solve forms one for a
+// caller that books it (the class step); the model's solves have no bound and
+// nothing reads their leftover. Every other number of a solve, its conjugate
+// gradients' restarts among them, is the CPU core's.
 //
 // Errors follow CLAUDE.md's convention. What the CPU core throws
 // std::invalid_argument for (an array of another length, an input `check`

@@ -201,10 +201,11 @@ const model_view& view_of(const model_state& s);
 device_resources& run_of(model_state& s);
 
 // A step's results read back: its status, each solve's numbers (`implicit_result`'s
-// iterations, converged, fallbacks and fallback sweeps).
+// iterations, restarts, converged, fallbacks and fallback sweeps).
 struct step_numbers {
     std::int64_t status = 0;
     std::int64_t iterations[2] = {};
+    std::int64_t restarts[2] = {};
     bool converged[2] = {true, true};
     int fallbacks[2] = {};
     std::int64_t fallback_sweeps[2] = {};

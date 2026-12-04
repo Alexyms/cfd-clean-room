@@ -1165,6 +1165,7 @@ step_numbers numbers_of(const std::int64_t* step_words, const std::int64_t* cons
         const bool solved = w[v_any] != 0;
         const bool fall = w[v_fallback] != 0;
         out.iterations[q] = solved ? w[v_iterations] : 0;
+        out.restarts[q] = solved ? w[v_restarts] : 0;
         out.converged[q] = !solved || (fall ? w[v_jconverged] != 0 : w[v_converged] != 0);
         out.fallbacks[q] = fall ? 1 : 0;
         out.fallback_sweeps[q] = fall ? w[v_sweeps] : 0;
@@ -1878,6 +1879,7 @@ status model::step(const host::state& st, const std::array<std::span<const doubl
     for (int q = 0; q < 2; ++q) {
         result.solves[q].method = scalar::implicit_method::conjugate_gradient;
         result.solves[q].iterations = numbers.iterations[q];
+        result.solves[q].restarts = numbers.restarts[q];
         result.solves[q].converged = numbers.converged[q];
         result.solves[q].fallbacks = numbers.fallbacks[q];
         result.solves[q].fallback_sweeps = numbers.fallback_sweeps[q];

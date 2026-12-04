@@ -89,6 +89,10 @@ struct flow_view {
     bool viscosity_condition = false;
     double mu = 0.0;
     double rho = 0.0;
+    // The corrector's density, which the CPU core's mass imbalance reads
+    // (`corrector::mass_imbalance`); the flow input's `rho` is the effective
+    // viscosity's.
+    double imbalance_rho = 0.0;
     double nu = 0.0;
     double alpha = 0.0;
     double keep = 0.0;
@@ -226,6 +230,8 @@ __global__ void entry_kernel(flow_view f, bool loop) {
     w[c_stopped] = 0;
     w[c_failed] = 0;
     w[c_failure] = 0;
+    w[c_component] = 0;
+    w[c_pressure] = 0;
     if (loop) {
         cudaGraphSetConditional(f.outer, w[c_max] > 0 ? 1u : 0u);
     }
@@ -823,7 +829,7 @@ __global__ void imbalance_kernel(flow_view f) {
         const std::size_t fu = c + j;
         double sum = (f.u[fu + 1] - f.u[fu]) * f.area[0][j];
         sum = sum + (f.v[c + f.nx] - f.v[c]) * f.area[1][i];
-        const double value = lanes::keep(~static_cast<mask>(f.solid[c]), f.rho * sum);
+        const double value = lanes::keep(~static_cast<mask>(f.solid[c]), f.imbalance_rho * sum);
         f.imbalance[c] = value;
         f.magnitude[c] = std::fabs(value);
     }
@@ -846,6 +852,11 @@ struct solver_state {
     std::optional<cfdcore::stopping::rule> rule;
     bool stepped = false;
     std::size_t capacity = 0;
+    // The host's copies of the chunk's words and of a launch's records, allocated
+    // at construction so that a chunk allocates nothing (review 105 S8).
+    std::vector<std::int64_t> words_host;
+    std::vector<double> reals_host;
+    std::vector<std::int64_t> qwords_host;
     std::unique_ptr<reduction_plan> worst;
     std::unique_ptr<reduction_plan> absolute;
     std::unique_ptr<reduction_plan> signed_sum;
@@ -1025,6 +1036,7 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     f.viscosity_condition = s->rule && input.keys.viscosity_condition;
     f.mu = input.mu;
     f.rho = input.rho;
+    f.imbalance_rho = m.corrector->cpu().rho();
     f.nu = input.nu;
     f.alpha = input.alpha_turbulence;
     f.keep = 1.0 - input.alpha_turbulence;
@@ -1120,6 +1132,9 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     f.record_reals = run.carve(chunk_capacity * fi::record_real_count).data;
     f.record_words = run.carve_words(chunk_capacity * fi::record_word_count).data;
     s->capacity = chunk_capacity;
+    s->words_host.assign(fi::chunk_word_count, 0);
+    s->reals_host.assign(chunk_capacity * fi::record_real_count, 0.0);
+    s->qwords_host.assign(chunk_capacity * fi::record_word_count, 0);
     s->summary = run.carve(3).data;
     f.summary = s->summary;
     status plan_status;
@@ -1167,6 +1182,14 @@ std::vector<std::int64_t> read_words(device_resources& run, const flow_view& f,
         st = run.download_words({f.words, words.size()}, words);
     }
     return words;
+}
+
+// The chunk's words into the solver's own copy, which allocates nothing.
+void read_words_into(device_resources& run, const flow_view& f, status& st,
+                     std::vector<std::int64_t>& words) {
+    if (st.ok()) {
+        st = run.download_words({f.words, words.size()}, words);
+    }
 }
 
 }  // namespace
@@ -1586,7 +1609,7 @@ status launch(solver_state& s, std::int64_t count, std::vector<std::int64_t>& wo
     device_resources& run = *s.run;
     flow_view& f = s.f;
     status st;
-    words = read_words(run, f, st);
+    read_words_into(run, f, st, words);
     words[fi::c_max] = count;
     if (st.ok()) {
         st = run.upload_words({f.words, words.size()}, words);
@@ -1598,7 +1621,7 @@ status launch(solver_state& s, std::int64_t count, std::vector<std::int64_t>& wo
         if (st.ok()) {
             st = run.replay(s.slot);
         }
-        words = read_words(run, f, st);
+        read_words_into(run, f, st, words);
         return st;
     }
     if (st.ok()) {
@@ -1620,7 +1643,7 @@ status launch(solver_state& s, std::int64_t count, std::vector<std::int64_t>& wo
         if (st.ok()) {
             st = run.replay(s.slot_back);
         }
-        words = read_words(run, f, st);
+        read_words_into(run, f, st, words);
         if (words[fi::c_failed] != 0 || words[fi::c_stopped] != 0) {
             break;
         }
@@ -1639,9 +1662,9 @@ status solver::run(std::int64_t first, std::span<host::iteration_record> records
     result = host::chunk_result{};
     status st;
     std::size_t done = 0;
-    std::vector<std::int64_t> words;
-    std::vector<double> reals(s.capacity * fi::record_real_count);
-    std::vector<std::int64_t> qwords(s.capacity * fi::record_word_count);
+    std::vector<std::int64_t>& words = s.words_host;
+    std::vector<double>& reals = s.reals_host;
+    std::vector<std::int64_t>& qwords = s.qwords_host;
     while (done < records.size() && st.ok()) {
         const std::size_t count = std::min(s.capacity, records.size() - done);
         st = launch(s, static_cast<std::int64_t>(count), words);

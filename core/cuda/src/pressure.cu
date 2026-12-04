@@ -2038,6 +2038,9 @@ struct corrector::state {
     pinned<double> host_matrix, host_inverse;
     pinned<std::int64_t> status_in;
     std::unique_ptr<dense::semidefinite> eigen;
+    // Whether a flow solve enqueues on this corrector (`share_stream`): its
+    // recorded graph holds the shape, so the shape no longer changes.
+    bool shared = false;
 
     solver::state& s() { return solve->internals(); }
     device_run<2>& run() { return *s().run; }
@@ -2714,6 +2717,11 @@ status corrector::time_graph(double& seconds) {
 
 void corrector::set_shape(shape form) {
     state& c = *state_;
+    if (c.shared && (form.coarsest_on_host != c.form.coarsest_on_host ||
+                     form.block_cells != c.form.block_cells)) {
+        throw std::invalid_argument("device pressure: the shape is fixed once a flow solve is "
+                                    "built on the corrector");
+    }
     if (form.coarsest_on_host && c.eigen == nullptr) {
         throw std::invalid_argument("device pressure: the option has no coarsest level without "
                                     "the multigrid");
@@ -2757,6 +2765,7 @@ corrector::result_index corrector::result_words() {
 }
 
 status corrector::share_stream(const device_resources& owner) {
+    state_->shared = true;
     return state_->run().share_stream(owner);
 }
 

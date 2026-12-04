@@ -466,6 +466,33 @@ def test_a_turbulence_solve_that_falls_back_without_failing_is_the_cpu_cores(
     assert any(k or e for k, e, _c in seen["core"])
 
 
+def test_the_corrector_refuses_another_form_once_a_flow_solve_is_built_on_it() -> None:
+    """The flow solve's graph holds the form it was built with (review 105 S8 (a)).
+
+    Before a DeviceFlow2 is built on it the corrector takes either form; after,
+    a change of the form or of the V-cycle's block is refused and the same form
+    is taken.
+    """
+    raw = _with(_solve_raw("cavity", "laminar"), "cuda")
+    solver = _core_solver(raw)
+    corrector = solver._modules.device.corrector
+    form = corrector.coarsest_on_host
+    corrector.coarsest_on_host = not form
+    corrector.coarsest_on_host = form
+    flow, solver = _device_flow("cavity", "laminar", ("velocity_step", 1e-6))
+    corrector = solver._modules.device.corrector
+    with pytest.raises(ValueError, match="fixed once a flow solve is built"):
+        corrector.coarsest_on_host = not form
+    with pytest.raises(ValueError, match="fixed once a flow solve is built"):
+        corrector.block_cells = corrector.block_cells + 1
+    corrector.coarsest_on_host = form
+    assert corrector.coarsest_on_host is form
+    assert flow.chunk_capacity == 2048
+
+
+# ---- The rule, the median and the imbalance on planted inputs ------------------
+
+
 def _device_flow(
     name: str, mode: str, rule: tuple
 ) -> tuple["_cfdcore.DeviceFlow2", CoreSolver]:

@@ -29,6 +29,11 @@
 // formed after the chunk by the CPU core's own checks on the device's arrays.
 // Under the corrector's option (pressure.hpp, shape::coarsest_on_host) an outer
 // iteration is two graph launches with the CPU core's eigensolver between them.
+// The form is read when the solver is created, and from then on the corrector
+// refuses a change of its shape (`corrector::set_shape`), since the recorded
+// graph holds it. The mass imbalance is formed with the corrector's density, as
+// the CPU core's is (`corrector::mass_imbalance`), and the effective viscosity
+// with the input's.
 //
 // Errors follow CLAUDE.md's convention: what the CPU core's solver refuses
 // (`check`) is refused in its words; a CUDA error is a `cuda::status`.

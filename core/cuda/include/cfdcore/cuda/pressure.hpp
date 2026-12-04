@@ -230,7 +230,11 @@ public:
     // inside it, on the arguments of the last `correct`.
     status time_graph(double& seconds);
 
-    // The graph's shape for the corrections that follow (recorded again).
+    // The graph's shape for the corrections that follow (recorded again). Throws
+    // std::invalid_argument for the option without the multigrid, and for a
+    // shape other than the current one once a flow solve shares the corrector's
+    // stream (`share_stream`): the flow solve's graph holds the form it was
+    // built with (review 105 S8).
     void set_shape(shape form);
     shape current_shape() const;
     // The correction graph's nodes: outside the iteration's while node (it
