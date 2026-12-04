@@ -1877,7 +1877,8 @@ status upload_together(solver::state& s);
 }  // namespace
 
 status solver::set_interval(const std::vector<host::conditions<2>>& each,
-                            const host::interval_input<2>& input, host::refusal& refused) {
+                            const host::interval_input<2>& input, host::refusal& refused,
+                            const flow_source* source) {
     state& s = *state_;
     refused = s.cpu->check(each, input);
     if (!refused.ok()) {
@@ -1951,8 +1952,10 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
         s.faces[d] = run.carve_interval(faces);
         s.vent_flag[d] = run.carve_interval_words(faces);
         s.vent_live[d] = run.carve_interval_words(faces);
-        doubles.emplace_back(s.faces[d],
-                             std::vector<double>(input.faces[d].begin(), input.faces[d].end()));
+        if (source == nullptr) {
+            doubles.emplace_back(
+                s.faces[d], std::vector<double>(input.faces[d].begin(), input.faces[d].end()));
+        }
         std::vector<std::int64_t> flag(faces, 0);
         std::vector<std::int64_t> live = as_words(s.cpu->live_faces(d));
         for (std::size_t face = 0; face < faces; ++face) {
@@ -2067,8 +2070,10 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
         a.diffusion = s.physics[k].diffusion;
     }
     if (s.turbulent) {
-        doubles.emplace_back(s.nu_cells, std::vector<double>(input.eddy_viscosity.begin(),
-                                                             input.eddy_viscosity.end()));
+        if (source == nullptr) {
+            doubles.emplace_back(s.nu_cells, std::vector<double>(input.eddy_viscosity.begin(),
+                                                                 input.eddy_viscosity.end()));
+        }
     } else {
         doubles.emplace_back(s.nu_cells, std::vector<double>(n, 0.0));
     }
@@ -2094,6 +2099,32 @@ status solver::set_interval(const std::vector<host::conditions<2>>& each,
     }
     for (auto& [to, from] : words) {
         st = run.upload_words(to, from);
+        if (!st.ok()) {
+            return st;
+        }
+    }
+    // The faces and the eddy viscosity from the device's flow state, which the
+    // flow solve finished (and waited for) before the interval is set up.
+    if (source != nullptr) {
+        for (int d = 0; d < 2 && st.ok(); ++d) {
+            if (source->faces[d].size != s.faces[d].size) {
+                throw std::invalid_argument("device transport: the source's faces are not the grid's");
+            }
+            st = detail::status_of(cudaMemcpyAsync(s.faces[d].data, source->faces[d].data,
+                                                   s.faces[d].size * sizeof(double),
+                                                   cudaMemcpyDeviceToDevice, run.stream()),
+                                   "cudaMemcpyAsync (faces from the flow)");
+        }
+        if (st.ok() && s.turbulent) {
+            if (source->eddy_viscosity.size != n) {
+                throw std::invalid_argument(
+                    "device transport: the source has no eddy viscosity of the grid's cells");
+            }
+            st = detail::status_of(cudaMemcpyAsync(s.nu_cells.data, source->eddy_viscosity.data,
+                                                   n * sizeof(double), cudaMemcpyDeviceToDevice,
+                                                   run.stream()),
+                                   "cudaMemcpyAsync (eddy viscosity from the flow)");
+        }
         if (!st.ok()) {
             return st;
         }

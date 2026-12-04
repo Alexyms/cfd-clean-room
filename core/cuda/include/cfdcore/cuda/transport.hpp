@@ -122,8 +122,14 @@ public:
     // copied to the device and the interval's quantities computed there. The
     // budgets are kept; the step graphs are recorded again at the next step.
     // Throws std::invalid_argument as the CPU core's set_interval does.
+    //
+    // `source`, where given (prompt 105), holds the same faces and eddy
+    // viscosity on the device (the device's flow solve's resident fields):
+    // the checks read `input`'s, and the interval's arrays are copied from the
+    // source on the device instead of from the host.
     status set_interval(const std::vector<host::conditions<2>>& each,
-                        const host::interval_input<2>& input, host::refusal& refused);
+                        const host::interval_input<2>& input, host::refusal& refused,
+                        const flow_source* source = nullptr);
 
     // The interval's step, s, as the CPU core's set_step: refuses a step that
     // is not finite or not positive, else computes the deposition per face

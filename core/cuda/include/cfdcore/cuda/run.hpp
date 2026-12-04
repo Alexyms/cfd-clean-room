@@ -71,10 +71,21 @@ struct device_span {
     std::size_t size = 0;
 };
 
+// A flow state resident on the device (prompt 105): its faces normal to each
+// direction (m/s) and its kinematic eddy viscosity (cells, m^2/s; empty when
+// laminar), arrays a device flow solve holds, which a device march copies on the
+// device. Defined after device_span below.
+struct flow_source;
+
 // An array of 64-bit words on the device (counts, flags, masks).
 struct device_words {
     std::int64_t* data = nullptr;
     std::size_t size = 0;
+};
+
+struct flow_source {
+    device_span faces[2];
+    device_span eddy_viscosity;
 };
 
 // The strides of a layout, for a kernel: plain data that a launch copies.

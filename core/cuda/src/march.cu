@@ -432,6 +432,7 @@ struct run::state {
     // The host's copy of the run's position.
     bool restored = false;
     bool interval = false;
+    std::int64_t handovers = 0;
     host::plan plan{};
     std::int64_t i = 0;
     std::int64_t step = 0;
@@ -677,6 +678,8 @@ double run::time() const { return state_->t; }
 bool run::held() const { return state_->held; }
 device_run<2>& run::device() { return state_->solver->run(); }
 
+std::int64_t run::handovers() const { return state_->handovers; }
+
 std::size_t run::remaining() const {
     return state_->interval ? static_cast<std::size_t>(state_->plan.steps - state_->i) : 0;
 }
@@ -756,7 +759,8 @@ status run::restore(const host::resident& r) {
 
 status run::interval(const std::vector<cfdcore::transport::conditions<2>>& each,
                      const cfdcore::transport::interval_input<2>& input, const host::plan& p,
-                     cfdcore::transport::refusal& refused) {
+                     cfdcore::transport::refusal& refused,
+                     const flow_source* source) {
     state& s = *state_;
     if (!s.restored) {
         refuse("an interval before the state is restored");
@@ -765,9 +769,12 @@ status run::interval(const std::vector<cfdcore::transport::conditions<2>>& each,
         refuse("the plan's first step is not in [0, steps)");
     }
     s.interval = false;
-    status st = s.solver->set_interval(each, input, refused);
+    status st = s.solver->set_interval(each, input, refused, source);
     if (!st.ok() || !refused.ok()) {
         return st;
+    }
+    if (source != nullptr) {
+        ++s.handovers;
     }
     st = s.solver->set_step(p.dt, refused);
     if (!st.ok() || !refused.ok()) {

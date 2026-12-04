@@ -521,10 +521,10 @@ def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
     """Every dataset and attribute equal but /config's text, its hashes and its stages.
 
     The text differs in ``solver.backend`` alone; the cuda file names its stages
-    on the device, the march (prompt 102) and the pressure correction (prompt
-    103), and the core's names none (ADR-018 J). Every other dataset, the sweep
-    counts among them, is the core's bit for bit: the march and the correction
-    on the device are the CPU core's.
+    on the device, the march (prompt 102) and the flow solve (prompt 105), and
+    the core's names none (ADR-018 J). Every other dataset, the sweep counts
+    among them, is the core's bit for bit: the march and the flow solve on the
+    device are the CPU core's.
 
     Defects caught: a cuda run built on another path than the core's, or whose
     march differs from the core's by a bit; the stages not recorded.
@@ -552,7 +552,7 @@ def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
     assert attrs_differ == {"config": ["device_stages", "restart_sha256", "sha256"]}
     assert RunFile(cuda_runs["whole"]).read_config().device_stages == (
         "march",
-        "pressure",
+        "flow",
     )
     assert RunFile(cuda_runs["core"]).read_config().device_stages is None
 
@@ -587,7 +587,7 @@ def test_the_cuda_key_builds_the_cores_parts_where_the_device_is_found() -> None
     assert (
         core_backend.device_stages(config)
         == core_backend.DEVICE_STAGES
-        == ("march", "pressure")
+        == ("march", "flow")
     )
     import _cfdcore
 

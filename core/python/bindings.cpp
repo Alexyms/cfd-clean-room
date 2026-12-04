@@ -4337,10 +4337,13 @@ void device_march_restore(DeviceMarch2& m, const Cube& fields, nb::handle budget
     check_device(r.restore(state));
 }
 
+struct DeviceFlow2;
+const cfdcore::cuda::flow::solver* device_flow_of(nb::handle flow);
+
 void device_march_interval(DeviceMarch2& m, nb::handle conditions, nb::handle u, nb::handle v,
                            nb::handle v_ext, nb::handle eddy_viscosity, nb::handle sources,
                            nb::handle dt, nb::handle steps, nb::handle t_start, nb::handle t_end,
-                           nb::handle first) {
+                           nb::handle first, nb::handle flow) {
     const std::int64_t n_steps = read_count(steps, "steps");
     const std::int64_t first_step = read_count(first, "first");
     const double start = read_time(t_start, "t_start");
@@ -4353,7 +4356,23 @@ void device_march_interval(DeviceMarch2& m, nb::handle conditions, nb::handle u,
                                              v, v_ext, eddy_viscosity, sources, arrays);
     const cfdcore::march::plan p{start, end, read_dt(dt), n_steps, first_step};
     refusal r;
-    check_device(m.run->interval(read.each, read.input, p, r));
+    // The flow state on the device (prompt 105): its faces and eddy viscosity are
+    // the arrays `u`, `v` and `eddy_viscosity` hold, which the checks read, and
+    // the march's own are copied from the flow's on the device.
+    const cfdcore::cuda::flow::solver* source = device_flow_of(flow);
+    cfdcore::cuda::flow_source from;
+    if (source != nullptr) {
+        const Grid2& a = source->mesh();
+        const Grid2& b = m.scheme->mesh();
+        if (a.cells(0) != b.cells(0) || a.cells(1) != b.cells(1) ||
+            !std::equal(a.cell_types().begin(), a.cell_types().end(), b.cell_types().begin())) {
+            throw nb::value_error("DeviceMarch2.interval: the flow is on another grid");
+        }
+        from.faces[0] = source->velocity(0);
+        from.faces[1] = source->velocity(1);
+        from.eddy_viscosity = source->eddy_viscosity();
+    }
+    check_device(m.run->interval(read.each, read.input, p, r, source == nullptr ? nullptr : &from));
     if (!r.ok()) {
         raise_refusal(r);
     }
@@ -5314,6 +5333,17 @@ nb::tuple device_flow_imbalance_summary(DeviceFlow2& self, const Matrix& u, cons
     return nb::make_tuple(out.worst, out.absolute_sum, out.signed_sum);
 }
 
+const cfdcore::cuda::flow::solver* device_flow_of(nb::handle flow) {
+    if (flow.is_none()) {
+        return nullptr;
+    }
+    DeviceFlow2* f = nullptr;
+    if (!nb::try_cast<DeviceFlow2*>(flow, f) || f == nullptr) {
+        refuse_type("flow is a DeviceFlow2 or None");
+    }
+    return f->solver.get();
+}
+
 nb::tuple device_flow_window(DeviceFlow2& self) {
     std::vector<double> steps;
     std::vector<double> viscosity;
@@ -5767,8 +5797,14 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("eddy_viscosity").none() = nb::none(),
              nb::arg("sources").none() = nb::none(), nb::kw_only(), nb::arg("dt"),
              nb::arg("steps"), nb::arg("t_start"), nb::arg("t_end"), nb::arg("first") = 0,
-             "March2.interval.")
+             nb::arg("flow").none() = nb::none(),
+             "March2.interval. flow: the DeviceFlow2 whose resident state the interval's u, v\n"
+             "and eddy_viscosity are (prompt 105): they are copied from it on the device, the\n"
+             "checks reading the arrays given.")
         .def("march", &device_march_steps, nb::arg("n"), "March2.march.")
+        .def_prop_ro(
+            "handovers", [](const DeviceMarch2& d) { return d.run->handovers(); },
+            "The intervals whose flow state was copied from a DeviceFlow2 on the device.")
         .def("class_fields", &device_march_fields, "March2.class_fields.")
         .def("budgets", &device_march_budgets, "March2.budgets.")
         .def("arrival", &device_march_arrival, "March2.arrival.")
