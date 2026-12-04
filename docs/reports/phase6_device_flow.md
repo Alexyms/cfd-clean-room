@@ -330,6 +330,57 @@ one test that tells a copy on the device from one through the host, since the bi
 - **The 13 stale device tests of prompt 103** (section 7).
 - **No step needed `sudo`.**
 
+## Round 1 (prompt 105b)
+
+### S6's diagnosis: the plan, committed before the runs
+
+Test S6: three or more processes running this branch's flow solve draw `nvlddmkm` event 13
+("Graphics FECS Exception") in the Windows System log, and once a context died with CUDA error
+719; one process alone draws none, and the base's pressure module three at once draws none. This
+plan is committed before any of its runs.
+
+**The measure.** For every condition: the count of event 13 in the Windows System log (provider
+`nvlddmkm`, read with `Get-WinEvent` over the condition's own window, read only), the count of
+event 153 beside it (the driver's "Error occurred on GPUID", which the log holds on days before
+this branch too), the count of error 719 or `unspecified launch failure` in the processes' logs,
+and whether every test passed (each parity test compares the device's bits with the CPU core's).
+A condition runs at least 5 minutes, its processes repeating their command until then, and is
+repeated so that a context's death is counted, not met once. Before each condition the processes
+on the device are listed (`nvidia-smi.exe`) and recorded; another program's work on the device
+means waiting. Plants run one stream at a time until this is settled.
+
+**The steps and what each outcome would show.**
+
+1. *The baseline.* The head's `tests/test_core_cuda_flow.py`, three processes at once, three
+   times; the base (`origin/main`, built in its own tree) the same with its device modules. Events
+   at the head and none at the base reproduce test S6 and make it the branch's. Events at both
+   say the cause is older than this branch. None at either says the condition is not
+   reproducible on demand, and the steps below then measure nothing; that is reported as it is.
+2. *The sanitizer.* `compute-sanitizer` with `memcheck`, `racecheck`, `synccheck` and `initcheck`
+   on the `cuda` GoogleTests of the turbulence model and the flow solve, one process. A report from
+   any tool is an error of ours, to be fixed whatever the events do. A tool that does not run
+   under WSL2 has its message recorded, and its absence of findings is no evidence.
+3. *The audit and the fix.* Every kernel under `core/cuda/` read for three patterns: a
+   `__syncthreads()` after an exit that can differ across a block's threads; a shuffle or vote over
+   a mask that is not the whole warp after a divergent branch; a word written by one block of a
+   kernel and read by another block of the same kernel. Each instance rewritten to a form the
+   programming model guarantees, the parity unchanged bit for bit.
+4. *Both directions.* The fixed head three at once, three times; then a copy of the fixed head
+   with only review S7's two idioms restored, three at once, three times. The hypothesis (S7's
+   idioms, opened by preemption between contexts) holds when the events go with the idioms and only
+   with them: none at the fixed head, the head's rate with them restored. Events at the fixed head
+   at the head's rate refute it. Events at the fixed head at a lower rate say the idioms are a part
+   and something else another, and step 5 runs.
+5. *If the events stay.* Divide by part, three at once each: the GoogleTests' laminar flow solves
+   (no IF node), the turbulence module alone, the pressure module, the march's hand-over, the device
+   form of the coarsest pseudo-inverse against the host form. The events following one feature of
+   the graph with no error of ours shown sends that feature to a small standalone program that uses
+   it and nothing of the project, three at once: events there say the driver alone draws them.
+   Then the line stops and is reported; no kernel changes beyond step 3's.
+
+If S6 is not settled, CLAUDE.md gains, until it is: a `cuda` run whose record matters runs alone on
+the device; an error 719 in a test log is a rerun, not a catch.
+
 ## For Alex
 
 1. **The coarsest pseudo-inverse's form (ADR-018 F).** Inside resident solves from rest, the
