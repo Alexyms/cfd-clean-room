@@ -113,7 +113,8 @@ if(CFD_CORE_CUDA)
     # run object, the reduction plans, the planted solve and the shared face
     # value (prompt 100), the sum batches and the class step (prompt 101), the
     # march (prompt 102), the pressure correction (prompt 103), the elementary
-    # functions and the momentum predictor (prompt 104).
+    # functions and the momentum predictor (prompt 104), the turbulence model
+    # and the wall functions (prompt 105).
     # planted.cpp is the planted solve's CPU side, built by the host compiler
     # under the core's flags.
     add_library(cfdcore_cuda STATIC
@@ -128,7 +129,8 @@ if(CFD_CORE_CUDA)
         cuda/src/reductions.cu
         cuda/src/run.cu
         cuda/src/sums.cu
-        cuda/src/transport.cu)
+        cuda/src/transport.cu
+        cuda/src/turbulence.cu)
     target_include_directories(cfdcore_cuda PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cuda/include>)
     target_link_libraries(cfdcore_cuda PRIVATE cfdcore_cuda_flags cfdcore_cxx_flags
@@ -216,7 +218,8 @@ if(CFD_CORE_TESTS)
             cuda/tests/test_pressure.cpp
             cuda/tests/test_reductions.cpp
             cuda/tests/test_run.cpp
-            cuda/tests/test_transport.cpp)
+            cuda/tests/test_transport.cpp
+            cuda/tests/test_turbulence.cpp)
         target_link_libraries(cfdcore_cuda_tests PRIVATE cfdcore_cuda cfdcore_cuda_flags
             cfdcore_cxx_flags GTest::gtest_main ${CMAKE_DL_LIBS})
         # The elementary test counts the fused instructions of the device form

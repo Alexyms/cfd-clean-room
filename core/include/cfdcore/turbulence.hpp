@@ -295,6 +295,36 @@ public:
 
     const grid::grid<D>& mesh() const { return *grid_; }
 
+    // What the model fixed at construction, read by the device's copy of it
+    // (core/cuda/, prompt 105): the variant and the keys; per direction the
+    // widths, the far cell's share of each interior face's distance, each
+    // face's area (m per unit depth), the vent faces (empty without vents) and
+    // the domain's and the vents' faces whose inflow values the checks read;
+    // per pair (c, slot q) the distance each corner's gradient divides by and
+    // where it is defined; the QUICK weights.
+    const constants& variant() const { return variant_; }
+    double cfl() const { return cfl_; }
+    bool upwind() const { return upwind_; }
+    std::int64_t max_iter() const { return max_iter_; }
+    double tol() const { return tol_; }
+    double nu() const { return nu_; }
+    bool vented() const { return vented_; }
+    std::span<const double> cell_widths(int d) const { return cell_widths_[d]; }
+    std::span<const double> face_widths(int d) const { return face_widths_[d]; }
+    std::span<const double> far_share(int d) const { return far_share_[d]; }
+    std::span<const double> area(int d) const { return area_[d]; }
+    std::span<const bool> vents(int d) const {
+        return vented_ ? std::span<const bool>(vents_[d].get(), area_[d].size())
+                       : std::span<const bool>();
+    }
+    std::span<const std::size_t> domain_faces(int d) const { return domain_faces_[d]; }
+    std::span<const std::size_t> vent_faces(int d) const { return vent_faces_[d]; }
+    std::span<const double> pair_span(int c, int q) const { return pairs_[c][q].span; }
+    std::span<const lanes::mask> pair_defined(int c, int q) const {
+        return pairs_[c][q].defined;
+    }
+    const scalar::scheme<D>& scheme() const { return scheme_; }
+
 private:
     // One pair's fixed arrays, in corners: the distance a gradient divides by
     // (1 where it is not defined) and where it is defined.

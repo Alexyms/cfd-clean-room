@@ -83,9 +83,7 @@ resources_state::~resources_state() {
     if (arena != nullptr) {
         cudaFree(arena);
     }
-    if (stream != nullptr) {
-        cudaStreamDestroy(stream);
-    }
+    stream_holder.reset();
 }
 
 }  // namespace detail
@@ -122,6 +120,8 @@ std::unique_ptr<detail::resources_state> make_state(std::size_t arena_bytes, sta
         state->stream = nullptr;
         return nullptr;
     }
+    state->stream_holder =
+        std::shared_ptr<CUstream_st>(state->stream, [](CUstream_st* s) { cudaStreamDestroy(s); });
     void* arena = nullptr;
     out = detail::status_of(cudaMalloc(&arena, arena_bytes), "cudaMalloc");
     if (!out.ok()) {

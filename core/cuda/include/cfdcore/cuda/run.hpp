@@ -176,6 +176,15 @@ public:
     // The stream every call of the run enqueues on.
     CUstream_st* stream() const;
 
+    // Makes this run enqueue on `owner`'s stream from the call on (prompt 105):
+    // the modules a device flow solve calls (the momentum predictor, the
+    // pressure correction) are built with streams of their own, and the flow's
+    // graph captures their work only if they enqueue on its stream. Waits for
+    // this run's own stream first; the stream is held by both runs and
+    // destroyed with the last of them. A graph already recorded stays valid,
+    // since a graph is launched on whatever stream `replay` names.
+    status share_stream(const device_resources& owner);
+
     // ---- graphs (ADR-018 F)
 
     // A new graph slot, empty. Set-up only, like a carve.
