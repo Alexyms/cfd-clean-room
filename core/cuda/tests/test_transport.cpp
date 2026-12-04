@@ -1038,4 +1038,64 @@ TEST(DeviceTransport, AStepAfterANewIntervalWaitsForItsStepToBeSet) {
     EXPECT_TRUE(o.refused.ok());
 }
 
+// The hand-over's two refusals of a source on the device (review 105 S2): faces
+// that are not the grid's, and a turbulent interval handed a source with no eddy
+// viscosity of the grid's cells. A source of the grid's shape is taken, its
+// faces and eddy viscosity copied in place of the input's on the device.
+TEST(DeviceTransport, AFlowSourceOfAnotherShapeIsRefused) {
+    REQUIRE_DEVICE();
+    const room r(options{});
+    ASSERT_TRUE(r.opt.turbulent);
+    pair p(r);
+    cfdcore::cuda::status st;
+    const std::size_t sizes[] = {r.u.size(), r.v.size(), r.eddy.size()};
+    std::size_t bytes = 0;
+    for (const std::size_t n : sizes) {
+        bytes += 2 * cfdcore::cuda::device_resources::carve_bytes(n + 1);
+    }
+    auto run = cfdcore::cuda::device_resources::create(bytes, st);
+    ASSERT_TRUE(st.ok()) << st.call << ": " << st.message;
+    ASSERT_TRUE(run != nullptr);
+    cfdcore::cuda::flow_source good;
+    good.faces[0] = run->carve(r.u.size());
+    good.faces[1] = run->carve(r.v.size());
+    good.eddy_viscosity = run->carve(r.eddy.size());
+    ASSERT_TRUE(run->upload(good.faces[0], r.u).ok());
+    ASSERT_TRUE(run->upload(good.faces[1], r.v).ok());
+    ASSERT_TRUE(run->upload(good.eddy_viscosity, r.eddy).ok());
+    ASSERT_TRUE(run->synchronize().ok());
+    host::refusal refused;
+
+    cfdcore::cuda::flow_source wide = good;
+    wide.faces[1] = run->carve(r.v.size() + 1);
+    EXPECT_THROW(
+        {
+            try {
+                (void)p.dev->set_interval(r.conditions(), r.input(), refused, &wide);
+            } catch (const std::invalid_argument& e) {
+                EXPECT_STREQ(e.what(), "device transport: the source's faces are not the grid's");
+                throw;
+            }
+        },
+        std::invalid_argument);
+
+    cfdcore::cuda::flow_source laminar = good;
+    laminar.eddy_viscosity = {};
+    EXPECT_THROW(
+        {
+            try {
+                (void)p.dev->set_interval(r.conditions(), r.input(), refused, &laminar);
+            } catch (const std::invalid_argument& e) {
+                EXPECT_STREQ(e.what(), "device transport: the source has no eddy viscosity of "
+                                       "the grid's cells");
+                throw;
+            }
+        },
+        std::invalid_argument);
+
+    // The grid's shape is taken: the same interval as from the host's arrays.
+    ASSERT_TRUE(p.dev->set_interval(r.conditions(), r.input(), refused, &good).ok());
+    EXPECT_TRUE(refused.ok());
+}
+
 }  // namespace

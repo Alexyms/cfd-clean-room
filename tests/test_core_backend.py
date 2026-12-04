@@ -557,6 +557,78 @@ def test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages(
     assert RunFile(cuda_runs["core"]).read_config().device_stages is None
 
 
+def _door_raw(backend: str) -> dict:
+    """The door leak on 80x30 on BACKEND, short: closed, open, then closed again.
+
+    The door opens at 2 s for 2 s and the run ends at 6 s, so its three intervals
+    march on two flow states, the first one again after the door closes.
+    """
+    raw = yaml.safe_load(
+        (CONFIGS / "scenario_door_leak.yaml").read_text(encoding="utf-8")
+    )
+    raw["scenario"]["base"] = str(CONFIGS / "clean_room_default.yaml")
+    raw["domain"] = {"nx": 80, "ny": 30}
+    raw["solver"]["mass_imbalance_tol"] = (
+        conservation_keys()["conservation_limit"] * 1.2 * (0.1 * 0.1) / 60.0
+    )
+    raw["solver"]["t_end"] = 6.0
+    raw["solver"]["backend"] = backend
+    raw["scenario"]["events"][0]["start"] = 2.0
+    raw["scenario"]["events"][0]["duration"] = 2.0
+    return raw
+
+
+@pytest.fixture(scope="module")
+def door_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """The short door leak under core and under cuda, with the flows each interval took."""
+    _need_device()
+    out = tmp_path_factory.mktemp("door")
+    paths: dict[str, Path] = {}
+    taken: list[tuple[float, int]] = []
+    original = core_backend.set_interval
+
+    def watched(core: object, *args: object) -> None:
+        # (boundary, faces, eddy_viscosity, sources, plan, first, flow): the
+        # interval's start and the solve handed over for it.
+        if len(args) > 6 and args[6] is not None:
+            taken.append((args[4].t_start, id(args[6])))
+        original(core, *args)
+
+    for backend in ("core", "cuda"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(core_backend, "set_interval", watched)
+            paths[backend] = run(
+                SimConfig.from_dict(_door_raw(backend)),
+                out / f"{backend}.h5",
+                provenance=PROVENANCE,
+            ).path
+    return {**paths, "taken": taken}
+
+
+@pytest.mark.cuda
+def test_a_cuda_run_with_two_flow_states_is_the_core_run(door_runs: dict) -> None:
+    """Each interval marches on its own flow state's solve on the device (test 105 B1).
+
+    The door leak's three intervals take two flow states, the closed door's again
+    after the door closes; the cuda run hands each interval the device's solve of
+    its own state, and the run file is the core run's bit for bit but for its
+    configuration's text, its hashes and its stages. Defects caught: every interval
+    handed the first state's solve, or the last state's (the march's own checks
+    read the host's arrays, which are right, so only the class fields show it).
+    """
+    cuda, core = _records(door_runs["cuda"]), _records(door_runs["core"])
+    assert set(cuda[0]) == set(core[0])
+    differ = [name for name in core[0] if cuda[0][name] != core[0][name]]
+    assert differ == ["config/yaml"]
+    assert len(RunFile(door_runs["core"]).flow_fingerprints()) == 2
+    # Three intervals handed over on the device, from two solves, the first
+    # solve's again for the third.
+    by_start = dict(door_runs["taken"])
+    assert len(by_start) == 3
+    first, second, third = (by_start[t] for t in sorted(by_start))
+    assert first == third != second
+
+
 @pytest.mark.cuda
 def test_a_cuda_restart_carries_its_counts_and_refuses_the_core(
     cuda_runs: dict, tmp_path: Path

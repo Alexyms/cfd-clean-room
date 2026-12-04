@@ -6174,7 +6174,16 @@ NB_MODULE(_cfdcore, m) {
         .def_prop_ro("nodes_outside",
                      [](const DeviceFlow2& self) { return self.solver->nodes_outside(); })
         .def_prop_ro("nodes_per_iteration",
-                     [](const DeviceFlow2& self) { return self.solver->nodes_per_iteration(); });
+                     [](const DeviceFlow2& self) { return self.solver->nodes_per_iteration(); })
+        .def_prop_rw(
+            "chunk_capacity",
+            [](const DeviceFlow2& self) { return self.solver->chunk_capacity_of(); },
+            [](DeviceFlow2& self, nb::handle count) {
+                self.solver->set_chunk_capacity(
+                    static_cast<std::size_t>(read_count(count, "chunk_capacity")));
+            },
+            "For the tests: the outer iterations one graph launch holds (2048 when built,\n"
+            "1 to 2048), so that a chunk spans several launches.");
 #endif
 
     // --- The march (prompt 91) ----------------------------------------------

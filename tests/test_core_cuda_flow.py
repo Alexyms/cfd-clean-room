@@ -177,6 +177,10 @@ def test_whole_solves_equal_the_cpu_cores(
     assert core == cuda
     assert core["converged"]
     assert solver._modules.device is not None
+    # The switch reaches the corrector the solve ran on (test 105 S5): the bits
+    # are the same in both forms, so only this tells which form ran.
+    assert solver._modules.device.corrector.coarsest_on_host is on_host
+    assert solver.device_flow is not None
 
 
 @pytest.mark.parametrize(
@@ -229,6 +233,8 @@ def test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one(
     whole = _core_solver(raw)
     whole.solve_steady(on_checkpoint=kept.append)
     assert whole.converged and len(kept) >= 2
+    # Where the checkpoints fall, as the CPU core's resume test asserts.
+    assert [c.state.outer for c in kept] == [150 * (i + 1) for i in range(len(kept))]
     for checkpoint in (kept[0], kept[-1]):
         resumed = _core_solver(raw)
         resumed.solve_steady(resume=checkpoint, on_checkpoint=lambda _c: None)
@@ -267,7 +273,197 @@ def test_a_capped_correction_does_not_stop_the_velocity_step() -> None:
     assert core["cap_hits"] > 0 and not core["converged"]
 
 
-# ---- The rule, the median and the imbalance on planted inputs ------------------
+def _checkpoint_values(checkpoint: SteadyCheckpoint) -> dict[str, object]:
+    """A checkpoint's count, fields, window, history and cap hits, floats by their bits."""
+    state = checkpoint.state
+    out: dict[str, object] = {
+        "outer": state.outer,
+        "cap_hits": checkpoint.pressure_cap_hits,
+        "history": _bits(checkpoint.residual_history).tolist(),
+        "window": (
+            _bits(checkpoint.velocity_steps).tolist(),
+            _bits(checkpoint.viscosity_steps).tolist(),
+        ),
+    }
+    for name in ("u", "v", "p", "k", "eps", "nu_t"):
+        value = getattr(state, name)
+        out[name] = None if value is None else _bits(value).tolist()
+    return out
+
+
+@pytest.mark.parametrize(("name", "mode"), CASES)
+def test_a_device_solves_checkpoints_are_the_cpu_cores_by_value(
+    name: str, mode: str
+) -> None:
+    """Every periodic checkpoint of a solve from rest equals the CPU core's (test 105 S1).
+
+    Each checkpoint's outer iteration, fields, window, residual history and cap
+    hits. Defects caught: a checkpoint taken an outer iteration late or early
+    under cuda alone, its count and fields consistent with each other; a
+    checkpoint's fields read before or after the iteration it names.
+    """
+    raw = _solve_raw(name, mode, checkpoint_interval=150)
+    kept: dict[str, list[SteadyCheckpoint]] = {}
+    for backend in ("core", "cuda"):
+        kept[backend] = []
+        solver = _core_solver(_with(raw, backend))
+        solver.solve_steady(on_checkpoint=kept[backend].append)
+        assert solver.converged
+    assert len(kept["core"]) >= 2
+    assert [_checkpoint_values(c) for c in kept["cuda"]] == [
+        _checkpoint_values(c) for c in kept["core"]
+    ]
+
+
+def _lowered_capacity(
+    monkeypatch: pytest.MonkeyPatch, capacity: int
+) -> list["_cfdcore.DeviceFlow2"]:
+    """Every DeviceFlow2 the backend builds holds CAPACITY outer iterations a launch."""
+    made: list[_cfdcore.DeviceFlow2] = []
+    original = core_backend.flow_solver
+
+    def lowered(*args: object, **keys: object) -> object:
+        flow = original(*args, **keys)
+        if isinstance(flow, _cfdcore.DeviceFlow2):
+            flow.chunk_capacity = capacity
+            made.append(flow)
+        return flow
+
+    monkeypatch.setattr(core_backend, "flow_solver", lowered)
+    return made
+
+
+@pytest.mark.parametrize("capacity", [1, 7])
+@pytest.mark.parametrize(("name", "mode"), CASES)
+def test_a_chunk_over_several_launches_is_the_cpu_cores(
+    name: str, mode: str, capacity: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chunk longer than one launch holds, whole and to each checkpoint (test 105 S2).
+
+    The product's launch holds 2,048 outer iterations, more than any test's solve
+    takes, so the capacity is lowered: every chunk is then several launches, the
+    last one short, and their records are joined in order. Defects caught: a
+    launch's records written over the previous launch's; the iteration count or a
+    failure's iteration taken from the last launch alone.
+    """
+    made = _lowered_capacity(monkeypatch, capacity)
+    raw = _solve_raw(name, mode, checkpoint_interval=150)
+    kept: dict[str, list[SteadyCheckpoint]] = {"core": [], "cuda": []}
+    outcomes = {}
+    for backend in ("core", "cuda"):
+        solver = _core_solver(_with(raw, backend))
+        solver.solve_steady(on_checkpoint=kept[backend].append)
+        outcomes[backend] = _outcome(solver)
+    assert made and all(flow.chunk_capacity == capacity for flow in made)
+    assert outcomes["cuda"] == outcomes["core"]
+    assert outcomes["core"]["converged"] and outcomes["core"]["outer"] > 150
+    assert [_checkpoint_values(c) for c in kept["cuda"]] == [
+        _checkpoint_values(c) for c in kept["core"]
+    ]
+    # One chunk to the cap, with no callback.
+    core, cuda, solver = _both(_solve_raw(name, mode), lambda s: s.solve_steady())
+    assert cuda == core
+    assert solver.core_calls == 1
+
+
+def test_a_launchs_capacity_is_refused_outside_its_range() -> None:
+    """The capacity is 2048 when built and takes 1 to 2048."""
+    flow, _ = _device_flow("cavity", "laminar", ("velocity_step", 1e-6))
+    assert flow.chunk_capacity == 2048
+    for wrong in (0, 2049):
+        with pytest.raises(ValueError, match="from 1 to 2048"):
+            flow.chunk_capacity = wrong
+    assert flow.chunk_capacity == 2048
+
+
+def _chunk_values(chunk: dict) -> dict[str, object]:
+    """A chunk's records but its seconds, floats by their bits."""
+    out: dict[str, object] = {}
+    for key, value in chunk.items():
+        if key == "stage_seconds":
+            continue
+        if isinstance(value, np.ndarray) and value.dtype == np.float64:
+            out[key] = _bits(value).tolist()
+        elif isinstance(value, np.ndarray):
+            out[key] = value.tolist()
+        else:
+            out[key] = value
+    return out
+
+
+@pytest.mark.parametrize(("name", "mode"), CASES)
+def test_a_second_start_on_one_device_solver_is_a_fresh_cpu_solve(
+    name: str, mode: str
+) -> None:
+    """Begun again from its converged fields, the device's solver starts afresh (test 105 S3).
+
+    The device's solver that has just converged is given its converged fields
+    (``flow_state``) and solved again; a fresh CPU core's solver given the same
+    fields is the reference. The rule must start with an empty window: begun from
+    a converged state, a window kept from the first solve stops the second at
+    once, where a fresh rule refills its window first. Defects caught: the window,
+    the rule's counts or the cell centres kept from the first solve.
+    """
+    raw = _solve_raw(name, mode)
+    cuda = _core_solver(_with(raw, "cuda"))
+    core = _core_solver(_with(raw, "core"))
+    for solver in (cuda, core):
+        solver.solve_steady()
+        assert solver.converged
+    state = core.flow_state
+    assert state is not None and cuda.device_flow is not None
+    fresh = core_backend.flow_solver(
+        core._modules,
+        core._config,
+        core._boundary,
+        core.reference_velocity,
+        core.flux_scale,
+    )
+    assert isinstance(fresh, _cfdcore.Flow2)
+    fields = [np.array(a) for a in (state.u, state.v, state.p)]
+    if state.k is not None:
+        fields += [np.array(a) for a in (state.k, state.eps, state.nu_t)]
+    chunks = []
+    for flow in (fresh, cuda.device_flow):
+        flow.flow_state(*fields)
+        chunk = flow.solve_steady(core._max_simple_iter, 0)
+        chunks.append((_chunk_values(chunk), _chunk_values(flow.flow_fields())))
+    assert chunks[1] == chunks[0]
+    # A fresh rule refills its window before it can stop.
+    assert chunks[0][0]["outer"] > 1
+
+
+def test_a_turbulence_solve_that_falls_back_without_failing_is_the_cpu_cores(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each outer iteration's fallback counts and convergence flag (review 105 S4).
+
+    The implicit solves are capped at two conjugate gradient iterations, so the
+    k and eps solves fall back to Jacobi in outer iterations that do not fail. The
+    flow solve forms these columns a second time from the model's words, apart
+    from the model step's own result; they reach the run as the two log warnings.
+    Defects caught: a fallback counted for the wrong variable; a fallback's
+    convergence read from the conjugate gradients' flag.
+    """
+    seen: dict[str, list[tuple[int, int, bool]]] = {}
+    original = CoreSolver._warn_of_the_step
+
+    def watched(
+        self: CoreSolver, k_fallbacks: int, eps_fallbacks: int, converged: bool
+    ) -> None:
+        seen[self._config.backend].append((k_fallbacks, eps_fallbacks, converged))
+        original(self, k_fallbacks, eps_fallbacks, converged)
+
+    monkeypatch.setattr(CoreSolver, "_warn_of_the_step", watched)
+    raw = _solve_raw(ROOM, "coupled", max_simple_iter=30)
+    raw["turbulence"]["max_iter"] = 2
+    for backend in ("core", "cuda"):
+        seen[backend] = []
+    core, cuda, _ = _both(raw, lambda s: s.solve_steady())
+    assert core == cuda
+    assert seen["cuda"] == seen["core"]
+    assert len(seen["core"]) == 30
+    assert any(k or e for k, e, _c in seen["core"])
 
 
 def _device_flow(
@@ -333,17 +529,28 @@ def _calls(on: bool) -> list[tuple]:
 def test_the_rule_on_planted_calls_equals_the_cpu_cores(
     name: str, mode: str, on: bool
 ) -> None:
-    """Every reading and verdict of each call, condition (e) on and off."""
+    """Every reading, verdict and window of each call, condition (e) on and off.
+
+    The window is compared after every call (test 105 S4): after the NaN step it
+    holds the NaN where the CPU core's does, so the velocity step's maximum takes
+    the CPU core's operand order (Python's ``max(du, dv)``), which a NaN shows.
+    """
     window = 5
     keys = (window, 3, 4, 0.7, 2.0, 1e-6, 1e-9)
     flow, _ = _device_flow(name, mode, ("error_estimate", *keys))
-    got = flow.rule_calls(_calls(on))
+    got = []
+    windows = []
+    for call in _calls(on):
+        got.extend(flow.rule_calls([call]))
+        windows.append(tuple(_bits(w).tolist() for w in flow.window()))
     assert flow.rule_version == (4 if on else 3)
     rule = _cfdcore.StoppingRule2(*keys, viscosity_condition=on)
     expected = []
+    expected_windows = []
     for step, viscosity, scale, *found in _calls(on):
         if on and not (math.isfinite(scale) and scale > 0.0):
             expected.append((None, None, None, True, False, False))
+            expected_windows.append(tuple(_bits(w).tolist() for w in rule.window()))
             continue
         asked = []
 
@@ -363,6 +570,12 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
         expected.append(
             (estimate, ve, scale if on else math.nan, False, bool(asked), accepted)
         )
+        expected_windows.append(tuple(_bits(w).tolist() for w in rule.window()))
+    assert windows == expected_windows
+    assert any(
+        np.isnan(np.array(w[0], dtype=np.uint64).view(np.float64)).any()
+        for w in windows
+    )
     assert len(got) == len(expected)
     seen = {"accepted": 0, "estimates": 0, "refused": 0}
     for g, e in zip(got, expected, strict=True):
@@ -475,6 +688,58 @@ def test_a_cuda_run_hands_its_flow_states_to_the_march_on_the_device(
     run(SimConfig.from_dict(raw), tmp_path / "cuda.h5", provenance=PROVENANCE)
     assert flows and all(isinstance(f, _cfdcore.DeviceFlow2) for f in flows)
     assert marches[-1].handovers == len(flows)
+
+
+def test_the_hand_over_refuses_a_flow_it_cannot_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    """The device march's interval refuses a flow it cannot copy (review 105 S2).
+
+    Each refusal on the interval a cuda run set: a flow that is no DeviceFlow2, a
+    DeviceFlow2 on another grid, and a laminar DeviceFlow2 on the run's grid for a
+    turbulent march, which has no eddy viscosity to copy (the source's faces of
+    another length are refused before the copy, in the GoogleTests, since a flow
+    on the grid has the grid's faces). After them the interval is taken from the
+    run's own flow.
+    """
+    from src.time_integration import run
+    from tests.test_core_backend import PROVENANCE
+    from tests.test_core_backend import _raw as short_run
+
+    raw = short_run("cuda")
+    raw["solver"].pop("checkpoint_interval")
+    raw["solver"]["t_end"] = 1.0
+    calls: list[tuple] = []
+    original = core_backend.set_interval
+
+    def watched(core: object, *args: object) -> None:
+        calls.append((core, args))
+        original(core, *args)
+
+    monkeypatch.setattr(core_backend, "set_interval", watched)
+    run(SimConfig.from_dict(raw), tmp_path / "cuda.h5", provenance=PROVENANCE)
+    core, args = calls[-1]
+    assert isinstance(core, _cfdcore.DeviceMarch2) and args[1] is not None
+    given = args[:6]
+
+    with pytest.raises(TypeError, match="flow is a DeviceFlow2 or None"):
+        original(core, *given, object())
+    elsewhere, _ = _device_flow("cavity", "laminar", ("velocity_step", 1e-6))
+    with pytest.raises(ValueError, match="the flow is on another grid"):
+        original(core, *given, elsewhere)
+    # The product room on the run's 80x30 grid, laminar: the same cells.
+    solver = _core_solver(_with(_raw("80x30", "laminar"), "cuda"))
+    laminar = core_backend.flow_solver(
+        solver._modules,
+        solver._config,
+        solver._boundary,
+        solver.reference_velocity,
+        solver.flux_scale,
+    )
+    assert isinstance(laminar, _cfdcore.DeviceFlow2)
+    with pytest.raises(ValueError, match="no eddy viscosity of the grid's cells"):
+        original(core, *given, laminar)
+    original(core, *given, args[6])
 
 
 def test_device_flow2_refuses_what_flow2_refuses() -> None:

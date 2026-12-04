@@ -155,6 +155,12 @@ public:
     status imbalance_summary(const std::array<std::span<const double>, 2>& velocity,
                              cfdcore::stopping::imbalance_summary& out);
 
+    // For the tests: the outer iterations one graph launch holds, 2048 when
+    // built, so that a test's chunk can span several launches. Throws
+    // std::invalid_argument outside 1 to 2048.
+    void set_chunk_capacity(std::size_t count);
+    std::size_t chunk_capacity_of() const;
+
     // The last chunk's wall time, s, the host's launch and waits included; the
     // graph's recordings and nodes outside the outer loop and in its body.
     double chunk_seconds() const;

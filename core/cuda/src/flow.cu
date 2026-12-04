@@ -1951,6 +1951,13 @@ const cfdcore::stopping::rule* solver::rule() const {
 }
 const grid::grid<2>& solver::mesh() const { return *state_->grid; }
 double solver::chunk_seconds() const { return state_->seconds; }
+
+void solver::set_chunk_capacity(std::size_t count) {
+    require(count >= 1 && count <= chunk_capacity,
+            "a launch holds from 1 to 2048 outer iterations");
+    state_->capacity = count;
+}
+std::size_t solver::chunk_capacity_of() const { return state_->capacity; }
 std::int64_t solver::recordings() const {
     return state_->run->recordings(state_->option ? state_->slot_front : state_->slot);
 }
