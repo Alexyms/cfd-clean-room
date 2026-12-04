@@ -293,7 +293,9 @@ def replay95(name: str) -> None:
         calls = []
         expected = []
         for row in rows:
-            step, vstep, scale = row["step"], row["viscosity_step"], row["nu_scale"]
+            # A laminar case's captured rows hold no viscosity step or scale.
+            step = row["step"]
+            vstep, scale = row.get("viscosity_step", 0.0), row.get("nu_scale", 0.0)
             calls.append((step, vstep if on else 0.0, scale if on else 0.0, *refused))
             rule.update(
                 step,
