@@ -234,6 +234,16 @@ std::size_t device_resources::carved_bytes() const { return state_->carved; }
 
 CUstream_st* device_resources::stream() const { return state_->stream; }
 
+status device_resources::share_stream(const device_resources& owner) {
+    const status s = synchronize();
+    if (!s.ok()) {
+        return s;
+    }
+    state_->stream_holder = owner.state_->stream_holder;
+    state_->stream = owner.state_->stream;
+    return {};
+}
+
 status device_resources::upload(device_span to, std::span<const double> from) {
     if (to.size != from.size()) {
         throw std::invalid_argument("upload: the device array and the host's differ in length");

@@ -51,6 +51,9 @@
 #include "cfdcore/multigrid.hpp"
 #include "cfdcore/pressure.hpp"
 
+// The runtime's graph type, as cuda_runtime.h declares it.
+struct CUgraph_st;
+
 namespace cfdcore::cuda::pressure {
 
 namespace host = cfdcore::pressure;
@@ -239,6 +242,46 @@ public:
     // recording that failed leaves (the first graph recorded, the second not).
     // The next correction records both again.
     void forget_second_recording();
+
+    // The device's flow solve's hooks (prompt 105). `share_stream` makes the
+    // correction enqueue on `owner`'s stream (device_resources::share_stream).
+    // `resident` names the correction's own device arrays: its inputs u* and v*
+    // (faces, m/s), the diagonals (faces) and p (cells, Pa), its outputs u, v
+    // and the updated p, and the solve's words, read at `result_index`'s
+    // indices. `add_resident` adds the correction's work to `graph`, a graph
+    // the caller builds on the shared stream whose root is `root`: `part` 0 the
+    // whole correction (the equation, the solve, the correction); under the
+    // option, 1 its first part (the equation and the hierarchy to the coarsest
+    // dense matrix, which crosses to the host with the solve's words) and 2 its
+    // second (the pseudo-inverse and the status back, the solve, the
+    // correction). `host_pseudo_inverse` is the CPU core's eigensolver between
+    // the two, after the first part has finished; with `go` false it forms
+    // nothing (the iteration failed before its correction). Throws
+    // std::invalid_argument for a part that is not 0, 1 or 2, or for 1 or 2
+    // without the option.
+    struct resident_arrays {
+        device_span star[2];
+        device_span diagonal[2];
+        device_span p;
+        device_span velocity[2];
+        device_span p_next;
+        const std::int64_t* words = nullptr;
+        // The faces' areas per unit depth, m: u's one per row of cells, v's one
+        // per column (the CPU core's `area_`).
+        const double* area[2] = {};
+    };
+    struct result_index {
+        int status = 0;
+        int iterations = 0;
+        int products = 0;
+        int capped = 0;
+    };
+    resident_arrays resident() const;
+    static result_index result_words();
+    status share_stream(const device_resources& owner);
+    status add_resident(CUgraph_st* root, CUgraph_st* graph, int part);
+    status host_pseudo_inverse(bool go);
+    const host::corrector<2>& cpu() const;
 
     struct state;
 

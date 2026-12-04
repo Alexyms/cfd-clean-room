@@ -113,14 +113,15 @@ if(CFD_CORE_CUDA)
     # run object, the reduction plans, the planted solve and the shared face
     # value (prompt 100), the sum batches and the class step (prompt 101), the
     # march (prompt 102), the pressure correction (prompt 103), the elementary
-    # functions and the momentum predictor (prompt 104), the turbulence model
-    # and the wall functions (prompt 105).
+    # functions and the momentum predictor (prompt 104), the turbulence model,
+    # the wall functions and the flow solve's outer iteration (prompt 105).
     # planted.cpp is the planted solve's CPU side, built by the host compiler
     # under the core's flags.
     add_library(cfdcore_cuda STATIC
         cuda/src/device.cu
         cuda/src/elementary.cu
         cuda/src/faces.cu
+        cuda/src/flow.cu
         cuda/src/march.cu
         cuda/src/momentum.cu
         cuda/src/planted.cpp
@@ -211,6 +212,7 @@ if(CFD_CORE_TESTS)
             cuda/tests/test_device.cpp
             cuda/tests/test_elementary.cpp
             cuda/tests/test_faces.cpp
+            cuda/tests/test_flow.cpp
             cuda/tests/test_kernels.cu
             cuda/tests/test_march.cpp
             cuda/tests/test_momentum.cpp

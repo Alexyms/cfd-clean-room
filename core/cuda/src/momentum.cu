@@ -997,6 +997,36 @@ std::int64_t predictor::recordings(viscosities kind) const {
     return state_->run->recordings(state_->slots[kind_index(kind)]);
 }
 
+status predictor::share_stream(const device_resources& owner) {
+    return state_->run->share_stream(owner);
+}
+
+status predictor::enqueue(viscosities kind) { return enqueue_predict(*state_, kind); }
+
+status predictor::enqueue_stencil() {
+    const state& s = *state_;
+    const unsigned blocks = detail::blocks_for(s.corners);
+    stencil_kernel<0><<<blocks, detail::threads, 0, s.stream()>>>(s.w);
+    status st = detail::launched("momentum stencil_kernel");
+    if (st.ok()) {
+        stencil_kernel<1><<<blocks, detail::threads, 0, s.stream()>>>(s.w);
+        st = detail::launched("momentum stencil_kernel");
+    }
+    return st;
+}
+
+device_span predictor::stencil(int c) const {
+    return {state_->w.stencil[c == 0 ? 0 : 1], state_->corners};
+}
+
+const std::int64_t* predictor::wall_read(int c) const {
+    return reinterpret_cast<const std::int64_t*>(state_->w.comp[c == 0 ? 0 : 1].pair.wall_read);
+}
+
+const std::int64_t* predictor::solid() const {
+    return reinterpret_cast<const std::int64_t*>(state_->w.solid);
+}
+
 const host::predictor<2>& predictor::cpu() const { return *state_->cpu; }
 host::predictor<2>& predictor::cpu() { return *state_->cpu; }
 const grid::grid<2>& predictor::mesh() const { return *state_->grid; }

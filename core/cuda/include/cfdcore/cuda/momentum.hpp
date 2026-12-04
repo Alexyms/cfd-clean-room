@@ -148,6 +148,21 @@ public:
     status download(const std::array<std::span<double>, 2>& star,
                     const std::array<std::span<double>, 2>& diagonal);
 
+    // The device's flow solve's hooks (prompt 105). `share_stream` makes the
+    // predictor enqueue on `owner`'s stream (device_resources::share_stream), so
+    // that the flow's graph captures its work; `enqueue` and `enqueue_stencil`
+    // put the resident call of `kind` and `stencil_viscosity` (from the resident
+    // mu_eff into `stencil(c)`) on that stream, without a graph of its own and
+    // without a wait; `stencil(c)` is component c's pair's stencil viscosity,
+    // corners, Pa s; `wall_read(c)` the masks of the corners `check_wall_viscosity`
+    // reads, and `solid` the grid's SOLID masks, one per cell, as words.
+    status share_stream(const device_resources& owner);
+    status enqueue(viscosities kind);
+    status enqueue_stencil();
+    device_span stencil(int c) const;
+    const std::int64_t* wall_read(int c) const;
+    const std::int64_t* solid() const;
+
     // The device seconds of one replay of the resident graph of `kind`, by
     // CUDA events (device_resources::device_seconds).
     status time_resident(viscosities kind, double& seconds);
