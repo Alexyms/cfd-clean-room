@@ -1774,10 +1774,12 @@ class CoreSolver(StaggeredSolver):
     checkpoints, the log lines and the end of a solve are the reference's own code:
     the reference's methods where they are separate (``_effective_viscosity``,
     ``_warm``, ``_resumed``, ``_new_rule``, ``_checkpoint``, ``_finite``) and the
-    loop's lines here otherwise. The outer iterations run in a ``_cfdcore.Flow2``
-    in chunks: to the next checkpoint (an outer iteration whose
-    ``(iteration + 1) % checkpoint_interval == 0``) when ``on_checkpoint`` is given,
-    one at a time when ``on_iteration`` is, else to the cap.
+    loop's lines here otherwise. The outer iterations run in the solve
+    ``flow_solver`` builds, a ``_cfdcore.Flow2`` or, where the modules hold the
+    device's, a ``_cfdcore.DeviceFlow2`` (prompt 105), in chunks: to the next
+    checkpoint (an outer iteration whose ``(iteration + 1) % checkpoint_interval
+    == 0``) when ``on_checkpoint`` is given, one at a time when ``on_iteration``
+    is, else to the cap.
 
     Parameters
     ----------
@@ -1794,6 +1796,11 @@ class CoreSolver(StaggeredSolver):
         The last solve's seconds by the core's stages, the rule's among them.
     core_calls : int
         The last solve's chunks.
+    device_flow : _cfdcore.DeviceFlow2 or None
+        The last solve's device solve where it ran on the device and ended with
+        finite fields, whose resident faces and eddy viscosity are its
+        ``flow_state``'s; the device's march copies them on the device
+        (``time_integration``). None otherwise, and while a solve runs.
     """
 
     def __init__(

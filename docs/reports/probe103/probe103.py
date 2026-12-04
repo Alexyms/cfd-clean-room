@@ -850,7 +850,19 @@ def idle_solve(order: int) -> None:
     The basis of test B3: the same solve under the CPU core, under cuda and under
     cuda with the coarsest pseudo-inverse on the host, one after another alone on
     the machine, the forms' order rotated by ``order``.
+
+    A record of prompt 103b's pass, run at its commits: it reads the interface of
+    then, when ``FlowModules.device`` was the device's pressure corrector inside the
+    CPU core's outer iteration. Since prompt 105 the device runs the whole outer
+    iteration (``FlowModules.device`` is a ``DeviceFlowModules``, a chunk's stage
+    seconds are zero and the form is fixed once the solve is built), so this
+    command is refused at a later commit rather than measuring something else.
     """
+    if "pressure" not in core_backend.DEVICE_STAGES:
+        raise SystemExit(
+            "idle-solve is prompt 103b's record: the backend's device stages are no "
+            "longer the pressure correction alone (prompt 105)"
+        )
     before = probe90.windows_load()
     grids = {}
     for grid in GRIDS:
