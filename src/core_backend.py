@@ -72,6 +72,7 @@ from src.config import (
     CORE_BACKEND,
     CUDA_BACKEND,
     ERROR_ESTIMATE,
+    MULTIGRID,
     UPWIND,
     BoundarySpec,
     SimConfig,
@@ -162,7 +163,9 @@ DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE, FLOW_STAGE)
 # between two launches. Both give the same bits. The host form is the default
 # (Alex, 2026-12-04, ADR-018 F closed): it was the faster on every grid in every
 # round of prompt 105's resident solves with the device's clock at its boost. The
-# device form stays in the code until the phase gate's cleanup removes it.
+# device form stays in the code until the phase gate's cleanup removes it. Either
+# form is the multigrid's: under the Jacobi preconditioner there is no coarsest
+# level, and the switch is not read (``flow_modules``).
 COARSEST_ON_HOST = True
 
 
@@ -1276,7 +1279,8 @@ def flow_modules(
         The predictor, the corrector, the outlets and, with the turbulence
         section, the model and its boundary; under ``solver.backend: cuda`` the
         device's modules too (``DEVICE_STAGES``' flow stage), the corrector's
-        coarsest pseudo-inverse in the form ``COARSEST_ON_HOST`` names.
+        coarsest pseudo-inverse in the form ``COARSEST_ON_HOST`` names where the
+        preconditioner is the multigrid.
     """
     import _cfdcore
 
@@ -1290,7 +1294,12 @@ def flow_modules(
         device = DeviceFlowModules(
             device_momentum_predictor(mesh, config, boundary, grid),
             device_pressure_corrector(
-                mesh, config, boundary, corrector, grid, COARSEST_ON_HOST
+                mesh,
+                config,
+                boundary,
+                corrector,
+                grid,
+                COARSEST_ON_HOST and config.pressure_preconditioner == MULTIGRID,
             ),
             None if model is None else _cfdcore.DeviceKEpsilon2(model),
             None if walls is None else _cfdcore.DeviceTurbulenceBoundary2(walls),

@@ -735,7 +735,7 @@ def test_the_hand_over_refuses_a_flow_it_cannot_copy(
 
     raw = short_run("cuda")
     raw["solver"].pop("checkpoint_interval")
-    raw["solver"]["t_end"] = 1.0
+    raw["solver"]["t_end"] = 6.0
     calls: list[tuple] = []
     original = core_backend.set_interval
 
