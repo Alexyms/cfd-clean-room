@@ -461,6 +461,14 @@ run file records `["march"]` in `/config` (`device_stages`) and the restart hash
 `cuda` run's file is its `core` run's bit for bit but for the stored configuration, the stage
 list and the two hashes (`docs/reports/phase6_device_march.md`).
 
+**The `cuda` value with the whole run on the device (prompt 105, 2026-12-03; ADR-018 J and K,
+7).** `core_backend.DEVICE_STAGES` is `("march", "flow")`: under `cuda` every flow solve is the
+device's (`_cfdcore.DeviceFlow2`, `Flow2`'s interface and bits), its flow state handed to the
+march on the device, and the march the device's. Prompt 103's list, `("march", "pressure")`, is
+gone with it. The run file records `["march", "flow"]` in `/config` (`device_stages`) and the
+restart hash covers it; a `cuda` run's file is its `core` run's bit for bit but for the stored
+configuration, the stage list and the two hashes (`docs/reports/phase6_device_flow.md`).
+
 ## F. What the core must carry exactly
 
 These are the contracts whose order of operations decides a stop, a refusal or a recorded

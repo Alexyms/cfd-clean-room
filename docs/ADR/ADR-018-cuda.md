@@ -151,6 +151,23 @@ correction stay resident on the device between their passes; nothing of a correc
 one outer iteration to the next but the corrector's arrays. The flow state stays the CPU core's
 until the next item (K, 7) makes the flow solve resident.
 
+*As built (prompt 105, 2026-12-03; `docs/reports/phase6_device_flow.md`).* Option (1). The flow
+solve is resident: `cuda::flow::solver` (`core/cuda/include/cfdcore/cuda/flow.hpp`) holds u, v and
+p (the momentum predictor's own arrays, which the corrector reads and writes), k, eps and nu_t,
+the stopping rule's window and every scratch array of the predictor, the corrector, the
+turbulence model and the walls on the device from `start` to the solve's end, all on one stream
+that the predictor and the corrector share with it (`device_resources::share_stream`). The host
+receives what the CPU core's `run(n)` returns, each outer iteration's record (six reals and six
+words), copied once a chunk; the fields cross at a checkpoint and at the solve's end, when the
+scenario runner writes them. The flow state is handed to the march on the device: under `cuda`
+the scenario runner passes the interval's `DeviceFlow2` to `DeviceMarch2.interval`, which copies
+the faces and the eddy viscosity from the flow solve's arrays into its own on the device
+(`flow_source`, `run.hpp`) and counts the hand-over; the interval's checks are still the CPU
+core's, on the host copy of the same bits. A run under `cuda` now crosses the bus with a flow
+state only to write it to the run file. Every array is still carved at set-up, each module of the
+flow solve (the predictor, the corrector, the model, the walls, the solve's own words) and the
+march from its own arena.
+
 ## B. The order of the stages
 
 *Picture.* On the CPU core's 320x120 dust release the march is about seven tenths of the run and
@@ -234,6 +251,19 @@ is a difference of the two machines' arithmetic on an invalid operation, not of 
 tests compare whether a value is a NaN, not a NaN's bits, and the parity module has the test
 that says so. No state the solver accepts holds a NaN: a solve whose fields hold one ends
 without a state.
+
+*As built (prompt 105, 2026-12-03).* The rest of the flow solve is of the first kind or
+elementwise, with prompt 104's elementary functions, so its whole run is compared with the CPU
+core's bit for bit. The turbulence model's implicit solves (conjugate gradients and the Jacobi
+fallback) read their dot products in the CPU core's blocked order and stop at its iteration
+counts. The stopping rule's rate fit forms the logarithms and the exponential by the device's
+form of the C library's, and its dot product in `reduce`'s order. Condition (e)'s median over the
+FLUID cells is formed by a radix selection of the one or two middle ranks, and the mean of two by
+the pairwise sum NumPy forms. The maxima (the largest change, the velocity step) are exact in any
+order. Every planted block, prompt 94's 50 captured turbulence and wall calls, every outer
+iteration of prompt 95's captured solves, the five product scenarios on both grids, the cavity
+and both restarts are compared (the report's T0 to T6). The turbulence model's implicit solves
+form no leftover the CPU core's do not read; the device's header says where it departs in form.
 
 ## D. The elementary functions
 
@@ -501,6 +531,27 @@ any time. Both stay, the device form the default as built, and the choice is mad
 seventh item of K, measured inside resident solves, where the device does not idle between
 corrections.
 
+*As built (prompt 105, 2026-12-03).* A chunk of outer iterations is one graph: an entry kernel,
+then one while node whose body is an outer iteration, its stop read on the device. The body is
+the outlets' extrapolation, the effective viscosity with its refusals and the walls' viscosity,
+the momentum prediction and the pressure correction (prompts 104 and 103, recorded into the body
+on the shared stream), the checks of the faces and the conditions, the k-epsilon step with its
+two implicit solves (each a while node nested in the body), the relaxation, the median, the
+velocity step and the stopping rule. A failure ends the chunk where the CPU core's ends: a word
+of the iteration that every later kernel reads and returns at once on, and, under the turbulence
+model, an IF node around the prediction and the correction, which have no such word, that the
+checks before them close. What a failure names and the device does not form (the bad cells of k
+or eps, which condition failed) is formed after the chunk by the CPU core's own checks on the
+device's arrays. The host waits once a chunk. A chunk ends at the CPU core's iterations: at the
+count asked, at the stop, at a checkpoint (the scenario runner asks for chunks that end there)
+and at the cap. Under the corrector's option `coarsest_on_host` an outer iteration is two graph
+launches with the CPU core's eigensolver between them, so the host waits twice an iteration.
+
+The two forms of the coarsest pseudo-inverse were timed inside whole steady solves from rest on
+80x30, 160x60 and 320x120, the device held busy before each and its clocks sampled through each
+(the report's T7 and T8). The choice is Alex's; the device form stays the default until he
+makes it.
+
 ## G. The kernels' form, and the source they share with the CPU core
 
 *Picture.* The CPU core's blocks are written once as functions of their operands
@@ -675,6 +726,17 @@ correction ends the chunk with the solve status `device_error` and raises `_cfdc
 The run file's stage list and the restart hash carry `["march", "pressure"]`, so a `cuda` run
 continues neither a file of `["march"]` nor the other way.
 
+*As built (prompt 105, 2026-12-03).* The whole run is on the device: `core_backend.DEVICE_STAGES`
+is `("march", "flow")`. Under `cuda`, `core_backend.flow_modules` builds the device's predictor,
+corrector, turbulence model and walls from the CPU core's modules, and `flow_solver` returns a
+`_cfdcore.DeviceFlow2` with `Flow2`'s interface (`flow_state`, `restore`, `solve_steady`,
+`flow_fields`, `window`), so the scenario runner, the warm start, the resume and the checkpoints
+are the orchestration's own, unchanged. The time integration keeps each interval's device flow
+solve and hands it to the march (A). The run file's stage list and the restart hash carry
+`["march", "flow"]`, so a `cuda` run continues no file of an earlier list. The module-level
+switch `core_backend.COARSEST_ON_HOST` selects the corrector's form of the coarsest
+pseudo-inverse (F); it is not a configuration key, since both forms give the same bits.
+
 ## K. The step's prompts, in order
 
 1. Prompt 98 (this pass): the toolchain, the device measured, parity measured, this record.
@@ -692,6 +754,8 @@ continues neither a file of `["march"]` nor the other way.
 7. The momentum predictor, the turbulence update with the wall functions and D's measurement, the
    stopping rule and the outer iteration: the flow solve resident. The form of the coarsest
    pseudo-inverse (F, round 1 of prompt 103) is chosen here, measured inside resident solves.
+   Built in two halves: prompt 104 (the elementary functions and the predictor) and prompt 105
+   (the rest, the whole run on the device, and the forms measured for Alex).
 8. Single precision stage by stage (H), the flux first.
 9. The end-to-end benchmark on the device in every precision used, the wall time on the three
    grids, and Phase 6's gate.

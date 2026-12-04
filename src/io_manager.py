@@ -11,7 +11,7 @@ written before. Its groups:
   stages on the device too), and the commit, start time, machine and process
   count, and for a ``cuda`` run the stages it ran on the device
   (``DEVICE_STAGES_ATTR``, ADR-018 J; the march since prompt 102 and the
-  pressure correction since prompt 103);
+  flow solve since prompt 105);
 - ``/flow/<fingerprint>/``: per flow state solved, datasets ``u_faces``,
   ``v_faces``, ``p`` and with the turbulence section ``k``, ``eps``,
   ``nu_t``; attributes ``outer``, ``stop_reason`` (when not None) and
@@ -229,7 +229,7 @@ class RunConfig:
         Processes running on the machine beside it.
     device_stages : tuple[str, ...] or None
         The stages a ``cuda`` run ran on the device (ADR-018 J: the march and
-        the pressure correction); None for a run on another backend and for
+        the flow solve); None for a run on another backend and for
         every file written before prompt 99.
     """
 
