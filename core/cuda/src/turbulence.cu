@@ -61,22 +61,25 @@ __device__ __forceinline__ double from_key(unsigned long long k) {
     return (k >> 63) != 0 ? double_of(k & ~(std::uint64_t{1} << 63)) : double_of(~k);
 }
 
-// A warp's OR of a flag and its maximum of a key, then one atomic a warp.
+// A warp's OR of a flag and its maximum of a key, then one atomic a warp. The
+// vote and the shuffles name the whole warp: every lane of it calls them, a lane
+// past the last cell with the identity (false, key 0), so the mask never depends
+// on whether the lanes have reconverged after a branch (prompt 105b). Every
+// launch's blockDim.x is a multiple of 32, and no lane leaves its kernel before
+// the call where another lane of its warp stays.
 __device__ __forceinline__ void or_flag(std::int64_t* word, bool flag) {
-    const unsigned any = __ballot_sync(__activemask(), flag);
-    if (any != 0 && (threadIdx.x % 32) == static_cast<unsigned>(__ffs(any) - 1)) {
+    const unsigned any = __ballot_sync(0xffffffffu, flag);
+    if (any != 0 && (threadIdx.x % 32) == 0) {
         atomicOr(reinterpret_cast<unsigned long long*>(word), 1ull);
     }
 }
 __device__ __forceinline__ void max_key(std::int64_t* word, unsigned long long key) {
-    const unsigned active = __activemask();
     for (int offset = 16; offset > 0; offset /= 2) {
-        const unsigned long long other = __shfl_down_sync(active, key, offset);
-        // Lanes past the active ones read their own key back.
+        // A lane whose source is past the warp's end reads its own key back.
+        const unsigned long long other = __shfl_down_sync(0xffffffffu, key, offset);
         key = other > key ? other : key;
     }
-    const unsigned lane = threadIdx.x % 32;
-    if (lane == static_cast<unsigned>(__ffs(active) - 1)) {
+    if ((threadIdx.x % 32) == 0) {
         atomicMax(reinterpret_cast<unsigned long long*>(word), key);
     }
 }
@@ -152,17 +155,18 @@ __global__ void rate_kernel(model_view m) {
     max_key(m.step_words + s_dt_bits, largest);
 }
 
-// `cap_cells` and the volume fluxes (`product_cells`), or the step's refusal
-// where no cell moves.
+// The step's refusal where no cell moves, by one thread, so that the status the
+// next kernels read is written before any of their blocks reads it (prompt 105b:
+// a word written by one block of a kernel is not read by another).
+__global__ void moving_kernel(model_view m) {
+    if (!stopped(m) && m.step_words[s_moving] == 0) {
+        m.step_words[s_status] = status_nothing_moves;
+    }
+}
+
+// `cap_cells` and the volume fluxes (`product_cells`).
 __global__ void cap_kernel(model_view m) {
     if (stopped(m)) {
-        return;
-    }
-    if (m.step_words[s_moving] == 0) {
-        __syncthreads();
-        if (blockIdx.x == 0 && threadIdx.x == 0) {
-            m.step_words[s_status] = status_nothing_moves;
-        }
         return;
     }
     const double cap = double_of(static_cast<std::uint64_t>(m.step_words[s_dt_bits]));
@@ -758,18 +762,21 @@ __global__ void bad_kernel(model_view m, const double* k, const double* eps) {
     or_flag(m.step_words + s_bad_eps, bad_eps);
 }
 
-// The status, and where it is ok `clear_solid_cells` and `viscosity_cells`.
-__global__ void finish_kernel(model_view m, double* k, double* eps, double* nu_t) {
+// The status of k and eps, by one thread (as `moving_kernel`).
+__global__ void verdict_kernel(model_view m) {
     if (stopped(m)) {
         return;
     }
     const bool bad_k = m.step_words[s_bad_k] != 0;
     const bool bad_eps = m.step_words[s_bad_eps] != 0;
     if (bad_k || bad_eps) {
-        __syncthreads();
-        if (blockIdx.x == 0 && threadIdx.x == 0) {
-            m.step_words[s_status] = bad_k ? status_k_not_positive : status_eps_not_positive;
-        }
+        m.step_words[s_status] = bad_k ? status_k_not_positive : status_eps_not_positive;
+    }
+}
+
+// Where the status is ok, `clear_solid_cells` and `viscosity_cells`.
+__global__ void finish_kernel(model_view m, double* k, double* eps, double* nu_t) {
+    if (stopped(m)) {
         return;
     }
     for (std::size_t c = thread_index(); c < m.n; c += thread_stride()) {
@@ -1068,6 +1075,10 @@ status enqueue_front(const model_view& m, const step_io& io, cudaStream_t stream
         w = launched("turbulence rate_kernel");
     }
     if (w.ok()) {
+        moving_kernel<<<1, 1, 0, stream>>>(m);
+        w = launched("turbulence moving_kernel");
+    }
+    if (w.ok()) {
         cap_kernel<<<all, detail::threads, 0, stream>>>(m);
         w = launched("turbulence cap_kernel");
     }
@@ -1131,6 +1142,10 @@ status build_step(const model_view& m, const step_io& io, detail::graph_builder&
             const unsigned cells = detail::blocks_for(m.n);
             bad_kernel<<<cells, detail::threads, 0, stream>>>(m, io.k_out, io.eps_out);
             status w = detail::launched("turbulence bad_kernel");
+            if (w.ok()) {
+                verdict_kernel<<<1, 1, 0, stream>>>(m);
+                w = detail::launched("turbulence verdict_kernel");
+            }
             if (w.ok()) {
                 finish_kernel<<<cells, detail::threads, 0, stream>>>(m, io.k_out, io.eps_out,
                                                                      io.nu_t_out);
@@ -1539,6 +1554,7 @@ status run_time_step(model_state& s) {
     internal::carry_kernel<<<detail::blocks_for(s.v.f0 + s.v.f1), detail::threads, 0, stream>>>(
         s.v, s.u.data, s.vf.data);
     internal::rate_kernel<<<detail::blocks_for(s.v.n), detail::threads, 0, stream>>>(s.v);
+    internal::moving_kernel<<<1, 1, 0, stream>>>(s.v);
     internal::cap_kernel<<<detail::blocks_for(s.v.n + s.v.f0 + s.v.f1), detail::threads, 0,
                            stream>>>(s.v);
     return detail::launched("turbulence cap_kernel");

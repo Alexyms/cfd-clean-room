@@ -178,19 +178,21 @@ __device__ __forceinline__ double double_of(std::uint64_t b) { return CFDCORE_BI
 __device__ __forceinline__ double quiet_nan() { return double_of(0x7ff8000000000000ULL); }
 __device__ __forceinline__ double infinity() { return double_of(0x7ff0000000000000ULL); }
 
+// A warp's OR of a flag and its maximum of a key, then one atomic a warp, the
+// vote and the shuffles over the whole warp, a lane past the last element with
+// the identity (false, key 0); as turbulence.cu's (prompt 105b).
 __device__ __forceinline__ void or_flag(std::int64_t* word, bool flag) {
-    const unsigned any = __ballot_sync(__activemask(), flag);
-    if (any != 0 && (threadIdx.x % 32) == static_cast<unsigned>(__ffs(any) - 1)) {
+    const unsigned any = __ballot_sync(0xffffffffu, flag);
+    if (any != 0 && (threadIdx.x % 32) == 0) {
         atomicOr(reinterpret_cast<unsigned long long*>(word), 1ull);
     }
 }
 __device__ __forceinline__ void max_bits(std::int64_t* word, unsigned long long key) {
-    const unsigned active = __activemask();
     for (int offset = 16; offset > 0; offset /= 2) {
-        const unsigned long long other = __shfl_down_sync(active, key, offset);
+        const unsigned long long other = __shfl_down_sync(0xffffffffu, key, offset);
         key = other > key ? other : key;
     }
-    if ((threadIdx.x % 32) == static_cast<unsigned>(__ffs(active) - 1)) {
+    if ((threadIdx.x % 32) == 0) {
         atomicMax(reinterpret_cast<unsigned long long*>(word), key);
     }
 }
@@ -373,18 +375,20 @@ __global__ void go_kernel(flow_view f) {
 // ---------------------------------------------------------------------------
 // The correction's end
 
-// `correct`'s end: the solve's refusal, or its numbers into the record and the
-// corrected fields into the resident ones.
+// `correct`'s refusal, by one thread, so that the failure word the corrected
+// fields' blocks read is written before any of them reads it (prompt 105b).
+__global__ void pressure_verdict_kernel(flow_view f) {
+    const std::int64_t status = f.pressure_words[f.w_status];
+    if (!failed(f) && status != 0) {
+        fail(f, host::failure::pressure);
+        f.words[c_pressure] = status;
+    }
+}
+
+// `correct`'s end: the solve's numbers into the record and the corrected fields
+// into the resident ones.
 __global__ void corrected_kernel(flow_view f) {
     if (failed(f)) {
-        return;
-    }
-    const std::int64_t status = f.pressure_words[f.w_status];
-    if (status != 0) {
-        if (first_thread()) {
-            fail(f, host::failure::pressure);
-            f.words[c_pressure] = status;
-        }
         return;
     }
     if (first_thread()) {
@@ -733,7 +737,14 @@ __device__ double estimate_of(const flow_view& f, const double* steps, std::int6
 __global__ void rule_kernel(flow_view f) {
     extern __shared__ double logs[];
     __shared__ double broadcast[1];
-    if (failed(f)) {
+    __shared__ bool skip;
+    // One read of the failure word for the block, before thread 0 can write it
+    // below (prompt 105b).
+    if (threadIdx.x == 0) {
+        skip = failed(f);
+    }
+    __syncthreads();
+    if (skip) {
         return;
     }
     std::int64_t* w = f.words;
@@ -1335,9 +1346,14 @@ status add_back(solver_state& s, detail::graph_builder& build, cudaGraph_t root,
     cudaStream_t stream = build.stream();
     const unsigned cells = detail::blocks_for(f.n);
     status st = build.capture(graph, [&] {
+        fi::pressure_verdict_kernel<<<1, 1, 0, stream>>>(f);
+        status w = detail::launched("flow pressure_verdict_kernel");
+        if (!w.ok()) {
+            return w;
+        }
         fi::corrected_kernel<<<detail::blocks_for(f.f0 + f.f1 + f.n), detail::threads, 0,
                                stream>>>(f);
-        status w = detail::launched("flow corrected_kernel");
+        w = detail::launched("flow corrected_kernel");
         if (!s.coupled) {
             return w;
         }
