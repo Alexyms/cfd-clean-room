@@ -10,6 +10,7 @@
     python docs/reports/probe105/probe105.py cavity
     python docs/reports/probe105/probe105.py compare
     python docs/reports/probe105/probe105.py timing <process>
+    python docs/reports/probe105/probe105.py end-to-end
 
 Run under WSL2 with the Linux environment from the checkout's root, one BLAS
 thread and NumPy's AVX-512 loops off (``results/builder105/py.sh``), with
@@ -46,7 +47,12 @@ when they end (ADR-017 A).
   and ``cuda`` with it on the host, in one process, in rounds with their order
   rotated, the device held busy for a second before each device solve, its clocks
   sampled by ``nvidia-smi`` through every timed solve, the machine's state
-  recorded; into ``timing_<process>.json``.
+  recorded; then the warm replays (check 103b): each grid's first 50 outer
+  iterations from rest run five times over in each way, the device held busy
+  first and fed continuously; into ``timing_<process>.json``.
+- ``end-to-end``: the 320x120 dust release through the script under ``core``
+  and then ``cuda``, alone, the clocks sampled, the two files compared with each
+  other and with the queue's; into ``end_to_end.json``.
 """
 
 import argparse
@@ -106,6 +112,10 @@ ROUNDS = {"80x30": 3, "160x60": 3, "320x120": 2}
 # (ADR-018 F, round 1 of prompt 100; check 103b).
 HOLD_SECONDS = 1.0
 SAMPLE_MS = 100
+# The warm replays (check 103b): a solve's first outer iterations from rest, repeated.
+REPLAY_OUTER = 50
+REPLAY_REPEATS = 5
+REPLAY_ROUNDS = 2
 
 
 def environment() -> dict:
@@ -581,6 +591,22 @@ def _summary(samples: list[dict], start: float, end: float) -> dict:
     }
 
 
+def attach_clocks(node: object, samples: list[dict]) -> None:
+    """Each timed row's clocks, from its window, once the sampler has stopped.
+
+    ``sampled_clocks`` reads nvidia-smi's output when its block ends, so a row
+    keeps its window (``time.time()`` at its start and end) and is summarised here.
+    """
+    if isinstance(node, dict):
+        if "window" in node:
+            node["clocks"] = _summary(samples, *node["window"])
+        for value in list(node.values()):
+            attach_clocks(value, samples)
+    elif isinstance(node, list):
+        for value in node:
+            attach_clocks(value, samples)
+
+
 _HOLD: list[object] = []
 
 
@@ -651,7 +677,7 @@ def timed_solve(grid: str, way: str, samples: list[dict]) -> dict:
             )
         ).hexdigest()[:16],
         "core_seconds": dict(solver.core_seconds),
-        "clocks": _summary(samples, start, end),
+        "window": [start, end],
     }
 
 
@@ -679,9 +705,161 @@ def timing(process: int) -> None:
                     flush=True,
                 )
             out["grids"][grid] = rounds
+        out["replays"] = {}
+        for grid in GRIDS:
+            reps = []
+            for r in range(REPLAY_ROUNDS):
+                shift = (r + process) % len(WAYS)
+                order = WAYS[shift:] + WAYS[:shift]
+                reps.append([warm_replay(grid, way, samples) for way in order])
+                print(
+                    grid,
+                    "replay",
+                    r,
+                    [
+                        (row["way"], round(row["per_outer"] * 1e3, 2))
+                        for row in reps[-1]
+                    ],
+                    flush=True,
+                )
+            out["replays"][grid] = reps
     out["windows_after"] = probe90.windows_load()
     out["clock_samples"] = len(samples)
+    attach_clocks(out, samples)
     write(f"timing_{process}.json", out)
+
+
+class _CapturedError(Exception):
+    """Raised by the capturing proxy at the solve's first chunk."""
+
+
+def _first_core(grid: str, way: str) -> tuple[object, list[np.ndarray]]:
+    """The product's flow solve for a solve from rest, and the fields it starts from.
+
+    ``CoreSolver.solve_steady`` builds the solve through ``core_backend.flow_solver``
+    and hands it the fields from rest; a proxy keeps both and ends the solve at its
+    first chunk, so a replay starts where the product's solve starts.
+    """
+    config = _grid_config(grid, "core" if way == "core" else "cuda")
+    core_backend.COARSEST_ON_HOST = way == "cuda_host"
+    mesh = Mesh(config)
+    solver = core_backend.steady_solver(mesh, config, StaggeredBoundary(mesh, config))
+    kept: dict = {}
+    real = core_backend.flow_solver
+
+    class _Proxy:
+        def __init__(self, core: object) -> None:
+            self._core = core
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._core, name)
+
+        def flow_state(self, *fields: np.ndarray) -> None:
+            kept["fields"] = [np.array(f, copy=True) for f in fields]
+            self._core.flow_state(*fields)
+
+        def solve_steady(self, n: int, first: int) -> dict:
+            raise _CapturedError
+
+    def capturing(*args: object, **kwargs: object) -> object:
+        kept["core"] = real(*args, **kwargs)
+        return _Proxy(kept["core"])
+
+    core_backend.flow_solver = capturing
+    try:
+        solver.solve_steady()
+    except _CapturedError:
+        pass
+    finally:
+        core_backend.flow_solver = real
+        core_backend.COARSEST_ON_HOST = False
+    return kept["core"], kept["fields"]
+
+
+def warm_replay(grid: str, way: str, samples: list[dict]) -> dict:
+    """A solve's first REPLAY_OUTER outer iterations from rest, REPLAY_REPEATS times.
+
+    Check 103b's warm replay: the device held busy first, then the same chunk run
+    again and again, the device fed continuously; each repeat timed.
+    """
+    core, fields = _first_core(grid, way)
+    held = hold_busy() if way != "core" else 0.0
+    start = time.time()
+    times = []
+    for _ in range(REPLAY_REPEATS):
+        core.flow_state(*fields)
+        started = time.perf_counter()
+        chunk = core.solve_steady(REPLAY_OUTER, 0)
+        times.append(time.perf_counter() - started)
+        if int(chunk["outer"]) != REPLAY_OUTER:
+            raise SystemExit(
+                f"{grid} {way}: the replay ran {chunk['outer']} iterations"
+            )
+    end = time.time()
+    median = float(np.median(times))
+    return {
+        "way": way,
+        "outer": REPLAY_OUTER,
+        "times": times,
+        "per_outer": median / REPLAY_OUTER,
+        "held": held,
+        "window": [start, end],
+    }
+
+
+def end_to_end() -> None:
+    """The 320x120 dust release through the script under core then cuda, alone, clocked.
+
+    The run files are written on the Linux file system, compared with each other
+    and with the queue's runs of the same scenario, and not copied (each is large).
+    """
+    name = "dust320"
+    out: dict = {"windows_before": probe90.windows_load(), "runs": {}}
+    samples: list[dict] = []
+    paths = {}
+    with sampled_clocks(samples):
+        hold_busy()
+        for side in ("core", "cuda"):
+            path = LINUX / "end_to_end" / side / f"{name}.h5"
+            probe102.fresh(path)
+            log = RESULTS / "end_to_end" / f"{side}_{name}.log"
+            start = time.time()
+            code, wall = probe102.script(
+                [str(probe102.config_path(side, name)), "--out", str(path)], log
+            )
+            out["runs"][side] = {
+                "exit": code,
+                "wall_seconds": wall,
+                "window": [start, time.time()],
+            }
+            paths[side] = path
+            print(side, code, round(wall, 1), flush=True)
+    out["windows_after"] = probe90.windows_load()
+    out["clock_samples"] = len(samples)
+    attach_clocks(out, samples)
+    d = probe102.difference(paths["cuda"], paths["core"])
+    out["cuda against core"] = {
+        k: d[k]
+        for k in (
+            "datasets",
+            "only new",
+            "only old",
+            "differing datasets",
+            "differing attributes",
+        )
+    }
+    for side in ("core", "cuda"):
+        q = probe102.difference(paths[side], probe102.RUNS / side / f"{name}.h5")
+        out[f"against the queue's {side} run"] = {
+            k: q[k]
+            for k in (
+                "only new",
+                "only old",
+                "differing datasets",
+                "differing attributes",
+            )
+        }
+    write("end_to_end.json", out)
 
 
 # ---------------------------------------------------------------------------
@@ -702,6 +880,7 @@ def main(argv: list[str] | None = None) -> int:
             "cavity",
             "compare",
             "timing",
+            "end-to-end",
         ),
     )
     parser.add_argument("rest", nargs="*")
@@ -727,6 +906,8 @@ def main(argv: list[str] | None = None) -> int:
         compare()
     elif args.command == "timing":
         timing(int(args.rest[0]))
+    elif args.command == "end-to-end":
+        end_to_end()
     return 0
 
 
