@@ -659,6 +659,11 @@ def _grid_config(grid: str, backend: str) -> SimConfig:
     return manager.intervals()[0].config.with_backend(backend)
 
 
+# The product's form, put back after a timing sets another (round 1: the host form,
+# ADR-018 F closed).
+PRODUCT_FORM = core_backend.COARSEST_ON_HOST
+
+
 def timed_solve(grid: str, way: str, samples: list[dict]) -> dict:
     """One steady solve from rest of the grid's first flow state, timed."""
     config = _grid_config(grid, "core" if way == "core" else "cuda")
@@ -672,7 +677,7 @@ def timed_solve(grid: str, way: str, samples: list[dict]) -> dict:
     solver.solve_steady()
     seconds = time.perf_counter() - started
     end = time.time()
-    core_backend.COARSEST_ON_HOST = False
+    core_backend.COARSEST_ON_HOST = PRODUCT_FORM
     state = solver.flow_state
     return {
         "way": way,
@@ -782,7 +787,7 @@ def _first_core(grid: str, way: str) -> tuple[object, list[np.ndarray]]:
         pass
     finally:
         core_backend.flow_solver = real
-        core_backend.COARSEST_ON_HOST = False
+        core_backend.COARSEST_ON_HOST = PRODUCT_FORM
     return kept["core"], kept["fields"]
 
 

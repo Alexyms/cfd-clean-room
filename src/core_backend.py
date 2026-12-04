@@ -158,10 +158,12 @@ FLOW_STAGE = "flow"
 DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE, FLOW_STAGE)
 
 # The form of the coarsest pseudo-inverse of the device's pressure correction
-# (ADR-018 F, reopened in round 1 of prompt 103): False its own one-block
-# kernel, True the CPU core's eigensolver between two launches. Both give the
-# same bits; prompt 105 measures both inside resident solves for Alex to choose.
-COARSEST_ON_HOST = False
+# (ADR-018 F): False its own one-block kernel, True the CPU core's eigensolver
+# between two launches. Both give the same bits. The host form is the default
+# (Alex, 2026-12-04, ADR-018 F closed): it was the faster on every grid in every
+# round of prompt 105's resident solves with the device's clock at its boost. The
+# device form stays in the code until the phase gate's cleanup removes it.
+COARSEST_ON_HOST = True
 
 
 def device_stages(config: SimConfig) -> tuple[str, ...] | None:
