@@ -63,6 +63,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -810,8 +811,10 @@ def warm_replay(grid: str, way: str, samples: list[dict]) -> dict:
 def end_to_end() -> None:
     """The 320x120 dust release through the script under core then cuda, alone, clocked.
 
-    The run files are written on the Linux file system, compared with each other
-    and with the queue's runs of the same scenario, and not copied (each is large).
+    The run files are written on the Linux file system and copied into the
+    checkout's results when each ends (ADR-017 A), where prompt 102's comparator
+    reads them, then compared with each other and with the queue's runs of the same
+    scenario. The record is written before the comparison.
     """
     name = "dust320"
     out: dict = {"windows_before": probe90.windows_load(), "runs": {}}
@@ -832,11 +835,15 @@ def end_to_end() -> None:
                 "wall_seconds": wall,
                 "window": [start, time.time()],
             }
-            paths[side] = path
             print(side, code, round(wall, 1), flush=True)
+            copy_to = RESULTS / "end_to_end" / side
+            copy_to.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, copy_to / path.name)
+            paths[side] = copy_to / path.name
     out["windows_after"] = probe90.windows_load()
     out["clock_samples"] = len(samples)
     attach_clocks(out, samples)
+    write("end_to_end.json", out)
     d = probe102.difference(paths["cuda"], paths["core"])
     out["cuda against core"] = {
         k: d[k]
