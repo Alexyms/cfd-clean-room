@@ -698,6 +698,26 @@ form can also run in the CPU core, so its band reading can be made before its ke
 *Alex, 2026-11-29 (question 5).* The margin is a quarter, not a tenth: each single precision
 stage is a second code path to keep and to read against the band at every later check.
 
+*The ceiling, measured before any stage is built (prompt 106, 2026-12-05;
+`docs/reports/phase6_fp32_ceiling.md`, its tables in `docs/reports/probe106/tables106.md`).*
+Single precision makes a stage's arithmetic faster and nothing else, so each candidate's most is
+bound by its device time. On the 320x120 dust release under `cuda` the run is serial: the host and
+the device scarcely overlap, the host waits for nearly all the device's work and the device is
+idle for about a third of the run (T8). Bound 1, the run with the stage's kernels at zero time,
+as a fraction of the run (T9): the flux about a fifteenth, the Jacobi sweeps just under a quarter
+by kernel time (just over it when the march's graph time is divided instead), the V-cycle about a
+hundredth (the flow solve's device time is mostly its graphs' own time between nodes, T8b), the
+three together about a third. Bound 2, the arithmetic alone removed, is open: `ncu` is refused the
+performance counters on this machine. The flux in float on the CPU core (the patch, H's step 3
+read before a kernel exists) moves the class fields beyond their limits on four of the five
+320x120 scenarios and an arrival time by a step on the filter breach, with no Jacobi stop flipped
+(T11): its own rounding, not a flipped stop, so the middle tier cannot explain it. The flux
+therefore fails step 4's band reading whatever its speed, the V-cycle cannot save a quarter, and
+the sweeps can reach a quarter only at zero time and only on the reading of "a quarter faster" as
+a speed of 1.25 (a fifth of the run's time); on the reading of a quarter of the run's time they
+cannot. Which reading the margin means is put to Alex; no stage moves to single precision until
+then.
+
 ## I. The per-step sweep counts in the run file (Alex, 2026-11-27)
 
 *Picture.* The comparator cannot count flipped Jacobi stops because a run file records no sweep
@@ -790,7 +810,12 @@ pseudo-inverse (F); it is not a configuration key, since both forms give the sam
    pseudo-inverse (F, round 1 of prompt 103) is chosen here, measured inside resident solves.
    Built in two halves: prompt 104 (the elementary functions and the predictor) and prompt 105
    (the rest, the whole run on the device, and the forms measured for Alex).
-8. Single precision stage by stage (H), the flux first.
+8. Single precision stage by stage (H), the flux first. Opened by prompt 106 (2026-12-05): the
+   device's code under compute-sanitizer (no error of ours; three of the four tools lose the
+   context on graphs whose condition the device sets, as they do on a standalone program with
+   nothing of ours, and racecheck's process crashes are not understood) and
+   the ceiling above (H), measured before any stage is built; the flux is out on the band,
+   and whether the sweeps are built waits on the margin's reading and bound 2.
 9. The end-to-end benchmark on the device in every precision used, the wall time on the three
    grids, and Phase 6's gate.
 

@@ -1,9 +1,14 @@
 # Phase 6 Step 7, Eighth Item (opening): the Device's Code Checked and Single Precision's Ceiling (prompt 106)
 
-**Date:** 2026-12-04
+**Date:** 2026-12-04 to 2026-12-05
 **Prompt:** 106 (`docs/prompts/cc-prompt-106-fp32-ceiling.md`)
 **Branch:** `phase6/fp32-ceiling`
-**Status:** predictions committed; no run made yet.
+**Status:** done. (a) fails on its first clause (the tools attach but cannot run the program
+whole), with no error of ours found; (b), (c) and (d) hold. No candidate of ADR-018 H can pass
+Alex's quarter alone, and the flux fails the band whatever its speed. Bound 2 is open (the
+counters are refused to `ncu`). Nothing under `src/` or `core/` changed. Every number below is a
+cell of `docs/reports/probe106/tables106.md`, which `tables106.py` generates from
+`results/builder106/`.
 
 This pass opens ADR-018 K's eighth item. No stage moves to single precision. Two questions are
 answered first, so that the next step builds only what can pay: whether the device's code is clean
@@ -74,4 +79,221 @@ most bound 1.
 
 ## Results
 
-To be written from the records.
+The build of record is `CFD_CORE_CUDA=ON bash scripts/build_core.sh` at 9b79853 (this branch's
+first commit; its `core/` is main's), CTest whole passing (438 tests) under `CFD_REQUIRE_CUDA=1`.
+Section 1's records were made with that build's test program and module, section 2's at a3fe7e7
+and section 3's at 9b79853; each probe was committed after its section's runs and before the
+next section's, with the code the runs used. Nothing under `src/` or `core/` changed, so CLAUDE.md's
+three device counts are not owed; the poison test (T7) ran CTest's `cuda` label and the six device
+parity modules on a patched copy. The Windows suite at 1136bd8 with this commit's documents: 3,359
+passed, 45 skipped, none failed; `tables106.py --check` passes on Windows and under WSL2;
+`ruff` and `gen_system_map.py --check` pass.
+
+### The predictions scored (T0)
+
+| Prediction | Verdict |
+|---|---|
+| (a) the four tools attach and report no error of ours on the `cuda` GoogleTests | FAILS: all four attach and no report is an error of ours, but no tool runs the program whole (T1, T1b) |
+| (b) the flux's bound 1 under a quarter | HOLDS (T9) |
+| (c) the three candidates' bound 1 together at least a quarter | HOLDS (T9) |
+| (d) the flux in float moves a class field beyond its limit on a 320x120 scenario | HOLDS on four of the five (T11) |
+
+### 1. The device's code under compute-sanitizer (T1 to T7b)
+
+**The tools attach.** With the driver's debugger interface on (Alex, 2026-12-04), every tool
+attaches under WSL2 and runs the tests that make no graph with a conditional node (the device,
+the elementary functions, the faces, the momentum predictor, the pressure equation, the
+multigrid, the pseudo-inverse, the walls) to their end, with no report from memcheck, racecheck
+or synccheck; initcheck's reports on them are of the unwritten kind sorted below.
+
+**The tools cannot run the program whole.** The first run of each tool over the whole program
+lost its context at the first test whose graph has a while node whose condition the device sets
+(the flow solve's), with CUDA error 999 and the driver logging "Graphics SM Warp Exception: MMU
+Fault" (T1b's events), and ended there or one suite later (`results/builder106/sanitizer/`).
+Run a suite a process (T1), every tool loses the context or its process ends early in some suite
+of the graph-driven modules, and which suites fail moves from run to run
+(the flow solve's suite passed memcheck once and lost its context once). Leaving the twenty kernels
+that set a graph's condition uninstrumented (`--kernel-name-exclude`, `sanitize106.SETTERS`) lets
+most of those suites run to their end with no report; racecheck's process still ends with a
+segfault or `free(): invalid pointer` in some of them, and the turbulence model's solves still
+lose the context.
+
+**This is the tools', not ours, as far as a standalone program can show.** `conditional106.cu`
+uses nothing of the project: a while node over trivial work whose condition the device sets, in
+eleven forms (T5). Every form is right every time uninstrumented; under memcheck, synccheck and
+initcheck the context is lost in some runs of some forms, as in our tests. Racecheck lost no
+context in the standalone program; what it does in our tests is end its process (a segfault or
+`free(): invalid pointer`, T1), which the standalone program does not reproduce and
+AddressSanitizer does not explain (below), so racecheck's crashes are not understood. It reported
+no hazard in any run. A bisection on the conjugate gradients' first
+test (`results/builder106/sanitizer/cg_reps.txt`) shows memcheck loses the context on every run
+with `pressure::direction_kernel` instrumented and on none with it left out; the standalone forms
+that copy that kernel's shape (a grid of many blocks, block 0 setting the condition, a parameter
+of 1.9 KB with the handle last, the condition first set in the parent graph, one kernel setting it
+from both graphs) do not reproduce it deterministically. Why our kernel meets it every time is not
+understood; that it can be met with no code of ours is shown.
+
+**Every report, sorted (T2).** No report is an error of ours:
+
+- *The context lost (error 999 and the sticky errors after it)*: the tool's failure above.
+- *Planted by the test*: the refused 4,096-thread launch and the arena too large for the device,
+  which the tests plant and assert on.
+- *synccheck's "Barrier error detected. Divergent thread(s) in warp"* (six kernels): every run that
+  gave one lost its context, and every run that kept its context gave none (T2b); the same kernels
+  run clean in other runs (`max_partials_kernel` in its own suite, `row_kernel` with the condition's
+  setter left out). Each named kernel was read: its barriers are reached by every thread of the
+  block (`last_block` answers for the block, the early returns read a word no block of the launch
+  writes), and its shuffles name the whole warp, as CLAUDE.md's rule asks.
+- *memcheck's invalid read in `planted::sweep_kernel`* (one address, every thread, in the 300 runs'
+  test): only in runs that then lost their context; the same test with the planted solve's setter
+  left out and its sweep instrumented passes with no report (T3).
+- *initcheck's unwritten reads and copies*: reads of memory nothing has written
+  (`direction_kernel`'s `p` on a restart, where the select takes `z`; the imbalance's sums on an
+  iteration whose estimate is not due, which nothing reads) and copies whose source holds bytes
+  nothing has written. These do not reach a result: with every arena and pinned
+  buffer filled at allocation with a byte that makes every double a NaN, or another, CTest's
+  `cuda` label and the six parity modules pass whole (T7), and a downloaded field nothing wrote
+  reads the poison, so the fill took effect.
+
+**The host side.** racecheck's crashes end the host process, so the `cuda` GoogleTests were
+built with AddressSanitizer on every host function and run whole (T7b): no AddressSanitizer
+error, so no host memory error of ours that the tests reach; the two leaks are the WSL driver's
+own (`libcuda.so`), and they alone fail the death test, which passes with leak detection off.
+
+**What is not covered.** The death test (a forked child that plants a fault) does not end under
+any tool (T6). initcheck could not finish the march's, the transport's and the flow's suites within
+its limits (T1). The parity modules under memcheck and racecheck ran one case each (T4): one case
+of every test function took longer than 600 s under memcheck. Under memcheck every case passed
+with no report but the march's, which lost its context and passed with the setters left out;
+under racecheck three cases passed with no hazard and three ended the process.
+
+**The shared device, the interface on (T6b).** The turbulence module three at once for 30
+minutes, as 105b's T13 counts it: one context died in 218 module runs, with the record 105b's one
+death left (the driver's "SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed", then event 153, then error
+719 at the turbulence module's step), and every other run passed. The flood of event 13 that
+nested while nodes draw (105b) is absent here: the turbulence module nests none. The debugger
+interface on does not change what 105b found; the deaths stay unexplained, and CLAUDE.md's rule
+(a `cuda` run whose record matters runs alone, a 719 is a rerun) stands.
+
+### 2. Where the time goes, and single precision's ceiling (T8a to T9)
+
+**The runs (T8a).** The 320x120 dust release under `cuda` through the script, alone on the
+device, four times in one session: plain, `nsys` tracing every node, `nsys` tracing each graph
+whole, plain. Every run file is 105b's T18 `cuda` file in every dataset. The clocks stayed at
+the boost. Windows' screen saver was running through the session (T8a's last line).
+
+**A whole node trace loses the march.** CUPTI's trace on this system is the software one (the
+hardware trace is not supported), its buffers are fixed, and the node-traced run dropped every
+record of the march's kernels (T8c's note); a flush interval did not help. The account therefore
+reads the run's division from the graph-traced run, whose records are whole, the flow solve's
+kernels from the node-traced run (whole for the flow solve), and the march's kernels from four
+node-traced windows of the march, each interval's kernel time a step times its steps (T8c). The
+estimate fills each interval's graph time within a few per cent, which checks it.
+
+**The account (T8, T8b).** The run is serial: the host and the device overlap for a few per cent
+of it, the host waits for nearly all the device's work, and the device is idle for about a third
+of the run while the host works (start-up, the flow solve's host form of the coarsest
+pseudo-inverse between its two launches, the march's per-chunk observation and frames). The march
+is about three fifths of the run and the flow solve about a third. In the march the kernels fill
+the graphs' time; the Jacobi sweeps are about three fifths of the march's kernel time and the flux
+about a sixth. In the flow solve the kernels take under a quarter of its graphs' time on
+the device: most of the flow solve's device time is the graphs' own time between their small
+nodes, not arithmetic.
+
+**Bound 1 (T9).** With the stage's device time at zero and all of it on the run's path:
+
+- the flux saves at most about a fifteenth of the run;
+- the Jacobi sweeps at most just under a quarter (just over it if the march's graph time is
+  divided instead of its kernel time);
+- the V-cycle at most about a hundredth: it is a small part of the flow solve, whose time is in
+  the graphs' overhead;
+- the three together at most about a third.
+
+**Bound 2 is open.** `ncu` is refused the performance counters (ERR_NVGPUCTRPERM, T9's note); the
+setting is Alex's (the NVIDIA control panel's "allow access to the GPU performance counters to all
+users", or the driver's registry key). Bound 2 is at most bound 1 for every candidate.
+
+### 3. The flux in float on the CPU core (T10, T11)
+
+The patch (`docs/reports/probe106/float_flux.patch`) forms the class step's face flux and its
+limiter in `float`, each face's inputs rounded to float and its flux widened back to double; every
+sum, residual, stop and the budget stay double. It is inert unless its switch is set: with the
+switch unset the patched build's 80x30 dust release is prompt 105's `core` run in every dataset
+(T11's note), and on prompt 87's captured calls every bit is the reference's (T10). With the switch
+at `all`, every face with a flux differs from the double one, by up to about a ten-millionth of the
+call's largest flux (T10): single precision's size, so the runs below ran the float form.
+
+Against their double runs (T11), every pair fails the band, and **no Jacobi stop flips** in any of
+them: the sweep counts are equal step for step, so the float flux's rounding alone moves the class
+fields. Four of the five 320x120 scenarios read a class field beyond its limit (the concentration
+over the frames or pointwise, up to about four times the limit of 1e-6), the fifth sits in the middle
+tier unexplained (no flips to explain it), and the filter breach moves one arrival time by a step.
+The dust release on 80x30 and 160x60 reads the same way. The leftover's change stays inside its
+spread and every budget closes: the float flux conserves as the double one does, and differs in
+where the particles are by more than the band allows. The middle tier cannot explain any of it:
+ADR-017 H explains a class field by flipped stops, and there are none.
+
+So the flux fails H's band reading whatever its speed, as (d) predicted.
+
+## For Alex
+
+1. **No candidate of ADR-018 H can pass the quarter alone on this run.** The flux's ceiling is
+   about a fifteenth of the run (T9) and it fails the band besides (T11): it is out. The V-cycle's
+   ceiling is about a hundredth: out. The Jacobi sweeps' ceiling sits just under a quarter by
+   kernel time and just over it by graph time (T9); a ceiling is the stage at zero time, which no
+   precision reaches (the sweep still reads and writes its fields, still launches and still
+   synchronises across blocks), so the sweeps cannot pass a quarter in practice. Together the three
+   could reach a third at zero time, but H judges a stage by itself, and the flux is excluded by the
+   band. Read as "a quarter faster" in speed (the run's time divided by 1.25, a saving of a fifth),
+   the sweeps' ceiling would clear it; the prompt reads the margin as a quarter of the run's time,
+   and this report scores it so. Which reading H means is yours to say, and it decides whether the
+   sweeps are worth building.
+2. **What building the sweeps would cost**, if you keep them in: the fused Jacobi kernel written
+   once on its value type, its residual and stop double (H's rule), a CPU form for the band reading
+   before the kernel (a patch in a copy, as this pass's section 3 made for the flux), the band
+   reading on the five scenarios (this pass's float runs took about an hour, two at a time), and
+   bound 2 first, which needs the counters. The sweeps' band reading may fail as
+   the flux's did: a sweep's update in float rounds the iterate itself every sweep.
+3. **The device's time is not mostly arithmetic.** The run is serial host and device (T8); the
+   flow solve's device time is mostly its graphs' overhead between nodes (T8b's note), and at
+   almost every moment of the run either the host waits or the device is idle. What would shorten the run is in the
+   flow solve's graph shape and in the host's per-chunk work, not in single precision.
+4. **compute-sanitizer under WSL2 cannot run our graphs whole.** memcheck, synccheck and
+   initcheck lose the context on graphs whose condition the device sets, and do so on a standalone
+   program with nothing of ours (T5); racecheck ends its process in some of our tests for a reason
+   not understood. No error of ours was found anywhere the tools ran (T2), the poison test shows no
+   compared result rests on unwritten memory (T7), and AddressSanitizer finds nothing on the host
+   (T7b). A native
+   Linux machine (not WSL2) would be the next place to run the tools whole; ADR-018 F keeps WSL2 the
+   platform of record, so that is yours to decide.
+5. **`ncu` needs the counters** for bound 2 (T9).
+6. **CLAUDE.md** could gain the poison test as a check of the device's code beside the parity
+   tests (`poison106.py`), since the tools cannot run whole here. Not added in this pass.
+
+## Deviations and limits
+
+- **The time account is assembled, not one trace.** A whole node trace drops the march (T8c), so
+  the march's division by kernel comes from four windows (about half of the march's steps traced)
+  scaled by steps. The windows' shares agree with one another within a few per cent in the release
+  and after it (T8c), and their estimate fills the graph trace's time per interval.
+- **The bounds' numerators are profiled kernel times; the denominator is the plain run's wall
+  time.** Node tracing adds host time (T8a) and not, as far as the graph trace shows, device time.
+- **The first account** (`results/builder106/account_first/`) traced the whole run once without a
+  flush interval and once with one, both dropping the march; its windows were placed on the traced
+  run's timeline and landed one interval late. Neither is a record of this report.
+- **Section 1's queues were stopped and re-run with tighter limits** (`sanitize106.py`'s docstring):
+  initcheck ran 20 minutes on the flow solve's suite with its log still and was ended by hand; the
+  parity modules under memcheck took over 600 s for a handful of cases.
+- **The float runs' wall times are not timings**: the float form is a scalar loop on the CPU with a
+  branch per face, and three solver processes shared the machine.
+- **"The dust release's band runs"** is read as the dust release on 80x30 and 160x60, the band
+  probe's grids (ADR-017 H); the 160x60 double run was made here with the patch's switch unset.
+
+## Files
+
+- `docs/reports/probe106/`: `sanitize106.py` (section 1's runs), `conditional106.cu` (the
+  standalone program), `poison106.py` (the poison patch's maker), `share106.py` (the shared runs),
+  `account106.py` (the time account and the bounds), `float106.py` and `float_flux.patch` (the flux
+  in float), `tables106.py` and `tables106.md`.
+- `results/builder106/` (untracked): every record, log and run file; the build, poison, ASan and
+  float scripts.
