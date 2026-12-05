@@ -302,6 +302,13 @@ block is eight cells, a whole number of vectors at every width (four doubles und
   such as a block of zero or two arrays of different lengths; a status for a condition a run can
   meet, which the binding raises as an exception of the core's own, carrying its numbers;
   the Python side maps it to the reference's exception (ADR-017 B).
+- No barrier or warp operation after an exit or branch that can differ across the threads it
+  names (prompt 105b). A `__syncthreads()` is reached by every thread of the block or by none; a
+  shuffle or vote names the whole warp (`0xffffffff`, never `__activemask()`), every lane calls
+  it, and a lane with no element brings the identity. A word one block of a kernel writes is not
+  read by another block of the same launch, except by the last block to finish (a fence and a
+  counter, `detail::last_block`); a decision that several blocks read is written by a kernel
+  launched before theirs.
 - A helper that the CPU core and the device both call is marked `CFDCORE_SHARED`
   (`core/include/cfdcore/lanes.hpp`), written after `CFDCORE_INLINE`, and calls only helpers so
   marked. A mark dropped is an nvcc error where a kernel calls the helper, and only a warning
@@ -371,6 +378,12 @@ A test never asserts a hash or bitwise value recorded on another machine (BLAS a
 The parity tests of the blocks that call `log` or `pow` (the turbulence model and the wall functions) run with `NPY_DISABLE_CPU_FEATURES=X86_V4`, as CI's core job sets it, so that NumPy calls the C library as the core does; without it they skip, or fail under `CFD_CORE_REQUIRED=1` (ADR-017 G).
 
 The CUDA module's tests (CTest label `cuda`, built with `CFD_CORE_CUDA=ON` and run on the machine of record, not in CI) skip where no device is found; under `CFD_REQUIRE_CUDA=1` that skip is a failure, so a device wrongly reported absent cannot leave CTest green (ADR-018).
+
+Until the cause of a context's death on a shared device is found (prompt 105b, test S6), a `cuda`
+run whose record matters runs alone on the device, and an error 719 (`unspecified launch failure`)
+in a test log is a rerun, not a catch. Processes that share the device draw the driver's event 13
+("Graphics FECS Exception") from nested conditional nodes without any wrong result; a context
+died twice in a day of shared runs, once with "SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed".
 
 CI has no device (ADR-017 A), so a green CI says nothing of the CUDA module. Any change under `core/` therefore runs, before its pull request merges, the build with `CFD_CORE_CUDA=ON`, CTest's `cuda` label under `CFD_REQUIRE_CUDA=1` and the device's parity modules (`tests/test_core_cuda_*.py`) under `CFD_REQUIRE_CUDA=1`, and its report gives the three counts. The orchestrator's check and the review confirm them.
 

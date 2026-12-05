@@ -637,7 +637,7 @@ def test_the_calls_refusals_and_statuses_are_the_cores() -> None:
 
 @pytest.mark.parametrize(("name", "mode"), CASES)
 def test_a_steady_solve_under_cuda_is_the_cores(name: str, mode: str) -> None:
-    """Flow2 with the device's correction against the CPU core's: every field and record."""
+    """The solve under cuda, its corrections the device's, against the CPU core's."""
     raw = _raw(name, mode, max_simple_iter=60)
     solves = {}
     for backend in ("core", "cuda"):
@@ -671,7 +671,8 @@ def test_a_flow2_refuses_a_device_correction_of_another_grid_or_kind() -> None:
         ("velocity_step", 1e-6),
         None,
     ]
-    _cfdcore.Flow2(*arguments, device=modules.device)
+    # The device's corrector among the device's modules (prompt 105).
+    _cfdcore.Flow2(*arguments, device=modules.device.corrector)
     other = PressureCorrector(solver._mesh, config, solver._boundary)
     elsewhere = core_backend.device_pressure_corrector(
         solver._mesh, config, solver._boundary, other
@@ -710,11 +711,13 @@ def _solved_under(raw: dict) -> dict[str, StaggeredSolver]:
 
 def _assert_solved_on_the_device(solves: dict[str, StaggeredSolver]) -> None:
     """The cuda solve is the core's, and its corrections were the device's own."""
-    # The graph is recorded when the first correction is made and replayed after:
-    # one recording means the device's corrector was called, where a solve whose
-    # corrections ran on the CPU core (a corrector not handed to the flow solve)
-    # leaves none.
-    assert solves["cuda"]._modules.device.recordings() == 1
+    # Since prompt 105 the whole outer iteration is the device's under cuda: the
+    # corrections are recorded into the device flow solve's graph of a chunk, which
+    # the solver keeps for the march. A solve whose outer iteration ran on the CPU
+    # core keeps none.
+    flow = solves["cuda"].device_flow
+    assert isinstance(flow, _cfdcore.DeviceFlow2)
+    assert flow.recordings >= 1
     _assert_same_solve(solves["cuda"], solves["core"])
     for key in ("pressure_iterations", "pressure_products"):
         assert solves["cuda"].rule_readings[key] == solves["core"].rule_readings[key]

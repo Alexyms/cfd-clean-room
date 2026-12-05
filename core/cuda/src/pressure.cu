@@ -1267,10 +1267,11 @@ status enqueue_precondition_step(const solver::state& s, bool loop) {
 // equation too where `with_active`), the start, the while node over the
 // iterations and the cap's true residual, added to `graph`.
 status build_solve(solver::state& s, cudaGraph_t graph, detail::graph_builder& build,
-                   bool prepare, bool with_active) {
+                   bool prepare, bool with_active, cudaGraph_t root = nullptr) {
     cudaStream_t stream = s.stream();
-    status st = detail::status_of(cudaGraphConditionalHandleCreate(&s.v.loop, graph, 0, 0),
-                                  "cudaGraphConditionalHandleCreate");
+    status st = detail::status_of(
+        cudaGraphConditionalHandleCreate(&s.v.loop, root != nullptr ? root : graph, 0, 0),
+        "cudaGraphConditionalHandleCreate");
     if (st.ok()) {
         st = build.capture(graph, [&] {
             status w = prepare ? enqueue_prepare(s.v, stream, with_active) : status{};
@@ -2037,6 +2038,9 @@ struct corrector::state {
     pinned<double> host_matrix, host_inverse;
     pinned<std::int64_t> status_in;
     std::unique_ptr<dense::semidefinite> eigen;
+    // Whether a flow solve enqueues on this corrector (`share_stream`): its
+    // recorded graph holds the shape, so the shape no longer changes.
+    bool shared = false;
 
     solver::state& s() { return solve->internals(); }
     device_run<2>& run() { return *s().run; }
@@ -2713,6 +2717,11 @@ status corrector::time_graph(double& seconds) {
 
 void corrector::set_shape(shape form) {
     state& c = *state_;
+    if (c.shared && (form.coarsest_on_host != c.form.coarsest_on_host ||
+                     form.block_cells != c.form.block_cells)) {
+        throw std::invalid_argument("device pressure: the shape is fixed once a flow solve is "
+                                    "built on the corrector");
+    }
     if (form.coarsest_on_host && c.eigen == nullptr) {
         throw std::invalid_argument("device pressure: the option has no coarsest level without "
                                     "the multigrid");
@@ -2730,6 +2739,107 @@ std::int64_t corrector::nodes_per_iteration() const { return state_->nodes_body;
 std::int64_t corrector::recordings() const {
     return state_->solve->internals().run->recordings(state_->slot);
 }
+
+corrector::resident_arrays corrector::resident() const {
+    const state& c = *state_;
+    const assembly_view& a = c.a;
+    const std::size_t f0 = a.n1 * (a.n0 + 1);
+    const std::size_t f1 = (a.n1 + 1) * a.n0;
+    resident_arrays r;
+    r.star[0] = {const_cast<double*>(a.star0), f0};
+    r.star[1] = {const_cast<double*>(a.star1), f1};
+    r.diagonal[0] = {const_cast<double*>(a.diag0), f0};
+    r.diagonal[1] = {const_cast<double*>(a.diag1), f1};
+    r.p = {const_cast<double*>(a.p), a.n};
+    r.velocity[0] = {a.u_out, f0};
+    r.velocity[1] = {a.v_out, f1};
+    r.p_next = {a.p_next, a.n};
+    r.words = state_->solve->internals().v.words;
+    r.area[0] = a.area0;
+    r.area[1] = a.area1;
+    return r;
+}
+
+corrector::result_index corrector::result_words() {
+    return {in::w_status, in::w_iterations, in::w_products, in::w_capped};
+}
+
+status corrector::share_stream(const device_resources& owner) {
+    state_->shared = true;
+    return state_->run().share_stream(owner);
+}
+
+status corrector::add_resident(CUgraph_st* root, CUgraph_st* graph, int part) {
+    state& c = *state_;
+    if (part < 0 || part > 2 || (part != 0 && !c.form.coarsest_on_host)) {
+        throw std::invalid_argument("device pressure: a resident part is 0, or 1 or 2 under the "
+                                    "option");
+    }
+    solver::state& s = c.s();
+    const view& v = s.v;
+    detail::graph_builder build(c.stream());
+    status st;
+    if (part == 0 || part == 1) {
+        st = build.capture(graph, [&] {
+            status w = enqueue_equation(c.a, v, c.pin, true, c.stream());
+            if (w.ok() && part == 1) {
+                w = enqueue_prepare(v, c.stream(), false, false);
+                if (w.ok() && v.m > 0) {
+                    w = copy_async(c.host_matrix.data, v.matrix, v.m * v.m * sizeof(double),
+                                   cudaMemcpyDeviceToHost, c.stream(), "cudaMemcpyAsync (matrix)");
+                }
+                if (w.ok()) {
+                    w = copy_async(s.out_words.data, v.words,
+                                   in::word_count * sizeof(std::int64_t), cudaMemcpyDeviceToHost,
+                                   c.stream(), "cudaMemcpyAsync (words)");
+                }
+            }
+            return w;
+        });
+        if (st.ok() && part == 0) {
+            st = build_solve(s, graph, build, true, false, root);
+        }
+    } else {
+        st = build.capture(graph, [&] {
+            status w;
+            if (v.m > 0) {
+                w = copy_async(v.inverse, c.host_inverse.data, v.m * v.m * sizeof(double),
+                               cudaMemcpyHostToDevice, c.stream(), "cudaMemcpyAsync (inverse)");
+            }
+            if (w.ok()) {
+                w = copy_async(v.words + in::w_status, c.status_in.data, sizeof(std::int64_t),
+                               cudaMemcpyHostToDevice, c.stream(), "cudaMemcpyAsync (status)");
+            }
+            return w;
+        });
+        if (st.ok()) {
+            st = build_solve(s, graph, build, false, false, root);
+        }
+    }
+    if (st.ok() && part != 1) {
+        st = build.capture(graph, [&] { return enqueue_apply(c.a, v, c.stream()); });
+    }
+    return st;
+}
+
+status corrector::host_pseudo_inverse(bool go) {
+    state& c = *state_;
+    if (!c.form.coarsest_on_host) {
+        throw std::invalid_argument("device pressure: the host's pseudo-inverse is the option's");
+    }
+    std::int64_t status_word = c.s().out_words.data[in::w_status];
+    if (go && status_word == in::status_ok && c.eigen != nullptr) {
+        const std::size_t m = c.s().v.m;
+        if (c.eigen->pseudo_inverse({c.host_matrix.data, m * m}, c.s().keys.rcond,
+                                    {c.host_inverse.data, m * m}) != dense::eigen_status::ok) {
+            status_word = in::status_not_converged;
+        }
+    }
+    c.status_in.data[0] = status_word;
+    return {};
+}
+
+const host::corrector<2>& corrector::cpu() const { return *state_->cpu; }
 
 void corrector::forget_second_recording() {
     state_->run().state().graphs[state_->second_slot]->clear();

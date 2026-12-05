@@ -86,6 +86,13 @@ cfdcore::cuda::status cuda_library(cfdcore::cuda::device_resources& run, int fun
     return cfdcore::cuda::detail::launched("cuda_library_kernel");
 }
 
+// One IEEE division and one reciprocal under the core's CUDA flags, never
+// launched: the elementary test counts their DFMA instructions in this
+// executable's SASS, so that the device form's fused operations are told from
+// those of the divisions it holds.
+__global__ void fused_division_kernel(double* x) { x[0] = x[1] / x[2]; }
+__global__ void fused_reciprocal_kernel(double* x) { x[0] = 1 / x[1]; }
+
 template cfdcore::cuda::status index_map<1>(cfdcore::cuda::device_run<1>&,
                                             cfdcore::cuda::device_words);
 template cfdcore::cuda::status index_map<2>(cfdcore::cuda::device_run<2>&,

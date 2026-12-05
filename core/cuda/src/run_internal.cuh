@@ -104,6 +104,9 @@ private:
 
 struct resources_state {
     cudaStream_t stream = nullptr;
+    // The stream's owner: destroys it with the last run that holds it (a run
+    // shares another's stream through share_stream).
+    std::shared_ptr<CUstream_st> stream_holder;
     char* arena = nullptr;
     std::size_t capacity = 0;
     std::size_t carved = 0;
@@ -116,7 +119,8 @@ struct resources_state {
     resources_state(const resources_state&) = delete;
     resources_state& operator=(const resources_state&) = delete;
     // Frees the graphs, the pinned buffer, the interval's arena, the arena and
-    // the stream, in that order, ignoring errors: a destructor reports none, and after a kernel's
+    // its hold on the stream (the stream itself with the last holder), in that
+    // order, ignoring errors: a destructor reports none, and after a kernel's
     // fault every call returns the fault.
     ~resources_state();
 };
@@ -174,6 +178,10 @@ public:
         body = params.conditional.phGraph_out[0];
         return s;
     }
+
+    // The stream the captures are made on: the work a capture enqueues goes on
+    // it.
+    cudaStream_t stream() const { return stream_; }
 
     // The number of nodes in a graph (its own, not its bodies').
     static std::int64_t count(cudaGraph_t graph) {

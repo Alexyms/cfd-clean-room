@@ -34,10 +34,12 @@
 // CFD_CORE_CUDA, which links the CUDA module of core/cuda/ into it (ADR-018 J).
 #ifdef CFDCORE_CUDA
 #include "cfdcore/cuda/device.hpp"
+#include "cfdcore/cuda/flow.hpp"
 #include "cfdcore/cuda/march.hpp"
 #include "cfdcore/cuda/momentum.hpp"
 #include "cfdcore/cuda/pressure.hpp"
 #include "cfdcore/cuda/transport.hpp"
+#include "cfdcore/cuda/turbulence.hpp"
 #endif
 
 #include <algorithm>
@@ -3656,6 +3658,12 @@ struct Flow2 {
 // `_cfdcore.DeviceError` (defined with the device's bindings below).
 [[noreturn]] void raise_device_correction(const Flow2& self);
 
+cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g, bool coupled,
+                                          nb::handle fluid, nb::handle mu, nb::handle rho,
+                                          nb::handle nu, nb::handle alpha_turbulence,
+                                          nb::handle residual_scale, nb::handle rule,
+                                          const std::optional<Matrix>& mu_eff);
+
 void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& corrector,
                const OutletFaces2& outlets, KEpsilon2* model, Boundary2* walls,
                nb::handle fluid, nb::handle mu, nb::handle rho, nb::handle nu,
@@ -3687,40 +3695,9 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
     m.outlets = &outlets.outlets;
     m.model = model == nullptr ? nullptr : &model->model;
     m.walls = walls;
-    cfdcore::flow::flow_input<2> input;
-    input.fluid = static_cast<std::int32_t>(read_count(fluid, "fluid"));
-    input.mu = read_number(mu, "mu");
-    input.rho = read_number(rho, "rho");
-    input.nu = read_number(nu, "nu");
-    input.alpha_turbulence = read_number(alpha_turbulence, "alpha_turbulence");
-    input.residual_scale = read_number(residual_scale, "residual_scale");
-    input.mode = model != nullptr ? cfdcore::flow::viscosity_mode::coupled
-                 : mu_eff        ? cfdcore::flow::viscosity_mode::fixed
-                                 : cfdcore::flow::viscosity_mode::laminar;
-    if (mu_eff) {
-        require_shape(*mu_eff, cell_shape(g), who, "mu_eff");
-        input.mu_eff = span_of(*mu_eff);
-    }
-    const std::string kind = nb::cast<std::string>(nb::str(rule[0]));
-    if (kind == "velocity_step") {
-        if (nb::len(rule) != 2) {
-            refuse_type("Flow2: rule is ('velocity_step', convergence_tol)");
-        }
-        input.rule = cfdcore::flow::stop_rule::velocity_step;
-        input.convergence_tol = read_number(rule[1], "convergence_tol");
-    } else if (kind == "error_estimate") {
-        if (nb::len(rule) != 8) {
-            refuse_type(
-                "Flow2: rule is ('error_estimate', window, version_without_e, "
-                "version_with_e, velocity_scale, flux_scale, iteration_error_tol, "
-                "mass_imbalance_tol)");
-        }
-        input.rule = cfdcore::flow::stop_rule::error_estimate;
-        input.keys = read_rule_keys(rule[1], rule[2], rule[3], rule[4], rule[5], rule[6],
-                                    rule[7], nb::bool_(model != nullptr));
-    } else {
-        refuse_value("Flow2: the rule is 'velocity_step' or 'error_estimate'");
-    }
+    const cfdcore::flow::flow_input<2> input = flow_input_of(
+        who, g, model != nullptr, fluid, mu, rho, nu, alpha_turbulence, residual_scale, rule,
+        mu_eff);
     const std::string_view reason = FlowSolver2::check(g, m, input);
     if (!reason.empty()) {
         refuse_value(std::string(who) + ": " + std::string(reason));
@@ -3729,6 +3706,50 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
 #ifdef CFDCORE_CUDA
     self->device = on_device;
 #endif
+}
+
+// What Flow2 and DeviceFlow2 are built from besides their modules, read as
+// Flow2 reads them; `who` names the class in a refusal.
+cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g, bool coupled,
+                                          nb::handle fluid, nb::handle mu, nb::handle rho,
+                                          nb::handle nu, nb::handle alpha_turbulence,
+                                          nb::handle residual_scale, nb::handle rule,
+                                          const std::optional<Matrix>& mu_eff) {
+    cfdcore::flow::flow_input<2> input;
+    input.fluid = static_cast<std::int32_t>(read_count(fluid, "fluid"));
+    input.mu = read_number(mu, "mu");
+    input.rho = read_number(rho, "rho");
+    input.nu = read_number(nu, "nu");
+    input.alpha_turbulence = read_number(alpha_turbulence, "alpha_turbulence");
+    input.residual_scale = read_number(residual_scale, "residual_scale");
+    input.mode = coupled  ? cfdcore::flow::viscosity_mode::coupled
+                 : mu_eff ? cfdcore::flow::viscosity_mode::fixed
+                          : cfdcore::flow::viscosity_mode::laminar;
+    if (mu_eff) {
+        require_shape(*mu_eff, cell_shape(g), who, "mu_eff");
+        input.mu_eff = span_of(*mu_eff);
+    }
+    const std::string kind = nb::cast<std::string>(nb::str(rule[0]));
+    if (kind == "velocity_step") {
+        if (nb::len(rule) != 2) {
+            refuse_type(std::string(who) + ": rule is ('velocity_step', convergence_tol)");
+        }
+        input.rule = cfdcore::flow::stop_rule::velocity_step;
+        input.convergence_tol = read_number(rule[1], "convergence_tol");
+    } else if (kind == "error_estimate") {
+        if (nb::len(rule) != 8) {
+            refuse_type(std::string(who) +
+                        ": rule is ('error_estimate', window, version_without_e, "
+                        "version_with_e, velocity_scale, flux_scale, iteration_error_tol, "
+                        "mass_imbalance_tol)");
+        }
+        input.rule = cfdcore::flow::stop_rule::error_estimate;
+        input.keys = read_rule_keys(rule[1], rule[2], rule[3], rule[4], rule[5], rule[6],
+                                    rule[7], nb::bool_(coupled));
+    } else {
+        refuse_value(std::string(who) + ": the rule is 'velocity_step' or 'error_estimate'");
+    }
+    return input;
 }
 
 void flow_state(Flow2& self, const Matrix& u, const Matrix& v, const Matrix& p,
@@ -3774,7 +3795,7 @@ void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps) {
 
 // A chunk's failure by name, with the message the reference's raise carries and
 // the type it raises.
-nb::object failure_of(const Flow2& self, const cfdcore::flow::chunk_failure& f) {
+nb::object failure_of(const Grid2& grid, const cfdcore::flow::chunk_failure& f) {
     using cfdcore::flow::failure;
     if (f.kind == failure::none) {
         return nb::none();
@@ -3841,8 +3862,8 @@ nb::object failure_of(const Flow2& self, const cfdcore::flow::chunk_failure& f) 
             const bool is_k = f.kind == failure::k_not_positive;
             out["quantity"] = is_k ? "k" : "eps";
             out["count"] = f.bad.count;
-            out["row"] = f.bad.first / self.grid->cells(0);
-            out["column"] = f.bad.first % self.grid->cells(0);
+            out["row"] = f.bad.first / grid.cells(0);
+            out["column"] = f.bad.first % grid.cells(0);
             out["value"] = f.bad.value;
             out["minimum"] = f.bad.least;
             break;
@@ -3870,6 +3891,9 @@ nb::ndarray<nb::numpy, T> column(const std::vector<cfdcore::flow::iteration_reco
     return nb::ndarray<nb::numpy, T>(data, 1, shape, owner);
 }
 
+nb::dict chunk_dict(const Grid2& grid, const std::vector<cfdcore::flow::iteration_record>& records,
+                    const cfdcore::flow::chunk_result& result);
+
 nb::dict flow_solve(Flow2& self, nb::handle max_outer, nb::handle first) {
     const std::int64_t count = read_count(max_outer, "max_outer");
     const std::int64_t start = read_count(first, "first");
@@ -3882,6 +3906,13 @@ nb::dict flow_solve(Flow2& self, nb::handle max_outer, nb::handle first) {
         result.failure.pressure == solve_status::device_error) {
         raise_device_correction(self);
     }
+    return chunk_dict(*self.grid, records, result);
+}
+
+// A chunk's records, failure and seconds by name, as Flow2.solve_steady returns
+// them.
+nb::dict chunk_dict(const Grid2& grid, const std::vector<cfdcore::flow::iteration_record>& records,
+                    const cfdcore::flow::chunk_result& result) {
     const auto n = static_cast<std::size_t>(result.outer);
     using record = cfdcore::flow::iteration_record;
     nb::dict out;
@@ -3906,7 +3937,7 @@ nb::dict flow_solve(Flow2& self, nb::handle max_outer, nb::handle first) {
         records, n, [](const record& r) { return static_cast<std::int64_t>(r.eps_fallbacks); });
     out["solves_converged"] =
         column<bool>(records, n, [](const record& r) { return r.solves_converged; });
-    out["failure"] = failure_of(self, result.failure);
+    out["failure"] = failure_of(grid, result.failure);
     // A failing iteration whose correction finished: the reference has recorded its
     // correction's count and cap, and logged the k-epsilon step's warnings, before
     // it raises; under a refused scale (condition (e)) it has also appended the
@@ -4306,10 +4337,13 @@ void device_march_restore(DeviceMarch2& m, const Cube& fields, nb::handle budget
     check_device(r.restore(state));
 }
 
+struct DeviceFlow2;
+const cfdcore::cuda::flow::solver* device_flow_of(nb::handle flow);
+
 void device_march_interval(DeviceMarch2& m, nb::handle conditions, nb::handle u, nb::handle v,
                            nb::handle v_ext, nb::handle eddy_viscosity, nb::handle sources,
                            nb::handle dt, nb::handle steps, nb::handle t_start, nb::handle t_end,
-                           nb::handle first) {
+                           nb::handle first, nb::handle flow) {
     const std::int64_t n_steps = read_count(steps, "steps");
     const std::int64_t first_step = read_count(first, "first");
     const double start = read_time(t_start, "t_start");
@@ -4322,7 +4356,23 @@ void device_march_interval(DeviceMarch2& m, nb::handle conditions, nb::handle u,
                                              v, v_ext, eddy_viscosity, sources, arrays);
     const cfdcore::march::plan p{start, end, read_dt(dt), n_steps, first_step};
     refusal r;
-    check_device(m.run->interval(read.each, read.input, p, r));
+    // The flow state on the device (prompt 105): its faces and eddy viscosity are
+    // the arrays `u`, `v` and `eddy_viscosity` hold, which the checks read, and
+    // the march's own are copied from the flow's on the device.
+    const cfdcore::cuda::flow::solver* source = device_flow_of(flow);
+    cfdcore::cuda::flow_source from;
+    if (source != nullptr) {
+        const Grid2& a = source->mesh();
+        const Grid2& b = m.scheme->mesh();
+        if (a.cells(0) != b.cells(0) || a.cells(1) != b.cells(1) ||
+            !std::equal(a.cell_types().begin(), a.cell_types().end(), b.cell_types().begin())) {
+            throw nb::value_error("DeviceMarch2.interval: the flow is on another grid");
+        }
+        from.faces[0] = source->velocity(0);
+        from.faces[1] = source->velocity(1);
+        from.eddy_viscosity = source->eddy_viscosity();
+    }
+    check_device(m.run->interval(read.each, read.input, p, r, source == nullptr ? nullptr : &from));
     if (!r.ok()) {
         raise_refusal(r);
     }
@@ -4873,6 +4923,441 @@ std::vector<double> device_momentum_time_cpu(DeviceMomentum2& d, const Array& u,
     }
     return out;
 }
+
+// --- The turbulence model and the walls on the device (prompt 105) ---------
+
+namespace device_turbulence = cfdcore::cuda::turbulence;
+namespace device_walls = cfdcore::cuda::walls;
+
+// The device's model with the CPU core's model it was made from (kept alive by
+// the binding), and the last step's result, as KEpsilon2 holds it.
+struct DeviceKEpsilon2 {
+    const KEpsilon2* cpu = nullptr;
+    std::unique_ptr<device_turbulence::model> model;
+    cfdcore::turbulence::step_result last{};
+};
+
+void device_model_init(DeviceKEpsilon2* self, const KEpsilon2& model) {
+    cfdcore::cuda::status s;
+    auto device = device_turbulence::model::create(model.model, s);
+    check_device(s);
+    new (self) DeviceKEpsilon2{&model, std::move(device), {}};
+}
+
+NewArray device_model_eddy_viscosity(DeviceKEpsilon2& self, const Matrix& k, const Matrix& eps) {
+    const auto shape = cell_shape(self.cpu->model.mesh());
+    require_shape(k, shape, "DeviceKEpsilon2", "k");
+    require_shape(eps, shape, "DeviceKEpsilon2", "eps");
+    NewArray out = new_matrix(shape);
+    check_device(self.model->eddy_viscosity(span_of(k), span_of(eps), out_span(out)));
+    return out;
+}
+
+NewArray device_model_corner_gradient(DeviceKEpsilon2& self, int component, const Matrix& velocity,
+                                      const Vector& low, const Vector& high) {
+    const int c = direction(component);
+    const Grid2& g = self.cpu->model.mesh();
+    require_shape(velocity, face_shape(g, c), "DeviceKEpsilon2", "velocity");
+    for (const Vector* v : {&low, &high}) {
+        if (v->shape(0) != g.cells(c) + 1) {
+            refuse_type("DeviceKEpsilon2: an edge's tangential velocity is not one value per face");
+        }
+        require_aligned(v->data(), alignof(double), "DeviceKEpsilon2");
+    }
+    NewArray out = new_matrix({g.cells(1) + 1, g.cells(0) + 1});
+    check_device(self.model->corner_gradient(c, span_of(velocity), as_span(low), as_span(high),
+                                             out_span(out)));
+    return out;
+}
+
+NewArray device_model_strain(DeviceKEpsilon2& self, nb::handle faces, nb::handle conditions) {
+    const face_arrays u = read_faces(self.cpu->model, faces);
+    const condition_arrays c = read_conditions(*self.cpu, conditions);
+    NewArray out = new_matrix(cell_shape(self.cpu->model.mesh()));
+    check_device(self.model->strain_squared(u.spans(), c.spans(), out_span(out)));
+    return out;
+}
+
+NewArray field_of(const std::vector<double>& values, std::array<std::size_t, 2> shape) {
+    return copy_field(values, shape);
+}
+
+nb::dict device_model_terms(DeviceKEpsilon2& self, nb::handle state, nb::handle faces,
+                            nb::handle conditions) {
+    const Model2& m = self.cpu->model;
+    const state_arrays s = read_state(m, state);
+    const face_arrays u = read_faces(m, faces);
+    const condition_arrays c = read_conditions(*self.cpu, conditions);
+    device_turbulence::terms_fields t;
+    check_device(self.model->terms(s.spans(), u.spans(), c.spans(), t));
+    const auto shape = cell_shape(m.mesh());
+    nb::dict out;
+    out["production"] = field_of(t.production, shape);
+    out["rng_r"] = field_of(t.rng_r, shape);
+    out["growth_k"] = field_of(t.production, shape);
+    out["growth_eps"] = field_of(t.growth_eps, shape);
+    out["decay_k"] = field_of(t.decay_k, shape);
+    out["decay_eps"] = field_of(t.decay_eps, shape);
+    return out;
+}
+
+NewArray device_model_time_step(DeviceKEpsilon2& self, nb::handle faces) {
+    const face_arrays u = read_faces(self.cpu->model, faces);
+    NewArray out = new_matrix(cell_shape(self.cpu->model.mesh()));
+    bool moves = false;
+    check_device(self.model->pseudo_time_step(u.spans(), out_span(out), moves));
+    if (!moves) {
+        refuse_value(nothing_moves_message);
+    }
+    return out;
+}
+
+NewArray device_model_advected(DeviceKEpsilon2& self, nb::handle faces, const Matrix& q,
+                               const Matrix& inflow_u, const Matrix& inflow_v) {
+    const Model2& m = self.cpu->model;
+    const face_arrays u = read_faces(m, faces);
+    require_shape(q, cell_shape(m.mesh()), "DeviceKEpsilon2", "q");
+    require_shape(inflow_u, face_shape(m.mesh(), 0), "DeviceKEpsilon2", "inflow_u");
+    require_shape(inflow_v, face_shape(m.mesh(), 1), "DeviceKEpsilon2", "inflow_v");
+    NewArray dt = new_matrix(cell_shape(m.mesh()));
+    bool moves = false;
+    check_device(self.model->pseudo_time_step(u.spans(), out_span(dt), moves));
+    if (!moves) {
+        refuse_value(nothing_moves_message);
+    }
+    NewArray out = new_matrix(cell_shape(m.mesh()));
+    check_device(self.model->advected(u.spans(), span_of(q), {span_of(inflow_u), span_of(inflow_v)},
+                                      out_span(out)));
+    return out;
+}
+
+nb::tuple device_model_explicit_fields(DeviceKEpsilon2& self, nb::handle state, nb::handle faces,
+                                       nb::handle conditions) {
+    const Model2& m = self.cpu->model;
+    const state_arrays s = read_state(m, state);
+    const face_arrays u = read_faces(m, faces);
+    const condition_arrays c = read_conditions(*self.cpu, conditions);
+    NewArray dt = new_matrix(cell_shape(m.mesh()));
+    bool moves = false;
+    check_device(self.model->pseudo_time_step(u.spans(), out_span(dt), moves));
+    if (!moves) {
+        refuse_value(nothing_moves_message);
+    }
+    NewArray k_star = new_matrix(cell_shape(m.mesh()));
+    NewArray eps_star = new_matrix(cell_shape(m.mesh()));
+    check_device(self.model->explicit_fields(s.spans(), u.spans(), c.spans(), out_span(k_star),
+                                             out_span(eps_star)));
+    return nb::make_tuple(k_star, eps_star);
+}
+
+nb::tuple device_model_conductances(DeviceKEpsilon2& self, const std::string& quantity,
+                                    const Matrix& nu_t) {
+    const Grid2& g = self.cpu->model.mesh();
+    require_shape(nu_t, cell_shape(g), "DeviceKEpsilon2", "nu_t");
+    NewArray g_u = new_matrix(face_shape(g, 0));
+    NewArray g_v = new_matrix(face_shape(g, 1));
+    check_device(self.model->conductances(read_quantity(quantity), span_of(nu_t),
+                                          {out_span(g_u), out_span(g_v)}));
+    return nb::make_tuple(g_u, g_v);
+}
+
+// A step on checked arrays on the device: its fields by name, or the refusal its
+// status names, as run_step makes them.
+nb::dict device_run_step(DeviceKEpsilon2& self, const cfdcore::turbulence::state& s,
+                         const std::array<std::span<const double>, 2>& velocity,
+                         const cfdcore::turbulence::conditions<2>& c) {
+    const Grid2& g = self.cpu->model.mesh();
+    NewArray k = new_matrix(cell_shape(g));
+    NewArray eps = new_matrix(cell_shape(g));
+    NewArray nu_t = new_matrix(cell_shape(g));
+    cfdcore::turbulence::step_result result;
+    check_device(self.model->step(s, velocity, c, out_span(k), out_span(eps), out_span(nu_t),
+                                  result));
+    if (result.status == step_status::nothing_moves) {
+        refuse_value(nothing_moves_message);
+    }
+    self.last = result;
+    if (result.status == step_status::k_not_positive) {
+        throw positivity_failure("k", result.bad, g.cells(0));
+    }
+    if (result.status == step_status::eps_not_positive) {
+        throw positivity_failure("eps", result.bad, g.cells(0));
+    }
+    nb::dict out;
+    out["k"] = k;
+    out["eps"] = eps;
+    out["nu_t"] = nu_t;
+    return out;
+}
+
+nb::dict device_model_step(DeviceKEpsilon2& self, nb::handle state, nb::handle faces,
+                           nb::handle conditions) {
+    const state_arrays s = read_state(self.cpu->model, state);
+    const face_arrays u = read_faces(self.cpu->model, faces);
+    const condition_arrays c = read_conditions(*self.cpu, conditions);
+    return device_run_step(self, s.spans(), u.spans(), c.spans());
+}
+
+// The device's boundary with the CPU core's it was made from.
+struct DeviceBoundary2 {
+    const Boundary2* cpu = nullptr;
+    std::unique_ptr<device_walls::boundary> walls;
+};
+
+void device_boundary_init(DeviceBoundary2* self, const Boundary2& walls) {
+    cfdcore::cuda::status s;
+    auto device = device_walls::boundary::create(walls, s);
+    check_device(s);
+    new (self) DeviceBoundary2{&walls, std::move(device)};
+}
+
+nb::dict device_boundary_wall_viscosity(DeviceBoundary2& self, const Matrix& k,
+                                        nb::handle elsewhere) {
+    const Grid2& g = self.cpu->mesh();
+    require_shape(k, cell_shape(g), "DeviceTurbulenceBoundary2", "k");
+    const std::array<std::size_t, 2> corners{g.cells(1) + 1, g.cells(0) + 1};
+    std::array<Matrix, 2> kept;
+    const std::array<const char*, 2> names{"u", "v"};
+    for (int c = 0; c < 2; ++c) {
+        if (!nb::try_cast<Matrix>(elsewhere[names[c]], kept[c], false)) {
+            refuse_type("DeviceTurbulenceBoundary2: elsewhere[\"u\"] and [\"v\"] are float64 "
+                        "matrices");
+        }
+        require_shape(kept[c], corners, "DeviceTurbulenceBoundary2", "elsewhere");
+    }
+    NewArray out_u = new_matrix(corners);
+    NewArray out_v = new_matrix(corners);
+    check_device(self.walls->wall_viscosity(span_of(k), {span_of(kept[0]), span_of(kept[1])},
+                                            {out_span(out_u), out_span(out_v)}));
+    nb::dict out;
+    out["u"] = out_u;
+    out["v"] = out_v;
+    return out;
+}
+
+nb::dict device_boundary_conditions(DeviceBoundary2& self, nb::handle state, nb::handle faces) {
+    const Grid2& g = self.cpu->mesh();
+    const auto shape = cell_shape(g);
+    const Array k = float_array(nb::getattr(state, "k"), "state.k");
+    const Array eps = float_array(nb::getattr(state, "eps"), "state.eps");
+    if (!has_shape(k, shape) || !has_shape(eps, shape)) {
+        refuse_type("DeviceTurbulenceBoundary2: k or eps is not the grid's");
+    }
+    const face_arrays faced = boundary_faces(*self.cpu, faces);
+    const Array& u = faced.u;
+    const Array& v = faced.v;
+    device_walls::conditions_fields c;
+    check_device(self.walls->conditions({span_of_array(u), span_of_array(v)}, span_of_array(k),
+                                        span_of_array(eps), c));
+    nb::dict out;
+    out["inflow_k_u"] = field_of(c.inflow_k[0], face_shape(g, 0));
+    out["inflow_eps_u"] = field_of(c.inflow_eps[0], face_shape(g, 0));
+    out["inflow_k_v"] = field_of(c.inflow_k[1], face_shape(g, 1));
+    out["inflow_eps_v"] = field_of(c.inflow_eps[1], face_shape(g, 1));
+    const auto vector_of = [](const std::vector<double>& values) {
+        return to_numpy(std::span<const double>(values));
+    };
+    const auto flags = [&](std::span<const bool> values) {
+        return nb::cast(shaped_copy<bool>(values, {shape[0], shape[1]}));
+    };
+    out["tangential_bottom"] = vector_of(c.low[0]);
+    out["tangential_top"] = vector_of(c.high[0]);
+    out["tangential_left"] = vector_of(c.low[1]);
+    out["tangential_right"] = vector_of(c.high[1]);
+    out["eps_held"] = flags(self.cpu->wall_cells());
+    out["eps_wall"] = field_of(c.eps_wall, shape);
+    out["production_given"] = flags(self.cpu->wall_cells());
+    out["production"] = field_of(c.production, shape);
+    return out;
+}
+// --- The flow solve on the device (prompt 105) -----------------------------
+
+namespace device_flow = cfdcore::cuda::flow;
+
+// The device's flow solve with its grid (the modules are kept alive by the
+// binding).
+struct DeviceFlow2 {
+    const Grid2* grid = nullptr;
+    bool coupled = false;
+    std::unique_ptr<device_flow::solver> solver;
+};
+
+void device_flow_init(DeviceFlow2* self, const Grid2& g, DeviceMomentum2& predictor,
+                      DeviceCorrector2& corrector, const OutletFaces2& outlets,
+                      DeviceKEpsilon2* model, DeviceBoundary2* walls, nb::handle fluid,
+                      nb::handle mu, nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
+                      nb::handle residual_scale, nb::handle rule,
+                      const std::optional<Matrix>& mu_eff) {
+    constexpr std::string_view who = "DeviceFlow2";
+    if (outlets.grid != &g || corrector.grid != &g || &predictor.predictor->mesh() != &g) {
+        refuse_value("DeviceFlow2: a module is on another grid");
+    }
+    device_flow::modules m;
+    m.predictor = predictor.predictor.get();
+    m.corrector = corrector.corrector.get();
+    m.outlets = &outlets.outlets;
+    m.model = model == nullptr ? nullptr : model->model.get();
+    m.walls = walls == nullptr ? nullptr : walls->walls.get();
+    const cfdcore::flow::flow_input<2> input =
+        flow_input_of(who, g, model != nullptr, fluid, mu, rho, nu, alpha_turbulence,
+                      residual_scale, rule, mu_eff);
+    const std::string_view reason = device_flow::solver::check(g, m, input);
+    if (!reason.empty()) {
+        refuse_value(std::string(who) + ": " + std::string(reason));
+    }
+    cfdcore::cuda::status st;
+    auto solver = device_flow::solver::create(g, m, input, st);
+    check_device(st);
+    new (self) DeviceFlow2{&g, model != nullptr, std::move(solver)};
+}
+
+void device_flow_state(DeviceFlow2& self, const Matrix& u, const Matrix& v, const Matrix& p,
+                       const std::optional<Matrix>& k, const std::optional<Matrix>& eps,
+                       const std::optional<Matrix>& nu_t) {
+    const Grid2& g = *self.grid;
+    require_shape(u, face_shape(g, 0), "DeviceFlow2", "u");
+    require_shape(v, face_shape(g, 1), "DeviceFlow2", "v");
+    require_shape(p, cell_shape(g), "DeviceFlow2", "p");
+    if (k.has_value() != self.coupled || eps.has_value() != self.coupled ||
+        nu_t.has_value() != self.coupled) {
+        refuse_value("DeviceFlow2: k, eps and nu_t are given exactly when the solve is coupled");
+    }
+    std::span<const double> turbulence[3];
+    const std::array<const std::optional<Matrix>*, 3> fields{&k, &eps, &nu_t};
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (*fields[i]) {
+            require_shape(**fields[i], cell_shape(g), "DeviceFlow2", "a turbulence field");
+            turbulence[i] = span_of(**fields[i]);
+        }
+    }
+    check_device(self.solver->start({span_of(u), span_of(v)}, span_of(p), turbulence[0],
+                                    turbulence[1], turbulence[2]));
+}
+
+void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosity_steps) {
+    std::vector<double> velocity;
+    std::vector<double> viscosity;
+    for (nb::handle s : steps) {
+        velocity.push_back(python_float(s));
+    }
+    for (nb::handle s : viscosity_steps) {
+        viscosity.push_back(python_float(s));
+    }
+    cfdcore::stopping::restore_status status{};
+    check_device(self.solver->restore(velocity, viscosity, status));
+    if (status == cfdcore::stopping::restore_status::no_rule) {
+        refuse_value("DeviceFlow2: a window restored under velocity_step");
+    }
+    if (status != cfdcore::stopping::restore_status::ok) {
+        refuse_value("DeviceFlow2: the window is not one the rule restores");
+    }
+}
+
+nb::dict device_flow_solve(DeviceFlow2& self, nb::handle max_outer, nb::handle first) {
+    const std::int64_t count = read_count(max_outer, "max_outer");
+    const std::int64_t start = read_count(first, "first");
+    if (count < 1 || start < 0) {
+        refuse_value(
+            "DeviceFlow2: a chunk takes at least one outer iteration, from one at or after 0");
+    }
+    std::vector<cfdcore::flow::iteration_record> records(static_cast<std::size_t>(count));
+    cfdcore::flow::chunk_result result;
+    check_device(self.solver->run(start, records, result));
+    nb::dict out = chunk_dict(*self.grid, records, result);
+    nb::dict seconds = nb::cast<nb::dict>(out["stage_seconds"]);
+    seconds["device"] = self.solver->chunk_seconds();
+    return out;
+}
+
+nb::dict device_flow_fields(DeviceFlow2& self) {
+    const Grid2& g = *self.grid;
+    NewArray u = new_matrix(face_shape(g, 0));
+    NewArray v = new_matrix(face_shape(g, 1));
+    NewArray p = new_matrix(cell_shape(g));
+    NewArray k = new_matrix(self.coupled ? cell_shape(g) : std::array<std::size_t, 2>{0, 0});
+    NewArray eps = new_matrix(self.coupled ? cell_shape(g) : std::array<std::size_t, 2>{0, 0});
+    NewArray nu_t = new_matrix(self.coupled ? cell_shape(g) : std::array<std::size_t, 2>{0, 0});
+    check_device(self.solver->fields({out_span(u), out_span(v)}, out_span(p), out_span(k),
+                                     out_span(eps), out_span(nu_t)));
+    nb::dict out;
+    out["u"] = u;
+    out["v"] = v;
+    out["p"] = p;
+    if (self.coupled) {
+        out["k"] = k;
+        out["eps"] = eps;
+        out["nu_t"] = nu_t;
+    }
+    return out;
+}
+
+// The device rule fed planted calls: each (step, viscosity_step, nu_scale, worst,
+// absolute_sum, signed_sum), each outcome (estimate, viscosity_estimate,
+// nu_scale, refused, estimates, accepted).
+nb::list device_flow_rule_calls(DeviceFlow2& self, nb::handle calls) {
+    std::vector<device_flow::solver::rule_call> in;
+    for (nb::handle call : calls) {
+        if (nb::len(call) != 6) {
+            refuse_type("DeviceFlow2: a rule call is (step, viscosity_step, nu_scale, worst, "
+                        "absolute_sum, signed_sum)");
+        }
+        device_flow::solver::rule_call c;
+        c.step = python_float(call[0]);
+        c.viscosity_step = python_float(call[1]);
+        c.nu_scale = python_float(call[2]);
+        c.found = {python_float(call[3]), python_float(call[4]), python_float(call[5])};
+        in.push_back(c);
+    }
+    std::vector<device_flow::solver::rule_outcome> out;
+    check_device(self.solver->rule_calls(in, out));
+    nb::list result;
+    for (const auto& o : out) {
+        result.append(nb::make_tuple(o.reading.estimate, o.reading.viscosity_estimate,
+                                     o.reading.nu_scale, o.refused, o.estimates, o.accepted));
+    }
+    return result;
+}
+
+double device_flow_viscosity_scale(DeviceFlow2& self, const Matrix& nu_t) {
+    require_shape(nu_t, cell_shape(*self.grid), "DeviceFlow2", "nu_t");
+    double out = 0.0;
+    check_device(self.solver->viscosity_scale(span_of(nu_t), out));
+    return out;
+}
+
+nb::tuple device_flow_imbalance_summary(DeviceFlow2& self, const Matrix& u, const Matrix& v) {
+    require_shape(u, face_shape(*self.grid, 0), "DeviceFlow2", "u");
+    require_shape(v, face_shape(*self.grid, 1), "DeviceFlow2", "v");
+    cfdcore::stopping::imbalance_summary out;
+    check_device(self.solver->imbalance_summary({span_of(u), span_of(v)}, out));
+    return nb::make_tuple(out.worst, out.absolute_sum, out.signed_sum);
+}
+
+const cfdcore::cuda::flow::solver* device_flow_of(nb::handle flow) {
+    if (flow.is_none()) {
+        return nullptr;
+    }
+    DeviceFlow2* f = nullptr;
+    if (!nb::try_cast<DeviceFlow2*>(flow, f) || f == nullptr) {
+        refuse_type("flow is a DeviceFlow2 or None");
+    }
+    return f->solver.get();
+}
+
+nb::tuple device_flow_window(DeviceFlow2& self) {
+    std::vector<double> steps;
+    std::vector<double> viscosity;
+    check_device(self.solver->window(steps, viscosity));
+    nb::list a;
+    nb::list b;
+    for (const double x : steps) {
+        a.append(nb::float_(x));
+    }
+    for (const double x : viscosity) {
+        b.append(nb::float_(x));
+    }
+    return nb::make_tuple(nb::tuple(a), nb::tuple(b));
+}
 #endif
 
 #ifndef CFDCORE_CUDA
@@ -5312,8 +5797,14 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("eddy_viscosity").none() = nb::none(),
              nb::arg("sources").none() = nb::none(), nb::kw_only(), nb::arg("dt"),
              nb::arg("steps"), nb::arg("t_start"), nb::arg("t_end"), nb::arg("first") = 0,
-             "March2.interval.")
+             nb::arg("flow").none() = nb::none(),
+             "March2.interval. flow: the DeviceFlow2 whose resident state the interval's u, v\n"
+             "and eddy_viscosity are (prompt 105): they are copied from it on the device, the\n"
+             "checks reading the arrays given.")
         .def("march", &device_march_steps, nb::arg("n"), "March2.march.")
+        .def_prop_ro(
+            "handovers", [](const DeviceMarch2& d) { return d.run->handovers(); },
+            "The intervals whose flow state was copied from a DeviceFlow2 on the device.")
         .def("class_fields", &device_march_fields, "March2.class_fields.")
         .def("budgets", &device_march_budgets, "March2.budgets.")
         .def("arrival", &device_march_arrival, "March2.arrival.")
@@ -5415,7 +5906,8 @@ NB_MODULE(_cfdcore, m) {
                 c.corrector->set_shape(form);
             },
             "The option: the coarsest pseudo-inverse by the CPU core's eigensolver between two\n"
-            "launches; a change records the graphs again.")
+            "launches; a change records the graphs again. Refused (ValueError) once a\n"
+            "DeviceFlow2 is built on the corrector, whose graph holds the form.")
         .def("time_parts", &device_corrector_time_parts,
              "The last correction's parts by the device's clock, s, each alone outside the\n"
              "graph: upload, equation, build, pseudo_inverse, solve, apply, download.")
@@ -5557,6 +6049,142 @@ NB_MODULE(_cfdcore, m) {
                 return d.predictor->recordings({field, wall});
             },
             nb::arg("field"), nb::arg("wall"), "How many times the graph was recorded.");
+    nb::class_<DeviceKEpsilon2>(
+        m, "DeviceKEpsilon2",
+        "The k-epsilon model on the device (prompt 105), bit for bit the CPU core's KEpsilon2.\n\n"
+        "DeviceKEpsilon2(model): made from a KEpsilon2, whose fixed arrays it copies and which it\n"
+        "keeps alive. Each block is KEpsilon2's with its refusals, the arguments crossing to the\n"
+        "device and the outputs back. A CUDA error raises _cfdcore.DeviceError.")
+        .def("__init__", &device_model_init, nb::arg("model"), nb::keep_alive<1, 2>())
+        .def("eddy_viscosity", &device_model_eddy_viscosity, nb::arg("k").noconvert(),
+             nb::arg("eps").noconvert())
+        .def("corner_gradient", &device_model_corner_gradient, nb::arg("component"),
+             nb::arg("velocity").noconvert(), nb::arg("low").noconvert(),
+             nb::arg("high").noconvert())
+        .def("strain_squared", &device_model_strain, nb::arg("faces"), nb::arg("conditions"))
+        .def("terms", &device_model_terms, nb::arg("state"), nb::arg("faces"),
+             nb::arg("conditions"))
+        .def("pseudo_time_step", &device_model_time_step, nb::arg("faces"))
+        .def("advected", &device_model_advected, nb::arg("faces"), nb::arg("q").noconvert(),
+             nb::arg("inflow_u").noconvert(), nb::arg("inflow_v").noconvert())
+        .def("explicit_fields", &device_model_explicit_fields, nb::arg("state"), nb::arg("faces"),
+             nb::arg("conditions"))
+        .def("conductances", &device_model_conductances, nb::arg("quantity"),
+             nb::arg("nu_t").noconvert())
+        .def("step", &device_model_step, nb::arg("state"), nb::arg("faces"),
+             nb::arg("conditions"),
+             "KEpsilon2.step on the device: k, eps and nu_t by name; PositivityFailure as\n"
+             "KEpsilon2 raises it.")
+        .def_prop_ro("last_iterations",
+                     [](const DeviceKEpsilon2& self) {
+                         return nb::make_tuple(self.last.solves[0].iterations,
+                                               self.last.solves[1].iterations);
+                     })
+        .def_prop_ro("last_fallbacks",
+                     [](const DeviceKEpsilon2& self) {
+                         return nb::make_tuple(self.last.solves[0].fallbacks,
+                                               self.last.solves[1].fallbacks);
+                     })
+        .def_prop_ro("last_fallback_sweeps",
+                     [](const DeviceKEpsilon2& self) {
+                         return nb::make_tuple(self.last.solves[0].fallback_sweeps,
+                                               self.last.solves[1].fallback_sweeps);
+                     })
+        .def_prop_ro("solves_converged",
+                     [](const DeviceKEpsilon2& self) {
+                         return self.last.solves[0].converged && self.last.solves[1].converged;
+                     })
+        .def_prop_ro("nodes", [](const DeviceKEpsilon2& self) { return self.model->nodes(); })
+        .def_prop_ro("recordings",
+                     [](const DeviceKEpsilon2& self) { return self.model->recordings(); });
+
+    nb::class_<DeviceBoundary2>(
+        m, "DeviceTurbulenceBoundary2",
+        "The turbulence model's boundary on the device (prompt 105), bit for bit the CPU core's\n"
+        "TurbulenceBoundary2.\n\n"
+        "DeviceTurbulenceBoundary2(walls): made from a TurbulenceBoundary2, whose fixed arrays\n"
+        "it copies and which it keeps alive. A CUDA error raises _cfdcore.DeviceError.")
+        .def("__init__", &device_boundary_init, nb::arg("walls"), nb::keep_alive<1, 2>())
+        .def("wall_viscosity", &device_boundary_wall_viscosity, nb::arg("k").noconvert(),
+             nb::arg("elsewhere"))
+        .def("conditions", &device_boundary_conditions, nb::arg("state"), nb::arg("faces"));
+    nb::class_<DeviceFlow2>(
+        m, "DeviceFlow2",
+        "The steady solve's outer iteration resident on the device (prompt 105), bit for bit\n"
+        "the CPU core's Flow2, with Flow2's interface.\n\n"
+        "DeviceFlow2(grid, predictor, corrector, outlets, model, walls, fluid, mu, rho, nu,\n"
+        "alpha_turbulence, residual_scale, rule, mu_eff): Flow2's arguments, the predictor a\n"
+        "DeviceMomentumPredictor2, the corrector a DevicePressureCorrector2, the model and its\n"
+        "boundary a DeviceKEpsilon2 and a DeviceTurbulenceBoundary2 or None; Flow2's refusals.\n"
+        "The modules enqueue on the solve's stream from its creation on. A CUDA error raises\n"
+        "_cfdcore.DeviceError.")
+        .def("__init__", &device_flow_init, nb::arg("grid"), nb::arg("predictor"),
+             nb::arg("corrector"), nb::arg("outlets"), nb::arg("model").none(),
+             nb::arg("walls").none(), nb::arg("fluid"), nb::arg("mu"), nb::arg("rho"),
+             nb::arg("nu"), nb::arg("alpha_turbulence"), nb::arg("residual_scale"),
+             nb::arg("rule"), nb::arg("mu_eff").none(), nb::keep_alive<1, 2>(),
+             nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(), nb::keep_alive<1, 5>(),
+             nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>())
+        .def("flow_state", &device_flow_state, nb::arg("u").noconvert(),
+             nb::arg("v").noconvert(), nb::arg("p").noconvert(),
+             nb::arg("k").noconvert().none() = nb::none(),
+             nb::arg("eps").noconvert().none() = nb::none(),
+             nb::arg("nu_t").noconvert().none() = nb::none(),
+             "Begins a solve from these fields, the rule fresh.")
+        .def("restore", &device_flow_restore, nb::arg("steps"), nb::arg("viscosity_steps"),
+             "Seeds the fresh rule with a checkpoint's window.")
+        .def("solve_steady", &device_flow_solve, nb::arg("max_outer"), nb::arg("first"),
+             "Flow2.solve_steady on the device; stage_seconds holds the chunk's wall time as\n"
+             "\"device\" and zero for the stages.")
+        .def("flow_fields", &device_flow_fields, "u, v, p and, when coupled, k, eps, nu_t: copies.")
+        .def("window", &device_flow_window)
+        .def("rule_calls", &device_flow_rule_calls, nb::arg("calls"),
+             "For the parity tests: the device's rule fed planted calls, each (step,\n"
+             "viscosity_step, nu_scale, worst, absolute_sum, signed_sum); each outcome\n"
+             "(estimate, viscosity_estimate, nu_scale, refused, estimates, accepted). Begin a\n"
+             "solve again (flow_state) after it.")
+        .def("viscosity_scale", &device_flow_viscosity_scale, nb::arg("nu_t").noconvert(),
+             "For the parity tests: nu plus the median of nu_t over the FLUID cells, on the\n"
+             "device. Overwrites the resident nu_t.")
+        .def("imbalance_summary", &device_flow_imbalance_summary, nb::arg("u").noconvert(),
+             nb::arg("v").noconvert(),
+             "For the parity tests: the faces' mass imbalance's (worst, absolute_sum,\n"
+             "signed_sum) on the device. Overwrites the resident u and v.")
+        .def_prop_ro(
+            "rule_keys",
+            [](const DeviceFlow2& self) -> nb::object {
+                const auto* r = self.solver->rule();
+                if (r == nullptr) {
+                    return nb::none();
+                }
+                const auto& k = r->keys();
+                return nb::make_tuple(k.window, k.velocity_scale, k.flux_scale,
+                                      k.iteration_error_tol, k.mass_imbalance_tol,
+                                      k.viscosity_condition);
+            })
+        .def_prop_ro("rule_version",
+                     [](const DeviceFlow2& self) -> nb::object {
+                         const auto* r = self.solver->rule();
+                         if (r == nullptr) {
+                             return nb::none();
+                         }
+                         return nb::int_(r->version());
+                     })
+        .def_prop_ro("recordings",
+                     [](const DeviceFlow2& self) { return self.solver->recordings(); })
+        .def_prop_ro("nodes_outside",
+                     [](const DeviceFlow2& self) { return self.solver->nodes_outside(); })
+        .def_prop_ro("nodes_per_iteration",
+                     [](const DeviceFlow2& self) { return self.solver->nodes_per_iteration(); })
+        .def_prop_rw(
+            "chunk_capacity",
+            [](const DeviceFlow2& self) { return self.solver->chunk_capacity_of(); },
+            [](DeviceFlow2& self, nb::handle count) {
+                self.solver->set_chunk_capacity(
+                    static_cast<std::size_t>(read_count(count, "chunk_capacity")));
+            },
+            "For the tests: the outer iterations one graph launch holds (2048 when built,\n"
+            "1 to 2048), so that a chunk spans several launches.");
 #endif
 
     // --- The march (prompt 91) ----------------------------------------------

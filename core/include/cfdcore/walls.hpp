@@ -198,7 +198,6 @@ public:
 
     const grid::grid<D>& mesh() const { return *grid_; }
 
-private:
     // One wall of a wall cell: the direction it is normal to, the distance to it, m,
     // and where its own tangential velocities start in `wall_speed_`, m/s, one for
     // each component along it, by slot.
@@ -222,6 +221,31 @@ private:
         std::size_t cell = 0;
     };
 
+    // What the boundary fixed at construction, read by the device's copy of it
+    // (core/cuda/, prompt 105): the wall cells, their walls and the walls' own
+    // tangential velocities (m/s); the inflow arrays' entries that take a cell's
+    // value; the inflow arrays as construction left them (the inlets' values,
+    // zero elsewhere); per pair (c, slot q) each edge's tangential condition as
+    // masks and values; the faces that carry air; the constants.
+    std::span<const wall_cell> wall_cell_list() const { return cells_; }
+    std::span<const wall> wall_list() const { return walls_; }
+    std::span<const double> wall_speeds() const { return wall_speed_; }
+    std::span<const outflow_entry> outflow_entries() const { return outflow_; }
+    std::span<const double> inflow_k_values(int d) const { return inflow_k_[d]; }
+    std::span<const double> inflow_eps_values(int d) const { return inflow_eps_[d]; }
+    std::span<const lanes::mask> known(int c, int q, bool high) const {
+        return high ? known_high_[c][q] : known_low_[c][q];
+    }
+    std::span<const double> value(int c, int q, bool high) const {
+        return high ? value_high_[c][q] : value_low_[c][q];
+    }
+    std::span<const lanes::mask> live_faces(int d) const { return live_[d]; }
+    double rho() const { return rho_; }
+    double nu() const { return nu_; }
+    const wall_law& law() const { return law_; }
+    double root_c_mu() const { return root_c_mu_; }
+
+private:
     void build_stencils(const boundary_input<D>& input);
     void build_wall_cells(const boundary_input<D>& input);
     void build_inflow(const boundary_input<D>& input);
@@ -293,13 +317,17 @@ public:
     // How many faces the outlets hold.
     std::size_t count() const;
 
-private:
     // Per direction, the low edge's pairs then the high edge's: each face and the
     // face it takes its value from.
     struct copy {
         std::size_t to = 0;
         std::size_t from = 0;
     };
+    // The copies of the faces normal to d, in the order `extrapolate` makes them
+    // (read by the device's flow solve, prompt 105).
+    std::span<const copy> copies(int d) const { return copies_[d]; }
+
+private:
     std::array<std::vector<copy>, D> copies_;
     std::array<std::size_t, D> face_counts_{};
 };

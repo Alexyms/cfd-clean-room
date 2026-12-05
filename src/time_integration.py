@@ -871,6 +871,10 @@ class _Run:
         self.cells = sensor_cells(config, self.mesh)
         self.names = [sensor.name for sensor in config.sensors]
         self.states: dict[str, FlowState] = {}
+        # Each state this run solved on the device, by fingerprint: the solve
+        # whose resident fields the device's march copies on the device (prompt
+        # 105); a state read from a file, or solved elsewhere, has none.
+        self.device_flows: dict[str, object] = {}
         self.flows: list[FlowSolve] = []
         # Each step's (step, sweeps [classes], capped [classes]) since the last
         # write, the implicit solve's counts (ADR-018 I); written by ``flush``
@@ -1003,6 +1007,9 @@ class _Run:
             rule_readings=_rule_readings(solver, self.mesh),
         )
         self.states[key] = state
+        device_flow = getattr(solver, "device_flow", None)
+        if device_flow is not None:
+            self.device_flows[key] = device_flow
         self.flows.append(
             FlowSolve(key, origin, outer, solver.stop_reason, wall, warm_from)
         )
@@ -1291,7 +1298,7 @@ def _run_state(
     Under ``reference`` the march is ``_Run.march``; under ``core`` and ``cuda``
     it is the compiled core's (``CoreRun``; under cuda with the stages of
     ``core_backend.DEVICE_STAGES`` on the device: the march, prompt 102, and
-    the pressure correction, prompt 103, ADR-018 J), the rest of the run the same code.
+    the flow solve, prompt 105, ADR-018 J), the rest of the run the same code.
     """
     if config.backend in COMPILED_BACKENDS:
         return CoreRun(config, run, on_step)

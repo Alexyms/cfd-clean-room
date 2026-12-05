@@ -106,9 +106,15 @@ public:
     // An interval and its plan, as the CPU core's interval sets them: a
     // refusal of set_interval or set_step in `refused`, nothing kept. Throws
     // std::invalid_argument as it throws.
+    //
+    // `source`, where given (prompt 105), is the interval's flow state on the
+    // device (run.hpp's flow_source): its faces and eddy viscosity
+    // are copied on the device, and `handovers` counts the intervals so set.
     status interval(const std::vector<cfdcore::transport::conditions<2>>& each,
                     const cfdcore::transport::interval_input<2>& input, const host::plan& p,
-                    cfdcore::transport::refusal& refused);
+                    cfdcore::transport::refusal& refused,
+                    const flow_source* source = nullptr);
+    std::int64_t handovers() const;
 
     // The steps left in the interval: 0 without one.
     std::size_t remaining() const;

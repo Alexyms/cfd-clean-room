@@ -39,17 +39,16 @@ which the parity tests and the probe use to show that the two give the same aler
 Moved here from ``tests/core_mapping.py`` and ``tests/core_driver.py`` (prompt 96),
 where prompts 90 to 95 built them.
 
-``solver.backend: cuda`` (prompt 99, ADR-018 J) builds the same run and solver:
-the stages ported to the device so far (``DEVICE_STAGES``: the march, prompt
-102, and the pressure correction, prompt 103) run there, the rest (the flow
-solve's other stages) on the CPU core, and a cuda run is the core's run bit for
-bit. Its march is a ``_cfdcore.DeviceMarch2``, which has ``March2``'s interface
-and its bits; each outer iteration's correction is a
-``_cfdcore.DevicePressureCorrector2``'s, which ``Flow2`` calls in the CPU
-core's corrector's place, the predicted velocities and the diagonals crossing
-to the device and the corrected u, v and p back. It is refused where the module
-was built without ``CFD_CORE_CUDA`` or finds no device (``require_core``); the
-run file records the stages, and the restart hash covers them. Either march
+``solver.backend: cuda`` (prompt 99, ADR-018 J) builds the same run and solver
+with the whole run on the device (``DEVICE_STAGES``: the march, prompt 102, and
+the flow solve, prompt 105), and a cuda run is the core's run bit for bit. Its
+march is a ``_cfdcore.DeviceMarch2``, which has ``March2``'s interface and its
+bits; its steady solve a ``_cfdcore.DeviceFlow2``, which has ``Flow2``'s, the
+flow state resident on the device from its start to its end; a flow state the
+run solved is handed to the device's march on the device. It is refused where
+the module was built without ``CFD_CORE_CUDA`` or finds no device
+(``require_core``); the run file records the stages, and the restart hash
+covers them. Either march
 hands ``flush`` each step's sweep counts and cap flags (ADR-018 I), the core's
 as ``march(n)`` returns them.
 """
@@ -73,6 +72,7 @@ from src.config import (
     CORE_BACKEND,
     CUDA_BACKEND,
     ERROR_ESTIMATE,
+    MULTIGRID,
     UPWIND,
     BoundarySpec,
     SimConfig,
@@ -145,16 +145,28 @@ if TYPE_CHECKING:
 type MarchCore = _cfdcore.March2 | _cfdcore.DeviceMarch2
 
 # The stages a cuda run runs on the device (ADR-018 J, option 1), in the order
-# ADR-018 K ports them; the rest run on the CPU core. The march (K, step 5,
-# prompt 102: every class's step and the step's observation) is the first: the
-# class step alone (K, step 4) ran no scenario on the device. The pressure
-# correction (K, step 6, prompt 103) is the second: each outer iteration's
-# correction, inside the CPU core's outer iteration. The run file records the
-# list (``RunFile.write_config``) and the restart hash covers it, so a run does
-# not continue on another set of stages.
+# ADR-018 K ports them. The march (K, step 5, prompt 102: every class's step and
+# the step's observation) is the first: the class step alone (K, step 4) ran no
+# scenario on the device. The flow solve (K, steps 6 and 7, prompts 103 to 105:
+# the outer iteration with its prediction, correction, k-epsilon step and
+# stopping rule) is the second; with it the list names the whole run. The
+# pressure correction alone inside the CPU core's outer iteration (prompt 103's
+# "pressure" stage) is no stage of a run since. The run file records the list
+# (``RunFile.write_config``) and the restart hash covers it, so a run does not
+# continue on another set of stages.
 MARCH_STAGE = "march"
-PRESSURE_STAGE = "pressure"
-DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE, PRESSURE_STAGE)
+FLOW_STAGE = "flow"
+DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE, FLOW_STAGE)
+
+# The form of the coarsest pseudo-inverse of the device's pressure correction
+# (ADR-018 F): False its own one-block kernel, True the CPU core's eigensolver
+# between two launches. Both give the same bits. The host form is the default
+# (Alex, 2026-12-04, ADR-018 F closed): it was the faster on every grid in every
+# round of prompt 105's resident solves with the device's clock at its boost. The
+# device form stays in the code until the phase gate's cleanup removes it. Either
+# form is the multigrid's: under the Jacobi preconditioner there is no coarsest
+# level, and the switch is not read (``flow_modules``).
+COARSEST_ON_HOST = True
 
 
 def device_stages(config: SimConfig) -> tuple[str, ...] | None:
@@ -486,6 +498,13 @@ def core_march(
     return _cfdcore.March2(**arguments)
 
 
+def _device_march_type() -> type:
+    """``_cfdcore.DeviceMarch2``, or a type no march is where the module has none."""
+    import _cfdcore
+
+    return getattr(_cfdcore, "DeviceMarch2", type(None))
+
+
 def stacked(fields: Mapping[int, np.ndarray]) -> np.ndarray:
     """The class fields as one new [classes, ny, nx] float64 array, class 0 first."""
     return np.ascontiguousarray(
@@ -550,6 +569,7 @@ def set_interval(
     sources: Sequence[np.ndarray | None],
     plan: IntervalPlan,
     first: int,
+    flow: "_cfdcore.DeviceFlow2 | None" = None,
 ) -> None:
     """Hand a core run one interval of the reference's plan, from step FIRST.
 
@@ -569,7 +589,12 @@ def set_interval(
         The interval as the march steps it.
     first : int
         The step within the plan the march continues from.
+    flow : _cfdcore.DeviceFlow2, optional
+        The device's solve of the interval's flow state, whose resident fields
+        ``faces`` and ``eddy_viscosity`` are: the device's march copies them
+        from it on the device (prompt 105). None hands over the arrays given.
     """
+    extra: dict[str, object] = {} if flow is None else {"flow": flow}
     core.interval(
         [boundary.faces_for(k) for k in range(core.classes)],
         faces.u,
@@ -582,6 +607,7 @@ def set_interval(
         t_start=plan.t_start,
         t_end=plan.t_end,
         first=first,
+        **extra,
     )
 
 
@@ -786,6 +812,7 @@ def device_pressure_corrector(
     boundary: StaggeredBoundary,
     reference: PressureCorrector,
     grid: "_cfdcore.Grid2 | None" = None,
+    coarsest_on_host: bool = False,
 ) -> "_cfdcore.DevicePressureCorrector2":
     """The device's pressure correction from ``PressureCorrector``'s own arguments (prompt 103).
 
@@ -793,12 +820,14 @@ def device_pressure_corrector(
     ----------
     mesh, config, boundary, reference, grid
         As ``pressure_corrector`` takes them.
+    coarsest_on_host : bool
+        The form of the coarsest pseudo-inverse (``COARSEST_ON_HOST``).
 
     Returns
     -------
     _cfdcore.DevicePressureCorrector2
-        The corrector on the device, ``pressure_corrector``'s bit for bit, in its
-        default shape; its grid lives as long.
+        The corrector on the device, ``pressure_corrector``'s bit for bit; its
+        grid lives as long.
 
     Raises
     ------
@@ -821,6 +850,49 @@ def device_pressure_corrector(
         config.max_pressure_iter,
         config.pressure_preconditioner,
         MULTIGRID_LEVELS,
+        coarsest_on_host=coarsest_on_host,
+    )
+
+
+def device_momentum_predictor(
+    mesh: Mesh,
+    config: SimConfig,
+    boundary: StaggeredBoundary,
+    grid: "_cfdcore.Grid2 | None" = None,
+) -> "_cfdcore.DeviceMomentumPredictor2":
+    """The device's momentum predictor from ``MomentumPredictor``'s own arguments (prompt 104).
+
+    Parameters
+    ----------
+    mesh, config, boundary, grid
+        As ``momentum_predictor`` takes them.
+
+    Returns
+    -------
+    _cfdcore.DeviceMomentumPredictor2
+        The predictor on the device, ``momentum_predictor``'s bit for bit; its
+        grid lives as long.
+    """
+    import _cfdcore
+
+    edges = boundary.tangential_conditions()
+    vents = boundary.vent_faces()
+    return _cfdcore.DeviceMomentumPredictor2(
+        core_grid(mesh) if grid is None else grid,
+        mesh.dx_cell,
+        mesh.dy_cell,
+        mesh.dx_face,
+        mesh.dy_face,
+        config.rho,
+        config.mu,
+        config.alpha_velocity,
+        config.momentum_sweeps,
+        [
+            (edges[e].is_dirichlet, edges[e].value, edges[e].wall_distance)
+            for e in ("bottom", "top", "left", "right")
+        ],
+        vents.normal_u if vents.any else None,
+        vents.normal_v if vents.any else None,
     )
 
 
@@ -1155,11 +1227,26 @@ def error_estimate_rule(
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
+class DeviceFlowModules:
+    """The device's modules of a steady solve, which a ``DeviceFlow2`` calls (prompt 105).
+
+    The model and its boundary are made from the CPU core's, whose fixed arrays
+    they copy; None without the turbulence section.
+    """
+
+    predictor: "_cfdcore.DeviceMomentumPredictor2"
+    corrector: "_cfdcore.DevicePressureCorrector2"
+    model: "_cfdcore.DeviceKEpsilon2 | None"
+    walls: "_cfdcore.DeviceTurbulenceBoundary2 | None"
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
 class FlowModules:
     """The core's modules of a steady solve, built on one grid, which a ``Flow2`` calls.
 
-    ``device`` is the device's correction under ``solver.backend: cuda``
-    (prompt 103), which ``Flow2`` calls in the corrector's place; None otherwise.
+    ``device`` holds the device's modules under ``solver.backend: cuda``
+    (``DEVICE_STAGES``' flow stage, prompt 105), which a ``DeviceFlow2`` calls in
+    ``Flow2``'s place; None otherwise.
     """
 
     grid: "_cfdcore.Grid2"
@@ -1168,7 +1255,7 @@ class FlowModules:
     outlets: "_cfdcore.OutletFaces2"
     model: "_cfdcore.KEpsilon2 | None"
     walls: "_cfdcore.TurbulenceBoundary2 | None"
-    device: "_cfdcore.DevicePressureCorrector2 | None" = None
+    device: DeviceFlowModules | None = None
 
 
 def flow_modules(
@@ -1191,24 +1278,40 @@ def flow_modules(
     FlowModules
         The predictor, the corrector, the outlets and, with the turbulence
         section, the model and its boundary; under ``solver.backend: cuda`` the
-        device's correction too (``DEVICE_STAGES``' pressure stage).
+        device's modules too (``DEVICE_STAGES``' flow stage), the corrector's
+        coarsest pseudo-inverse in the form ``COARSEST_ON_HOST`` names where the
+        preconditioner is the multigrid.
     """
+    import _cfdcore
+
     grid = core_grid(mesh)
     turbulent = config.turbulence is not None
     stages = device_stages(config)
-    on_device = stages is not None and PRESSURE_STAGE in stages
+    model = k_epsilon(mesh, config, boundary, grid) if turbulent else None
+    walls = turbulence_boundary(mesh, config, boundary, grid) if turbulent else None
+    device = None
+    if stages is not None and FLOW_STAGE in stages:
+        device = DeviceFlowModules(
+            device_momentum_predictor(mesh, config, boundary, grid),
+            device_pressure_corrector(
+                mesh,
+                config,
+                boundary,
+                corrector,
+                grid,
+                COARSEST_ON_HOST and config.pressure_preconditioner == MULTIGRID,
+            ),
+            None if model is None else _cfdcore.DeviceKEpsilon2(model),
+            None if walls is None else _cfdcore.DeviceTurbulenceBoundary2(walls),
+        )
     return FlowModules(
         grid,
         momentum_predictor(mesh, config, boundary, grid),
         pressure_corrector(mesh, config, boundary, corrector, grid),
         outlet_faces(mesh, boundary, grid),
-        k_epsilon(mesh, config, boundary, grid) if turbulent else None,
-        turbulence_boundary(mesh, config, boundary, grid) if turbulent else None,
-        (
-            device_pressure_corrector(mesh, config, boundary, corrector, grid)
-            if on_device
-            else None
-        ),
+        model,
+        walls,
+        device,
     )
 
 
@@ -1240,8 +1343,9 @@ def flow_solver(
 
     Returns
     -------
-    _cfdcore.Flow2
-        The solve, its modules kept alive.
+    _cfdcore.Flow2 or _cfdcore.DeviceFlow2
+        The solve, its modules kept alive: the device's where the modules hold
+        the device's (``FlowModules.device``), with ``Flow2``'s interface.
 
     Raises
     ------
@@ -1267,7 +1371,28 @@ def flow_solver(
     else:
         rule = ("velocity_step", config.convergence_tol)
     spec = config.turbulence
+    numbers = (
+        FLUID,
+        config.mu,
+        config.rho,
+        config.mu / config.rho,
+        1.0 if spec is None else spec.alpha_turbulence,
+        max(reference_velocity, ZERO_SCALE),
+        rule,
+        mu_eff,
+    )
+    device = modules.device
     try:
+        if device is not None:
+            return _cfdcore.DeviceFlow2(
+                modules.grid,
+                device.predictor,
+                device.corrector,
+                modules.outlets,
+                device.model,
+                device.walls,
+                *numbers,
+            )
         return _cfdcore.Flow2(
             modules.grid,
             modules.predictor,
@@ -1275,22 +1400,15 @@ def flow_solver(
             modules.outlets,
             modules.model,
             modules.walls,
-            FLUID,
-            config.mu,
-            config.rho,
-            config.mu / config.rho,
-            1.0 if spec is None else spec.alpha_turbulence,
-            max(reference_velocity, ZERO_SCALE),
-            rule,
-            mu_eff,
-            device=modules.device,
+            *numbers,
         )
     except ValueError as error:
         # The core reads a fixed viscosity when the solver is built; the reference
         # reads it at its first prediction, in the same words.
         text = str(error)
-        if text.startswith("Flow2: mu_eff must be "):
-            raise ValueError(text.removeprefix("Flow2: ")) from None
+        for who in ("Flow2: ", "DeviceFlow2: "):
+            if text.startswith(who + "mu_eff must be "):
+                raise ValueError(text.removeprefix(who)) from None
         raise
 
 
@@ -1389,6 +1507,7 @@ class CoreMarch:
     tracker: RecoveryTrackerView | None
     monitor: AlertMonitor | None
     sweep_rows: list[tuple[int, np.ndarray, np.ndarray]]
+    device_flows: dict[str, object]
 
     def __init__(
         self,
@@ -1412,6 +1531,12 @@ class CoreMarch:
             config, self.mesh, self.cells, [onset for _, onset in self.events], recovery
         )
         self.core_calls = 0
+
+    def _device_flow(self, key: str) -> "_cfdcore.DeviceFlow2 | None":
+        """The device's solve of a flow state, where both it and the march are on the device."""
+        if not isinstance(self.core, _device_march_type()):
+            return None
+        return self.device_flows.get(key)  # type: ignore[return-value]
 
     def _check_interval(self, plan: IntervalPlan) -> None:
         """Refuse an interval whose transport inputs the core was not built with."""
@@ -1545,6 +1670,7 @@ class CoreMarch:
                 [rates[k] if rates[k].any() else None for k in range(self.n_classes)],
                 plan,
                 first_i if p == first_plan else 0,
+                self._device_flow(plan.fingerprint),
             )
             while core.remaining > 0 and not held:
                 n = core.remaining
@@ -1657,10 +1783,12 @@ class CoreSolver(StaggeredSolver):
     checkpoints, the log lines and the end of a solve are the reference's own code:
     the reference's methods where they are separate (``_effective_viscosity``,
     ``_warm``, ``_resumed``, ``_new_rule``, ``_checkpoint``, ``_finite``) and the
-    loop's lines here otherwise. The outer iterations run in a ``_cfdcore.Flow2``
-    in chunks: to the next checkpoint (an outer iteration whose
-    ``(iteration + 1) % checkpoint_interval == 0``) when ``on_checkpoint`` is given,
-    one at a time when ``on_iteration`` is, else to the cap.
+    loop's lines here otherwise. The outer iterations run in the solve
+    ``flow_solver`` builds, a ``_cfdcore.Flow2`` or, where the modules hold the
+    device's, a ``_cfdcore.DeviceFlow2`` (prompt 105), in chunks: to the next
+    checkpoint (an outer iteration whose ``(iteration + 1) % checkpoint_interval
+    == 0``) when ``on_checkpoint`` is given, one at a time when ``on_iteration``
+    is, else to the cap.
 
     Parameters
     ----------
@@ -1677,6 +1805,11 @@ class CoreSolver(StaggeredSolver):
         The last solve's seconds by the core's stages, the rule's among them.
     core_calls : int
         The last solve's chunks.
+    device_flow : _cfdcore.DeviceFlow2 or None
+        The last solve's device solve where it ran on the device and ended with
+        finite fields, whose resident faces and eddy viscosity are its
+        ``flow_state``'s; the device's march copies them on the device
+        (``time_integration``). None otherwise, and while a solve runs.
     """
 
     def __init__(
@@ -1689,6 +1822,7 @@ class CoreSolver(StaggeredSolver):
         self.rule_readings: dict[str, list] = {}
         self.core_seconds: dict[str, float] = {}
         self.core_calls = 0
+        self.device_flow: _cfdcore.DeviceFlow2 | None = None
 
     def solve_transient(self, *args: object, **kwargs: object) -> object:
         """Refused: tier 2's true-time step stays on the reference (ADR-017 F).
@@ -1748,6 +1882,7 @@ class CoreSolver(StaggeredSolver):
                 state = model.initial(*self._initial_turbulence)
             u, v, p = allocate_fields(self._mesh)
         self.turbulence_state = None
+        self.device_flow = None
         self._boundary.apply_normal_velocity(u, v)
 
         self.residual_history = [] if resume is None else list(resume.residual_history)
@@ -1873,6 +2008,10 @@ class CoreSolver(StaggeredSolver):
             self.stop_reason,
         )
         self.flow_state = self.steady_checkpoint.state
+        # The device's solve, whose resident fields are the state's, for the
+        # device's march to copy on the device (prompt 105).
+        if self._modules.device is not None:
+            self.device_flow = core
         return u_c, v_c, p
 
     def _fail_after_correction(
@@ -2019,8 +2158,9 @@ _READINGS = (
     "pressure_iterations",
     "pressure_products",
 )
-# The core's stages, the reference's four and the rule's.
-_CORE_STAGES = ("momentum", "pressure", "turbulence", "correct", "stopping")
+# The core's stages, the reference's four and the rule's, and the device's
+# chunks timed whole (a DeviceFlow2's chunk is one graph, prompt 105).
+_CORE_STAGES = ("momentum", "pressure", "turbulence", "correct", "stopping", "device")
 
 
 def steady_solver(
@@ -2048,8 +2188,8 @@ def steady_solver(
     Returns
     -------
     StaggeredSolver
-        A ``CoreSolver`` under ``core`` and ``cuda`` (no stage of the flow solve
-        is on the device yet, ADR-018 K), else ``reference``'s instance.
+        A ``CoreSolver`` under ``core`` and ``cuda`` (under ``cuda`` its flow
+        solve runs on the device, ADR-018 K), else ``reference``'s instance.
     """
     if config.backend in COMPILED_BACKENDS:
         return CoreSolver(mesh, config, boundary)

@@ -83,9 +83,7 @@ resources_state::~resources_state() {
     if (arena != nullptr) {
         cudaFree(arena);
     }
-    if (stream != nullptr) {
-        cudaStreamDestroy(stream);
-    }
+    stream_holder.reset();
 }
 
 }  // namespace detail
@@ -122,6 +120,8 @@ std::unique_ptr<detail::resources_state> make_state(std::size_t arena_bytes, sta
         state->stream = nullptr;
         return nullptr;
     }
+    state->stream_holder =
+        std::shared_ptr<CUstream_st>(state->stream, [](CUstream_st* s) { cudaStreamDestroy(s); });
     void* arena = nullptr;
     out = detail::status_of(cudaMalloc(&arena, arena_bytes), "cudaMalloc");
     if (!out.ok()) {
@@ -233,6 +233,16 @@ std::size_t device_resources::interval_arena_bytes() const { return state_->inte
 std::size_t device_resources::carved_bytes() const { return state_->carved; }
 
 CUstream_st* device_resources::stream() const { return state_->stream; }
+
+status device_resources::share_stream(const device_resources& owner) {
+    const status s = synchronize();
+    if (!s.ok()) {
+        return s;
+    }
+    state_->stream_holder = owner.state_->stream_holder;
+    state_->stream = owner.state_->stream;
+    return {};
+}
 
 status device_resources::upload(device_span to, std::span<const double> from) {
     if (to.size != from.size()) {
