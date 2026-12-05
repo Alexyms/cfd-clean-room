@@ -6,8 +6,8 @@
 
 Run under WSL2 with the Linux environment, from the checkout. The float flux
 lives in a copy of the checkout on the Linux file system (``~/f106/tree``), made
-from HEAD's archive by ``results/builder106/float_tree.sh``, which applies the
-edit (``float_flux.patch`` beside this file) and builds the CPU core's Python
+from HEAD's archive by ``float_tree.sh`` (beside this file), which applies the
+edit (``make_patch.py``, written out as ``float_flux.patch``) and builds the CPU core's Python
 module without CUDA into ``~/build/f106``; ``core/`` here is never changed. The
 edit is inert unless ``CFD_PROBE106_FLOAT_FLUX`` is set when a process starts:
 ``transport`` forms the transport solver's advective flux in float (the class

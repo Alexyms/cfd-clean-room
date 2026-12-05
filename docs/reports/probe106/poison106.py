@@ -10,8 +10,9 @@ NaN and every word -1) as soon as it is allocated, and every pinned host buffer
 checkout's code. With it set, a result that rests on memory nothing has written
 reads the poison instead of what the driver happened to give, and the parity
 tests, which compare the device's bits with the CPU core's, fail on it.
-``results/builder106/poison.sh`` builds the copy and runs CTest's ``cuda`` label
-and the device's parity modules under each poison byte.
+``poison_build.sh`` (beside this file) builds the copy, ``poison_check.sh`` checks
+that the fill takes effect (``poison_check.cpp``), and ``poison_run.sh`` runs CTest's
+``cuda`` label and the device's parity modules under each poison byte.
 """
 
 import sys

@@ -385,6 +385,14 @@ in a test log is a rerun, not a catch. Processes that share the device draw the 
 ("Graphics FECS Exception") from nested conditional nodes without any wrong result; a context
 died twice in a day of shared runs, once with "SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed".
 
+A `compute-sanitizer` run of a planted defect runs alone on the machine (no other session's
+work), with a timeout of at most 60 s, and a plant that deadlocks the device is avoided where a
+plant that does not will show the same thing (prompt 106b: Windows stopped with bugcheck 0x154
+during test 106 while planted defects ran under the tools, one having hung twice; the link is
+suggested by the timing, not shown). The tools run with `--destroy-on-device-error kernel`, which
+keeps the context through the graph-driven tests under WSL2, and a report is sorted by its
+evidence, not its kind (`docs/reports/probe106/tables106.py`).
+
 CI has no device (ADR-017 A), so a green CI says nothing of the CUDA module. Any change under `core/` therefore runs, before its pull request merges, the build with `CFD_CORE_CUDA=ON`, CTest's `cuda` label under `CFD_REQUIRE_CUDA=1` and the device's parity modules (`tests/test_core_cuda_*.py`) under `CFD_REQUIRE_CUDA=1`, and its report gives the three counts. The orchestrator's check and the review confirm them.
 
 ### Tier 1: Unit Tests
