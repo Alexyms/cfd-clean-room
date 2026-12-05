@@ -222,6 +222,19 @@ PLANTS = [
         ],
         ("turbulence", "flow", "backend"),
     ),
+    (
+        "coarsest_form_not_passed",
+        "the form of the coarsest pseudo-inverse never reaches the corrector (test 105's "
+        "plant of that name, made again on round 1's line)",
+        [
+            (
+                B,
+                "                COARSEST_ON_HOST and config.pressure_preconditioner == MULTIGRID,",
+                "                False and config.pressure_preconditioner == MULTIGRID,",
+                1,
+            )
+        ],
+    ),
 ]
 
 

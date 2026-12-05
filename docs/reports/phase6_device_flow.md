@@ -3,8 +3,10 @@
 **Date:** 2026-12-03
 **Prompt:** 105 (`docs/prompts/cc-prompt-105-device-flow.md`)
 **Branch:** `phase6/device-flow`
-**Status:** built; (a) to (d) hold. Every number below is a cell of the tables in
-`docs/reports/probe105/tables105.md` (T0 to T11), generated from `results/builder105/`.
+**Status:** built; (a) to (d) hold. Round 1 (prompt 105b, 2026-12-04): the tests and
+departures of review 105 and test 105, S6 diagnosed, the host form the default. Every number
+below is a cell of the tables in `docs/reports/probe105/tables105.md` (T0 to T12 from
+`results/builder105/`, T13 to T18 from `results/builder105b/`).
 
 This is the second half of ADR-018 K's seventh item: the rest of the flow solve on the device, bit
 for bit the CPU core's (ADR-018 C). The turbulence model (the eddy viscosity, the strain, the
@@ -381,23 +383,207 @@ means waiting. Plants run one stream at a time until this is settled.
 If S6 is not settled, CLAUDE.md gains, until it is: a `cuda` run whose record matters runs alone on
 the device; an error 719 in a test log is a rerun, not a catch.
 
+### S6's diagnosis: the runs (T13, T14)
+
+Every condition below is a row of T13, made by `docs/reports/probe105/share105.py` from
+`results/builder105b/share.jsonl`; no other process was on the device before any of them (T13's
+last column). Every run of every condition that did not die passed, and each parity test it ran
+compares the device's bits with the CPU core's, so no wrong result was met anywhere.
+
+1. **The baseline reproduces S6, and it is the branch's.** The head's flow module, three at once,
+   drew event 13 at about 400 a minute in each of three repetitions; the base's four device modules
+   at under one a minute. No context died in either.
+2. **The sanitizer does not run here** (T14). Under WSL2 every tool stops at "Failed to initialize
+   WDDM debugger interface. Please run EnableDebuggerInterface.bat as an administrator" and "Device
+   not supported", and the tests then run uninstrumented. Running that batch file changes the
+   driver's settings, which the security rules of prompt 86 forbid, so this step is no evidence
+   either way.
+3. **The audit and the fix** (465d7de). The three patterns were found in `turbulence.cu` and
+   `flow.cu` only: review S7's two idioms, the same warp helpers in `flow.cu`, and a failure word
+   that `flow.cu`'s `corrected_kernel` wrote from block 0 while its other blocks read it. The
+   earlier modules (the pressure correction, the class step, the march, the momentum predictor,
+   the reductions) vote and shuffle over the whole warp, leave uniformly before their barriers,
+   and read another block's words only through the fenced last-block pattern. Each instance is
+   rewritten (the commit's message lists them); the parity is unchanged bit for bit (CTest's
+   `cuda` label, the turbulence module, and the flow module in each repetition below).
+4. **Both directions refute review S7 as the cause.** The fixed head draws the head's rate, and
+   the fixed head with only S7's two idioms put back draws the same. The events do not go with
+   the idioms.
+5. **Divided by part, the events follow a while node nested inside another conditional node on a
+   shared device, and the driver alone draws them.** A standalone program
+   (`docs/reports/probe105/graphs105.cu`, nothing of the project) does the same trivial work an
+   iteration in each mode, three processes at once: a plain graph, a while node, and an IF node
+   inside a while node draw none; a while node inside an IF node inside a while node (the form of
+   a coupled chunk's outer iteration around its solves) draws them at about half the head's rate,
+   and a while node directly inside a while node at about a twelfth of it, every sum right; the
+   nested form as one process alone draws none. The project's parts: the laminar and
+   fixed-viscosity chunks of the GoogleTests (the pressure solve's while node inside the chunk's)
+   draw them at a rate of the same order as the standalone while-in-while; the short `cuda` run of
+   the hand-over test and the flow module's whole solves in the device form at the head's; the
+   flow module's whole solves in the host form none at all, since that form launches each outer
+   iteration from the host, so no while node is nested in another; the turbulence module (whose
+   step graphs nest no while node) and the march (which nests each step's solve in its steps'
+   while node) at about the base's. So a nested while node is what every high rate has in common,
+   and the standalone program shows it is enough for the driver to draw them with nothing of
+   ours; it is not the whole of the rate, since the march nests and draws few, and a low rate is
+   met without it. (`graphs105.cu` gained its `while_while` mode after the first four modes ran;
+   their code is unchanged.)
+
+**What is settled, and what is not.** The flood of event 13 ("Graphics FECS Exception: Logging
+error 0x2") is the driver's: it comes with a while node nested inside another conditional node when
+contexts are time-sliced, with or without anything of the project, and it changes no result. Under
+the host form of the coarsest pseudo-inverse, the default since decision 1, the product's flow
+solve nests no while node in its chunk and draws none. A context's death is another matter. One run
+died in this round, in the turbulence module three at once at the fixed head (T13), and its record
+in the log is not the flood's: at 12:42:17 event 13 "Graphics Exception:
+SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed" with an ESR register dump, then event 153, in a window
+where the flood itself was three events. Test S6's death this morning left only an event 153 (event
+153 also marks the planted device errors of the base's and the pressure module's tests). Deaths are
+rare (T13's total over the shared conditions), they meet the turbulence
+module as well as the flow module, and their cause is not found. So S6 is settled for the events and
+not for the deaths, and CLAUDE.md gains the rule the plan names: a `cuda` run whose record matters
+runs alone on the device, and an error 719 in a test log is a rerun, not a catch. The plants of this
+round ran one stream at a time and score a device error as a rerun (T15).
+
+### Decisions (2026-12-04), recorded
+
+1. **The coarsest pseudo-inverse's form (Alex; ADR-018 F closed).** The host form is the default
+   (`core_backend.COARSEST_ON_HOST = True`, 6b4f4d6): it was the faster on every grid in every round
+   with the device's clock at its boost (T7, T7b, T8). The device form stays in the code until the
+   gate's cleanup. Carried to Phase 8's design pass (`docs/PROJECT_PLAN.md`): the coarsening stops at
+   64 cells or when a side has one cell, so a thin 3D room needs it to continue along the long
+   directions.
+2. **Small grids (Alex).** No work goes into the device's speed on small grids, and no backend is
+   chosen by grid size.
+
+### The commits
+
+| Commit | What |
+|---|---|
+| 6345304 | section 1's plan, alone, before any run |
+| 465d7de | the barriers and shuffles of section 1's audit |
+| f895418 | the tests of section 2 and the plants' new scoring |
+| 69d5dd5 | review S6 and S8's departures |
+| 6b4f4d6 | decision 1: the host form the default |
+| c2efb06 | review S3 and S5's text, SYSTEM.md's map |
+| 88d21a1 | the probes of this round (`share105.py`, `graphs105.cu`, `rerun105.py`) |
+| 46b4dd5 | the default form handed to the corrector only under the multigrid; the refusal test's end time |
+| ae404a8 | `rerun105.py`'s path to the checkout (its first run failed at once); the reruns and the end-to-end run are made here |
+| this commit | this report, the tables, ADR-018, CLAUDE.md, the plan, and the plants' re-formed `coarsest_form_not_passed` |
+
+The commits run past the prompt's five: the default form is a change of behaviour of its own
+(`perf:`), the text of section 3 is a commit before the suites so that they run at a commit whose
+`src/` is final, and the probes are committed before their last runs. The first run of the suites,
+at 88d21a1, found that 6b4f4d6 handed the host form to correctors under the Jacobi preconditioner,
+which have no coarsest level and refuse it: the 18 planted failures of the flow module, which solve
+under Jacobi, were refused before they ran. 46b4dd5 hands the form only under the multigrid, and
+the suites of T16 are the second run, at that commit. The same run found that the hand-over's
+refusal test ended its run before the scenario's event ends.
+
+### Section 2: the tests
+
+Each test is named for what it pins. T15 lists what each plant fails.
+
+- **Test B1, the hand-over of two flow states.** `test_a_cuda_run_with_two_flow_states_is_the_core_run`
+  (`tests/test_core_backend.py`) runs the door leak on 80x30, short (closed, open from 2 s to 4 s,
+  closed again to 6 s), under `core` and `cuda`: the files are equal but for the configuration's
+  text, hashes and stages, and the three intervals are handed two solves on the device, the first
+  one again for the third. The tester's plant (every interval handed the first state's solve) is
+  T15's `handover_first_state`.
+- **Test S1, review S1, the checkpoints.** `plants105.py` now records each net's exit, its report
+  and each failure as an assertion or a device error, and scores a net that left no report as
+  crashed and a device error as a rerun; T9's round 0 row for `checkpoint_one_late` is scored again
+  by that rule (crashed, not caught). The plant is now the tester's form that overruns no buffer
+  (every checkpoint under `cuda` one outer iteration late, its count and fields consistent), and
+  T15 shows what fails it. The device's resume test asserts where its checkpoints fall, as the CPU
+  core's does, and `test_a_device_solves_checkpoints_are_the_cpu_cores_by_value` compares every
+  periodic checkpoint of a `cuda` solve with the `core` solve's: count, fields, window, history and
+  cap hits.
+- **Test S2, a chunk over several launches.** `DeviceFlow2.chunk_capacity` (for the tests; 2,048
+  when built, 1 to 2,048) lowers what one launch holds, and
+  `test_a_chunk_over_several_launches_is_the_cpu_cores` solves the cavity and the small room at 1 and
+  7 outer iterations a launch, whole and to each checkpoint, against the `core` solve.
+- **Test S3, a second start.** `test_a_second_start_on_one_device_solver_is_a_fresh_cpu_solve`
+  gives the device solver that has just converged its converged fields and solves again, against a
+  fresh CPU core's solver given the same fields: every record and field.
+- **Test S4, the window with a NaN.** The planted-calls test compares the device's window with the
+  rule's after every call, a NaN step among them, and ADR-018 C's "exact in any order" for a
+  maximum is qualified: it holds where no value is a NaN.
+- **Test S5, the form reaches the corrector.** The whole-solve test asserts the corrector's
+  `coarsest_on_host` is the switch's value in each form.
+- **Review S2, the hand-over's refusals.** `test_the_hand_over_refuses_a_flow_it_cannot_copy`
+  refuses a flow that is no `DeviceFlow2`, a `DeviceFlow2` on another grid and a laminar one on the
+  run's grid for a turbulent march (no eddy viscosity); the GoogleTest
+  `DeviceTransport.AFlowSourceOfAnotherShapeIsRefused` refuses faces of another length, which no
+  flow on the run's grid can have, and the missing eddy viscosity, and takes a source of the grid's
+  shape.
+- **Review S4, the fallback columns.**
+  `test_a_turbulence_solve_that_falls_back_without_failing_is_the_cpu_cores` caps the implicit
+  solves at two conjugate gradient iterations, so k and eps fall back to Jacobi in outer iterations
+  that do not fail, and compares each outer iteration's fallback counts and convergence flag with
+  the `core` solve's.
+- **Review S6, the model step's restarts: reported.** `DeviceKEpsilon2.step` reports each solve's
+  conjugate gradient restarts from the count the device already kept, and the GoogleTests compare
+  them; the header's one departure is the leftover and its sums, which the model's solves do not
+  form and nothing reads. Reporting cost one field, where stating a second departure would have left
+  a number that differs from the CPU core's for no reason.
+- **Review S8.** (a) The corrector refuses a change of its shape once a `DeviceFlow2` shares its
+  stream (`test_the_corrector_refuses_another_form_once_a_flow_solve_is_built_on_it`), and both
+  headers say so. (b) The imbalance is formed with the corrector's density, as the CPU core's is (a
+  read accessor on the CPU core's corrector). (c) The host's copies of the chunk's words and records
+  are allocated when the solver is created. (d) The entry kernel resets the failure's component and
+  pressure words.
+
+### Section 3: the text, and the run left open
+
+Review S3 (`CoreSolver`'s docstring and `device_flow`) and S5 (`probe103.py`'s `idle-solve`, now
+refused at a later commit as a record of its pass) are c2efb06. Review S9 and the report's open
+item, the 320x120 dust release end to end, `core` then `cuda`, alone on a quiet device with the
+clocks sampled into a file, is T18, made after section 1 at round 1's head with the host form the
+default.
+
+### Reruns at the head
+
+- **The suites** (T16): CTest whole and its `cuda` label under `CFD_REQUIRE_CUDA=1`, this pass's
+  GoogleTests, the six device parity modules, and the whole suite on Linux and on Windows.
+- **The ten scenario pairs and both restarts** (T17). Round 1 changed code that a `cuda` run
+  executes (465d7de, 69d5dd5, and the default form, 6b4f4d6 and 46b4dd5) and none that a `core`
+  run executes (the CPU core gained a read accessor only), so each `cuda` run was made again and
+  compared with round 0's `core` file, and both restarts with their uninterrupted runs. Each new
+  `cuda` file is round 0's `core` file but for the configuration's text, its hashes and its
+  stages, and round 0's `cuda` file in every dataset, so the host form and round 1's kernels give
+  the same bits; both restarts are their uninterrupted runs.
+- **The end-to-end run alone** (T18): its two files agree as the queue's pairs do, and its `core`
+  file is round 0's in every dataset; the device's clock was sampled through the `cuda` run.
+- **The plants** (T15), this pass's and test 105's own, one stream at a time, scored by the new rule.
+  Test 105's `coarsest_form_not_passed` edits a line round 1 rewrote, so it is made again on the
+  new line among this pass's plants. Two readings change with the default form: a defect in the
+  device form's while loop (test 105's `late_state_ahead`) is no longer caught by the pressure and
+  backend modules, which now go through the host form, only by the GoogleTests and the flow
+  module, whose whole solves run both forms; and test 105's `capacity_five`, a check and not a
+  defect, now fails the tests of the capacity itself, which assume the built 2,048.
+- `tables105.py --check`, ruff and `gen_system_map.py --check` pass at this commit.
+
 ## For Alex
 
-1. **The coarsest pseudo-inverse's form (ADR-018 F).** Inside resident solves from rest, the
-   host form (the CPU core's eigensolver between two launches) is faster than the one-block
-   device form on all three grids, in every round, and the warm replays agree (T7, T7b,
-   T8). The SM clock stays at its boost through both, so the difference is not an idle
-   device's. The builder would make the host form the default
-   (`core_backend.COARSEST_ON_HOST = True`); it changes no bit, and the device form stays
-   the default until you choose.
-2. **On 80x30 the CPU core is faster than the device in either form** (T8). The device pays
-   on 160x60 in the host form and on 320x120 in both.
-3. **The end-to-end run alone with the clocks sampled was not made** (section 6): the
-   machine was busy with another GPU job when the probe's fixes were in. It can be run at
-   the head on a quiet machine; T11's queue runs and the run alone without device clocks
-   stand in for it.
-4. **CLAUDE.md's rule for changes under `core/` caught 13 stale device tests** that CI, with
-   no device, skips (section 7).
+Round 0's items 1 and 3 are closed: the host form is the default on your decision (6b4f4d6), and
+the run alone with the clocks is T18. Round 1's:
+
+1. **Test S6: shared use of the device.** The flood of the driver's event 13 is the driver's own,
+   drawn by a while node nested inside another conditional node when contexts share the device;
+   a standalone program with nothing of ours draws it, and no result is wrong under it. The host
+   form, now the default, nests no while node in the flow chunk and draws none. A context's death
+   (error 719) is not explained: one in this round's shared runs, in the turbulence module, logged
+   as "SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed". CLAUDE.md now says a `cuda` run whose record
+   matters runs alone and a 719 is a rerun.
+2. **Review S7's idioms were not the cause**, and are rewritten anyway to forms the programming
+   model guarantees (465d7de), with CLAUDE.md's rule for device code.
+3. **`compute-sanitizer` does not run under WSL2 on this machine** without
+   `EnableDebuggerInterface.bat` run as an administrator, a change to the driver's settings that is
+   yours to make or not (T14).
+4. **On 80x30 the CPU core is faster than the device in either form** (T8), as round 0 found; per
+   decision 2, nothing is done about it.
+5. **CLAUDE.md's rule for changes under `core/`** is followed again: T16's counts.
 
 ## Files
 

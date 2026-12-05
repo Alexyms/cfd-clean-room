@@ -175,7 +175,7 @@ Windows before: msmpeng 111; system 87; asusproart 25; cpptools 22; python 15; c
 | edge_tangential_dropped | the edge's tangential velocity dropped from u's corner gradient at the low edge | `core/cuda/src/turbulence.cu` | True | the cuda GoogleTests; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | `DeviceTurbulenceSolves.ASolveAtItsCapFallsBackAsTheCpuCores`, `DeviceTurbulenceSolves.APositivityFailureIsTheCpuCores`, `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/0` and 304 more |
 | relaxation_weights_swapped | the eddy viscosity's relaxation weights swapped | `core/cuda/src/flow.cu` | True | tests/test_core_cuda_flow.py | `tests.test_core_cuda_flow::test_outer_iterations_equal_the_cpu_cores[80x30-coupled]`, `tests.test_core_cuda_flow::test_outer_iterations_equal_the_cpu_cores[160x60-coupled]`, `tests.test_core_cuda_flow::test_outer_iterations_equal_the_cpu_cores[320x120-coupled]` and 11 more |
 | median_over_live_cells | condition (e)'s median over every live cell, not the FLUID cells | `core/cuda/src/flow.cu` | True | tests/test_core_cuda_flow.py | `tests.test_core_cuda_flow::test_outer_iterations_equal_the_cpu_cores[80x30-laminar]`, `tests.test_core_cuda_flow::test_outer_iterations_equal_the_cpu_cores[80x30-fixed]`, `tests.test_core_cuda_flow::test_outer_iterations_equal_the_cpu_cores[80x30-coupled]` and 25 more |
-| checkpoint_one_late | a chunk one outer iteration longer than asked, so each checkpoint one outer iteration late | `core/cuda/src/flow.cu` | True | the cuda GoogleTests; tests/test_core_cuda_flow.py | `<no report>`, `<no report>` |
+| checkpoint_one_late | a chunk one outer iteration longer than asked, so each checkpoint one outer iteration late | `core/cuda/src/flow.cu` | False: crashed, no net left a report (round 1's rule; T15) | the cuda GoogleTests; tests/test_core_cuda_flow.py | `<no report>`, `<no report>` |
 
 ### T10. The suites at the commit of record (CLAUDE.md's rule for changes under `core/`)
 
@@ -233,3 +233,168 @@ The run alone was written before its files were compared, and the comparison was
 | plants_s0.json | inv_ln2_n_last_bit | `    0x40671547652b82feULL,` to `    0x40671547652b82ffULL,` | True | `Elementary.ExpEqualsTheCLibraryOnTheShiftsTies`, `Elementary.PowEqualsTheCLibraryOnTheShiftsTies` |
 | plants_s0_306.json | control | none | False | none |
 | plants_s0_306.json | unfused_306_outer | `__fma_rn(r3, middle, __fma_rn(r2, log_b(3), __fma_rn(r, log_b(2), log_b(1))));` to `r3 * middle + __fma_rn(r2, log_b(3), __fma_rn(r, log_b(2), log_b(1)));` | True | `Elementary.LogEqualsTheCLibraryWhereThePolynomialsOuterFusionDecides`, `Elementary.TheDeviceFormFusesAsTheCLibraryDoes` |
+
+### T13. Test S6: three processes on the device at once, the driver's events (round 1)
+
+Each repetition is three processes started together, each repeating its command until at least 300 s have passed; the window is Windows' clock at its start and end; the events are the System log's `nvlddmkm` events in the window (13: "Graphics FECS Exception"; 153: "Error occurred on GPUID").
+
+| Condition | Rep | Window | Seconds | Runs a process | Event 13 | Event 153 | Runs that died (719) | Every run passed | Other processes on the device |
+|---|---|---|---|---|---|---|---|---|---|
+| 1. the head (7585ed1), `test_core_cuda_flow.py` | 0 | 10:43:20 to 10:48:55 | 340 | 1, 1, 1 | 2226 | 0 | 0 | True | none |
+| 1. the head (7585ed1), `test_core_cuda_flow.py` | 1 | 10:48:59 to 10:54:24 | 329 | 1, 1, 1 | 2167 | 0 | 0 | True | none |
+| 1. the head (7585ed1), `test_core_cuda_flow.py` | 2 | 10:54:30 to 10:59:59 | 335 | 1, 1, 1 | 2224 | 0 | 0 | True | none |
+| 1. the base (`origin/main`, 4e19699), its four device modules | 0 | 11:00:10 to 11:07:29 | 447 | 2, 2, 2 | 5 | 18 | 0 | True | none |
+| 1. the base (`origin/main`, 4e19699), its four device modules | 1 | 11:07:33 to 11:15:02 | 458 | 2, 2, 2 | 4 | 18 | 0 | True | none |
+| 1. the base (`origin/main`, 4e19699), its four device modules | 2 | 11:15:06 to 11:22:07 | 430 | 2, 2, 2 | 8 | 18 | 0 | True | none |
+| 4. the fixed head (465d7de and the departures), the head's `test_core_cuda_flow.py` | 0 | 11:26:55 to 11:32:18 | 328 | 1, 1, 1 | 2203 | 0 | 0 | True | none |
+| 4. the fixed head (465d7de and the departures), the head's `test_core_cuda_flow.py` | 1 | 11:32:23 to 11:37:47 | 331 | 1, 1, 1 | 2264 | 0 | 0 | True | none |
+| 4. the fixed head (465d7de and the departures), the head's `test_core_cuda_flow.py` | 2 | 11:37:52 to 11:43:16 | 330 | 1, 1, 1 | 2238 | 0 | 0 | True | none |
+| 4. the fixed head with review S7's two idioms restored, the same module | 0 | 11:43:39 to 11:49:06 | 333 | 1, 1, 1 | 2241 | 0 | 0 | True | none |
+| 4. the fixed head with review S7's two idioms restored, the same module | 1 | 11:49:10 to 11:54:35 | 331 | 1, 1, 1 | 2216 | 0 | 0 | True | none |
+| 5. `graphs105 plain`: a graph of kernels, no conditional node | 0 | 11:55:06 to 12:04:54 | 602 | 2, 2, 2 | 0 | 0 | 0 | True | none |
+| 5. `graphs105 while`: a while node | 0 | 12:04:58 to 12:14:46 | 602 | 2, 2, 2 | 0 | 0 | 0 | True | none |
+| 5. `graphs105 while_if`: an IF node inside a while node | 0 | 12:14:50 to 12:24:38 | 602 | 2, 2, 2 | 0 | 0 | 0 | True | none |
+| 5. `graphs105 nested`: a while node inside an IF node inside a while node | 0 | 12:24:42 to 12:34:29 | 602 | 2, 2, 2 | 1858 | 0 | 0 | True | none |
+| 5. the `DeviceFlow` GoogleTests (the laminar and fixed chunks, no IF node) | 0 | 12:34:33 to 12:40:23 | 358 | 5, 5, 5 | 128 | 0 | 0 | True | none |
+| 5. `test_core_cuda_turbulence.py` (the model's step graphs) | 0 | 12:40:27 to 12:45:44 | 325 | 13, 13, 14 | 3 | 1 | 1 | False | none |
+| 5. `test_core_cuda_pressure.py` (its steady solves through the flow solve) | 0 | 12:45:48 to 12:51:42 | 362 | 3, 3, 4 | 115 | 30 | 0 | True | none |
+| 5. `test_core_cuda_march.py` (the march alone) | 0 | 12:51:46 to 12:56:49 | 311 | 27, 27, 27 | 1 | 0 | 0 | True | none |
+| 5. the hand-over test of `test_core_cuda_flow.py` (a short `cuda` run) | 0 | 12:56:53 to 13:02:26 | 342 | 10, 10, 10 | 2342 | 0 | 0 | True | none |
+| 5. the flow module's whole solves, the pseudo-inverse on the device | 0 | 13:02:31 to 13:08:20 | 358 | 3, 3, 3 | 2603 | 0 | 0 | True | none |
+| 5. the flow module's whole solves, the pseudo-inverse on the host | 0 | 13:08:25 to 13:13:37 | 321 | 21, 21, 21 | 0 | 0 | 0 | True | none |
+| 5. `graphs105 nested`, one process alone | 0 | 13:23:17 to 13:28:24 | 311 | 1 | 0 | 0 | 0 | True | none |
+| 5. `graphs105 while_while`: a while node inside a while node | 0 | 13:28:28 to 13:33:34 | 312 | 1, 1, 1 | 165 | 0 | 0 | True | none |
+
+| Condition | Repetitions | Seconds | Event 13 | Event 13 a minute | Runs | Runs that died (719) |
+|---|---|---|---|---|---|---|
+| 1. the head (7585ed1), `test_core_cuda_flow.py` | 3 | 1004 | 6617 | 395.4 | 9 | 0 |
+| 1. the base (`origin/main`, 4e19699), its four device modules | 3 | 1335 | 17 | 0.8 | 18 | 0 |
+| 4. the fixed head (465d7de and the departures), the head's `test_core_cuda_flow.py` | 3 | 989 | 6705 | 406.8 | 9 | 0 |
+| 4. the fixed head with review S7's two idioms restored, the same module | 2 | 664 | 4457 | 402.7 | 6 | 0 |
+| 5. `graphs105 plain`: a graph of kernels, no conditional node | 1 | 602 | 0 | 0.0 | 6 | 0 |
+| 5. `graphs105 while`: a while node | 1 | 602 | 0 | 0.0 | 6 | 0 |
+| 5. `graphs105 while_if`: an IF node inside a while node | 1 | 602 | 0 | 0.0 | 6 | 0 |
+| 5. `graphs105 nested`: a while node inside an IF node inside a while node | 1 | 602 | 1858 | 185.2 | 6 | 0 |
+| 5. the `DeviceFlow` GoogleTests (the laminar and fixed chunks, no IF node) | 1 | 358 | 128 | 21.5 | 15 | 0 |
+| 5. `test_core_cuda_turbulence.py` (the model's step graphs) | 1 | 325 | 3 | 0.6 | 40 | 1 |
+| 5. `test_core_cuda_pressure.py` (its steady solves through the flow solve) | 1 | 362 | 115 | 19.1 | 10 | 0 |
+| 5. `test_core_cuda_march.py` (the march alone) | 1 | 311 | 1 | 0.2 | 81 | 0 |
+| 5. the hand-over test of `test_core_cuda_flow.py` (a short `cuda` run) | 1 | 342 | 2342 | 410.9 | 30 | 0 |
+| 5. the flow module's whole solves, the pseudo-inverse on the device | 1 | 358 | 2603 | 436.3 | 9 | 0 |
+| 5. the flow module's whole solves, the pseudo-inverse on the host | 1 | 321 | 0 | 0.0 | 63 | 0 |
+| 5. `graphs105 nested`, one process alone | 1 | 311 | 0 | 0.0 | 1 | 0 |
+| 5. `graphs105 while_while`: a while node inside a while node | 1 | 312 | 165 | 31.7 | 3 | 0 |
+
+Over every condition of more than one process: 317 runs in 9089 s, 1 of them died.
+
+### T14. compute-sanitizer on this pass's `cuda` GoogleTests, one process (round 1)
+
+| Build | Tool | Exit | Tests | The tool's summary |
+|---|---|---|---|---|
+| head | initcheck | 0 | 32 tests. | ERROR SUMMARY: 2 errors |
+| head | memcheck | 0 | 32 tests. | ERROR SUMMARY: 2 errors |
+| head | racecheck | 11 | 32 tests. | no summary |
+| head | synccheck | 0 | 32 tests. | ERROR SUMMARY: 2 errors |
+
+### T15. The plants of round 1, the builder's and test 105's, scored by the new rule
+
+Caught: the build fails or a net fails an assertion. Crashed: a net left no report and none failed an assertion. Rerun: the only failures are device errors.
+
+| Set | Plant | What | Outcome | Caught by | Crashed nets | Device errors in | First failing tests |
+|---|---|---|---|---|---|---|---|
+| builder | control | no edit | the control, nothing failing | nothing | none | none | none |
+| builder | rng_r_not_split | RNG's R not split by sign: all of it subtracted from eps's growth, none in its decay | caught | gtest; tests/test_core_cuda_turbulence.py | none | none | `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/4`, `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/5` and 149 more |
+| builder | decay_explicit | the decay taken explicitly: no sink in the implicit system, the decay subtracted in the explicit field | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.ASolveAtItsCapFallsBackAsTheCpuCores`, `DeviceTurbulenceSolves.AnIterateAtOrBelowZeroFallsBackAsTheCpuCores` and 334 more |
+| builder | gradient_full_span | a corner gradient beside an obstacle read as if the face beyond held air at its stored zero: divided by the cells' spacing, not the distance to the wall | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.ASolveAtItsCapFallsBackAsTheCpuCores`, `DeviceTurbulenceSolves.APositivityFailureIsTheCpuCores` and 247 more |
+| builder | edge_tangential_dropped | the edge's tangential velocity dropped from u's corner gradient at the low edge | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.ASolveAtItsCapFallsBackAsTheCpuCores`, `DeviceTurbulenceSolves.APositivityFailureIsTheCpuCores` and 305 more |
+| builder | fallback_from_cg_iterate | the Jacobi fallback started from the conjugate gradients' iterate, not from C* | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.ASolveAtItsCapFallsBackAsTheCpuCores`, `DeviceTurbulenceSolves.AnIterateAtOrBelowZeroFallsBackAsTheCpuCores` and 21 more |
+| builder | relaxation_weights_swapped | the eddy viscosity's relaxation weights swapped | caught | tests/test_core_cuda_flow.py | none | none | `test_outer_iterations_equal_the_cpu_cores[80x30-coupled]`, `test_outer_iterations_equal_the_cpu_cores[160x60-coupled]` and 17 more |
+| builder | rate_window_one_short | the rate fit's dot product one step short of the window | caught | gtest; tests/test_core_cuda_flow.py | none | none | `DeviceFlowSolve.UnderAFixedViscosityEqualsTheCpuCores`, `DeviceFlowSolve.ARestoredWindowContinuesAsTheCpuCores` and 17 more |
+| builder | median_over_live_cells | condition (e)'s median over every live cell, not the FLUID cells | caught | tests/test_core_cuda_flow.py | none | none | `test_outer_iterations_equal_the_cpu_cores[80x30-laminar]`, `test_outer_iterations_equal_the_cpu_cores[80x30-fixed]` and 34 more |
+| builder | condition_d_without_abs | condition (d) without its absolute value | caught | tests/test_core_cuda_flow.py | none | none | `test_the_rule_on_planted_calls_equals_the_cpu_cores[cavity-laminar-False]`, `test_the_rule_on_planted_calls_equals_the_cpu_cores[40x15-uniform-open-coupled-True]` |
+| builder | checkpoint_one_late | under cuda every checkpoint taken one outer iteration late, its count and its fields consistent (the chunks end at N + 1; test 105's late_python_cuda_only, which overruns no buffer) | caught | tests/test_core_cuda_flow.py | none | none | `test_a_failure_the_device_reaches_is_the_cpu_cores[faces-not-finite-checkpoints]`, `test_a_failure_the_device_reaches_is_the_cpu_cores[faces-not-finite-on-iteration]` and 8 more |
+| builder | flow_state_through_host | the flow state crossed to the host between the solve and the march: the march's interval set from the host's arrays | caught | tests/test_core_cuda_flow.py; tests/test_core_backend.py | none | none | `test_a_cuda_run_hands_its_flow_states_to_the_march_on_the_device`, `test_a_cuda_run_with_two_flow_states_is_the_core_run` |
+| builder | coarsest_form_not_passed | the form of the coarsest pseudo-inverse never reaches the corrector (test 105's plant of that name, made again on round 1's line) | caught | tests/test_core_cuda_flow.py | none | none | `test_whole_solves_equal_the_cpu_cores[40x15-uniform-open-coupled-True]`, `test_whole_solves_equal_the_cpu_cores[cavity-laminar-True]` and 1 more |
+| tester | control | no edit | the control, nothing failing | nothing | none | none | none |
+| tester | builder_checkpoint_one_late | the builder's plant again: a chunk one outer iteration longer than asked | crashed | nothing | gtest, tests/test_core_cuda_flow.py | none | none |
+| tester | late_state_ahead | the device runs one outer iteration more than it reports (no buffer overrun): a checkpoint's fields are one outer iteration later than its count | caught | gtest; tests/test_core_cuda_flow.py | none | none | `DeviceFlowSolve.UnderAFixedViscosityEqualsTheCpuCores`, `DeviceFlowSolve.ACappedCorrectionDoesNotStopTheVelocityStep` and 8 more |
+| tester | late_chunk_honest | the binding asks the device for one outer iteration more than Python asked and reports them all (no buffer overrun) | caught | tests/test_core_cuda_flow.py; tests/test_core_cuda_pressure.py | none | none | `test_outer_iterations_equal_the_cpu_cores[80x30-laminar]`, `test_outer_iterations_equal_the_cpu_cores[80x30-fixed]` and 41 more |
+| tester | late_python_cuda_only | under cuda alone every checkpoint is taken one outer iteration late, its state and count consistent (chunks end at N + 1) | caught | tests/test_core_cuda_flow.py | none | none | `test_a_failure_the_device_reaches_is_the_cpu_cores[faces-not-finite-checkpoints]`, `test_a_failure_the_device_reaches_is_the_cpu_cores[faces-not-finite-on-iteration]` and 8 more |
+| tester | late_python_both | under core and cuda every checkpoint is taken one outer iteration late | caught | tests/test_core_cuda_flow.py; tests/test_core_flow.py | none | none | `test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one[40x15-uniform-open-coupled]`, `test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one[cavity-laminar]` and 9 more |
+| tester | condition_a_ignored | condition (a) always holds | caught | gtest; tests/test_core_cuda_flow.py | none | none | `DeviceFlowSolve.UnderAFixedViscosityEqualsTheCpuCores`, `DeviceFlowSolve.ARestoredWindowContinuesAsTheCpuCores` and 13 more |
+| tester | condition_b_dropped | condition (b), the worst cell's imbalance, always holds | caught | tests/test_core_cuda_flow.py | none | none | `test_the_rule_on_planted_calls_equals_the_cpu_cores[cavity-laminar-False]`, `test_the_rule_on_planted_calls_equals_the_cpu_cores[40x15-uniform-open-coupled-True]` |
+| tester | condition_c_dropped | condition (c), the absolute imbalance over the flux scale, always holds | caught | tests/test_core_cuda_flow.py | none | none | `test_the_rule_on_planted_calls_equals_the_cpu_cores[cavity-laminar-False]`, `test_the_rule_on_planted_calls_equals_the_cpu_cores[40x15-uniform-open-coupled-True]` |
+| tester | condition_e_ignored | condition (e) always holds | caught | tests/test_core_cuda_flow.py | none | none | `test_whole_solves_equal_the_cpu_cores[40x15-uniform-open-coupled-False]`, `test_whole_solves_equal_the_cpu_cores[40x15-uniform-open-coupled-True]` and 7 more |
+| tester | nu_scale_refusal_nan_only | condition (e)'s scale refused only when NaN, not when zero or infinite | caught | tests/test_core_cuda_flow.py | none | none | `test_a_failure_the_device_reaches_is_the_cpu_cores[nu-scale-checkpoints]`, `test_a_failure_the_device_reaches_is_the_cpu_cores[nu-scale-on-iteration]` and 1 more |
+| tester | outlets_not_extrapolated | the outlets' faces keep their values | caught | tests/test_core_cuda_flow.py; tests/test_core_cuda_pressure.py | none | none | `test_outer_iterations_equal_the_cpu_cores[small-outlets-laminar]`, `test_outer_iterations_equal_the_cpu_cores[small-outlets-fixed]` and 9 more |
+| tester | restore_drops_viscosity_window | a resume restores no viscosity steps on the device | caught | tests/test_core_cuda_flow.py | none | none | `test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one[40x15-uniform-open-coupled]` |
+| tester | restore_drops_window | a resume restores no velocity steps on the device | caught | tests/test_core_cuda_flow.py | none | none | `test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one[40x15-uniform-open-coupled]`, `test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one[cavity-laminar]` |
+| tester | restore_window_one_short | a resume restores the window without its newest velocity step | caught | gtest; tests/test_core_cuda_flow.py | none | none | `DeviceFlowSolve.ARestoredWindowContinuesAsTheCpuCores`, `test_a_device_solve_resumed_from_its_checkpoint_is_the_uninterrupted_one[40x15-uniform-open-coupled]` and 1 more |
+| tester | velocity_step_ignores_cap | the velocity step's bound stops a solve whose correction reached its cap | caught | gtest; tests/test_core_cuda_flow.py | none | none | `DeviceFlowSolve.ACappedCorrectionDoesNotStopTheVelocityStep`, `test_a_capped_correction_does_not_stop_the_velocity_step` |
+| tester | median_one_middle | the median of an even count takes the upper middle value alone | caught | tests/test_core_cuda_flow.py | none | none | `test_outer_iterations_equal_the_cpu_cores[160x60-coupled]`, `test_outer_iterations_equal_the_cpu_cores[320x120-coupled]` and 11 more |
+| tester | step_max_swapped | the velocity step as max(dv, du): another value when a change is NaN | caught | tests/test_core_cuda_flow.py | none | none | `test_the_rule_on_planted_calls_equals_the_cpu_cores[cavity-laminar-False]`, `test_the_rule_on_planted_calls_equals_the_cpu_cores[40x15-uniform-open-coupled-True]` |
+| tester | capacity_five | a check of the head, not a defect: a chunk holds 5 records, so the tests' chunks are split over several launches | caught | tests/test_core_cuda_flow.py | none | none | `test_a_chunk_over_several_launches_is_the_cpu_cores[40x15-uniform-open-coupled-7]`, `test_a_chunk_over_several_launches_is_the_cpu_cores[cavity-laminar-7]` and 2 more |
+| tester | records_second_launch | the records of a chunk's second launch written over the first's | caught | tests/test_core_cuda_flow.py | none | none | `test_a_chunk_over_several_launches_is_the_cpu_cores[40x15-uniform-open-coupled-1]`, `test_a_chunk_over_several_launches_is_the_cpu_cores[40x15-uniform-open-coupled-7]` and 2 more |
+| tester | records_second_launch_capacity_five | the same with a chunk of 5 records, so the tests reach a second launch | caught | gtest; tests/test_core_cuda_flow.py | none | none | `DeviceFlowSolve.UnderAFixedViscosityEqualsTheCpuCores`, `DeviceFlowSolve.ACappedCorrectionDoesNotStopTheVelocityStep` and 43 more |
+| tester | failure_iteration_one_on | a failure named one outer iteration late | caught | tests/test_core_cuda_flow.py | none | none | `test_a_failure_the_device_reaches_is_the_cpu_cores[nu-scale-on-iteration]`, `test_a_failure_the_device_reaches_is_the_cpu_cores[faces-not-finite-checkpoints]` and 5 more |
+| tester | start_keeps_old_centres | a solve's start does not form the cell centres the first step is measured from | caught | gtest; tests/test_core_cuda_flow.py | none | none | `PreconditionerRuleForm/DeviceFlow.ASolveEqualsTheCpuCoresChunkByChunk/0`, `PreconditionerRuleForm/DeviceFlow.ASolveEqualsTheCpuCoresChunkByChunk/1` and 31 more |
+| tester | start_keeps_window | a solve begun again keeps the last solve's window | caught | tests/test_core_cuda_flow.py | none | none | `test_a_second_start_on_one_device_solver_is_a_fresh_cpu_solve[40x15-uniform-open-coupled]`, `test_a_second_start_on_one_device_solver_is_a_fresh_cpu_solve[cavity-laminar]` |
+| tester | status_k_eps_swapped | a positivity failure of k named eps's and the reverse | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.APositivityFailureIsTheCpuCores`, `test_a_positivity_failure_is_the_cpu_cores[k]` and 5 more |
+| tester | no_fallback_at_cap | conjugate gradients at their cap do not fall back | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.ASolveAtItsCapFallsBackAsTheCpuCores`, `test_a_solve_at_its_cap_falls_back_as_the_cpu_cores[1]` and 4 more |
+| tester | no_fallback_at_nonpositive | an iterate with a value at or below zero does not fall back | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceTurbulenceSolves.AnIterateAtOrBelowZeroFallsBackAsTheCpuCores`, `DeviceTurbulenceSolves.APositivityFailureIsTheCpuCores` and 9 more |
+| tester | wall_floor_dropped | the log law's floor on y* dropped | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceWalls.TheConditionsEqualTheCpuCores`, `DeviceWalls.TheWallViscosityEqualsTheCpuCores` and 126 more |
+| tester | wall_speed_dropped | a moving wall's speed dropped from the slip | caught | gtest; tests/test_core_cuda_turbulence.py; tests/test_core_cuda_flow.py | none | none | `DeviceWalls.TheConditionsEqualTheCpuCores`, `test_small_rooms_equal_the_cpu_cores_bit_for_bit[size0-standard-upwind-False]` and 77 more |
+| tester | vent_flux_dropped | a vent's face takes the scheme's flux, not the vent's | caught | gtest; tests/test_core_cuda_turbulence.py | none | none | `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/1`, `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/3` and 114 more |
+| tester | umist_as_upwind | the limited QUICK scheme replaced by upwind | caught | gtest; tests/test_core_cuda_turbulence.py | none | none | `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/0`, `VariantsSchemesVents/DeviceTurbulence.EveryBlockEqualsTheCpuCores/1` and 149 more |
+| tester | handover_no_eddy | the march's interval copies no eddy viscosity from the flow solve on the device | caught | tests/test_core_backend.py | none | none | `test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages`, `test_a_cuda_run_with_two_flow_states_is_the_core_run` and 1 more |
+| tester | handover_v_not_copied | the march's interval copies u's faces from the flow solve and not v's | caught | gtest; tests/test_core_backend.py | none | none | `DeviceTransport.AFlowSourceOfAnotherShapeIsRefused`, `test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages` and 2 more |
+| tester | handover_first_state | every interval is handed the first flow state the run solved on the device | caught | tests/test_core_backend.py | none | none | `test_a_cuda_run_with_two_flow_states_is_the_core_run` |
+| tester | coarsest_form_not_passed | the pseudo-inverse's form never reaches the corrector: always the device's | does not apply | nothing | none | none | none |
+
+| Set | Outcomes |
+|---|---|
+| builder | caught 12 |
+| tester | caught 32, crashed 1, does not apply 1 |
+
+### T16. The suites at round 1's head (CLAUDE.md's rule for changes under `core/`)
+
+| Suite | Tests | Failures | Errors | Skipped |
+|---|---|---|---|---|
+| CTest, whole (CFD_CORE_CUDA=ON, -Werror, CFD_REQUIRE_CUDA=1) | 438 | 0 | 0 | 0 |
+| CTest, label cuda | 167 | 0 | 0 | 0 |
+| this pass's GoogleTests, the elementary functions' and the hand-over's | 51 | 0 | 0 | 0 |
+| the device's parity modules (six) | 1882 | 0 | 0 | 0 |
+| pytest, Linux (WSL2), whole | 11358 | 0 | 0 | 17 |
+| pytest, Windows, whole | 3404 | 0 | 0 | 45 |
+
+At commit 46b4dd5.
+
+### T17. The ten scenarios under `cuda` made again at round 1's head, against round 0's files
+
+| Scenario | Wall seconds | Datasets | Differing from round 0's `core` | Attributes differing from it | Datasets differing from round 0's `cuda` |
+|---|---|---|---|---|---|
+| clean80 | 12.4 | 43 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| door80 | 7.9 | 40 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| dust80 | 7.7 | 34 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| breach80 | 7.8 | 34 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| seal80 | 7.6 | 40 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| clean320 | 97.4 | 43 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| door320 | 66.1 | 40 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| dust320 | 71.2 | 34 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| breach320 | 70.4 | 34 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+| seal320 | 77.8 | 40 | `config/yaml` | `config@device_stages`, `config@restart_sha256`, `config@sha256` | none |
+
+| Restart | Datasets | Differing from the uninterrupted run | The uninterrupted run's datasets differing from round 0's |
+|---|---|---|---|
+| march checkpoint | 40 | none | none |
+| steady checkpoint | 40 | none | none |
+
+Made at ae404a8.
+
+### T18. The 320x120 dust release end to end through the script, alone, the clocks sampled (round 1)
+
+| `core` s | `cuda` s | `core` over `cuda` | Clock samples in the `cuda` run | SM clock median (min to max), MHz | Utilisation median | Datasets | Differing |
+|---|---|---|---|---|---|---|---|
+| 375.03 | 68.20 | 5.50 | 626 | 2565 (210.0 to 2580.0) | 82 % | 34 | `config/yaml` |
+
+Made at ae404a8, the host form of the pseudo-inverse the default. Windows before: msmpeng 40; code 22; dwm 12; system 12; msedge 11; msedge 8; audiodg 8; code 6; on mains True; processor performance 88. After: msmpeng 53; asusproart 25; system 16; code 15; dwm 13; msedge 12; claude 10; code 8; on mains True; processor performance 87.

@@ -206,7 +206,7 @@ bit for bit the reference in most blocks, is the reference the device is compare
 | Elementwise, the reference's order | the limited face value, the fluxes, the explicit update, a Jacobi sweep's arithmetic, the momentum assembly, the corrected velocity | bit for bit the CPU core's under `--fmad=false`, IEEE division and square root, no flush of subnormals, no fast math | T7, T2 |
 | A sum in the reference's order (first kind) | the leftover, the budget's terms, the stopping rule's signed sums, the channels | bit for bit through the pairwise tree's plan | T9 |
 | A dot product or norm (second kind) | the conjugate gradients' dot products, the residual norms | bit for bit the CPU core's in its fixed block order (option E (1)), or a tree in a fixed launch shape, reproducible run to run and compared at 1e-12 | T9, T10 |
-| A maximum | the max-norm stop, the stable step | exact in any order | |
+| A maximum | the max-norm stop, the stable step, the velocity step | exact in any order where no value is a NaN; with a NaN, in the CPU core's operand order (round 1 of prompt 105) | |
 | A call of log, pow or exp | the wall functions' log law and cubes, the inlet's powers, the stopping rule's rate fit | not the C library's with CUDA's functions (one unit in the last place on some arguments); see D | T8 |
 | An iterative block | the Jacobi solve, the conjugate gradients | at the CPU core's iteration count; when every block it is made of is bit for bit, its stop reads the same bits and the solve is bit for bit | |
 
@@ -264,6 +264,26 @@ order. Every planted block, prompt 94's 50 captured turbulence and wall calls, e
 iteration of prompt 95's captured solves, the five product scenarios on both grids, the cavity
 and both restarts are compared (the report's T0 to T6). The turbulence model's implicit solves
 form no leftover the CPU core's do not read; the device's header says where it departs in form.
+
+*A maximum with a NaN (round 1 of prompt 105, 2026-12-04).* "Exact in any order" holds where no
+value is a NaN. Where one is, the order of the operands chooses the result: Python's
+`max(du, dv)` returns `du` unless `dv > du`, so a NaN `du` is kept and a NaN `dv` is not, and the
+CPU core's `python_max` keeps that order. The device's velocity step is formed in the same order
+(test 105 S4: the operands swapped put `-inf` in the window where the CPU core's rule holds a
+NaN), and the parity test compares the window after every planted call, a NaN step among them.
+The maxima formed by atomics over keys (the largest change, the largest |b|) carry a NaN as a
+separate flag and read it first, so their order does not reach a NaN.
+
+*The device code's rule (round 1 of prompt 105, 2026-12-04).* A kernel's result rests only on what
+the CUDA programming model guarantees, not on what the hardware happens to do. Three forms are not
+used (CLAUDE.md, Kernels): a `__syncthreads()` after an exit that can differ across a block's
+threads; a shuffle or vote over `__activemask()` after a divergent branch (every warp operation
+names the whole warp, every lane calls it, and a lane with no element brings the identity); a word
+one block of a launch writes and another block of the same launch reads, except by the last block
+to finish through a fence and a counter (`detail::last_block`). A decision that several blocks
+read is written by a kernel launched before theirs. Round 1's audit found these forms in the
+turbulence model's and the flow solve's kernels and rewrote them (465d7de) with the same bits;
+the earlier stages had none. They were not the cause of test 105's S6 (the report's T13).
 
 ## D. The elementary functions
 
@@ -551,6 +571,20 @@ The two forms of the coarsest pseudo-inverse were timed inside whole steady solv
 80x30, 160x60 and 320x120, the device held busy before each and its clocks sampled through each
 (the report's T7 and T8). The choice is Alex's; the device form stays the default until he
 makes it.
+
+*Alex, 2026-12-04: the form of the coarsest pseudo-inverse, closed.* The host form is the
+default (`core_backend.COARSEST_ON_HOST = True`). It was the faster on every grid in every round
+with the device's clock at its boost (prompt 105's T7, T7b and T8); the stop it costs is about 0.3
+to 0.4 ms an outer iteration on 320x120 against the device form's 6.9 ms. Both forms give the
+same bits, so the choice changes no result and no run file. The device form stays in the code
+until the phase gate's cleanup removes it. A `DeviceFlow2` reads the form when it is built, and
+from then on the corrector refuses another (round 1 of prompt 105). No work goes into the
+device's speed on small grids: 80x30 solves quickly on either backend, and no backend is chosen
+by grid size.
+
+Carried to Phase 8's design pass: the coarsening stops at 64 cells or when a side has one cell,
+so a thin 3D room (320x120x8 stops at 600 cells, the coarsest dense matrix the host form solves)
+needs the coarsening to continue along the long directions.
 
 ## G. The kernels' form, and the source they share with the CPU core
 

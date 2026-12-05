@@ -131,6 +131,15 @@ def check_commits() -> list[str]:
     suites = (RESULTS / "suites" / "suites.log").read_text(encoding="utf-8").split()
     if not suites or not suites[0].startswith(SUITES_COMMIT):
         wrong.append(f"suites/suites.log: {suites[:1]}")
+    # Round 1: the suites at ROUND1_COMMIT, the reruns and the end-to-end run at
+    # ROUND1_RUNS_COMMIT.
+    suites = (ROUND1 / "suites" / "suites.log").read_text(encoding="utf-8").split()
+    if not suites or not suites[0].startswith(ROUND1_COMMIT):
+        wrong.append(f"builder105b/suites/suites.log: {suites[:1]}")
+    for name in ("rerun.json", "end_to_end.json"):
+        made = record_commit(json.loads((ROUND1 / name).read_text(encoding="utf-8")))
+        if not made.startswith(ROUND1_RUNS_COMMIT):
+            wrong.append(f"builder105b/{name}: {made}")
     return wrong
 
 
@@ -588,6 +597,9 @@ def plants_table() -> list[str]:
         caught = (
             "the control, nothing failing" if p["name"] == "control" else p["caught"]
         )
+        # Round 1's rule: a net that left no report crashed; it is no catch.
+        if failing and all(f == "<no report>" for f in failing):
+            caught = "False: crashed, no net left a report (round 1's rule; T15)"
         lines.append(
             f"| {p['name']} | {p['what']} | {', '.join(f'`{f}`' for f in p['files']) or 'none'} "
             f"| {caught} | {'; '.join(p['by']) or 'nothing'} | {shown or 'none'} |"
@@ -665,6 +677,294 @@ def section0_table() -> list[str]:
     return lines
 
 
+# ---------------------------------------------------------------------------
+# Round 1 (prompt 105b): the records in results/builder105b/.
+
+ROUND1 = ROOT / "results" / "builder105b"
+# The suites, the reruns and the end-to-end run of round 1 were made at this commit;
+# the commits after it change documents and the probes' plants alone. S6's runs
+# name their trees (the head, the base, the fixed and restored copies) in T13.
+ROUND1_COMMIT = "46b4dd5"
+# The reruns and the end-to-end run were made at ae404a8, which corrects the path
+# of the probe that makes them (rerun105.py) and changes nothing a run executes.
+ROUND1_RUNS_COMMIT = "ae404a8"
+# The conditions of S6's diagnosis, in the order of the plan, and what each ran.
+SHARE_CONDITIONS = {
+    "head_flow3": "1. the head (7585ed1), `test_core_cuda_flow.py`",
+    "base_device3": "1. the base (`origin/main`, 4e19699), its four device modules",
+    "fixed_flow3": "4. the fixed head (465d7de and the departures), the head's "
+    "`test_core_cuda_flow.py`",
+    "restored_flow3": "4. the fixed head with review S7's two idioms restored, the same module",
+    "graphs_plain": "5. `graphs105 plain`: a graph of kernels, no conditional node",
+    "graphs_while": "5. `graphs105 while`: a while node",
+    "graphs_while_if": "5. `graphs105 while_if`: an IF node inside a while node",
+    "graphs_nested": "5. `graphs105 nested`: a while node inside an IF node inside a while node",
+    "graphs_nested_alone": "5. `graphs105 nested`, one process alone",
+    "graphs_while_while": "5. `graphs105 while_while`: a while node inside a while node",
+    "part_gtest_flow": "5. the `DeviceFlow` GoogleTests (the laminar and fixed chunks, no IF node)",
+    "part_turbulence": "5. `test_core_cuda_turbulence.py` (the model's step graphs)",
+    "part_pressure": "5. `test_core_cuda_pressure.py` (its steady solves through the flow solve)",
+    "part_march": "5. `test_core_cuda_march.py` (the march alone)",
+    "part_handover": "5. the hand-over test of `test_core_cuda_flow.py` (a short `cuda` run)",
+    "part_device_form": "5. the flow module's whole solves, the pseudo-inverse on the device",
+    "part_host_form": "5. the flow module's whole solves, the pseudo-inverse on the host",
+}
+SANITIZER_TOOLS = ("memcheck", "racecheck", "synccheck", "initcheck")
+
+
+DEVICE_ERROR_MARKS = ("returned 719", "unspecified launch failure")
+
+
+def share_records() -> list[dict]:
+    """Every repetition of S6's conditions, in the order run, with its deaths.
+
+    A death is a run of a process (its command once) whose output holds CUDA's
+    error 719; the count is read from the processes' logs, which the record names.
+    """
+    lines = (ROUND1 / "share.jsonl").read_text(encoding="utf-8").splitlines()
+    out = []
+    for line in lines:
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        deaths = 0
+        for p in r["processes"]:
+            text = (ROOT / p["log"]).read_text(encoding="utf-8", errors="replace")
+            runs = text.split("=== run ")[1:]
+            deaths += sum(any(m in run for m in DEVICE_ERROR_MARKS) for run in runs)
+        r["deaths"] = deaths
+        r["runs"] = sum(p["runs"] for p in r["processes"])
+        out.append(r)
+    return out
+
+
+def share_table() -> list[str]:
+    """T13: the driver's events with processes sharing the device."""
+    lines = [
+        "### T13. Test S6: three processes on the device at once, the driver's events "
+        "(round 1)",
+        "",
+        "Each repetition is three processes started together, each repeating its command "
+        "until at least 300 s have passed; the window is Windows' clock at its start and "
+        "end; the events are the System log's `nvlddmkm` events in the window (13: "
+        '"Graphics FECS Exception"; 153: "Error occurred on GPUID").',
+        "",
+        "| Condition | Rep | Window | Seconds | Runs a process | Event 13 | Event 153 "
+        "| Runs that died (719) | Every run passed | Other processes on the device |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    totals: dict[str, list[int]] = {}
+    for r in share_records():
+        name = SHARE_CONDITIONS.get(r["tag"], r["tag"])
+        runs = ", ".join(str(p["runs"]) for p in r["processes"])
+        lines.append(
+            f"| {name} | {r['rep']} | {r['start'][11:19]} to {r['end'][11:19]} "
+            f"| {r['seconds']:.0f} | {runs} | {r['event13']} | {r['event153']} "
+            f"| {r['deaths']} | {r['all_passed']} "
+            f"| {', '.join(r['device_users_before']) or 'none'} |"
+        )
+        t = totals.setdefault(r["tag"], [0, 0, 0, 0, 0])
+        t[0] += r["event13"]
+        t[1] += round(r["seconds"])
+        t[2] += r["deaths"]
+        t[3] += 1
+        t[4] += r["runs"]
+    lines += [
+        "",
+        "| Condition | Repetitions | Seconds | Event 13 | Event 13 a minute | Runs "
+        "| Runs that died (719) |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for tag, (events, secs, deaths, reps, runs) in totals.items():
+        lines.append(
+            f"| {SHARE_CONDITIONS.get(tag, tag)} | {reps} | {secs} | {events} "
+            f"| {60.0 * events / secs:.1f} | {runs} | {deaths} |"
+        )
+    shared = [r for r in share_records() if r["n"] > 1]
+    lines += [
+        "",
+        f"Over every condition of more than one process: {sum(r['runs'] for r in shared)} runs "
+        f"in {sum(round(r['seconds']) for r in shared)} s, "
+        f"{sum(r['deaths'] for r in shared)} of them died.",
+        "",
+    ]
+    return lines
+
+
+def sanitizer_table() -> list[str]:
+    """T14: compute-sanitizer on the cuda GoogleTests of the model and the flow solve."""
+    lines = [
+        "### T14. compute-sanitizer on this pass's `cuda` GoogleTests, one process (round 1)",
+        "",
+        "| Build | Tool | Exit | Tests | The tool's summary |",
+        "|---|---|---|---|---|",
+    ]
+    for log in sorted((ROUND1 / "sanitizer").glob("*.log")):
+        build, tool = log.stem.rsplit("_", 1)
+        text = log.read_text(encoding="utf-8", errors="replace")
+        exit_line = [x for x in text.splitlines() if x.startswith("exit ")]
+        code = exit_line[-1].split()[1] if exit_line else "none"
+        summary = [x for x in text.splitlines() if "ERROR SUMMARY" in x]
+        passed = [x for x in text.splitlines() if x.startswith("[  PASSED  ]")]
+        failed = [
+            x
+            for x in text.splitlines()
+            if x.startswith("[  FAILED  ]") and "," not in x
+        ]
+        tests = (passed[-1].replace("[  PASSED  ]", "").strip() if passed else "") + (
+            f"; {failed[0].replace('[  FAILED  ]', '').strip()} failed"
+            if failed
+            else ""
+        )
+        said = summary[-1].replace("========= ", "") if summary else "no summary"
+        lines.append(f"| {build} | {tool} | {code} | {tests or 'none'} | {said} |")
+    lines.append("")
+    return lines
+
+
+def round1_plants() -> list[dict]:
+    """Round 1's plants, the builder's set then the tester's, each stream's in order."""
+    out = []
+    for which in ("builder", "tester"):
+        for path in sorted(ROUND1.glob(f"plants_{which}_*.json")):
+            for p in json.loads(path.read_text(encoding="utf-8"))["plants"]:
+                out.append({**p, "set": which})
+    return out
+
+
+def round1_plants_table() -> list[str]:
+    """T15: round 1's plants, scored by the round's rule."""
+    lines = [
+        "### T15. The plants of round 1, the builder's and test 105's, scored by the new rule",
+        "",
+        "Caught: the build fails or a net fails an assertion. Crashed: a net left no report "
+        "and none failed an assertion. Rerun: the only failures are device errors.",
+        "",
+        "| Set | Plant | What | Outcome | Caught by | Crashed nets | Device errors in "
+        "| First failing tests |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    counts: dict[str, dict[str, int]] = {}
+    for p in round1_plants():
+        failing: list[str] = []
+        for net in p.get("nets", {}).values():
+            failing += net["assertions"]
+        shown = ", ".join(f"`{f.split('::')[-1]}`" for f in failing[:2])
+        if len(failing) > 2:
+            shown += f" and {len(failing) - 2} more"
+        outcome = (
+            "the control, nothing failing" if p["name"] == "control" else p["outcome"]
+        )
+        lines.append(
+            f"| {p['set']} | {p['name']} | {p['what']} | {outcome} "
+            f"| {'; '.join(p['by']) or 'nothing'} | {', '.join(p.get('crashed_nets', [])) or 'none'} "
+            f"| {', '.join(p.get('device_error_nets', [])) or 'none'} | {shown or 'none'} |"
+        )
+        if p["name"] != "control":
+            c = counts.setdefault(p["set"], {})
+            c[p["outcome"]] = c.get(p["outcome"], 0) + 1
+    lines += ["", "| Set | Outcomes |", "|---|---|"]
+    for which, c in counts.items():
+        lines.append(
+            f"| {which} | {', '.join(f'{k} {v}' for k, v in sorted(c.items()))} |"
+        )
+    lines.append("")
+    return lines
+
+
+def round1_suites_table() -> list[str]:
+    """T16: the suites at round 1's head."""
+    files = {
+        "CTest, whole (CFD_CORE_CUDA=ON, -Werror, CFD_REQUIRE_CUDA=1)": "ctest.xml",
+        "CTest, label cuda": "ctest_cuda.xml",
+        "this pass's GoogleTests, the elementary functions' and the hand-over's": "gtest_105.xml",
+        "the device's parity modules (six)": "parity_cuda.xml",
+        "pytest, Linux (WSL2), whole": "linux.xml",
+        "pytest, Windows, whole": "windows.xml",
+    }
+    where = ROUND1 / "suites"
+    commit = (where / "suites.log").read_text(encoding="utf-8").split()[0]
+    lines = [
+        "### T16. The suites at round 1's head (CLAUDE.md's rule for changes under `core/`)",
+        "",
+        "| Suite | Tests | Failures | Errors | Skipped |",
+        "|---|---|---|---|---|",
+    ]
+    for name, file in files.items():
+        c = junit_counts(where / file)
+        lines.append(
+            f"| {name} | {c['tests']} | {c['failures']} | {c['errors']} | {c['skipped']} |"
+        )
+    lines += ["", f"At commit {commit}.", ""]
+    return lines
+
+
+def round1_reruns_table() -> list[str]:
+    """T17: round 0's cuda runs made again at round 1's head."""
+    r = json.loads((ROUND1 / "rerun.json").read_text(encoding="utf-8"))
+    lines = [
+        "### T17. The ten scenarios under `cuda` made again at round 1's head, against round "
+        "0's files",
+        "",
+        "| Scenario | Wall seconds | Datasets | Differing from round 0's `core` | Attributes "
+        "differing from it | Datasets differing from round 0's `cuda` |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name, s in r["scenarios"].items():
+        core = s["against round 0's core"]
+        cuda = s["against round 0's cuda"]
+        lines.append(
+            f"| {name} | {s['wall_seconds']:.1f} | {core['datasets']} "
+            f"| {', '.join(f'`{d}`' for d in core['differing datasets']) or 'none'} "
+            f"| {', '.join(f'`{a}`' for a in core['differing attributes']) or 'none'} "
+            f"| {', '.join(f'`{d}`' for d in cuda['differing datasets']) or 'none'} |"
+        )
+    lines += [
+        "",
+        "| Restart | Datasets | Differing from the uninterrupted run | The uninterrupted run's "
+        "datasets differing from round 0's |",
+        "|---|---|---|---|",
+    ]
+    for kind, s in r["restarts"].items():
+        a = s["against the uninterrupted run"]
+        b = s["the uninterrupted run against round 0's"]
+        lines.append(
+            f"| {kind} | {a['datasets']} "
+            f"| {', '.join(f'`{d}`' for d in a['differing datasets']) or 'none'} "
+            f"| {', '.join(f'`{d}`' for d in b['differing datasets']) or 'none'} |"
+        )
+    lines += ["", f"Made at {record_commit(r)[:7]}.", ""]
+    return lines
+
+
+def round1_end_to_end_table() -> list[str]:
+    """T18: the 320x120 dust release end to end, alone, the clocks sampled."""
+    e = json.loads((ROUND1 / "end_to_end.json").read_text(encoding="utf-8"))
+    core = e["runs"]["core"]
+    cuda = e["runs"]["cuda"]
+    c = cuda["clocks"]
+    d = e["cuda against core"]
+    lines = [
+        "### T18. The 320x120 dust release end to end through the script, alone, the clocks "
+        "sampled (round 1)",
+        "",
+        "| `core` s | `cuda` s | `core` over `cuda` | Clock samples in the `cuda` run | SM "
+        "clock median (min to max), MHz | Utilisation median | Datasets | Differing |",
+        "|---|---|---|---|---|---|---|---|",
+        f"| {seconds(core['wall_seconds'])} | {seconds(cuda['wall_seconds'])} "
+        f"| {core['wall_seconds'] / cuda['wall_seconds']:.2f} | {c['samples']} "
+        f"| {c.get('sm_median', 0):.0f} ({c.get('sm_min', 0)} to {c.get('sm_max', 0)}) "
+        f"| {c.get('util_median', 0):.0f} % | {d['datasets']} "
+        f"| {', '.join(f'`{x}`' for x in d['differing datasets']) or 'none'} |",
+        "",
+        f"Made at {record_commit(e)[:7]}, the host form of the pseudo-inverse the default. "
+        f"Windows before: {'; '.join(e['windows_before'])}. After: "
+        f"{'; '.join(e['windows_after'])}.",
+        "",
+    ]
+    return lines
+
+
 def generate() -> str:
     """The whole file."""
     parts = [
@@ -687,6 +987,12 @@ def generate() -> str:
         suites_table,
         end_to_end_table,
         section0_table,
+        share_table,
+        sanitizer_table,
+        round1_plants_table,
+        round1_suites_table,
+        round1_reruns_table,
+        round1_end_to_end_table,
     ):
         parts += section()
     return "\n".join(parts).rstrip("\n") + "\n"
