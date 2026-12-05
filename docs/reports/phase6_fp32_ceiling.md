@@ -297,3 +297,83 @@ So the flux fails H's band reading whatever its speed, as (d) predicted.
   in float), `tables106.py` and `tables106.md`.
 - `results/builder106/` (untracked): every record, log and run file; the build, poison, ASan and
   float scripts.
+
+## Round 1 (prompt 106b)
+
+### The predictions
+
+Set by the orchestrator in prompt 106b (2026-12-05), and committed alone before any run.
+
+- (a) On the restarted, quiet machine the sweeps' bound 1 is at least a quarter of the median wall.
+- (b) The sweeps in single precision move some class field beyond its limit on at least one of the
+  five 320x120 scenarios.
+- (c) With `--destroy-on-device-error kernel`, synccheck and memcheck each run at least one suite
+  with a while node to its end with every kernel instrumented, and report no error of ours.
+
+### How they are scored (the builder, before any run)
+
+Every run is made under WSL2 on this machine as round 0's were, the module rebuilt first with
+`CFD_CORE_CUDA=ON bash scripts/build_core.sh` at this branch's head (`core/` is main's), the `cuda`
+tests with `CFD_REQUIRE_CUDA=1`, every compared run with `NPY_DISABLE_CPU_FEATURES=X86_V4` and one
+BLAS thread. Before each timed run the probe records the uptime, every Windows process using more
+than a tenth of a core over a sampled second (the screen saver among them when it runs, which stays
+as Alex has it), and the device's users (`nvidia-smi.exe`); it waits while another program is on
+the device. A sanitizer run of a planted defect runs alone on the machine, with a timeout of at
+most 60 s.
+
+- **(a).** The 320x120 dust release under `cuda` (`results/builder105/configs/cuda/dust320.yaml`,
+  105b's T18 scenario) through `scripts/run_scenario.py`, unprofiled, five times one after another,
+  the device held busy a second before each, each run file compared with T18's by dataset. Each
+  wall is read three ways: Windows' clock (`[DateTime]::UtcNow.Ticks` through `powershell.exe`
+  before and after), `time.perf_counter` and `time.time`; WSL2's real-time clock is sampled against
+  the monotonic one every 100 ms through each run and every step of it recorded. The wall of record
+  is Windows' clock; the median of the five is the denominator. Bound 1 of each candidate and of
+  the three together is its kernel seconds of round 0's account (T8b, the numerators of record)
+  over that median, with the range over the five walls. Beside it, not scored: the march's four
+  node-traced windows (`account106.py windows`) made again in the same session, and the march's
+  stages from them over the same walls, to show whether the numerator moved with the machine.
+  Both readings of the margin are reported: the run's time cut by a quarter (bound 1 at least
+  0.25) and a speed of 1.25 (bound 1 at least 0.20). (a) holds when the sweeps' bound 1 on the
+  median wall is at least 0.25.
+- **(b).** A copy of the checkout (the probe's patch, committed beside `float_flux.patch`) whose
+  CPU core makes the class step's Jacobi sweep in `float`: at each cell the iterate, its
+  neighbours, the conductances, the diagonal and the right-hand side are rounded to `float`, the
+  neighbour sum, the residual and the update `x + r / a_P` are formed in `float` in the
+  reference's order, and the residual and the next iterate are widened to `double` and stored
+  double. The stopping test reads the stored residual in double against the double stop, the
+  leftover is the double pairwise sum of the stored residual, and the budget, the set-up (the
+  diagonal, the right-hand side, the stop) and the field outside the sweep stay double. The switch
+  is inert unless set. The five 320x120 scenarios and the dust release on 80x30 and 160x60 under
+  the float form, each against its double `core` run by `scripts/compare_runs.py`, the flipped
+  stops counted from the run files' sweep counts. The check that the float form ran, by a measure
+  that can fail: the copy's `implicit_step` on fixed inputs, with the switch at `all` (every
+  stored iterate value of a solve that swept is a `float` value exactly, and the result differs
+  from the double one), unset (bit for bit the build of record's) and at `transport` (the free
+  function untouched); and in the runs, the share of the stored concentration frames' values that
+  are `float` values exactly, against the double runs'. (b) holds when, in at least one of the five
+  320x120 pairs, a class field of the committed rule (the concentration over the stored frames,
+  its pointwise reading, or the leftover's change; review S7) reads above its limit. Only if no
+  such field is beyond its limit on any of the seven pairs is the fused sweep kernel built in
+  `float` in a copy and timed against the double kernel on the developed 320x120 frame in one
+  session; otherwise it is not timed.
+- **(c).** `compute-sanitizer --tool T --destroy-on-device-error kernel`, every kernel
+  instrumented, on each `cuda` GoogleTest suite a process, under each of the four tools, from a
+  build of this branch's head that differs from the build of record only by `-lineinfo` (so that a
+  report names its line), a limit of 600 s a suite. A suite runs to its end when GoogleTest's
+  summary is printed, the process exits 0 or 1 and no CUDA error 999 appears; its tests passed and
+  failed are counted beside. The suites with a while node are those whose graphs have a
+  conditional node: the flow solve, the march, the planted solve, the pressure correction and its
+  conjugate gradients, the run, the transport, the turbulence's solves and the two parameterised
+  flow and turbulence suites. A report is sorted by its evidence: a barrier report by its lanes
+  (all 32 of a warp present is not a divergence, the tool's; part of a warp is ours until read),
+  an invalid read by where it lies (inside its nearest allocation, the tool's; outside every
+  allocation, ours until read), an unwritten read by its kernel and line, each read in the source;
+  a race by its kernel and line, ours until read. The form is shown able to fail first: in a copy,
+  one true error a tool in the planted solve's while body (a barrier only the even threads reach,
+  in `sweep_kernel`; a read 1 GiB beyond the iterate, in `sweep_kernel`; a read of the next
+  iterate before any sweep has written it, in `sweep_kernel`; `block_largest` without its barrier,
+  which the maximum of the loop's body calls), each run under its tool in this form on the planted
+  solve's tests and reported in the true form at the planted kernel. A plant not reported is
+  recorded as such, and the tool's coverage of loop bodies is then not claimed. (c) holds when
+  synccheck and memcheck each run at least one suite with a while node to its end and no report
+  of either in those runs sorts as an error of ours.
