@@ -1310,3 +1310,265 @@ class TestUpdateFromReadings:
         monitor.update_from_readings(4, 0.4, zero, zero)
         with pytest.raises(ValueError, match="not above the last update"):
             monitor.update(4, 0.5, fields_of(mesh, zero, cells))
+
+
+def _chunk_series(seed: int, steps: int, thresholds: np.ndarray) -> np.ndarray:
+    """[steps, classes, sensors] readings that cross the thresholds and repeat a peak.
+
+    Each class wanders around its threshold in runs of a few steps, so alerts open
+    and close inside chunks and stay open across them; some readings repeat the
+    largest one an open alert has seen, so a tie of the peak is met.
+    """
+    rng = np.random.default_rng(seed)
+    out = np.empty((steps, 5, 4))
+    level = rng.uniform(0.5, 1.5, (5, 4))
+    for n in range(steps):
+        if rng.uniform() < 0.15:
+            level = rng.uniform(0.5, 1.5, (5, 4))
+        out[n] = thresholds[:, None] * level * rng.uniform(0.95, 1.05, (5, 4))
+        if n > 0 and rng.uniform() < 0.1:
+            out[n] = out[n - 1]
+    return out
+
+
+def _channels(monitor: AlertMonitor, values: np.ndarray) -> np.ndarray:
+    """The channel sums of one step's [classes, sensors] readings, as the core forms them."""
+    sums = channel_sums({k: values[k] for k in range(5)}, monitor.channels)
+    return np.array([sums[k] for k in range(5)])
+
+
+@pytest.mark.unit
+class TestUpdateFromChunk:
+    """``update_from_chunk`` (prompt 107): a march call's rows taken at once."""
+
+    @pytest.mark.parametrize("seed", [107, 108, 109])
+    def test_a_chunk_is_its_rows_taken_one_by_one(
+        self, product: tuple, seed: int
+    ) -> None:
+        """Chunks of every size give the row-by-row alerts, state and readings, bitwise.
+
+        The series is cut into chunks of 1 to 60 rows; each chunk goes to one
+        monitor at once and row by row to another, and after every chunk the
+        alerts each row changed, the alerts, the state (the peaks and their
+        times among it), the readings and the latencies are compared by bytes.
+        Defects caught: a row's readings taken twice or a row skipped, the peak
+        of an alert open through a chunk taken at its last largest reading
+        instead of its first, or moved on a tie, a closed alert's place in the
+        order, the last row's readings not kept.
+        """
+        config, mesh = product
+        one, chunked = AlertMonitor(config, mesh), AlertMonitor(config, mesh)
+        series = _chunk_series(seed, 400, one.thresholds)
+        sizes = np.random.default_rng(seed + 1).integers(1, 61, 40)
+        start = 0
+        for size in sizes:
+            rows = series[start : start + size]
+            if rows.shape[0] == 0:
+                break
+            steps = np.arange(start + 1, start + 1 + rows.shape[0], dtype=np.int64)
+            times = 0.25 * steps.astype(np.float64)
+            channels = np.array([_channels(one, values) for values in rows])
+            expected = [
+                one.update_from_readings(int(n), float(t), values, sums)
+                for n, t, values, sums in zip(steps, times, rows, channels, strict=True)
+            ]
+            got = chunked.update_from_chunk(steps, times, rows, channels)
+            assert got == expected
+            assert chunked.alerts == one.alerts
+            assert chunked.readings.tobytes() == one.readings.tobytes()
+            assert chunked.channel_readings.tobytes() == one.channel_readings.tobytes()
+            for name, array in one.state().items():
+                assert chunked.state()[name].tobytes() == array.tobytes(), name
+            start += rows.shape[0]
+        assert start == series.shape[0]
+        assert len(one.alerts) > 20
+        assert any(a.step_off is None for a in one.alerts)
+        assert any(a.step_off is not None for a in one.alerts)
+        onsets = [0.0, 20.0, 50.0]
+        assert chunked.latencies(onsets).tobytes() == one.latencies(onsets).tobytes()
+
+    def test_an_alert_open_through_a_chunk_keeps_its_first_largest_reading(
+        self, product: tuple
+    ) -> None:
+        """The peak is the first step of the chunk's largest reading; a tie moves nothing.
+
+        Built by hand, so that the defects the random series meets only by chance
+        are met here: the peak taken at the last step that reaches the largest
+        reading, and a reading equal to the peak so far moving its time.
+        """
+        config, mesh = product
+        monitor = AlertMonitor(config, mesh)
+        threshold = monitor.thresholds[4]
+        values = np.zeros((5, 4))
+        values[4, 0] = 2.0 * threshold
+        monitor.update_from_chunk(
+            np.array([1]),
+            np.array([0.5]),
+            values[None],
+            _channels(monitor, values)[None],
+        )
+        rows = np.zeros((4, 5, 4))
+        rows[:, 4, 0] = threshold * np.array([2.0, 3.0, 1.5, 3.0])
+        channels = np.array([_channels(monitor, v) for v in rows])
+        monitor.update_from_chunk(
+            np.array([2, 3, 4, 5]), np.array([1.0, 1.5, 2.0, 2.5]), rows, channels
+        )
+        (alert,) = monitor.alerts
+        assert (alert.step_on, alert.peak, alert.peak_t) == (1, 3.0 * threshold, 1.5)
+        rows[:2, 4, 0] = threshold * np.array([3.0, 2.0])
+        channels = np.array([_channels(monitor, v) for v in rows[:2]])
+        monitor.update_from_chunk(
+            np.array([6, 7]), np.array([3.0, 3.5]), rows[:2], channels
+        )
+        (alert,) = monitor.alerts
+        assert (alert.peak, alert.peak_t) == (3.0 * threshold, 1.5)
+
+    @pytest.mark.parametrize(
+        ("opened", "factors", "step_on", "step_off", "peak"),
+        [
+            pytest.param(None, [0.5, 1.0, 0.5], 2, 3, 1.0, id="opens at equality"),
+            pytest.param(None, [1.0, 1.0, 1.0], 1, None, 1.0, id="stays at equality"),
+            pytest.param(
+                2.0, [1.0, 1.0, 1.0], 1, None, 2.0, id="open through, at equality"
+            ),
+            pytest.param(
+                2.0, [1.0, 0.5], 1, 3, 2.0, id="open to equality, then closes"
+            ),
+        ],
+    )
+    def test_a_reading_equal_to_its_threshold_is_above_it(
+        self,
+        product: tuple,
+        opened: float | None,
+        factors: list[float],
+        step_on: int,
+        step_off: int | None,
+        peak: float,
+    ) -> None:
+        """A channel reading at its threshold opens an alert and keeps one open.
+
+        Built by hand with readings that are exactly the threshold, in each
+        branch of the chunk's update: a sensor with no alert whose chunk holds
+        a reading at the threshold among others below it (stepped) or all at it
+        (read in one pass), and an alert open through a chunk of readings at the
+        threshold (one pass) or at it and then below. The alerts and the state
+        are the row-by-row update's, which the rule ``>=`` fixes
+        (``update_from_readings``), and the outcome is stated here, so that the
+        two cannot agree on a wrong one. Defect caught: the chunk's rule read as
+        above the threshold, not at or above it.
+        """
+        config, mesh = product
+        one, chunked = AlertMonitor(config, mesh), AlertMonitor(config, mesh)
+        threshold = float(one.thresholds[4])
+        zero = np.zeros((5, 4))
+        first = 0
+        if opened is not None:
+            channels = zero.copy()
+            channels[4, 0] = opened * threshold
+            for monitor in (one, chunked):
+                monitor.update_from_readings(1, 0.25, zero, channels)
+            first = 1
+        # The chunk after it: the factors' multiples of the threshold.
+        rows = len(factors)
+        steps = np.arange(first + 1, first + 1 + rows, dtype=np.int64)
+        times = 0.25 * steps.astype(np.float64)
+        readings = np.zeros((rows, 5, 4))
+        channels = np.zeros((rows, 5, 4))
+        for r, factor in enumerate(factors):
+            channels[r, 4, 0] = factor * threshold
+        expected = [
+            one.update_from_readings(int(n), float(t), x, c)
+            for n, t, x, c in zip(steps, times, readings, channels, strict=True)
+        ]
+        got = chunked.update_from_chunk(steps, times, readings, channels)
+        assert got == expected
+        assert chunked.alerts == one.alerts
+        for name, array in one.state().items():
+            assert chunked.state()[name].tobytes() == array.tobytes(), name
+        (alert,) = chunked.alerts
+        assert (alert.step_on, alert.step_off) == (step_on, step_off)
+        assert alert.peak == peak * threshold
+
+    @pytest.mark.parametrize(
+        ("row", "change", "error", "match"),
+        [
+            (3, "reading", ValueError, "a reading at step 4 is not finite"),
+            (5, "channel", ValueError, "a channel at step 6 is not finite"),
+            (2, "step", ValueError, "step 2 is not above the last update's 2"),
+            (4, "time", ValueError, "is not above the last update's"),
+            (4, "inf_time", ValueError, "t must be finite, got inf"),
+            (6, "nan_time", ValueError, "t must be finite, got nan"),
+            (0, "late", ValueError, "step 0 is not above the last update's 0"),
+        ],
+    )
+    def test_a_refused_row_stops_the_chunk_where_row_by_row_it_stops(
+        self,
+        product: tuple,
+        row: int,
+        change: str,
+        error: type[Exception],
+        match: str,
+    ) -> None:
+        """The rows before the refused one are taken, and the refusal is the row's own.
+
+        Defect caught: a chunk refused whole, leaving the monitor at the last
+        chunk's state, where row by row the rows before the bad one were taken.
+        """
+        config, mesh = product
+        one, chunked = AlertMonitor(config, mesh), AlertMonitor(config, mesh)
+        series = _chunk_series(7, 8, one.thresholds)
+        steps = np.arange(1, 9, dtype=np.int64)
+        times = 0.25 * steps.astype(np.float64)
+        channels = np.array([_channels(one, values) for values in series])
+        if change == "reading":
+            series[row, 1, 2] = np.nan
+        elif change == "channel":
+            channels[row, 0, 1] = np.inf
+        elif change == "step":
+            steps[row] = steps[row - 1]
+        elif change == "time":
+            times[row] = times[row - 1]
+        elif change in ("inf_time", "nan_time"):
+            # Neither is caught by the order rule (inf is above the time before
+            # it, nan is not below it), so only the finiteness rule refuses it,
+            # with the message the row-by-row update gives.
+            times[row] = np.inf if change == "inf_time" else np.nan
+        else:
+            for monitor in (one, chunked):
+                monitor.update_from_readings(0, 0.0, series[0], channels[0])
+            steps[0] = 0
+        for n in range(row):
+            one.update_from_readings(
+                int(steps[n]), float(times[n]), series[n], channels[n]
+            )
+        with pytest.raises(error, match=match):
+            one.update_from_readings(
+                int(steps[row]), float(times[row]), series[row], channels[row]
+            )
+        with pytest.raises(error, match=match):
+            chunked.update_from_chunk(steps, times, series, channels)
+        assert chunked.alerts == one.alerts
+        for name, array in one.state().items():
+            assert chunked.state()[name].tobytes() == array.tobytes(), name
+
+    def test_its_arrays_are_checked(self, product: tuple) -> None:
+        """Steps not integers, times not real, rows that disagree: refused before any row."""
+        config, mesh = product
+        monitor = AlertMonitor(config, mesh)
+        rows = np.zeros((3, 5, 4))
+        steps, times = np.array([1, 2, 3]), np.array([0.1, 0.2, 0.3])
+        with pytest.raises(TypeError, match="steps must be integers"):
+            monitor.update_from_chunk(steps.astype(float), times, rows, rows)
+        with pytest.raises(TypeError, match="steps must be integers"):
+            monitor.update_from_chunk(steps > 0, times, rows, rows)
+        with pytest.raises(TypeError, match="times must be real"):
+            monitor.update_from_chunk(steps, times > 0, rows, rows)
+        with pytest.raises(ValueError, match="not one row each"):
+            monitor.update_from_chunk(steps, times[:2], rows, rows)
+        with pytest.raises(ValueError, match="readings have shape"):
+            monitor.update_from_chunk(steps, times, rows[:, :, :3], rows)
+        with pytest.raises(ValueError, match="channels have shape"):
+            monitor.update_from_chunk(steps, times, rows, rows[:2])
+        assert monitor.alerts == () and np.isnan(monitor.readings).all()
+        assert monitor.update_from_chunk(steps[:0], times[:0], rows[:0], rows[:0]) == []
+        assert np.isnan(monitor.readings).all()

@@ -113,11 +113,13 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from src import device_lock  # noqa: E402 -- follows sys.path.insert
 from src.boundary_staggered import (  # noqa: E402 -- follows sys.path.insert
     StaggeredBoundary,
 )
 from src.config import (  # noqa: E402 -- follows sys.path.insert
     BACKENDS,
+    CUDA_BACKEND,
     DEFAULT_BACKEND,
     ERROR_ESTIMATE,
     MULTIGRID,
@@ -1443,6 +1445,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     args.results.parent.mkdir(parents=True, exist_ok=True)
+    # A cuda row takes the device's lock before any case opens the device, and
+    # holds it to the last row (prompt 107); a second cuda run waits for it.
+    lock = (
+        device_lock.hold_for_device(say=_say) if args.backend == CUDA_BACKEND else None
+    )
+    try:
+        _run_cases(args)
+    finally:
+        if lock is not None:
+            lock.release()
+    return 0
+
+
+def _say(text: str) -> None:
+    """A line of the harness's own to stderr, flushed: the device lock's waiting."""
+    print(text, file=sys.stderr, flush=True)
+
+
+def _run_cases(args: argparse.Namespace) -> None:
+    """Run each selected case ``args.repeats`` times, appending a row each."""
     for case_id in args.cases:
         for repeat in range(args.repeats):
             record = run_case(
@@ -1457,7 +1479,6 @@ def main(argv: list[str] | None = None) -> int:
                 f"error {record['accuracy']['value']:.3e}",
                 flush=True,
             )
-    return 0
 
 
 if __name__ == "__main__":

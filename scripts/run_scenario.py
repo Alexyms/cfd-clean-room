@@ -31,13 +31,36 @@ as the last one written), and 2 when the scenario, the run file or the
 restart was refused. The loader and ``time_integration.run`` check what they
 can before any flow is solved; a ValueError raised later in the run is
 reported the same way.
+
+A ``cuda`` run (prompt 107) takes the shared device's lock first
+(``src/device_lock.py``: a file lock under the user's home, released by the
+operating system however the process ends), waiting and saying so while
+another run holds it, and runs the scenario in a child process that inherits
+the lock. When the child ends with the device's error 719 (the context's death
+on the shared device, CLAUDE.md), the runner starts a fresh child that resumes
+from the run file's last checkpoint (``--restart``; restarts are bit for bit,
+prompt 105): the march's checkpoint, else the steady one, else the march's
+start on the flow states the file holds. At most MAX_RESUMES resumes a run: a
+second death at the place of an earlier one (the march's step, or the flow
+solve's outer iteration, the run had reached) or a death past the last resume
+ends the run with exit status 3, since a fault that repeats at one place is
+more likely ours than the driver's. A death in a run given ``--flows-from``
+also ends it, since a restart does not read the kept file. Every resume is
+written to the log and to the run file (``RunFile.write_device_resumes``,
+``/config``'s ``device_resumes``). No other error is resumed. The test-only
+switch ``CFD_TEST_DEVICE_FAULT`` (``step[:error]`` per attempt, comma
+separated) makes the child's device march fail at a chosen step
+(``core_backend.inject_device_fault``), so that the tests can show a resume.
 """
 
 import argparse
+import json
 import logging
 import math
+import os
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -47,8 +70,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.config import SimConfig  # noqa: E402 -- follows sys.path.insert
-from src.io_manager import RecoveryRecord  # noqa: E402 -- follows sys.path.insert
+from src import core_backend, device_lock  # noqa: E402 -- follows sys.path.insert
+from src.config import CUDA_BACKEND, SimConfig  # noqa: E402 -- follows sys.path.insert
+from src.io_manager import (  # noqa: E402 -- follows sys.path.insert
+    RecoveryRecord,
+    RunFile,
+)
 from src.monitor import Alert  # noqa: E402 -- follows sys.path.insert
 from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
     TransientStepError,
@@ -67,6 +94,19 @@ from src.time_integration import (  # noqa: E402 -- follows sys.path.insert
 EXIT_DONE = 0
 EXIT_NOT_CONVERGED = 1
 EXIT_REFUSED = 2
+# The device's error 719 ended the run (a cuda run's child, or the runner when
+# it does not resume).
+EXIT_DEVICE_LOST = 3
+# The resumes a cuda run may make after the device's error 719 (Alex, 2026-12-05).
+MAX_RESUMES = 2
+# The test-only switch: per attempt, comma separated, the step at which the
+# child's device march fails, with the error's number after a colon (719 when
+# absent); an empty entry injects nothing in that attempt.
+FAULT_ENV = "CFD_TEST_DEVICE_FAULT"
+# The child's attempt, counted from 0, set by the runner for the switch.
+ATTEMPT_ENV = "CFD_RUN_ATTEMPT"
+# Where a restart that finds no checkpoint to continue begins.
+MARCH_START = "the march's start, on the flow states the file holds"
 
 
 def commit() -> str:
@@ -407,7 +447,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        EXIT_DONE, EXIT_NOT_CONVERGED or EXIT_REFUSED.
+        EXIT_DONE, EXIT_NOT_CONVERGED, EXIT_REFUSED or, for a cuda run the
+        device's error 719 ended (``supervise``, or the child's own
+        ``record_death``), EXIT_DEVICE_LOST.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("scenario", type=Path, help="the scenario file")
@@ -424,11 +466,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="processes running beside this one, for the run file's record",
     )
     parser.add_argument("--quiet", action="store_true", help="no progress logging")
+    # The runner's own child of a cuda run, and where it records a death.
+    parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--death-record", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not args.quiet:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         config = SimConfig(args.scenario)
+    except (ValueError, KeyError, FileNotFoundError, TypeError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return EXIT_REFUSED
+    if config.backend == CUDA_BACKEND and not args.child:
+        return supervise(args)
+    lock = None
+    try:
+        if config.backend == CUDA_BACKEND:
+            # Before anything opens the device (prompt 107); inherited from the
+            # runner where it holds the lock.
+            lock = device_lock.hold_for_device(say=say)
+            inject_from_switch()
         record = run(
             config,
             args.out,
@@ -442,11 +499,210 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ValueError, KeyError, FileNotFoundError, TypeError) as err:
         print(f"error: {err}", file=sys.stderr)
         return EXIT_REFUSED
+    except Exception as err:
+        if (
+            args.child
+            and core_backend.device_error_number(err) == core_backend.DEVICE_LOST_ERROR
+        ):
+            return record_death(err, args.death_record)
+        raise
+    finally:
+        if lock is not None:
+            lock.release()
     if isinstance(record, TransientRunRecord):
         print("\n".join(transient_summary(record, args.scenario)))
     else:
         print("\n".join(summary(record, config, args.scenario)))
     return EXIT_DONE
+
+
+def say(text: str) -> None:
+    """A line of the runner's own to stderr, flushed: the lock's waiting, a resume."""
+    print(text, file=sys.stderr, flush=True)
+
+
+def inject_from_switch() -> None:
+    """Set the child's test-only fault from ``CFD_TEST_DEVICE_FAULT`` for its attempt."""
+    text = os.environ.get(FAULT_ENV)
+    if not text:
+        return
+    entries = text.split(",")
+    attempt = int(os.environ.get(ATTEMPT_ENV, "0"))
+    if attempt >= len(entries) or not entries[attempt].strip():
+        return
+    step, _, error = entries[attempt].strip().partition(":")
+    core_backend.inject_device_fault(
+        int(step), int(error) if error else core_backend.DEVICE_LOST_ERROR
+    )
+    say(f"{FAULT_ENV}: attempt {attempt} fails at step {int(step)} (test only)")
+
+
+def record_death(err: BaseException, path: Path | None) -> int:
+    """The child's death by the device's error 719, for the runner; EXIT_DEVICE_LOST.
+
+    Writes the error's number, where the run stood (``core_backend.mark_place``,
+    "unknown" where the error met none) and its message to PATH as JSON.
+    """
+    place = getattr(err, core_backend.PLACE_ATTR, "unknown")
+    death = {
+        "error": core_backend.device_error_number(err),
+        "place": str(place),
+        "message": str(err),
+    }
+    if path is not None:
+        path.write_text(json.dumps(death) + "\n", encoding="utf-8")
+    print(f"error: the device failed at {place}: {err}", file=sys.stderr)
+    return EXIT_DEVICE_LOST
+
+
+def child_arguments(args: argparse.Namespace, restart: Path | None) -> list[str]:
+    """The child's arguments: the run's own, or its restart from RESTART."""
+    out = [str(args.scenario)]
+    if restart is not None:
+        out += ["--restart", str(restart)]
+    elif args.out is not None:
+        out += ["--out", str(args.out)]
+    else:
+        out += ["--restart", str(args.restart)]
+    if args.flows_from is not None and restart is None:
+        out += ["--flows-from", str(args.flows_from)]
+    out += ["--concurrent", str(args.concurrent)]
+    if args.quiet:
+        out.append("--quiet")
+    return [*out, "--child"]
+
+
+def resume_point(path: Path) -> tuple[str, int | None]:
+    """Where a restart of the run file at PATH continues from, and the march's step.
+
+    The march's checkpoint, else the steady checkpoint of a flow state the file
+    does not yet hold (the step None: the restart continues that solve), else
+    the march's start on the flow states the file holds (step 0). A steady
+    checkpoint of a state the file holds is not one a restart continues from:
+    the solve ended and stored it, and ``time_integration``'s ``flow_states``
+    reads that state and marches from the start.
+    """
+    stored = RunFile(path)
+    try:
+        checkpoint = stored.read_checkpoint()
+    except KeyError:
+        checkpoint = None
+    if checkpoint is not None:
+        return f"the march's checkpoint at step {checkpoint.step}", int(checkpoint.step)
+    try:
+        key, steady = stored.read_steady_checkpoint()
+    except KeyError:
+        return MARCH_START, 0
+    if key in stored.flow_fingerprints():
+        return MARCH_START, 0
+    return f"the steady checkpoint of {key[:12]} at outer {steady.state.outer}", None
+
+
+def holds_config(path: Path) -> bool:
+    """Whether the run file at PATH exists and holds its configuration."""
+    if not path.exists():
+        return False
+    try:
+        RunFile(path).read_config()
+    except (KeyError, OSError):
+        return False
+    return True
+
+
+def supervise(args: argparse.Namespace) -> int:
+    """A cuda run: the device's lock, then the scenario in a child, resumed after 719.
+
+    Returns
+    -------
+    int
+        The last child's exit status, or EXIT_DEVICE_LOST when a death ended
+        the run.
+    """
+    lock = device_lock.DeviceLock(say=say)
+    lock.acquire()
+    try:
+        return _attempts(args, lock)
+    finally:
+        lock.release()
+
+
+def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
+    """The children of one cuda run, the lock held, until one ends otherwise than by 719."""
+    path = args.out if args.out is not None else args.restart
+    deaths: list[dict] = []
+    # A restart of a file that already records resumes (an earlier invocation
+    # of this runner) adds to them; a new run starts none.
+    resumes: list[dict] = (
+        RunFile(path).read_device_resumes()
+        if args.restart is not None and holds_config(path)
+        else []
+    )
+    restart: Path | None = None
+    with tempfile.TemporaryDirectory(prefix="cfd_run_") as scratch:
+        while True:
+            attempt = len(deaths)
+            record = Path(scratch) / f"death_{attempt}.json"
+            env = {
+                **os.environ,
+                device_lock.INHERITED_FD_ENV: str(lock.fileno()),
+                ATTEMPT_ENV: str(attempt),
+            }
+            command = [
+                sys.executable,
+                "-u",
+                str(Path(__file__).resolve()),
+                *child_arguments(args, restart),
+                "--death-record",
+                str(record),
+            ]
+            code = subprocess.run(
+                command, env=env, pass_fds=(lock.fileno(),), check=False
+            ).returncode
+            if resumes and holds_config(path):
+                RunFile(path).write_device_resumes(resumes)
+            if code != EXIT_DEVICE_LOST or not record.exists():
+                return code
+            death = json.loads(record.read_text(encoding="utf-8"))
+            again = any(d["place"] == death["place"] for d in deaths)
+            deaths.append(death)
+            why = None
+            if again:
+                why = f"a second death at {death['place']}"
+            elif len(deaths) > MAX_RESUMES:
+                why = f"death {len(deaths)}, past the {MAX_RESUMES} resumes a run makes"
+            elif args.flows_from is not None:
+                why = "a run given --flows-from is not resumed"
+            if why is not None:
+                say(
+                    f"device lost (error {death['error']}) at {death['place']}: {why}; the run ends"
+                )
+                return EXIT_DEVICE_LOST
+            if holds_config(path):
+                where, step = resume_point(path)
+                restart = path
+            else:
+                # The child died before the run file held its configuration:
+                # the run starts again as new.
+                for stale in (path, RunFile(path).checkpoint_path):
+                    stale.unlink(missing_ok=True)
+                where, step = "the start, the run file holding no configuration", None
+                restart = None if args.out is not None else path
+            resumes.append(
+                {
+                    "resume": len(resumes) + 1,
+                    "error": death["error"],
+                    "place": death["place"],
+                    "message": death["message"],
+                    "from": where,
+                    "from_step": step,
+                }
+            )
+            say(
+                f"device lost (error {death['error']}) at {death['place']}; resume "
+                f"{len(deaths)} of {MAX_RESUMES} from {where}"
+            )
+            if holds_config(path):
+                RunFile(path).write_device_resumes(resumes)
 
 
 if __name__ == "__main__":

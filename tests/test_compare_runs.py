@@ -2542,3 +2542,222 @@ def test_the_effects_of_record_are_the_measured_ones_rounded_up() -> None:
         ):
             constant = compare_runs.ONE_FLIP[grid][band]
             assert value <= constant <= value * 1.01, (grid, band)
+
+
+# ---------------------------------------------------------------------------
+# Two run files, byte for byte (prompt 107b; test 107 B3)
+
+
+def _laid_out_file(path: Path) -> Path:
+    """A small file laid out as a run file: /config, a flow state, /transport, /arrival."""
+    with h5py.File(path, "w") as handle:
+        handle.attrs["layout"] = 1
+        config = handle.create_group("config")
+        config.attrs.update(
+            sha256="a" * 64, commit="abc1234", started="t", machine="m", concurrent=0
+        )
+        flow = handle.create_group("flow").create_group("f" * 64)
+        flow.attrs.update(outer=12, wall_seconds=3.5)
+        flow.create_group("rule_readings").attrs["residual"] = 1e-6
+        flow.create_group("stage_seconds").attrs["pressure"] = 1.25
+        transport = handle.create_group("transport")
+        transport.create_dataset("C_0", data=np.linspace(0.0, 1.0, 12).reshape(3, 4))
+        transport.create_dataset("steps", data=np.arange(5, dtype=np.int64))
+        transport.create_dataset("times", data=0.1 * np.arange(1, 6))
+        transport["C_0"].attrs["terms"] = "initial"
+        handle.create_group("arrival").attrs["t_final"] = 60.0
+    return path
+
+
+def _set_bit(handle: h5py.File) -> None:
+    data = handle["transport/C_0"]
+    data[2, 3] = np.nextafter(data[2, 3], np.inf)
+
+
+def _make_negative_zero(handle: h5py.File) -> None:
+    handle["transport/C_0"][0, 0] = -0.0
+
+
+def _retype_steps(handle: h5py.File) -> None:
+    # The same bytes as the original's steps, read as unsigned.
+    raw = handle["transport/steps"][()].view(np.uint64)
+    del handle["transport/steps"]
+    handle["transport"].create_dataset("steps", data=raw)
+
+
+def _reshape_times(handle: h5py.File) -> None:
+    raw = handle["transport/times"][()].reshape(-1, 1)
+    del handle["transport/times"]
+    handle["transport"].create_dataset("times", data=raw)
+
+
+# The measured attributes and the allowed ones, and what a file_differences must
+# say of each change: (name, the change, whether the files are equal, and the one
+# field of the result that lists it).
+FILE_CHANGES: list[tuple[str, Callable[[h5py.File], None], bool, str]] = [
+    ("nothing", lambda h: None, True, ""),
+    ("a value's last bit", _set_bit, False, "datasets"),
+    ("a zero made a negative zero", _make_negative_zero, False, "datasets"),
+    ("a dtype with the same bytes", _retype_steps, False, "datasets"),
+    ("a shape with the same bytes", _reshape_times, False, "datasets"),
+    (
+        "a dataset removed",
+        lambda h: h["transport"].__delitem__("times"),
+        False,
+        "only_first",
+    ),
+    (
+        "a dataset added",
+        lambda h: h["transport"].create_dataset("extra", data=np.arange(3)),
+        False,
+        "only_second",
+    ),
+    (
+        "a dataset's attribute",
+        lambda h: h["transport/C_0"].attrs.update(terms="x"),
+        False,
+        "attributes",
+    ),
+    (
+        "a group's attribute",
+        lambda h: h["arrival"].attrs.update(t_final=61.0),
+        False,
+        "attributes",
+    ),
+    ("a root attribute", lambda h: h.attrs.update(layout=2), False, "attributes"),
+    ("a root attribute added", lambda h: h.attrs.update(extra=1), False, "attributes"),
+    (
+        "config's configuration hash",
+        lambda h: h["config"].attrs.update(sha256="b" * 64),
+        False,
+        "attributes",
+    ),
+    (
+        "a flow state's outer count",
+        lambda h: h["flow"]["f" * 64].attrs.update(outer=13),
+        False,
+        "attributes",
+    ),
+    (
+        "a flow state's residual reading",
+        lambda h: h["flow"]["f" * 64]["rule_readings"].attrs.update(residual=2e-6),
+        False,
+        "attributes",
+    ),
+    (
+        "config's commit (measured)",
+        lambda h: h["config"].attrs.update(commit="0000000"),
+        True,
+        "measured",
+    ),
+    (
+        "config's start time (measured)",
+        lambda h: h["config"].attrs.update(started="u"),
+        True,
+        "measured",
+    ),
+    (
+        "a flow state's wall seconds (measured)",
+        lambda h: h["flow"]["f" * 64].attrs.update(wall_seconds=9.0),
+        True,
+        "measured",
+    ),
+    (
+        "a flow state's stage seconds (measured)",
+        lambda h: h["flow"]["f" * 64]["stage_seconds"].attrs.update(pressure=9.0),
+        True,
+        "measured",
+    ),
+    (
+        "config's device stages (allowed)",
+        lambda h: h["config"].attrs.update(device_stages='["march"]'),
+        True,
+        "allowed",
+    ),
+    (
+        "config's device resumes (allowed)",
+        lambda h: h["config"].attrs.update(device_resumes='[{"resume": 1}]'),
+        True,
+        "allowed",
+    ),
+    (
+        "device resumes on another group",
+        lambda h: h["arrival"].attrs.update(device_resumes="[]"),
+        False,
+        "attributes",
+    ),
+    (
+        "a commit on another group",
+        lambda h: h["transport"].attrs.update(commit="x"),
+        False,
+        "attributes",
+    ),
+    (
+        "wall seconds outside a flow state",
+        lambda h: h["arrival"].attrs.update(wall_seconds=1.0),
+        False,
+        "attributes",
+    ),
+]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("change", "equal", "where"),
+    [pytest.param(c, e, w, id=n) for n, c, e, w in FILE_CHANGES],
+)
+def test_file_differences_lists_each_change_where_it_belongs(
+    tmp_path: Path, change: Callable[[h5py.File], None], equal: bool, where: str
+) -> None:
+    """One change to a copy of a file is listed in its place, and ``equal`` says what it means.
+
+    A dataset's last bit, a negative zero, a dtype or a shape with the same
+    bytes, a dataset added or removed and any attribute of a dataset, a group or
+    the root are differences; /config's provenance and a flow state's times are
+    measured and not read; /config's stage list and resume record are allowed,
+    and are differences anywhere else. Defects caught (test 107 B3): a file
+    compared with itself, a dataset's bytes, dtype or shape not read, every
+    attribute counted as measured, any attribute of /config allowed, every
+    attribute of a flow state counted as measured, a dataset one file lacks
+    ignored, differing attributes ignored.
+    """
+    first = _laid_out_file(tmp_path / "first.h5")
+    second = tmp_path / "second.h5"
+    shutil.copyfile(first, second)
+    with h5py.File(second, "a") as handle:
+        change(handle)
+    found = compare_runs.file_differences(first, second)
+    listed = {
+        "datasets": bool(found.datasets),
+        "only_first": bool(found.only_first),
+        "only_second": bool(found.only_second),
+        "attributes": bool(found.attributes),
+        "allowed": bool(found.allowed),
+        "measured": found.measured > 0,
+    }
+    assert found.equal is equal, found
+    assert [k for k, v in listed.items() if v] == ([where] if where else []), found
+    swapped = compare_runs.file_differences(second, first)
+    assert swapped.equal is equal
+    assert (swapped.only_first, swapped.only_second) == (
+        found.only_second,
+        found.only_first,
+    )
+
+
+@pytest.mark.unit
+def test_file_differences_names_what_differs(tmp_path: Path) -> None:
+    """The result names the dataset or the attribute, so that a failure says where."""
+    first = _laid_out_file(tmp_path / "first.h5")
+    second = tmp_path / "second.h5"
+    shutil.copyfile(first, second)
+    with h5py.File(second, "a") as handle:
+        _set_bit(handle)
+        handle["config"].attrs["device_resumes"] = "[]"
+        handle["arrival"].attrs["t_final"] = 61.0
+        handle["transport"].create_dataset("extra", data=np.arange(3))
+    found = compare_runs.file_differences(first, second)
+    assert found.datasets == ("transport/C_0",)
+    assert found.attributes == ("arrival@t_final",)
+    assert found.allowed == ("config@device_resumes",)
+    assert found.only_second == ("transport/extra",) and found.only_first == ()

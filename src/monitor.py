@@ -617,6 +617,155 @@ class AlertMonitor:
                 raise ValueError(f"a {name[:-1]} at step {step} is not finite")
         return self._advance(step, t, arrays["readings"], arrays["channels"])
 
+    def update_from_chunk(
+        self,
+        steps: np.ndarray,
+        times: np.ndarray,
+        readings: np.ndarray,
+        channels: np.ndarray,
+    ) -> list[tuple[Alert, ...]]:
+        """Take a chunk of steps' readings at once, as the core's march returns them.
+
+        ``update_from_readings`` row by row, done on the chunk's arrays: given
+        the same rows it opens and closes the same alerts, returns the same
+        alerts per row and leaves the same state, bit for bit (prompt 107). A
+        sensor's channel whose reading stays on one side of its threshold through
+        the chunk is read in one pass (an open alert's peak is the chunk's
+        largest reading if that is above the peak so far, at the first step that
+        reaches it); one that crosses is stepped row by row.
+
+        Parameters
+        ----------
+        steps : np.ndarray
+            [rows] integers, the steps, non-negative and each above the last
+            (the first above the last update's).
+        times : np.ndarray
+            [rows] floats, the steps' times, seconds, finite and each above the
+            last.
+        readings : np.ndarray
+            [rows, classes, sensors], each step's ``update_from_readings``
+            readings. Copied, never written.
+        channels : np.ndarray
+            [rows, channels, sensors], each step's channel readings. Copied,
+            never written.
+
+        Returns
+        -------
+        list[tuple[Alert, ...]]
+            Per row, the alerts that step opened and closed, as
+            ``update_from_readings`` returns them.
+
+        Raises
+        ------
+        TypeError
+            If ``steps`` is not integer or ``times`` not real.
+        ValueError
+            If the arrays' rows disagree or a shape is not [rows, classes,
+            sensors]; and at the first row that ``update_from_readings`` would
+            refuse, with its message, after the rows before it are taken, as row
+            by row they would have been.
+        """
+        steps = np.asarray(steps)
+        times = np.asarray(times)
+        if steps.dtype.kind not in "iu":
+            raise TypeError(f"steps must be integers, got dtype {steps.dtype}")
+        if times.dtype.kind not in "iuf":
+            raise TypeError(f"times must be real numbers, got dtype {times.dtype}")
+        rows = steps.shape[0] if steps.ndim == 1 else -1
+        expected = (rows, *self._readings.shape)
+        arrays = {
+            "readings": np.array(readings, dtype=np.float64),
+            "channels": np.array(channels, dtype=np.float64),
+        }
+        if times.shape != (rows,):
+            raise ValueError(
+                f"steps {steps.shape} and times {times.shape} are not one row each"
+            )
+        for name, array in arrays.items():
+            if array.shape != expected:
+                raise ValueError(
+                    f"the chunk's {name} have shape {array.shape}; expected {expected} "
+                    "(rows, classes, sensors)"
+                )
+        # The first row that update_from_readings would refuse: a step or time
+        # not above the one before it, a time not finite, a value not finite.
+        last_step = -1 if self._step is None else self._step
+        last_t = -math.inf if self._t is None else self._t
+        before_steps = np.concatenate(([last_step], steps[:-1]))
+        before_t = np.concatenate(([last_t], times[:-1].astype(np.float64)))
+        refused = (
+            (steps < 0)
+            | (steps <= before_steps)
+            | ~np.isfinite(times)
+            | (times <= before_t)
+            | ~np.isfinite(arrays["readings"]).all(axis=(1, 2))
+            | ~np.isfinite(arrays["channels"]).all(axis=(1, 2))
+        )
+        bad = int(np.argmax(refused)) if refused.any() else rows
+        out = self._advance_chunk(
+            steps[:bad], times[:bad], arrays["readings"][:bad], arrays["channels"][:bad]
+        )
+        if bad < rows:
+            self.update_from_readings(
+                steps[bad], times[bad], arrays["readings"][bad], arrays["channels"][bad]
+            )
+            raise AssertionError(f"row {bad} of the chunk was refused and then taken")
+        return out
+
+    def _advance_chunk(
+        self,
+        steps: np.ndarray,
+        times: np.ndarray,
+        readings: np.ndarray,
+        sums: np.ndarray,
+    ) -> list[tuple[Alert, ...]]:
+        """``_advance`` over a chunk's checked rows; per row, the alerts it changed."""
+        rows = steps.shape[0]
+        if rows == 0:
+            return []
+        n_classes, n_sensors = self._thresholds.shape[0], len(self.names)
+        above = sums >= self._thresholds[None, :, None]
+        changed: list[tuple[int, int, int, Alert]] = []
+        closed: list[tuple[int, int, int, Alert]] = []
+        for k in range(n_classes):
+            for s in range(n_sensors):
+                key = (k, s)
+                record = self._open.get(key)
+                column = above[:, k, s]
+                if record is None and not column.any():
+                    continue
+                values = sums[:, k, s]
+                if record is not None and column.all():
+                    # Open throughout: the peak moves to the chunk's largest
+                    # reading, at its first step, only if that is above it.
+                    r = int(np.argmax(values))
+                    if values[r] > record.peak:
+                        record.peak, record.peak_t = float(values[r]), float(times[r])
+                    continue
+                for r in range(rows):
+                    reading, t = float(values[r]), float(times[r])
+                    if record is None and column[r]:
+                        record = _Open(int(steps[r]), t, reading, reading, t)
+                        self._open[key] = record
+                        changed.append((r, k, s, self._alert(key, record)))
+                    elif record is not None and not column[r]:
+                        alert = self._alert(key, self._open.pop(key), int(steps[r]), t)
+                        changed.append((r, k, s, alert))
+                        closed.append((r, k, s, alert))
+                        record = None
+                    elif record is not None and reading > record.peak:
+                        record.peak, record.peak_t = reading, t
+        # Row by row the closed alerts join in step, then class and sensor order.
+        closed.sort(key=lambda entry: entry[:3])
+        self._closed.extend(alert for *_, alert in closed)
+        out: list[list[Alert]] = [[] for _ in range(rows)]
+        for r, _, _, alert in sorted(changed, key=lambda entry: entry[:3]):
+            out[r].append(alert)
+        self._readings = np.array(readings[-1], dtype=np.float64)
+        self._channel_readings = np.array(sums[-1], dtype=np.float64)
+        self._step, self._t = int(steps[-1]), float(times[-1])
+        return [tuple(alerts) for alerts in out]
+
     def _checked_time(self, step: int, t: float) -> tuple[int, float]:
         """An update's step and time as int and float, or the update's refusal."""
         if isinstance(step, (bool, np.bool_)) or not isinstance(

@@ -469,6 +469,14 @@ gone with it. The run file records `["march", "flow"]` in `/config` (`device_sta
 restart hash covers it; a `cuda` run's file is its `core` run's bit for bit but for the stored
 configuration, the stage list and the two hashes (`docs/reports/phase6_device_flow.md`).
 
+**The resume record (prompt 107, 2026-12-05).** A `cuda` run that the scenario runner resumed after
+the device's error 719 records its resumes in `/config`'s attribute `device_resumes` (JSON text, one
+object a resume: the error, where the run stood, the checkpoint it resumed from), which nothing of
+the run reads and which a run not resumed does not have, so its file is the one it always was.
+Byte-for-byte comparisons of two runs of one scenario allow it beside the stage list
+(`scripts/compare_runs.py`, `RUN_RECORD_ATTRS`); the restart hash does not cover it
+(`docs/reports/phase6_host_work.md`).
+
 ## F. What the core must carry exactly
 
 These are the contracts whose order of operations decides a stop, a refusal or a recorded

@@ -1227,6 +1227,17 @@ class _Run:
                 )
             self.sweep_rows.clear()
 
+    def write_alert_table(self) -> None:
+        """Replace the run file's alert table with the monitor's.
+
+        The core's march writes its rows through its own ``flush``
+        (``core_backend.CoreMarch.flush``, prompt 107) and its alert table
+        through this, the table ``flush`` writes; the reference's ``flush`` is
+        unchanged.
+        """
+        assert self.monitor is not None
+        self.run.write_alerts(alert_table(self.monitor))
+
     def resume_point(
         self,
         plans: list[IntervalPlan],

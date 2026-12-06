@@ -78,6 +78,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import h5py
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +93,9 @@ from src.config import (  # noqa: E402 -- follows sys.path.insert
     SimConfig,
 )
 from src.io_manager import (  # noqa: E402 -- follows sys.path.insert
+    CONFIG,
+    DEVICE_RESUMES_ATTR,
+    DEVICE_STAGES_ATTR,
     OPEN_STEP,
     AlertTable,
     RecoveryRecord,
@@ -222,6 +226,131 @@ ONE_FLIP: dict[tuple[str, int, int], dict[str, float]] = {
 }
 RULES = (WORST_CASE, MEAN)
 FILE_LAYOUT, SURFACE, STAND, FREE = "file's four", "surface", "product", "free"
+
+
+# The attributes of /config that record how a run ran on the device, not what it
+# computed: its stages on the device (ADR-018 J) and its resumes after the
+# device's error 719 (prompt 107). Two runs of one scenario compared byte for
+# byte (``file_differences``) may differ in these.
+RUN_RECORD_ATTRS: tuple[str, ...] = (DEVICE_STAGES_ATTR, DEVICE_RESUMES_ATTR)
+# What a run measures and does not compute, left out of a byte-for-byte
+# comparison: /config's provenance, and a flow state's times.
+PROVENANCE_ATTRS: tuple[str, ...] = ("commit", "started", "machine", "concurrent")
+TIMING_ATTRS: tuple[str, ...] = ("wall_seconds",)
+
+
+# ---------------------------------------------------------------------------
+# Two run files, byte for byte
+
+
+@dataclass(frozen=True)
+class FileDifferences:
+    """What two run files hold apart, dataset by dataset and attribute by attribute.
+
+    Parameters
+    ----------
+    only_first, only_second : tuple[str, ...]
+        The datasets one file holds and the other does not.
+    datasets : tuple[str, ...]
+        The datasets both hold whose dtype, shape or bytes differ.
+    attributes : tuple[str, ...]
+        The attributes (``object@name``) that differ, are added or are
+        removed, but for those below.
+    allowed : tuple[str, ...]
+        The differing attributes of ``RUN_RECORD_ATTRS`` on /config, which a
+        comparison allows.
+    measured : int
+        How many measured attributes differ (``PROVENANCE_ATTRS`` on /config,
+        a flow state's ``TIMING_ATTRS`` and its ``stage_seconds``), not read.
+    """
+
+    only_first: tuple[str, ...]
+    only_second: tuple[str, ...]
+    datasets: tuple[str, ...]
+    attributes: tuple[str, ...]
+    allowed: tuple[str, ...]
+    measured: int
+
+    @property
+    def equal(self) -> bool:
+        """Whether the files are equal byte for byte but for the allowed and measured."""
+        return not (
+            self.only_first or self.only_second or self.datasets or self.attributes
+        )
+
+
+def _file_records(path: str | Path) -> tuple[dict[str, tuple], dict[str, dict]]:
+    """Every dataset's (dtype, shape, bytes) and every object's attributes, by path."""
+    datasets: dict[str, tuple] = {}
+    attrs: dict[str, dict] = {}
+
+    def plain(value: object) -> object:
+        if isinstance(value, np.ndarray) and value.dtype.kind in "OSU":
+            return ("text", value.shape, tuple(str(x) for x in value.ravel()))
+        if isinstance(value, np.ndarray):
+            return (value.dtype.str, value.shape, value.tobytes())
+        if isinstance(value, np.generic):
+            return (value.dtype.str, value.tobytes())
+        return value
+
+    def visit(name: str, node: object) -> None:
+        if isinstance(node, h5py.Dataset):
+            value = node[()]
+            raw = value if isinstance(value, bytes) else np.asarray(value).tobytes()
+            datasets[name] = (node.dtype.str, node.shape, raw)
+        assert isinstance(node, (h5py.Dataset, h5py.Group))
+        attrs[name] = {k: plain(v) for k, v in node.attrs.items()}
+
+    with h5py.File(path, "r") as handle:
+        attrs["/"] = {k: plain(v) for k, v in handle.attrs.items()}
+        handle.visititems(visit)
+    return datasets, attrs
+
+
+def file_differences(first: str | Path, second: str | Path) -> FileDifferences:
+    """Two run files compared byte for byte (prompt 107, after prompt 102's probe).
+
+    Every dataset's dtype, shape and bytes, and every attribute's value (an
+    array's dtype and bytes). /config's provenance and a flow state's times are
+    what a run measures and are counted apart; /config's ``RUN_RECORD_ATTRS`` are
+    listed as allowed.
+
+    Parameters
+    ----------
+    first, second : str or Path
+        The run files.
+
+    Returns
+    -------
+    FileDifferences
+        What the files hold apart.
+    """
+    (fd, fa), (sd, sa) = _file_records(first), _file_records(second)
+    attributes: list[str] = []
+    allowed: list[str] = []
+    measured = 0
+    for name in sorted(set(fa) | set(sa)):
+        x, y = fa.get(name, {}), sa.get(name, {})
+        for key in sorted(set(x) | set(y)):
+            if x.get(key, "<absent>") == y.get(key, "<absent>"):
+                continue
+            if (name == CONFIG and key in PROVENANCE_ATTRS) or (
+                name.startswith("flow/")
+                and (key in TIMING_ATTRS or name.endswith("/stage_seconds"))
+            ):
+                measured += 1
+            elif name == CONFIG and key in RUN_RECORD_ATTRS:
+                allowed.append(f"{name}@{key}")
+            else:
+                attributes.append(f"{name}@{key}")
+    return FileDifferences(
+        only_first=tuple(sorted(set(fd) - set(sd))),
+        only_second=tuple(sorted(set(sd) - set(fd))),
+        datasets=tuple(sorted(k for k in set(fd) & set(sd) if fd[k] != sd[k])),
+        attributes=tuple(attributes),
+        allowed=tuple(allowed),
+        measured=measured,
+    )
 
 
 # ---------------------------------------------------------------------------
