@@ -696,6 +696,65 @@ PLANTS: tuple[Plant, ...] = (
             "tests/test_run_scenario_resume.py::test_the_test_only_fault_refuses_what_is_not_a_step_and_an_error",
         ),
     ),
+    Plant(
+        "r_stale_steady_checkpoint_named",
+        "the resume names the steady checkpoint of a flow state the file already holds, "
+        "which a restart does not continue from",
+        (
+            (
+                "scripts/run_scenario.py",
+                (
+                    "    if key in stored.flow_fingerprints():\n"
+                    "        return MARCH_START, 0\n"
+                ),
+                "",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::TestResumePoint",
+            "tests/test_run_scenario_resume.py::test_a_death_in_the_march_after_a_flow_solve_resumes_from_the_marchs_start",
+        ),
+    ),
+    Plant(
+        "r_steady_checkpoint_not_read",
+        "the resume never names a steady checkpoint: a death in a flow solve resumes from the march's start",
+        (
+            (
+                "scripts/run_scenario.py",
+                (
+                    "    try:\n"
+                    "        key, steady = stored.read_steady_checkpoint()\n"
+                    "    except KeyError:\n"
+                    "        return MARCH_START, 0\n"
+                ),
+                "    return MARCH_START, 0\n    key, steady = stored.read_steady_checkpoint()\n",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::TestResumePoint",
+            "tests/test_run_scenario_resume.py::test_a_death_in_the_flow_solve_resumes_from_its_steady_checkpoint",
+        ),
+    ),
+    Plant(
+        "r_resumes_overwritten",
+        "a later restart that dies again overwrites the resumes the file records",
+        (
+            (
+                "scripts/run_scenario.py",
+                (
+                    "    resumes: list[dict] = (\n"
+                    "        RunFile(path).read_device_resumes()\n"
+                    "        if args.restart is not None and holds_config(path)\n"
+                    "        else []\n"
+                    "    )\n"
+                ),
+                "    resumes: list[dict] = []\n",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::test_a_later_restart_adds_to_the_resumes_the_file_records",
+        ),
+    ),
 )
 
 

@@ -105,6 +105,8 @@ MAX_RESUMES = 2
 FAULT_ENV = "CFD_TEST_DEVICE_FAULT"
 # The child's attempt, counted from 0, set by the runner for the switch.
 ATTEMPT_ENV = "CFD_RUN_ATTEMPT"
+# Where a restart that finds no checkpoint to continue begins.
+MARCH_START = "the march's start, on the flow states the file holds"
 
 
 def commit() -> str:
@@ -445,7 +447,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        EXIT_DONE, EXIT_NOT_CONVERGED or EXIT_REFUSED.
+        EXIT_DONE, EXIT_NOT_CONVERGED, EXIT_REFUSED or, for a cuda run the
+        device's error 719 ended (``supervise``, or the child's own
+        ``record_death``), EXIT_DEVICE_LOST.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("scenario", type=Path, help="the scenario file")
@@ -571,8 +575,12 @@ def child_arguments(args: argparse.Namespace, restart: Path | None) -> list[str]
 def resume_point(path: Path) -> tuple[str, int | None]:
     """Where a restart of the run file at PATH continues from, and the march's step.
 
-    The march's checkpoint, else the steady checkpoint (the step None), else the
-    march's start on the flow states the file holds (step 0).
+    The march's checkpoint, else the steady checkpoint of a flow state the file
+    does not yet hold (the step None: the restart continues that solve), else
+    the march's start on the flow states the file holds (step 0). A steady
+    checkpoint of a state the file holds is not one a restart continues from:
+    the solve ended and stored it, and ``time_integration``'s ``flow_states``
+    reads that state and marches from the start.
     """
     stored = RunFile(path)
     try:
@@ -584,7 +592,9 @@ def resume_point(path: Path) -> tuple[str, int | None]:
     try:
         key, steady = stored.read_steady_checkpoint()
     except KeyError:
-        return "the march's start, on the flow states the file holds", 0
+        return MARCH_START, 0
+    if key in stored.flow_fingerprints():
+        return MARCH_START, 0
     return f"the steady checkpoint of {key[:12]} at outer {steady.state.outer}", None
 
 
@@ -620,7 +630,13 @@ def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
     """The children of one cuda run, the lock held, until one ends otherwise than by 719."""
     path = args.out if args.out is not None else args.restart
     deaths: list[dict] = []
-    resumes: list[dict] = []
+    # A restart of a file that already records resumes (an earlier invocation
+    # of this runner) adds to them; a new run starts none.
+    resumes: list[dict] = (
+        RunFile(path).read_device_resumes()
+        if args.restart is not None and holds_config(path)
+        else []
+    )
     restart: Path | None = None
     with tempfile.TemporaryDirectory(prefix="cfd_run_") as scratch:
         while True:
@@ -683,7 +699,7 @@ def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
             )
             say(
                 f"device lost (error {death['error']}) at {death['place']}; resume "
-                f"{len(resumes)} of {MAX_RESUMES} from {where}"
+                f"{len(deaths)} of {MAX_RESUMES} from {where}"
             )
             if holds_config(path):
                 RunFile(path).write_device_resumes(resumes)

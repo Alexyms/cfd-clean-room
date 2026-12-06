@@ -192,9 +192,11 @@ the harness hold the lock when the run first reaches the device (`core_backend.r
 the runner hands the lock to its child. On the device (marked `cuda`): a 719 injected at a chosen
 step, resumed from the last checkpoint, the file the uninterrupted run's but for the record; a 719
 at every attempt, two resumes and then the end; a second death at one step, one resume and then
-the end; another error (700), no resume. The resume record's round trip. **(d)**: the cadenced
-door leak with a 719 injected in the call that holds step 1,500 is resumed from step 1,000 and
-equals the uninterrupted runs of both trees but for the record (T6).
+the end; another error (700), no resume. The same rules without a device, against a stand-in child
+that leaves the files a dying child leaves (`tests/test_run_scenario_resume.py`, added in round 1, so
+that CI runs them). The resume record's round trip. **(d)**: the cadenced
+door leak with a 719 injected at step 1,450, in the march's call of steps 1,401 to 1,500, is
+resumed from step 1,000 and equals the uninterrupted runs of both trees but for the record (T6).
 
 ### 3. The planted defects (T7)
 
@@ -248,6 +250,24 @@ branch's head's; every suite passes (T8).
   the session's (T2) keeps each thread's apart.
 - **The profiles' start-up row holds both processes' imports** after the change (the runner's and
   its child's).
+- **The 320x120 dust release was not timed end to end under `core` in this pass (review S2).** The
+  prompt asked for it under `cuda` and `core`; T4 times `cuda` alone (`probe107.walls` runs the
+  `cuda` files), and the omission was not recorded when it was made. The only `core` wall is T2's
+  one profiled pair (py-spy's process, 375.16 s before and 384.01 s after, the later run 2.4 per
+  cent slower), one run a tree under a profiler, which cannot tell a change of that size from the
+  spread between two runs and is not a timing of the change. No prediction names `core`: (c) is
+  `cuda`'s. The
+  change under `core` is the chunk path in line, with no writer thread and no release of the
+  GIL, so its effect on a `core` wall is the per-row work it removes; a run takes about six
+  minutes under `core`, so three alternated pairs would have taken about forty. It is not made
+  up in this pass.
+- **The injection step of (d) is stated once (review S3).** The switch is given step 1,450, which
+  the march's call of steps 1,401 to 1,500 takes (a call ends at each output step, every 100 in
+  the door leak, `configs/scenario_door_leak.yaml`), so the call that fails is the one the
+  committed prediction names as the chunk that holds step 1,500, and its place is the step
+  before it, `march step 1400` (T6). The review read the calls as 50 steps long and so a
+  difference between the three statements; there is none. The probe's comment and the sentences
+  above now say the same.
 - **Defender scanned the checkout through the session** (about half a core, the run files copied
   into it); every timed run's state before it is in T4, and the timings are same-session ratios.
 

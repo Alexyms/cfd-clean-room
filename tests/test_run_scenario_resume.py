@@ -80,6 +80,11 @@ class _Children:
     ) -> subprocess.CompletedProcess:
         if "--child" not in command:
             return REAL_RUN(command, **kwargs)  # type: ignore[call-overload]
+        if len(self.calls) == len(self.deeds):
+            pytest.fail(
+                f"the runner started child {len(self.calls) + 1}; the script ends "
+                f"after {len(self.deeds)}"
+            )
         call = _Call(command)
         self.calls.append(call)
         return subprocess.CompletedProcess(
@@ -103,14 +108,15 @@ def _dies(
     config: bool = True,
     march: int | None = None,
     steady: bool = False,
+    flow_stored: bool = False,
     error: int = core_backend.DEVICE_LOST_ERROR,
 ) -> Deed:
     """A child that leaves what a death at PLACE leaves, writes its record and exits 3.
 
     CONFIG: the run file holds its configuration (else a stale file does not,
     and a stale checkpoint file lies beside it). MARCH: a march checkpoint at
-    that step. STEADY: a steady checkpoint of a flow state the file does not
-    hold.
+    that step. STEADY: a steady checkpoint of a flow state, which the file
+    does not hold unless FLOW_STORED (the solve ended and stored it).
     """
 
     def deed(call: _Call) -> int:
@@ -128,6 +134,14 @@ def _dies(
                 )
             if steady:
                 stored.write_steady_checkpoint(_steady(False), FINGERPRINT)
+            if flow_stored:
+                stored.write_flow_state(
+                    FINGERPRINT,
+                    _steady(False).state,
+                    wall_seconds=1.0,
+                    stage_seconds={},
+                    rule_readings={},
+                )
         else:
             with h5py.File(call.file, "w") as stale:
                 stale.create_group("transport")
@@ -354,6 +368,115 @@ def test_two_deaths_that_met_no_place_count_as_one_place(
     )
     assert code == run_scenario.EXIT_DEVICE_LOST and len(children.calls) == 2
     assert "a second death at unknown; the run ends" in err
+
+
+def test_a_death_in_the_march_after_a_flow_solve_resumes_from_the_marchs_start(
+    runner: Callable[..., tuple[int, _Children, str]], tmp_path: Path
+) -> None:
+    """The steady checkpoint of a stored flow state is not where the restart begins.
+
+    In a run with a checkpoint cadence the first flow solve leaves its steady
+    checkpoint in the checkpoint file, and the march after it, which has written
+    no checkpoint yet, dies. The restart reads the stored flow state and marches
+    from step 0, and the record says so (test 107 S3). Defect caught: the record
+    naming the stale steady checkpoint the restart does not use.
+    """
+    code, _, err = runner(
+        _dies("march step 1", steady=True, flow_stored=True), _finishes()
+    )
+    assert code == run_scenario.EXIT_DONE
+    assert f"from {run_scenario.MARCH_START}" in err
+    (record,) = _records(tmp_path)
+    assert (record["from"], record["from_step"]) == (run_scenario.MARCH_START, 0)
+
+
+def test_a_later_restart_adds_to_the_resumes_the_file_records(
+    runner: Callable[..., tuple[int, _Children, str]], tmp_path: Path
+) -> None:
+    """A restart of a file that records a resume, dying again, keeps the first and adds one.
+
+    The limit of two resumes is per invocation (the log says ``resume 1 of 2``),
+    the record's numbers run on through the file. Defect caught: the earlier
+    record overwritten by the later invocation's (test 107 review S7).
+    """
+    path = tmp_path / "run.h5"
+    _write_config(path)
+    earlier = {
+        "resume": 1,
+        "error": core_backend.DEVICE_LOST_ERROR,
+        "place": "march step 900",
+        "message": MESSAGE,
+        "from": "the march's checkpoint at step 800",
+        "from_step": 800,
+    }
+    RunFile(path).write_device_resumes([earlier])
+    code, children, err = runner(
+        _dies("march step 150", march=150), _finishes(), restart=True
+    )
+    assert code == run_scenario.EXIT_DONE
+    assert children.calls[0].restart == path and children.calls[0].out is None
+    assert "resume 1 of 2 from the march's checkpoint at step 150" in err
+    first, second = _records(tmp_path)
+    assert first == earlier
+    assert (second["resume"], second["place"], second["from_step"]) == (
+        2,
+        "march step 150",
+        150,
+    )
+
+
+class TestResumePoint:
+    """``resume_point``: where a restart of a run file begins, as the restart reads the file."""
+
+    @pytest.fixture
+    def stored(self, tmp_path: Path) -> RunFile:
+        file = RunFile(tmp_path / "point.h5")
+        _write_config(file.path)
+        return file
+
+    def _store_flow(self, stored: RunFile) -> None:
+        stored.write_flow_state(
+            FINGERPRINT,
+            _steady(False).state,
+            wall_seconds=1.0,
+            stage_seconds={},
+            rule_readings={},
+        )
+
+    def test_the_marchs_checkpoint_comes_first(self, stored: RunFile) -> None:
+        """A march checkpoint is where a restart continues, whatever else the file holds."""
+        stored.write_steady_checkpoint(_steady(False), FINGERPRINT)
+        stored.checkpoint(300, 1.5, {0: np.zeros((3, 4))}, [_budget(1)], FINGERPRINT)
+        assert run_scenario.resume_point(stored.path) == (
+            "the march's checkpoint at step 300",
+            300,
+        )
+
+    def test_a_steady_checkpoint_of_a_state_not_stored_is_continued(
+        self, stored: RunFile
+    ) -> None:
+        """A solve that died is continued from its checkpoint (the step None)."""
+        stored.write_steady_checkpoint(_steady(False), FINGERPRINT)
+        assert run_scenario.resume_point(stored.path) == (
+            "the steady checkpoint of 0123456789ab at outer 2",
+            None,
+        )
+
+    def test_a_steady_checkpoint_of_a_stored_state_is_not_continued(
+        self, stored: RunFile
+    ) -> None:
+        """The solve it belongs to ended and stored its state: the march starts again."""
+        stored.write_steady_checkpoint(_steady(False), FINGERPRINT)
+        self._store_flow(stored)
+        assert run_scenario.resume_point(stored.path) == (run_scenario.MARCH_START, 0)
+
+    def test_a_file_with_no_checkpoint_marches_from_its_start(
+        self, stored: RunFile
+    ) -> None:
+        """With no checkpoint of either kind the march starts again on the stored states."""
+        assert run_scenario.resume_point(stored.path) == (run_scenario.MARCH_START, 0)
+        self._store_flow(stored)
+        assert run_scenario.resume_point(stored.path) == (run_scenario.MARCH_START, 0)
 
 
 class _DeviceError(RuntimeError):

@@ -385,8 +385,9 @@ def t6() -> list[str]:
         "",
         "The cadenced door leak on 80x30 under `cuda` (a checkpoint every 1,000 "
         "steps) through the branch's runner, the device's error 719 injected by the "
-        f"test-only switch in the march's call that holds step {record['inject_step']} "
-        "(`probe107.py injected`), against the uninterrupted runs of T5.",
+        f"test-only switch at step {record['inject_step']}, in the march's call that "
+        "takes it (a call of 100 steps, the scenario's output interval, ending at step "
+        "1,500; `probe107.py injected`), against the uninterrupted runs of T5.",
         "",
         f"Exit {record['exit']}, {record['wall_seconds']:.1f} s. The runner's and the "
         "child's lines:",
@@ -419,6 +420,21 @@ def t6() -> list[str]:
     return [*lines, ""]
 
 
+def _failing_assertion(failures: list[str]) -> str:
+    """A plant's first failure as pytest's one-line report gives it, for a table cell.
+
+    The file and line of the test, then what failed there, without the tree's
+    path and cut to a cell's length, so that a plant caught for another reason
+    (an error in the planted line) shows as it is.
+    """
+    for line in failures:
+        _, found, rest = line.partition("/tree/")
+        if found and ".py:" in rest:
+            text = rest.replace("|", "\\|")
+            return text if len(text) <= 150 else text[:147] + "..."
+    return ""
+
+
 def t7() -> list[str]:
     """T7: the planted defects."""
     folder = RESULTS / "plants"
@@ -432,20 +448,24 @@ def t7() -> list[str]:
         "Each applied alone to a copy of HEAD's tree on the Linux file system, its "
         "tests run with pytest (`plants107.py run`; the device's under "
         "`CFD_REQUIRE_CUDA=1`, alone on the device). Caught is pytest's exit 1 (a "
-        "test failed).",
+        "test failed); the failing assertion is the first failure's line (`--tb=line`: "
+        "the test's file and line, then what failed), which shows a plant caught for "
+        "another reason than the defect it plants.",
         "",
-        "| Plant | What it does | Tests | Caught | pytest's summary |",
-        "|---|---|---|---|---|",
+        "| Plant | What it does | Tests | Caught | pytest's summary | The failing "
+        "assertion |",
+        "|---|---|---|---|---|---|",
     ]
     for plant in plants107.PLANTS:
         r = _load(folder / f"{plant.name}.json")
         if r is None:
-            lines.append(f"| {plant.name} | {plant.what} | not run | - | - |")
+            lines.append(f"| {plant.name} | {plant.what} | not run | - | - | - |")
             continue
         tests = "<br>".join(t.split("::", 1)[-1] for t in r.get("tests", []))
         lines.append(
             f"| {plant.name} | {plant.what} | {tests} | "
-            f"{'yes' if r.get('caught') else 'NO'} | {r.get('summary', '')} |"
+            f"{'yes' if r.get('caught') else 'NO'} | {r.get('summary', '')} | "
+            f"{_failing_assertion(r.get('failures', []))} |"
         )
     return [*lines, ""]
 

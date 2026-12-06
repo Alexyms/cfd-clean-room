@@ -49,9 +49,9 @@ end (ADR-017 A).
   tree under ``nsys`` with each graph traced whole, read as tables106 T8 reads a
   trace (``account106._graph_account``); into ``traces.json``.
 - ``injected``: prediction (d): the cadenced door leak under ``cuda`` through
-  the "after" tree's script with the device's error 719 injected in the chunk
-  that holds step INJECT_STEP, resumed by the runner, against the uninterrupted
-  run of the queue; into ``injected.json``.
+  the "after" tree's script with the device's error 719 injected at step
+  INJECT_STEP, in the march's call that takes it, resumed by the runner, against
+  the uninterrupted run of the queue; into ``injected.json``.
 """
 
 import argparse
@@ -94,8 +94,11 @@ PROFILE_RATE = 200
 CONFIGS = RESULTS / "configs"
 DUST = {"320x120": "dust320", "160x60": "dust160", "80x30": "dust80"}
 WALL_ROUNDS = {"320x120": 3, "160x60": 1, "80x30": 1}
-# The step at which (d) injects the device's error: inside the chunk that ends
-# at the door leak's step 1,500, after its checkpoint at 1,000.
+# The step the test-only switch is given for (d): 1,450, inside the march's call
+# of steps 1,401 to 1,500 (a call ends at each output step, every 100 in the door
+# leak), which is the chunk that holds step 1,500 of the committed prediction,
+# after the checkpoint at 1,000. The call fails and the error's place is the step
+# before it, 1,400.
 INJECT_STEP = 1450
 
 
