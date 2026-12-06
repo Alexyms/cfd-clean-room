@@ -798,6 +798,41 @@ solve and hands it to the march (A). The run file's stage list and the restart h
 switch `core_backend.COARSEST_ON_HOST` selects the corrector's form of the coarsest
 pseudo-inverse (F); it is not a configuration key, since both forms give the same bits.
 
+*As built (prompt 107, 2026-12-05): the host's work per step, and the shared device's safeguards
+(`docs/reports/phase6_host_work.md`; "T" numbers are `docs/reports/probe107/tables107.md`'s).* The
+profile before any change (T1) put little of the host's time in the march's per-step Python: most
+of the run is spent inside the core's calls, and of the host's own Python the frames and the rows
+written at each output step are the largest part, the per-step rows (their budgets and the
+monitor's update) a smaller one. Two changes follow from it, and every run file is the one it was
+(T5). The march's rows are taken a call at a time on their arrays: the monitor's update over the
+call's rows (`AlertMonitor.update_from_chunk`, the row-by-row update bit for bit), the rows held as
+slabs and written by `CoreMarch.flush` (the bytes `_Run.flush` writes from the same rows one by
+one), the budgets formed for the last row alone. And under `cuda` the binding's
+`DeviceMarch2.march` releases the GIL while it waits for the device, and a writer's thread
+(`core_backend._Writer`) takes the call's rows and writes its frame, its rows and its checkpoint
+while the device runs the next call. The march does not depend on those writes: the hold, the
+breach and the interval's end are the device's decisions, read from the call's return, and the
+monitor's alerts decide nothing the march reads. What a frame or a checkpoint needs of the device
+(the class fields, the trackers' states) is read in the march's thread before the next call; a
+test plants the read on the writer's thread and the frames differ. With `on_step` the march goes a
+step at a time with its writes in line, as before. Nothing moved into the core's C++: the per-step
+work that stayed per step is the monitor's alerts, whose state machine is the reference's, and the
+writes, which the core does not do (CLAUDE.md). Start-up and the flow solve's host side (the host
+form of the coarsest pseudo-inverse between its two launches, F) are not this pass's and are
+unchanged.
+
+The safeguards (Alex, 2026-12-05). A `cuda` run takes an exclusive lock on a file under the user's
+home (`src/device_lock.py`) before it opens the device, the operating system's lock on an open
+file, released however the process ends; a second run waits and says so. The scenario runner and
+the validation harness take it, the test suites do not (CLAUDE.md's rule covers them). The runner
+runs a `cuda` scenario in a child that inherits the lock, and when the child ends with the
+device's error 719 it starts a fresh child that resumes from the run file's last checkpoint, at
+most twice; a second death at the place of an earlier one, or a third death, ends the run with
+exit status 3, and no other error is resumed. Each resume is written to the log and to `/config`'s
+`device_resumes` (ADR-017 E), which `scripts/compare_runs.py`'s byte-for-byte comparison allows
+beside the stage list. A run resumed after an injected 719 is the uninterrupted run but for that
+record (T6).
+
 ## K. The step's prompts, in order
 
 1. Prompt 98 (this pass): the toolchain, the device measured, parity measured, this record.
@@ -831,6 +866,11 @@ pseudo-inverse (F); it is not a configuration key, since both forms give the sam
    moves to single precision.
 9. The end-to-end benchmark on the device in every precision used, the wall time on the three
    grids, and Phase 6's gate.
+   Its preparation, prompt 107 (2026-12-05, `docs/reports/phase6_host_work.md`): the march's
+   host work taken a call at a time on its arrays and, under `cuda`, written on a thread of its
+   own while the device runs the next call (J, as built), every run file unchanged; the host's
+   own work in the 320x120 dust release under `cuda` more than halved in the device's process (prediction (b) holds), and the run's end to end time cut by less than the 15 per cent predicted (prediction (c) fails)
+   (the report's predictions (b) and (c)); the device's lock and the resume after its error 719.
 
 ## Consequences
 
