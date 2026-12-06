@@ -277,6 +277,201 @@ PLANTS: tuple[Plant, ...] = (
         ),
         device=True,
     ),
+    Plant(
+        "c_frame_not_at_hold",
+        "a chunk that ends at the hold is not the run's last: no frame or checkpoint for the hold's step",
+        (
+            (
+                "src/core_backend.py",
+                "        last = held or (last_plan and core.remaining == 0)\n",
+                "        last = last_plan and core.remaining == 0\n",
+            ),
+        ),
+        (
+            "tests/test_core_backend.py::test_a_core_run_that_holds_writes_the_hold_as_the_row_path_does",
+            "tests/test_core_backend.py::test_a_cuda_run_that_holds_writes_the_hold_as_the_row_path_does",
+        ),
+        device=True,
+    ),
+    Plant(
+        "c_checkpoint_not_at_last",
+        "the chunk path writes no checkpoint at the run's last step off the cadence",
+        (
+            (
+                "src/core_backend.py",
+                (
+                    "\n"
+                    "        checkpoint = cadence is not None and (step % cadence == 0 or last)\n"
+                    "        fields = states = None\n"
+                ),
+                (
+                    "\n"
+                    "        checkpoint = cadence is not None and step % cadence == 0\n"
+                    "        fields = states = None\n"
+                ),
+            ),
+        ),
+        (
+            "tests/test_core_backend.py::test_the_batched_march_checkpoints_the_runs_last_step_off_its_cadence",
+        ),
+    ),
+    Plant(
+        "c_alerts_not_logged",
+        "the chunk path does not log an opened alert",
+        (
+            (
+                "src/core_backend.py",
+                (
+                    "                if alerts:\n"
+                    "                    self.noted(alerts, int(steps[r]), float(times[r]), [])\n"
+                ),
+                ("                if alerts:\n                    pass\n"),
+            ),
+        ),
+        (
+            "tests/test_core_backend.py::test_the_batched_march_logs_the_alerts_it_opens_as_the_row_path_does",
+        ),
+    ),
+    Plant(
+        "m_threshold_gt",
+        "the chunk's alerts open above the threshold, not at it",
+        (
+            (
+                "src/monitor.py",
+                "        above = sums >= self._thresholds[None, :, None]\n",
+                "        above = sums > self._thresholds[None, :, None]\n",
+            ),
+        ),
+        (
+            "tests/test_monitor.py::TestUpdateFromChunk::test_a_reading_equal_to_its_threshold_is_above_it",
+        ),
+    ),
+    Plant(
+        "m_refusal_time_finite_dropped",
+        "a time not finite inside a chunk is not refused by the finiteness rule",
+        (
+            (
+                "src/monitor.py",
+                "            | ~np.isfinite(times)\n",
+                "",
+            ),
+        ),
+        (
+            "tests/test_monitor.py::TestUpdateFromChunk::test_a_refused_row_stops_the_chunk_where_row_by_row_it_stops",
+        ),
+    ),
+    Plant(
+        "f_self_compare",
+        "file_differences compares the first file with itself",
+        (
+            (
+                "scripts/compare_runs.py",
+                "    (fd, fa), (sd, sa) = _file_records(first), _file_records(second)\n",
+                "    (fd, fa), (sd, sa) = _file_records(first), _file_records(first)\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_dataset_bytes_not_read",
+        "file_differences compares a dataset's dtype, shape and byte count, not its bytes",
+        (
+            (
+                "scripts/compare_runs.py",
+                "            datasets[name] = (node.dtype.str, node.shape, raw)\n",
+                "            datasets[name] = (node.dtype.str, node.shape, len(raw))\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_dataset_dtype_not_read",
+        "file_differences does not compare a dataset's dtype",
+        (
+            (
+                "scripts/compare_runs.py",
+                "            datasets[name] = (node.dtype.str, node.shape, raw)\n",
+                "            datasets[name] = (node.shape, raw)\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_attributes_all_measured",
+        "file_differences counts every differing attribute as measured",
+        (
+            (
+                "scripts/compare_runs.py",
+                "            if (name == CONFIG and key in PROVENANCE_ATTRS) or (\n",
+                "            if True or (name == CONFIG and key in PROVENANCE_ATTRS) or (\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_any_config_attr_allowed",
+        "file_differences allows any differing attribute of /config",
+        (
+            (
+                "scripts/compare_runs.py",
+                "            elif name == CONFIG and key in RUN_RECORD_ATTRS:\n",
+                "            elif name == CONFIG:\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_flow_attrs_all_measured",
+        "file_differences counts every differing attribute under flow/ as measured",
+        (
+            (
+                "scripts/compare_runs.py",
+                '                and (key in TIMING_ATTRS or name.endswith("/stage_seconds"))\n',
+                "                and True\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_missing_datasets_ignored",
+        "files that hold different datasets are equal",
+        (
+            (
+                "scripts/compare_runs.py",
+                "            self.only_first or self.only_second or self.datasets or self.attributes\n",
+                "            self.datasets or self.attributes\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "f_attributes_ignored",
+        "files whose attributes differ are equal",
+        (
+            (
+                "scripts/compare_runs.py",
+                "            self.only_first or self.only_second or self.datasets or self.attributes\n",
+                "            self.only_first or self.only_second or self.datasets\n",
+            ),
+        ),
+        (
+            "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
 )
 
 

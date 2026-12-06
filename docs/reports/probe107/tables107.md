@@ -211,6 +211,19 @@ Each applied alone to a copy of HEAD's tree on the Linux file system, its tests 
 | second_death_resumed | a second death at one step is resumed again | TestTheResume::test_a_second_death_at_one_place_ends_the_run | yes | 1 failed in 21.50s |
 | third_resume | a third death resumed: the limit of two resumes read as three | TestTheResume::test_a_death_at_every_attempt_ends_the_run_after_two_resumes | yes | 1 failed in 21.27s |
 | other_error_resumed | any device error resumed, not 719 alone | TestTheResume::test_another_error_is_not_resumed | yes | 1 failed in 17.52s |
+| c_frame_not_at_hold | a chunk that ends at the hold is not the run's last: no frame or checkpoint for the hold's step | test_a_core_run_that_holds_writes_the_hold_as_the_row_path_does<br>test_a_cuda_run_that_holds_writes_the_hold_as_the_row_path_does | yes | 1 failed in 6.69s |
+| c_checkpoint_not_at_last | the chunk path writes no checkpoint at the run's last step off the cadence | test_the_batched_march_checkpoints_the_runs_last_step_off_its_cadence | yes | 1 failed in 4.62s |
+| c_alerts_not_logged | the chunk path does not log an opened alert | test_the_batched_march_logs_the_alerts_it_opens_as_the_row_path_does | yes | 1 failed in 4.75s |
+| m_threshold_gt | the chunk's alerts open above the threshold, not at it | TestUpdateFromChunk::test_a_reading_equal_to_its_threshold_is_above_it | yes | 1 failed in 0.57s |
+| m_refusal_time_finite_dropped | a time not finite inside a chunk is not refused by the finiteness rule | TestUpdateFromChunk::test_a_refused_row_stops_the_chunk_where_row_by_row_it_stops | yes | 1 failed, 4 passed in 0.67s |
+| f_self_compare | file_differences compares the first file with itself | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 1 passed in 0.81s |
+| f_dataset_bytes_not_read | file_differences compares a dataset's dtype, shape and byte count, not its bytes | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 1 passed in 0.86s |
+| f_dataset_dtype_not_read | file_differences does not compare a dataset's dtype | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 3 passed in 0.81s |
+| f_attributes_all_measured | file_differences counts every differing attribute as measured | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 7 passed in 0.92s |
+| f_any_config_attr_allowed | file_differences allows any differing attribute of /config | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 11 passed in 1.10s |
+| f_flow_attrs_all_measured | file_differences counts every differing attribute under flow/ as measured | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 12 passed in 1.01s |
+| f_missing_datasets_ignored | files that hold different datasets are equal | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 5 passed in 0.84s |
+| f_attributes_ignored | files whose attributes differ are equal | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 7 passed in 0.97s |
 
 ## T8. The suites at the branch's head
 

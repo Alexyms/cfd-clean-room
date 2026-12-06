@@ -1424,12 +1424,80 @@ class TestUpdateFromChunk:
         assert (alert.peak, alert.peak_t) == (3.0 * threshold, 1.5)
 
     @pytest.mark.parametrize(
+        ("opened", "factors", "step_on", "step_off", "peak"),
+        [
+            pytest.param(None, [0.5, 1.0, 0.5], 2, 3, 1.0, id="opens at equality"),
+            pytest.param(None, [1.0, 1.0, 1.0], 1, None, 1.0, id="stays at equality"),
+            pytest.param(
+                2.0, [1.0, 1.0, 1.0], 1, None, 2.0, id="open through, at equality"
+            ),
+            pytest.param(
+                2.0, [1.0, 0.5], 1, 3, 2.0, id="open to equality, then closes"
+            ),
+        ],
+    )
+    def test_a_reading_equal_to_its_threshold_is_above_it(
+        self,
+        product: tuple,
+        opened: float | None,
+        factors: list[float],
+        step_on: int,
+        step_off: int | None,
+        peak: float,
+    ) -> None:
+        """A channel reading at its threshold opens an alert and keeps one open.
+
+        Built by hand with readings that are exactly the threshold, in each
+        branch of the chunk's update: a sensor with no alert whose chunk holds
+        a reading at the threshold among others below it (stepped) or all at it
+        (read in one pass), and an alert open through a chunk of readings at the
+        threshold (one pass) or at it and then below. The alerts and the state
+        are the row-by-row update's, which the rule ``>=`` fixes
+        (``update_from_readings``), and the outcome is stated here, so that the
+        two cannot agree on a wrong one. Defect caught: the chunk's rule read as
+        above the threshold, not at or above it.
+        """
+        config, mesh = product
+        one, chunked = AlertMonitor(config, mesh), AlertMonitor(config, mesh)
+        threshold = float(one.thresholds[4])
+        zero = np.zeros((5, 4))
+        first = 0
+        if opened is not None:
+            channels = zero.copy()
+            channels[4, 0] = opened * threshold
+            for monitor in (one, chunked):
+                monitor.update_from_readings(1, 0.25, zero, channels)
+            first = 1
+        # The chunk after it: the factors' multiples of the threshold.
+        rows = len(factors)
+        steps = np.arange(first + 1, first + 1 + rows, dtype=np.int64)
+        times = 0.25 * steps.astype(np.float64)
+        readings = np.zeros((rows, 5, 4))
+        channels = np.zeros((rows, 5, 4))
+        for r, factor in enumerate(factors):
+            channels[r, 4, 0] = factor * threshold
+        expected = [
+            one.update_from_readings(int(n), float(t), x, c)
+            for n, t, x, c in zip(steps, times, readings, channels, strict=True)
+        ]
+        got = chunked.update_from_chunk(steps, times, readings, channels)
+        assert got == expected
+        assert chunked.alerts == one.alerts
+        for name, array in one.state().items():
+            assert chunked.state()[name].tobytes() == array.tobytes(), name
+        (alert,) = chunked.alerts
+        assert (alert.step_on, alert.step_off) == (step_on, step_off)
+        assert alert.peak == peak * threshold
+
+    @pytest.mark.parametrize(
         ("row", "change", "error", "match"),
         [
             (3, "reading", ValueError, "a reading at step 4 is not finite"),
             (5, "channel", ValueError, "a channel at step 6 is not finite"),
             (2, "step", ValueError, "step 2 is not above the last update's 2"),
             (4, "time", ValueError, "is not above the last update's"),
+            (4, "inf_time", ValueError, "t must be finite, got inf"),
+            (6, "nan_time", ValueError, "t must be finite, got nan"),
             (0, "late", ValueError, "step 0 is not above the last update's 0"),
         ],
     )
@@ -1460,6 +1528,11 @@ class TestUpdateFromChunk:
             steps[row] = steps[row - 1]
         elif change == "time":
             times[row] = times[row - 1]
+        elif change in ("inf_time", "nan_time"):
+            # Neither is caught by the order rule (inf is above the time before
+            # it, nan is not below it), so only the finiteness rule refuses it,
+            # with the message the row-by-row update gives.
+            times[row] = np.inf if change == "inf_time" else np.nan
         else:
             for monitor in (one, chunked):
                 monitor.update_from_readings(0, 0.0, series[0], channels[0])

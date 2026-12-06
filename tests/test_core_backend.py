@@ -22,9 +22,10 @@ Windows suite), and an error instead with ``CFD_CORE_REQUIRED=1``.
 
 import contextlib
 import copy
+import logging
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import h5py
@@ -36,7 +37,7 @@ import src.time_integration as time_integration
 from src import core_backend
 from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
-from src.io_manager import RunFile
+from src.io_manager import MarchCheckpoint, RunFile
 from src.mesh import Mesh
 from src.monitor import AlertMonitor
 from src.time_integration import Provenance, run
@@ -684,3 +685,189 @@ def test_the_cuda_key_builds_the_cores_parts_where_the_device_is_found() -> None
         keyed = SimConfig.from_dict(_raw(backend))
         march = core_backend.core_march(keyed, Mesh(keyed), [(1, 1)], [0.0], None)
         assert type(march) is kind, backend
+
+
+# ---------------------------------------------------------------------------
+# The batched march's last step and hold, and its log (prompt 107b; test 107
+# B2 and S4). The march takes a chunk of steps a call; the run's last step and
+# the hold are where its frame, its checkpoint and its rows are written, and a
+# row-by-row march (``on_step`` given) is the path they are compared with.
+
+
+def _row_by_row(step: object) -> None:
+    """An ``on_step`` that does nothing: the march steps a row at a time."""
+
+
+class _Lines(logging.Handler):
+    """The alert lines a run logs, in order."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        text = record.getMessage()
+        if text.startswith("alert:"):
+            self.lines.append(text)
+
+
+def _run_logging(
+    config: SimConfig, path: Path, on_step: Callable[[object], None] | None
+) -> list[str]:
+    """Run CONFIG to PATH and return the alert lines it logged."""
+    handler = _Lines()
+    logger = logging.getLogger(time_integration.__name__)
+    kept = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        run(config, path, provenance=PROVENANCE, on_step=on_step)
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(kept)
+    return handler.lines
+
+
+@pytest.fixture(scope="module")
+def last_step_runs(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The short dust release under ``core`` batched and by row, with the lines each logged."""
+    out = tmp_path_factory.mktemp("last_step")
+    config = SimConfig.from_dict(_raw("core"))
+    lines = {
+        name: _run_logging(config, out / f"{name}.h5", on_step)
+        for name, on_step in (("batched", None), ("rows", _row_by_row))
+    }
+    return {"batched": out / "batched.h5", "rows": out / "rows.h5", "lines": lines}
+
+
+def _the_last_step_checkpoint(path: Path) -> MarchCheckpoint:
+    """The checkpoint a run left, for a run whose last step is off its cadence."""
+    last = int(RunFile(path).read_sensor_readings().steps[-1])
+    checkpoint = RunFile(path).read_checkpoint()
+    assert checkpoint.step == last and last % CADENCE != 0
+    return checkpoint
+
+
+def test_the_batched_march_checkpoints_the_runs_last_step_off_its_cadence(
+    last_step_runs: dict,
+) -> None:
+    """The checkpoint at the last step is the row-by-row march's, in every array.
+
+    The run's last step is not a multiple of the cadence, so a checkpoint there is
+    the end's alone: step, time, class fields, budgets, the trackers' and the
+    monitor's carried state and the plan's start, each equal by bytes. Defect
+    caught: no checkpoint at the last step off the cadence, which leaves the
+    one at the cadence before it (the plant ``c_checkpoint_not_at_last``).
+    """
+    batched = _the_last_step_checkpoint(last_step_runs["batched"])
+    rows = _the_last_step_checkpoint(last_step_runs["rows"])
+    assert (batched.step, batched.t, batched.plan_start) == (
+        rows.step,
+        rows.t,
+        rows.plan_start,
+    )
+    assert batched.fingerprint == rows.fingerprint
+    assert batched.budgets == rows.budgets
+    assert batched.fields.keys() == rows.fields.keys()
+    for k, field in rows.fields.items():
+        assert batched.fields[k].tobytes() == field.tobytes(), k
+    assert batched.recovery.keys() == rows.recovery.keys()
+    for name, array in rows.recovery.items():
+        assert batched.recovery[name].tobytes() == array.tobytes(), name
+    differences = compare_runs.file_differences(
+        last_step_runs["batched"], last_step_runs["rows"]
+    )
+    assert differences.equal and not differences.allowed, differences
+
+
+def test_the_batched_march_logs_the_alerts_it_opens_as_the_row_path_does(
+    last_step_runs: dict,
+) -> None:
+    """The alert lines of the batched run are the row-by-row run's, in order.
+
+    The sensor at the release's cell opens alerts after the first step, which
+    the product scenarios do not (their alerts open at step 0), so the lines
+    here carry steps above 0. Defect caught: the chunk's opened alerts not
+    logged (the plant ``c_alerts_not_logged``), or logged in another order.
+    """
+    lines = last_step_runs["lines"]
+    assert lines["batched"] == lines["rows"]
+    steps = [int(line.rsplit("(step ", 1)[1].rstrip(")")) for line in lines["rows"]]
+    assert steps and max(steps) > 1
+
+
+# The clean-out's hold, in seconds, and the checkpoint cadence of its runs. The
+# hold ends the march at step 1,944 on 80x30, off the output interval of 100 and
+# the cadence of 700, so that the frame and the checkpoint at the hold are the
+# end's alone.
+HOLD, HOLD_CADENCE = 5.0, 700
+
+
+def _hold_raw(backend: str) -> dict:
+    """The clean-out on 80x30 with ``scenario.hold_time`` on BACKEND."""
+    raw = yaml.safe_load(
+        (CONFIGS / "scenario_clean_out.yaml").read_text(encoding="utf-8")
+    )
+    raw["scenario"]["base"] = str(CONFIGS / "clean_room_default.yaml")
+    raw["domain"] = {"nx": 80, "ny": 30}
+    raw["scenario"]["hold_time"] = HOLD
+    raw["solver"]["checkpoint_interval"] = HOLD_CADENCE
+    raw["solver"]["backend"] = backend
+    return raw
+
+
+def _held_runs(out: Path, backend: str) -> tuple[Path, Path, SimConfig]:
+    """The held clean-out batched and by row on BACKEND: the two files and the config."""
+    config = SimConfig.from_dict(_hold_raw(backend))
+    batched, rows = out / f"{backend}_batched.h5", out / f"{backend}_rows.h5"
+    run(config, batched, provenance=PROVENANCE)
+    run(config, rows, provenance=PROVENANCE, on_step=_row_by_row)
+    return batched, rows, config
+
+
+def _the_hold_is_written(path: Path, config: SimConfig) -> None:
+    """The run held at HOLD, and wrote its frame, rows and checkpoint at that step."""
+    stored = RunFile(path)
+    record = stored.read_recovery()
+    assert record.held and record.hold_time == HOLD
+    step = int(stored.read_frames().steps[-1])
+    assert step % config.output_interval != 0 and step % HOLD_CADENCE != 0
+    assert stored.read_checkpoint().step == step
+    assert int(stored.read_sensor_readings().steps[-1]) == step
+    assert int(stored.read_sweep_counts().steps[-1]) == step
+
+
+def _same_held_runs(batched: Path, rows: Path, config: SimConfig) -> None:
+    """Both files hold at the same step, and the batched file is the row-by-row one."""
+    _the_hold_is_written(batched, config)
+    _the_hold_is_written(rows, config)
+    assert RunFile(batched).read_checkpoint().step == (
+        RunFile(rows).read_checkpoint().step
+    )
+    differences = compare_runs.file_differences(batched, rows)
+    assert differences.equal and not differences.allowed, differences
+
+
+def test_a_core_run_that_holds_writes_the_hold_as_the_row_path_does(
+    tmp_path: Path,
+) -> None:
+    """The clean-out's hold, off the output interval: the frame, rows and checkpoint at it.
+
+    The march stops at the hold, the device's own decision, in a call that
+    ends there; that call's last step is the run's last whatever the interval
+    and the cadence say. The files of the batched march and of the row-by-row
+    march are equal by bytes and both hold their frame, their sensor and sweep
+    rows and their checkpoint at the hold's step. Defect caught: a chunk that
+    ends at the hold not written as the end of the run, which leaves the frame
+    and the checkpoint at the step before (the plant ``c_frame_not_at_hold``).
+    """
+    _same_held_runs(*_held_runs(tmp_path, "core"))
+
+
+@pytest.mark.cuda
+def test_a_cuda_run_that_holds_writes_the_hold_as_the_row_path_does(
+    tmp_path: Path,
+) -> None:
+    """The same under ``cuda``, where the chunk's writes run on the writer's thread."""
+    _need_device()
+    _same_held_runs(*_held_runs(tmp_path, "cuda"))
