@@ -94,6 +94,7 @@ from src.config import (  # noqa: E402 -- follows sys.path.insert
 )
 from src.io_manager import (  # noqa: E402 -- follows sys.path.insert
     CONFIG,
+    DEVICE_RESUMES_ATTR,
     DEVICE_STAGES_ATTR,
     OPEN_STEP,
     AlertTable,
@@ -228,9 +229,10 @@ FILE_LAYOUT, SURFACE, STAND, FREE = "file's four", "surface", "product", "free"
 
 
 # The attributes of /config that record how a run ran on the device, not what it
-# computed: its stages on the device (ADR-018 J). Two runs of one scenario
-# compared byte for byte (``file_differences``) may differ in these.
-RUN_RECORD_ATTRS: tuple[str, ...] = (DEVICE_STAGES_ATTR,)
+# computed: its stages on the device (ADR-018 J) and its resumes after the
+# device's error 719 (prompt 107). Two runs of one scenario compared byte for
+# byte (``file_differences``) may differ in these.
+RUN_RECORD_ATTRS: tuple[str, ...] = (DEVICE_STAGES_ATTR, DEVICE_RESUMES_ATTR)
 # What a run measures and does not compute, left out of a byte-for-byte
 # comparison: /config's provenance, and a flow state's times.
 PROVENANCE_ATTRS: tuple[str, ...] = ("commit", "started", "machine", "concurrent")

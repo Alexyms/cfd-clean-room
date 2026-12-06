@@ -153,6 +153,12 @@ SWEEP_CHUNK_ROWS = 1024
 # JSON text: a list (empty before the march was ported, prompt 102). Absent on
 # other backends.
 DEVICE_STAGES_ATTR = "device_stages"
+# /config's attribute recording a cuda run's resumes after the device's error 719
+# (prompt 107), as JSON text: a list of objects, one per resume, written by the
+# scenario runner. Absent from a run that was not resumed, so such a run's file
+# is the file it always was; the bitwise comparisons allow it beside the stage
+# list (``scripts/compare_runs.py``, ``RUN_RECORD_ATTRS``).
+DEVICE_RESUMES_ATTR = "device_resumes"
 CHECKPOINT_SUFFIX = ".checkpoint.h5"
 TEMPORARY_SUFFIX = ".tmp"
 # The keys a continuation exists to change (prompt 63, decision 2): a capped
@@ -1065,6 +1071,62 @@ class RunFile:
             concurrent=int(attrs["concurrent"]),
             device_stages=stages,
         )
+
+    def write_device_resumes(self, resumes: Sequence[Mapping[str, object]]) -> None:
+        """Record a cuda run's resumes after the device's error 719 in ``/config``.
+
+        The scenario runner writes the whole list after each resume, replacing
+        the last; the run's computation never reads it (prompt 107).
+
+        Parameters
+        ----------
+        resumes : Sequence[Mapping[str, object]]
+            One mapping per resume, of JSON values (the runner's record: the
+            attempt, the error, where the run stood, the checkpoint it resumed
+            from). An empty list removes the attribute.
+
+        Raises
+        ------
+        KeyError
+            If the file holds no ``/config``.
+        TypeError
+            If ``resumes`` is not a sequence of mappings, or a value is not one
+            JSON can hold.
+        """
+        if isinstance(resumes, (str, bytes)) or not isinstance(resumes, Sequence):
+            raise TypeError(
+                f"resumes must be a sequence of mappings, got {type(resumes).__name__}"
+            )
+        for record in resumes:
+            if not isinstance(record, Mapping):
+                raise TypeError(
+                    f"a resume must be a mapping, got {type(record).__name__}"
+                )
+        text = json.dumps([dict(record) for record in resumes], sort_keys=True)
+        with h5py.File(self.path, "a") as run_file:
+            if CONFIG not in run_file:
+                raise KeyError(f"{self.path} holds no /{CONFIG}")
+            group = run_file[CONFIG]
+            if resumes:
+                group.attrs[DEVICE_RESUMES_ATTR] = text
+            elif DEVICE_RESUMES_ATTR in group.attrs:
+                del group.attrs[DEVICE_RESUMES_ATTR]
+
+    def read_device_resumes(self) -> list[dict]:
+        """The resumes ``write_device_resumes`` recorded, empty where there are none.
+
+        Raises
+        ------
+        KeyError
+            If the file holds no ``/config``.
+        """
+        with h5py.File(self.path, "r") as run_file:
+            if CONFIG not in run_file:
+                raise KeyError(f"{self.path} holds no /{CONFIG}")
+            text = run_file[CONFIG].attrs.get(DEVICE_RESUMES_ATTR)
+        if text is None:
+            return []
+        return list(json.loads(str(text)))
 
     def check_restart(
         self,

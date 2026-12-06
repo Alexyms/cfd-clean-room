@@ -1784,7 +1784,7 @@ class CoreMarch:
                     n = min(n, output - step % output)
                     if cadence is not None:
                         n = min(n, cadence - step % cadence)
-                result = core.march(n)
+                result = self._core_march(core, n, step)
                 self.core_calls += 1
                 rows = len(result["step"])
                 stopped = self._stop_of(core, result, rows)
@@ -1864,6 +1864,22 @@ class CoreMarch:
                 # Read once per call: a march that took no step and held ends the loop.
                 held = stopped == "held"
         return held
+
+    def _core_march(self, core: MarchCore, n: int, step: int) -> dict:
+        """The core's ``march(n)`` from STEP, a device's error marked with the place.
+
+        A CUDA error out of the device's march (``_cfdcore.DeviceError``) is
+        re-raised with ``place`` set to where the run stood, the last step taken
+        (``mark_place``), which the scenario runner reads to tell a fault that
+        repeats at one place from the driver's (prompt 107). The test-only fault
+        of ``inject_device_fault`` is raised here, as the device's would be.
+        """
+        try:
+            _injected_fault(core, step, n)
+            return core.march(n)
+        except Exception as error:
+            mark_place(error, f"march step {step}")
+            raise
 
     def _take_chunk(
         self,
@@ -2079,6 +2095,96 @@ class _Writer:
             raise self._error
 
 
+# ---- The device's errors (prompt 107) ----------------------------------------
+
+# The CUDA runtime's "unspecified launch failure": the error a context dies with
+# on the shared device (CLAUDE.md, prompt 105b's S6), which the scenario runner
+# resumes from the last checkpoint. No other error is resumed.
+DEVICE_LOST_ERROR = 719
+# Where the run stood when the device failed, set on the error by ``mark_place``.
+PLACE_ATTR = "place"
+# The test-only fault (``inject_device_fault``): (step, error), or None.
+_FAULT: list[tuple[int, int]] = []
+
+
+def mark_place(error: BaseException, place: str) -> None:
+    """Set a device error's ``place``, where the run stood, unless it has one.
+
+    Parameters
+    ----------
+    error : BaseException
+        Any exception; only ``_cfdcore.DeviceError`` is marked, the innermost
+        place kept.
+    place : str
+        Where the run stood: ``march step N`` (the last step taken) or ``flow
+        outer N`` (the last outer iteration taken by the flow solve).
+    """
+    kind = _device_error_type()
+    if kind is not None and isinstance(error, kind) and not hasattr(error, PLACE_ATTR):
+        setattr(error, PLACE_ATTR, place)
+
+
+def _device_error_type() -> type[BaseException] | None:
+    """``_cfdcore.DeviceError`` where the module was built with CUDA, else None."""
+    try:
+        import _cfdcore
+    except ImportError:
+        return None
+    return getattr(_cfdcore, "DeviceError", None)
+
+
+def device_error_number(error: BaseException) -> int | None:
+    """The CUDA runtime's error number a ``_cfdcore.DeviceError`` carries, else None."""
+    kind = _device_error_type()
+    if kind is None or not isinstance(error, kind):
+        return None
+    number = getattr(error, "error", None)
+    return int(number) if isinstance(number, int) else None
+
+
+def inject_device_fault(step: int, error: int = DEVICE_LOST_ERROR) -> None:
+    """Test-only: the device's march fails with ERROR in the call that would take STEP.
+
+    The scenario runner's child sets it from ``CFD_TEST_DEVICE_FAULT`` (prompt
+    107), so that the tests and the probe can show a resume without waiting for
+    the driver; nothing else calls it. The call that would take STEP raises a
+    ``_cfdcore.DeviceError`` carrying ERROR, as a dead context's does, and takes
+    no step; the CPU core's march is never failed.
+
+    Parameters
+    ----------
+    step : int
+        The step, positive.
+    error : int
+        The CUDA runtime's error number the raised error carries.
+    """
+    if isinstance(step, bool) or not isinstance(step, int) or step < 1:
+        raise ValueError(
+            f"the injected fault's step must be a positive int, got {step!r}"
+        )
+    if isinstance(error, bool) or not isinstance(error, int):
+        raise ValueError(f"the injected fault's error must be an int, got {error!r}")
+    _FAULT[:] = [(step, error)]
+
+
+def _injected_fault(core: MarchCore, step: int, n: int) -> None:
+    """Raise the injected fault where the device's march would take its step."""
+    if not _FAULT or not isinstance(core, _device_march_type()):
+        return
+    at, number = _FAULT[0]
+    if step < at <= step + n:
+        kind = _device_error_type()
+        assert kind is not None
+        _FAULT.clear()
+        message = "an injected fault (prompt 107's test-only switch)"
+        error = kind(f"device_error: march returned {number} ({message})")
+        error.kind = "device_error"  # type: ignore[attr-defined]
+        error.error = number  # type: ignore[attr-defined]
+        error.call = "march"  # type: ignore[attr-defined]
+        error.message = message  # type: ignore[attr-defined]
+        raise error
+
+
 # ---- The steady solve (prompt 95) ---------------------------------------------
 
 
@@ -2250,7 +2356,12 @@ class CoreSolver(StaggeredSolver):
                 n = 1
             elif cadence is not None:
                 n = min(n, cadence - iteration % cadence)
-            chunk = core.solve_steady(n, iteration)
+            try:
+                chunk = core.solve_steady(n, iteration)
+            except Exception as error:
+                # Where the run stood, for the scenario runner (prompt 107).
+                mark_place(error, f"flow outer {iteration}")
+                raise
             self.core_calls += 1
             self._add_seconds(chunk["stage_seconds"])
             rows = int(chunk["outer"])
