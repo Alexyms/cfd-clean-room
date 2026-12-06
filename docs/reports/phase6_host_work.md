@@ -3,7 +3,7 @@
 **Date:** 2026-12-05
 **Prompt:** 107 (`docs/prompts/cc-prompt-107-host-work.md`)
 **Branch:** `phase6/host-work`
-**Status:** done. (a), (b) and (d) hold; (c) fails (tables107 T0).
+**Status:** done. (a) and (d) hold; (b) and (c) fail (tables107 T0; round 1, prompt 107b, corrected (b)'s verdict, see "Round 1" at the end).
 
 This pass does the work ADR-018 K's ninth item waits on. A third of the 320x120 dust release
 under `cuda` is the host's own work, and the device is idle through nearly all of it (prompt 106,
@@ -142,7 +142,7 @@ chunk's rows.
 
 **After (T2 to T4).** In the session's profiles (T2) the writes and the per-row work are on the
 writer's thread or gone, and the march's thread spends its time in the core's call; the host's
-own work in the device's process falls by more than half, so (b) holds on the reading committed; over the whole report, tables106 T8's reading, which also counts the runner's own process and both processes' imports, it falls by less than half (T3), and the dust release end to end
+own work falls by less than half over the whole report, tables106 T8's reading and the one the prompt names, which also counts the runner's own process and both processes' imports (T3, 0.602), so (b) fails; in the device's process from its first CUDA call to its last, a window chosen after the runs, it falls by more than half (T3, 0.439), which says where the time went and does not score the prediction. The dust release end to end
 runs faster, by less than 15 per cent on either reading of it, so (c) fails; the 160x60 run gains about what (c) asked of 320x120 and the 80x30 run less (T4). What is left of the host's own work in that process is the start-up (the
 imports and the device opened) and the flow solve's host side (its graph launches and the host
 form of the coarsest pseudo-inverse between its two launches, ADR-018 F), neither of which this
@@ -221,7 +221,7 @@ branch's head's; every suite passes (T8).
 
 ## For Alex
 
-1. **(c) fails, and what is left of the host's own time is not the march's.** After the change the march's writes run while the device works (T2), and the device's process works on its own for little more than its start-up (the imports, the device opened) and the flow solve's host side: two graph launches an outer iteration with the host form of the coarsest pseudo-inverse between them (ADR-018 F; `cudaGraphLaunch` is the largest CUDA call outside the waits, T3). The runner's child adds a second start-up. Going further means fewer launches in the flow solve (one a chunk, as the device form of the pseudo-inverse has, at the cost F measured) or a shorter start-up; both are for ADR-018 K's ninth item to weigh. (b) holds on the reading committed (the device's process) and not on tables106 T8's whole-report reading (T3), which counts the runner's own process.
+1. **(c) fails, and what is left of the host's own time is not the march's.** After the change the march's writes run while the device works (T2), and the device's process works on its own for little more than its start-up (the imports, the device opened) and the flow solve's host side: two graph launches an outer iteration with the host form of the coarsest pseudo-inverse between them (ADR-018 F; `cudaGraphLaunch` is the largest CUDA call outside the waits, T3). The runner's child adds a second start-up. Going further means fewer launches in the flow solve (one a chunk, as the device form of the pseudo-inverse has, at the cost F measured) or a shorter start-up; both are for ADR-018 K's ninth item to weigh. (b) fails on tables106 T8's whole-report reading (0.602, T3), the one the prompt names, which counts the runner's own process and both processes' imports; the device's process from its first CUDA call to its last falls to 0.439 (T3), a window chosen after the runs.
 2. **The lock is the scenario runner's and the harness's.** A probe or a test that calls
    `time_integration.run` or `_cfdcore` directly takes none, so CLAUDE.md's rule (a `cuda` run whose
    record matters runs alone) still governs the suites and the probes; the lock only makes the
@@ -250,3 +250,22 @@ branch's head's; every suite passes (T8).
   its child's).
 - **Defender scanned the checkout through the session** (about half a core, the run files copied
   into it); every timed run's state before it is in T4, and the timings are same-session ratios.
+
+## Round 1 (prompt 107b)
+
+Review 107 and test 107 (2026-12-05) found one wrong basis for a verdict and several rules and
+safeguards that no test pinned. This section records what the fix pass changed; each item names
+the finding it answers.
+
+**Prediction (b)'s verdict (review B1, test B1).** The first version of this report scored (b)
+HOLDS on a window chosen after the runs. The prompt names tables106 T8's reading, the whole
+report's span less the host's time in the CUDA calls that wait, and the scoring text committed
+before the runs (above) fixes no other window. On that reading the host's own work falls from
+19.6 s to 11.8 s, a ratio of 0.602 (T3), which is not at least half, so (b) FAILS. Two other
+readings are recorded beside it, both chosen after the runs: the device's process from its first
+CUDA call to its last, 16.5 s to 7.2 s, 0.439 (T3), and the child's process alone, which the
+committed sentence "read in the process that opens the device" gives most literally and which
+the tester put at about 0.56 from stamps of the runner's own time outside the child (test 107,
+B1). The third is not in a table: no trace holds a process's start or end. T0, the status line,
+the "For Alex" item, ADR-018 K, `docs/PROJECT_PLAN.md` and `docs/STATUS.md` say so. No run was
+repeated.

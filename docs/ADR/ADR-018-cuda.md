@@ -869,7 +869,7 @@ record (T6).
    Its preparation, prompt 107 (2026-12-05, `docs/reports/phase6_host_work.md`): the march's
    host work taken a call at a time on its arrays and, under `cuda`, written on a thread of its
    own while the device runs the next call (J, as built), every run file unchanged; the host's
-   own work in the 320x120 dust release under `cuda` more than halved in the device's process (prediction (b) holds), and the run's end to end time cut by less than the 15 per cent predicted (prediction (c) fails)
+   own work in the 320x120 dust release under `cuda` cut by less than half over the whole report (0.602, the reading the prompt names; prediction (b) fails) and by more than half in the device's process from its first CUDA call to its last (0.439, a window chosen after the runs), and the run's end to end time cut by less than the 15 per cent predicted (prediction (c) fails)
    (the report's predictions (b) and (c)); the device's lock and the resume after its error 719.
 
 ## Consequences

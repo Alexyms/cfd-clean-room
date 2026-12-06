@@ -199,9 +199,10 @@ def t3() -> list[str]:
     lines += [
         "",
         "In the process that opens the device, from its first CUDA call to its last "
-        "(`probe107.process_account`; prediction (b)'s reading as committed, so that "
-        "the runner's process and each process's imports are outside the window in "
-        "both trees):",
+        "(`probe107.process_account`), a reading chosen after the runs: the committed "
+        "text names no such window, and this one puts the runner's process and each "
+        "process's imports outside it in both trees. It is recorded beside the "
+        "scored reading above, not in its place:",
         "",
         "| The device's process | before (s) | after (s) | after / before |",
         "|---|---|---|---|",
@@ -502,14 +503,19 @@ def t0() -> list[str]:
             traces["runs"][t]["account"]["division"]["host_own_seconds"]
             for t in ("before", "after")
         )
+        # Scored on the reading the prompt names, tables106 T8's: the whole
+        # report's span. The device's process from its first CUDA call to its last
+        # was chosen after the runs and is recorded beside it, not scored.
         rows.append(
             (
                 "(b)",
                 "the host's own work falls by at least half",
-                f"in the device's process {b:.1f} s to {a:.1f} s, a ratio of "
-                f"{a / b:.3f}; over the whole report (tables106 T8's reading) "
-                f"{wb:.1f} s to {wa:.1f} s, {wa / wb:.3f} (T3)",
-                "HOLDS" if a <= 0.5 * b else "FAILS",
+                f"over the whole report (tables106 T8's reading, the one prompt 107 "
+                f"names) {wb:.1f} s to {wa:.1f} s, a ratio of {wa / wb:.3f} (T3); "
+                f"in the device's process from its first CUDA call to its last, a "
+                f"window chosen after the runs, {b:.1f} s to {a:.1f} s, "
+                f"{a / b:.3f} (T3)",
+                "HOLDS" if wa <= 0.5 * wb else "FAILS",
             )
         )
     medians = wall_medians()

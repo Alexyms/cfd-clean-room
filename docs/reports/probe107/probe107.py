@@ -733,11 +733,12 @@ def _intersect(x: list[tuple[int, int]], y: list[tuple[int, int]]) -> int:
 def process_account(path: Path) -> dict:
     """The division of the device's process, from its first CUDA call to its last.
 
-    Prediction (b)'s reading as committed: the host's own work in the process
-    that opens the device (after the change the runner's child; before it the
-    one process). The window starts at the process's first CUDA runtime call and
-    ends at its last, so the imports before the first call and the summary after
-    the last are outside it in both trees alike. Inside it: the device busy (its
+    A reading of prediction (b) chosen after the runs, not the committed one
+    (that is tables106 T8's, over the whole report): the host's own work in the
+    process that opens the device (after the change the runner's child; before
+    it the one process). The window starts at the process's first CUDA runtime
+    call and ends at its last, so the imports before the first call and the
+    summary after the last are outside it in both trees alike. Inside it: the device busy (its
     graphs, its kernels outside graphs, its copies), the process's waits (the
     calls of ``account106.WAITS`` on any of its threads), and the rest of the
     window, the host's own work.
