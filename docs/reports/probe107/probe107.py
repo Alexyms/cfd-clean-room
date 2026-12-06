@@ -272,6 +272,12 @@ def part_of(stack: str) -> str:
     """The part of the run a sampled stack belongs to."""
     names = _frames(stack)
     leaf = names[-1]
+    if "supervise" in names or "_attempts" in names:
+        # The runner's own process (prompt 107): its lock, then its wait for the
+        # child that runs the scenario.
+        if "Popen.wait" in names or "Popen._wait" in names or "_try_wait" in leaf:
+            return "runner process: waiting for its child"
+        return "runner process: its own work"
     if WRITER in names:
         if leaf in IDLE_LEAVES or leaf == WRITER:
             return "writer thread: idle"
@@ -302,10 +308,8 @@ def part_of(stack: str) -> str:
         return "start-up: the plans"
     if "summary" in names or "transient_summary" in names:
         return "end: the summary"
-    if "run" in names:
+    if "run" in names and "main" in names:
         return "run: other (the first frame, the end records)"
-    if "supervise" in names or "_attempts" in names:
-        return "runner: waiting for its child"
     return "start-up: imports and loading"
 
 
@@ -355,6 +359,10 @@ def finish(path: Path, copy_to: Path, name: str, record: dict) -> None:
     for p in (path, path.with_name(path.stem + ".checkpoint.h5")):
         if p.exists():
             shutil.copy2(p, copy_to / p.name)
+    tree = record.get("tree")
+    if tree in TREES:
+        # The run's own _cfdcore (``environment`` names the probe's process's).
+        record = {**record, "run_pythonpath": tree_env(tree).get("PYTHONPATH")}
     (copy_to / f"{name}.json").write_text(
         json.dumps({**record, **probe102.environment()}, indent=1) + "\n",
         encoding="utf-8",
@@ -604,6 +612,7 @@ def _windows_clock_run(tree: str, args: list[str], log: Path) -> dict:
     """A run through TREE's script timed on Windows' clock and on perf_counter."""
     import wall106b
 
+    log.parent.mkdir(parents=True, exist_ok=True)
     with wall106b.ClockSteps() as steps, log.open("w", encoding="utf-8") as sink:
         before = wall106b.windows_ticks()
         start = time.time()
@@ -690,6 +699,104 @@ def walls() -> None:
     print("wrote", RESULTS / "walls.json")
 
 
+def _union(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Overlapping spans merged, in order."""
+    out: list[list[int]] = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
+
+
+def _clip(spans: list[tuple[int, int]], lo: int, hi: int) -> list[tuple[int, int]]:
+    return [(max(a, lo), min(b, hi)) for a, b in spans if b > lo and a < hi]
+
+
+def _length(spans: list[tuple[int, int]]) -> int:
+    return sum(b - a for a, b in spans)
+
+
+def _intersect(x: list[tuple[int, int]], y: list[tuple[int, int]]) -> int:
+    total, i, j = 0, 0, 0
+    while i < len(x) and j < len(y):
+        lo, hi = max(x[i][0], y[j][0]), min(x[i][1], y[j][1])
+        total += max(0, hi - lo)
+        if x[i][1] < y[j][1]:
+            i += 1
+        else:
+            j += 1
+    return total
+
+
+def process_account(path: Path) -> dict:
+    """The division of the device's process, from its first CUDA call to its last.
+
+    Prediction (b)'s reading as committed: the host's own work in the process
+    that opens the device (after the change the runner's child; before it the
+    one process). The window starts at the process's first CUDA runtime call and
+    ends at its last, so the imports before the first call and the summary after
+    the last are outside it in both trees alike. Inside it: the device busy (its
+    graphs, its kernels outside graphs, its copies), the process's waits (the
+    calls of ``account106.WAITS`` on any of its threads), and the rest of the
+    window, the host's own work.
+    """
+    import sqlite3
+
+    import account106
+
+    db = sqlite3.connect(path)
+    names = dict(db.execute("SELECT id, value FROM StringIds").fetchall())
+    calls = db.execute(
+        "SELECT globalTid, nameId, start, end FROM CUPTI_ACTIVITY_KIND_RUNTIME"
+    ).fetchall()
+    by_pid: dict[int, list[tuple[int, int, int]]] = {}
+    for tid, name, a, b in calls:
+        by_pid.setdefault((tid >> 24) & 0xFFFFFF, []).append((name, a, b))
+    tables = {
+        row[0]
+        for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    device: list[tuple[int, int]] = []
+    for table in (
+        "CUPTI_ACTIVITY_KIND_GRAPH_TRACE",
+        "CUPTI_ACTIVITY_KIND_KERNEL",
+        "CUPTI_ACTIVITY_KIND_MEMCPY",
+        "CUPTI_ACTIVITY_KIND_MEMSET",
+    ):
+        if table in tables:
+            device += db.execute(f"SELECT start, end FROM {table}").fetchall()
+    device = _union(device)
+    out = {}
+    for pid, rows in by_pid.items():
+        lo, hi = min(a for _, a, _ in rows), max(b for _, _, b in rows)
+        waits = _union(
+            [(a, b) for n, a, b in rows if names[n].split("_v")[0] in account106.WAITS]
+        )
+        busy = _clip(device, lo, hi)
+        not_waiting = []
+        cursor = lo
+        for a, b in waits:
+            if a > cursor:
+                not_waiting.append((cursor, a))
+            cursor = max(cursor, b)
+        if cursor < hi:
+            not_waiting.append((cursor, hi))
+        out[str(pid)] = {
+            "calls": len(rows),
+            "window_seconds": (hi - lo) / 1e9,
+            "device_busy_seconds": _length(busy) / 1e9,
+            "host_waiting_seconds": _length(waits) / 1e9,
+            "host_own_seconds": (hi - lo - _length(waits)) / 1e9,
+            "device_idle_while_host_works_seconds": (
+                _length(not_waiting) - _intersect(busy, not_waiting)
+            )
+            / 1e9,
+        }
+    return out
+
+
 def traces() -> None:
     """Prediction (b): the 320x120 dust release from each tree under nsys, graphs whole."""
     import account106
@@ -768,6 +875,7 @@ def traces() -> None:
             check=True,
         )
         record["runs"][tree]["account"] = account106._graph_account(db)
+        record["runs"][tree]["process_account"] = process_account(db)
     record["environment"] = probe102.environment()
     (RESULTS / "traces.json").write_text(
         json.dumps(record, indent=1) + "\n", encoding="utf-8"
@@ -841,6 +949,48 @@ def injected() -> None:
     print("injected exit", done.returncode, record["resumes"])
 
 
+# ---------------------------------------------------------------------------
+# The suites
+
+
+# The JUnit records the suites wrote, by the name T8 gives them.
+SUITES = {
+    "CTest, the CUDA build (every label)": "ctest.xml",
+    "CTest, label cuda": "ctest_cuda.xml",
+    "the device's parity modules (tests/test_core_cuda_*.py)": "cuda_parity.xml",
+    "the Linux suite (tests/, the core built)": "linux.xml",
+    "the Windows suite (tests/)": "windows.xml",
+}
+
+
+def suites() -> None:
+    """Each suite's counts from its JUnit record in ``results/builder107/suites/``."""
+    import xml.etree.ElementTree as ET
+
+    out = {}
+    for label, name in SUITES.items():
+        path = RESULTS / "suites" / name
+        if not path.exists():
+            continue
+        root = ET.parse(path).getroot()
+        found = [root] if root.tag == "testsuite" else root.findall("testsuite")
+        counts = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+        for suite in found:
+            for key in counts:
+                counts[key] += int(suite.get(key, 0) or 0)
+        commit_file = path.with_suffix(".commit")
+        counts["commit"] = (
+            commit_file.read_text(encoding="utf-8").strip()
+            if commit_file.exists()
+            else "?"
+        )
+        out[label] = counts
+    (RESULTS / "suites.json").write_text(
+        json.dumps(out, indent=1) + "\n", encoding="utf-8"
+    )
+    print(json.dumps(out, indent=1))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dispatch the subcommands of the module docstring."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -860,7 +1010,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("queue")
     p.add_argument("trees", nargs="+", choices=sorted(TREES))
     p.add_argument("--processes", type=int, default=probe102.MAX_PROCESSES)
-    for name in ("compare", "walls", "traces", "injected"):
+    for name in ("compare", "walls", "traces", "injected", "suites"):
         sub.add_parser(name)
     args = parser.parse_args(argv)
     if args.command == "state":
@@ -876,9 +1026,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "queue":
         return queue(args.trees, args.processes)
     else:
-        {"compare": compare, "walls": walls, "traces": traces, "injected": injected}[
-            args.command
-        ]()
+        {
+            "compare": compare,
+            "walls": walls,
+            "traces": traces,
+            "injected": injected,
+            "suites": suites,
+        }[args.command]()
     return 0
 
 
