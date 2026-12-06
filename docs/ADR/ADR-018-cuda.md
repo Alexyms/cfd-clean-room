@@ -698,6 +698,33 @@ form can also run in the CPU core, so its band reading can be made before its ke
 *Alex, 2026-11-29 (question 5).* The margin is a quarter, not a tenth: each single precision
 stage is a second code path to keep and to read against the band at every later check.
 
+*The ceiling, measured before any stage is built (prompts 106 and 106b, 2026-12-05;
+`docs/reports/phase6_fp32_ceiling.md`; the tables named here are those of
+`docs/reports/probe106/tables106.md`, not this ADR's).* Single precision makes a stage's
+arithmetic faster and nothing else, so each candidate's most is bound by its device time. On the
+320x120 dust release under `cuda` the run is serial: the host and the device scarcely overlap, the
+host waits for nearly all the device's work and the device is idle for about a third of the run
+(tables106 T8). Bound 1, the run with the stage's kernels at zero time, as a fraction of the run's
+wall of record (tables106 T13, five runs on Windows' clock on a restarted machine): the flux under
+a tenth, the Jacobi sweeps over a quarter, the V-cycle about a hundredth (the flow solve's device
+time is mostly its graphs' own time between nodes, tables106 T8b), the three together over a
+third. The figure moves with the machine's state: on round 0's slower wall, taken with the screen
+saver running and WSL2's clocks apart, the sweeps' bound 1 read just under a quarter (tables106
+T9). "A quarter faster" has two readings, and both are recorded (Alex, 2026-12-05): the run's time
+cut by a quarter (bound 1 at least 0.25), or a speed of 1.25, the time cut by a fifth (bound 1 at
+least 0.20). The sweeps' ceiling reaches both; at zero time only, since on the speed reading most
+of their device time would have to go, and on the time reading nearly all of it (tables106 T13).
+Bound 2, the arithmetic alone removed, is open: `ncu` is refused the performance counters on this
+machine. The band decides instead. The flux in float on the CPU core (H's step 3 read before a
+kernel exists) moves the class fields beyond their limits on four of the five 320x120 scenarios,
+with no Jacobi stop flipped (tables106 T11): its own rounding, which the middle tier cannot
+explain. The sweeps in float on the CPU core (the residual and the update formed in float, the
+stop, the leftover and the budget double) move the class fields and the leftover far beyond their
+limits and leave the budgets open (tables106 T15): the stop, the right-hand side's largest times
+1e-8, lies under float's rounding, so most solves run to the cap. Both fail step 4's band reading
+whatever their speed, and the V-cycle comes after both in step 5's order. No stage moves to single
+precision; the margin's reading decides nothing while none passes the band.
+
 ## I. The per-step sweep counts in the run file (Alex, 2026-11-27)
 
 *Picture.* The comparator cannot count flipped Jacobi stops because a run file records no sweep
@@ -790,7 +817,18 @@ pseudo-inverse (F); it is not a configuration key, since both forms give the sam
    pseudo-inverse (F, round 1 of prompt 103) is chosen here, measured inside resident solves.
    Built in two halves: prompt 104 (the elementary functions and the predictor) and prompt 105
    (the rest, the whole run on the device, and the forms measured for Alex).
-8. Single precision stage by stage (H), the flux first.
+8. Single precision stage by stage (H), the flux first. Opened by prompt 106 and its round 1,
+   106b (2026-12-05): the device's code under compute-sanitizer and the ceiling above (H),
+   measured before any stage is built. Under the tools' default three of the four lose the
+   context on graphs whose condition the device sets; a standalone program with nothing of ours
+   loses it in some runs of some of its forms, where our conjugate gradients' `direction_kernel`
+   loses it every time, which is not understood (tables106 T3b, T5). With the context kept
+   (`--destroy-on-device-error kernel`) memcheck and synccheck run the march's and the planted
+   solve's suites to their end and each tool reports a true error planted in a loop body's
+   kernel (tables106 T16, T17); no report is an error of ours, sorted by its evidence
+   (tables106 T16b), and tables106 T16c names what no finished run instrumented. racecheck's
+   process crashes are not understood. The flux and the sweeps are out on the band; no stage
+   moves to single precision.
 9. The end-to-end benchmark on the device in every precision used, the wall time on the three
    grids, and Phase 6's gate.
 

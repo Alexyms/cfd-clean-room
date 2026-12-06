@@ -1,0 +1,138 @@
+diff -ru pristine/core/include/cfdcore/scalar.hpp tree/core/include/cfdcore/scalar.hpp
+--- a/core/include/cfdcore/scalar.hpp	2026-12-05 11:31:57.467605763 -0800
++++ b/core/include/cfdcore/scalar.hpp	2026-12-05 11:31:57.580661736 -0800
+@@ -34,6 +34,13 @@
+ 
+ namespace cfdcore::scalar {
+ 
++// Probe 106b (never committed to core/): the class step's Jacobi sweep in
++// float. `probe106b_float_sweep` is set by the transport solver around its
++// implicit step; `probe106b_mode` reads CFD_PROBE106B_FLOAT_SWEEP once: 0
++// off, 1 "transport", 2 "all".
++extern thread_local bool probe106b_float_sweep;
++int probe106b_mode();
++
+ // NumPy's np.minimum and np.maximum on two doubles: a NaN in either gives a
+ // NaN, and where the two compare equal (0.0 and -0.0 among them) the second
+ // is returned, as NumPy 2.4's loops return it. The rule is pinned by
+diff -ru pristine/core/src/scalar.cpp tree/core/src/scalar.cpp
+--- a/core/src/scalar.cpp	2026-12-05 11:31:57.463568050 -0800
++++ b/core/src/scalar.cpp	2026-12-05 11:31:57.588737162 -0800
+@@ -1,5 +1,8 @@
+ #include "cfdcore/scalar.hpp"
+ 
++#include <cstdlib>
++#include <string>
++
+ #include "cfdcore/lanes.hpp"
+ #include "cfdcore/reduce.hpp"
+ #include "cfdcore/scalar_cells.hpp"
+@@ -622,6 +625,55 @@
+     return outside;
+ }
+ 
++// Probe 106b: the sweep's arithmetic in float, its inputs rounded at the
++// cell, its residual and next iterate widened to double.
++CFDCORE_INLINE float to_f(double v) { return static_cast<float>(v); }
++
++template <typename Where, int D>
++CFDCORE_INLINE float neighbour_sum_f(Where where, const stencil_row<D>& in,
++                                     std::size_t i) {
++    float sum = to_f(in.g[i + 1]) * to_f(east_of(where, in, i)) +
++                to_f(in.g[i]) * to_f(west_of(where, in, i));
++    for (int d = 1; d < D; ++d) {
++        sum = sum + to_f(in.g_high[d][i]) * to_f(in.x_high[d][i]);
++        sum = sum + to_f(in.g_low[d][i]) * to_f(in.x_low[d][i]);
++    }
++    return sum;
++}
++
++template <std::size_t N, typename Where, int D>
++inline lanes::mask sweep_cells_f(lanes::cells<N>, Where where, const stencil_row<D>& in,
++                                 std::size_t first, double stop,
++                                 double* CFDCORE_RESTRICT r,
++                                 double* CFDCORE_RESTRICT next) {
++    lanes::mask outside = lanes::none;
++    for (std::size_t k = 0; k < N; ++k) {
++        const std::size_t i = first + k;
++        const float xf = to_f(in.x[i]);
++        const float af = to_f(in.a_p[i]);
++        const float rf = (to_f(in.b[i]) + neighbour_sum_f(where, in, i)) - af * xf;
++        const double ri = lanes::keep(in.free[i], static_cast<double>(rf));
++        r[i] = ri;
++        outside |= outside_stop(ri, stop);
++        const double moved = static_cast<double>(xf + rf / af);
++        next[i] = lanes::select(in.free[i], moved, lanes::keep(in.fluid[i], in.x[i]));
++    }
++    return outside;
++}
++
++template <int D>
++lanes::mask sweep_row_f(const stencil_row<D> row, std::size_t n, double stop, double* r,
++                        double* next) {
++    lanes::mask outside = lanes::none;
++    for_each_stencil_block(row, n,
++                           [&](auto count, auto where, const stencil_row<D>& in,
++                               std::size_t first, std::size_t at) {
++                               outside |= sweep_cells_f(count, where, in, first, stop,
++                                                        r + at, next + at);
++                           });
++    return outside;
++}
++
+ // The residual alone over N cells from element `first`, as `sweep_cells`
+ // forms it: the conjugate gradient's true residual.
+ template <std::size_t N, typename Where, int D>
+@@ -957,6 +1009,7 @@
+     std::int64_t sweeps = 0;
+     std::uint64_t id = 0;
+     bool converged = false;
++    const bool f32_sweep = probe106b_float_sweep || probe106b_mode() == 2;
+     while (true) {
+         // The residual of x, and x + r / a_P with the SOLID cells at zero,
+         // used only if this residual does not stop the solve.
+@@ -964,7 +1017,9 @@
+         for (const auto& line : fields.lines(0)) {
+             const auto row =
+                 operands<D>(stencil_of(fields, line), in.conductance, x, scratch, free);
+-            outside |= sweep_row(row, n0, stop, r + line.cell, next + line.cell);
++            outside |= f32_sweep
++                           ? sweep_row_f(row, n0, stop, r + line.cell, next + line.cell)
++                           : sweep_row(row, n0, stop, r + line.cell, next + line.cell);
+         }
+         ++id;
+         if (outside == lanes::none && accept.test(residual, id)) {
+@@ -1185,4 +1240,18 @@
+                                 std::span<const double>, std::span<const double>, bool,
+                                 std::span<const bool>, std::span<double>);
+ 
++thread_local bool probe106b_float_sweep = false;
++
++int probe106b_mode() {
++    static const int mode = [] {
++        const char* v = std::getenv("CFD_PROBE106B_FLOAT_SWEEP");
++        if (v == nullptr) {
++            return 0;
++        }
++        const std::string s(v);
++        return s == "all" ? 2 : (s == "transport" ? 1 : 0);
++    }();
++    return mode;
++}
++
+ }  // namespace cfdcore::scalar
+diff -ru pristine/core/src/transport.cpp tree/core/src/transport.cpp
+--- a/core/src/transport.cpp	2026-12-05 11:31:57.463568050 -0800
++++ b/core/src/transport.cpp	2026-12-05 11:31:57.588737162 -0800
+@@ -1145,7 +1145,10 @@
+     in.method = scalar::implicit_method::jacobi;
+     in.leftover_bound = bound;
+     scalar::implicit_result result;
+-    if (scalar::implicit_step(in, implicit_, out, result) != scalar::implicit_status::ok) {
++    scalar::probe106b_float_sweep = scalar::probe106b_mode() >= 1;
++    const auto probe106b_status = scalar::implicit_step(in, implicit_, out, result);
++    scalar::probe106b_float_sweep = false;
++    if (probe106b_status != scalar::implicit_status::ok) {
+         // The reference's implicit_step refuses a bound that is negative or NaN,
+         // after the step has booked its source, inflow and outflow.
+         return {status::bound_negative_or_nan, ki, nullptr, bound};

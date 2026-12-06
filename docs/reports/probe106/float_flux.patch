@@ -1,0 +1,184 @@
+diff -ru pristine/core/include/cfdcore/scalar.hpp tree/core/include/cfdcore/scalar.hpp
+--- a/core/include/cfdcore/scalar.hpp	2026-12-04 20:37:49.826476891 -0800
++++ b/core/include/cfdcore/scalar.hpp	2026-12-04 20:37:49.896913660 -0800
+@@ -34,6 +34,13 @@
+ 
+ namespace cfdcore::scalar {
+ 
++// Probe 106 (never committed to core/): the class step's flux in float.
++// `probe106_float_flux` is set by the transport solver around its call;
++// `probe106_mode` reads CFD_PROBE106_FLOAT_FLUX once: 0 off, 1 "transport",
++// 2 "all".
++extern thread_local bool probe106_float_flux;
++int probe106_mode();
++
+ // NumPy's np.minimum and np.maximum on two doubles: a NaN in either gives a
+ // NaN, and where the two compare equal (0.0 and -0.0 among them) the second
+ // is returned, as NumPy 2.4's loops return it. The rule is pinned by
+diff -ru pristine/core/src/scalar.cpp tree/core/src/scalar.cpp
+--- a/core/src/scalar.cpp	2026-12-04 20:37:49.818190212 -0800
++++ b/core/src/scalar.cpp	2026-12-04 20:37:49.905200338 -0800
+@@ -1,5 +1,8 @@
+ #include "cfdcore/scalar.hpp"
+ 
++#include <cstdlib>
++#include <string>
++
+ #include "cfdcore/lanes.hpp"
+ #include "cfdcore/reduce.hpp"
+ #include "cfdcore/scalar_cells.hpp"
+@@ -91,6 +94,55 @@
+     const double* w_neg[3] = {};
+ };
+ 
++// Probe 106: the face's arithmetic in float, inputs and output double.
++bool g_f32 = false;
++
++inline float np_minimum_f(float a, float b) { return (a < b || a != a) ? a : b; }
++inline float np_maximum_f(float a, float b) { return (a > b || a != a) ? a : b; }
++
++inline float limited_face_value_f(float c_up, float c_c, float c_d, float quick) {
++    const float d_down = c_d - c_c;
++    const bool defined = d_down != 0.0f;
++    const float r = (c_c - c_up) / d_down;
++    const float psi_quick = 2.0f * (quick - c_c) / d_down;
++    float low = np_minimum_f(2.0f * r, (1.0f + 3.0f * r) / 4.0f);
++    low = np_minimum_f(low, psi_quick);
++    low = np_minimum_f(low, 2.0f);
++    const float psi = np_maximum_f(0.0f, low);
++    return defined ? c_c + 0.5f * psi * d_down : c_c;
++}
++
++inline double quick_face_flux_f(double f64, double low64, double high64, double below64,
++                                double above64, lanes::mask solid_below,
++                                lanes::mask solid_above, double wp0, double wp1, double wp2,
++                                double wn0, double wn1, double wn2) {
++    const float f = static_cast<float>(f64);
++    const float low = static_cast<float>(low64);
++    const float high = static_cast<float>(high64);
++    const float below = static_cast<float>(below64);
++    const float above = static_cast<float>(above64);
++    const bool positive = f > 0.0f;
++    const float c_c = positive ? low : high;
++    const float c_d = positive ? high : low;
++    const float far = positive ? below : above;
++    const float unlimited = static_cast<float>(positive ? wp0 : wn0) * far +
++                            static_cast<float>(positive ? wp1 : wn1) * c_c +
++                            static_cast<float>(positive ? wp2 : wn2) * c_d;
++    const bool far_solid = positive ? solid_below != lanes::none : solid_above != lanes::none;
++    const float c_up = far_solid ? c_c : far;
++    const float quick = far_solid ? c_c : unlimited;
++    return static_cast<double>(f * limited_face_value_f(c_up, c_c, c_d, quick));
++}
++
++inline double upwind_face_flux_f(double f64, double low, double high) {
++    const float f = static_cast<float>(f64);
++    return static_cast<double>(f * static_cast<float>(f > 0.0f ? low : high));
++}
++
++inline double times_f(double a, double b) {
++    return static_cast<double>(static_cast<float>(a) * static_cast<float>(b));
++}
++
+ // Which ends of its lines a run of interior faces is at.
+ enum class line_end { none, low, high, both };
+ 
+@@ -114,7 +166,7 @@
+         const std::size_t i = first + k;
+         const double node = High ? high_boundary_node(flux[i], inflow[i], cell[i])
+                                  : low_boundary_node(flux[i], inflow[i], cell[i]);
+-        out[i] = flux[i] * node;
++        out[i] = g_f32 ? times_f(flux[i], node) : flux[i] * node;
+     }
+ }
+ 
+@@ -125,7 +177,8 @@
+                          double* CFDCORE_RESTRICT out) {
+     for (std::size_t k = 0; k < N; ++k) {
+         const std::size_t i = first + k;
+-        out[i] = upwind_face_flux(in.flux[i], in.low[i], in.high[i]);
++        out[i] = g_f32 ? upwind_face_flux_f(in.flux[i], in.low[i], in.high[i])
++                       : upwind_face_flux(in.flux[i], in.low[i], in.high[i]);
+     }
+ }
+ 
+@@ -166,9 +219,14 @@
+         const lanes::mask solid_below = at_low ? lanes::none : in.solid_far_low[i];
+         const lanes::mask solid_above = at_high ? lanes::none : in.solid_far_high[i];
+         const std::size_t w = PerFace ? i : 0;
+-        out[i] = quick_face_flux(in.flux[i], low, high, below, above, solid_below, solid_above,
+-                                 in.w_pos[0][w], in.w_pos[1][w], in.w_pos[2][w], in.w_neg[0][w],
+-                                 in.w_neg[1][w], in.w_neg[2][w]);
++        out[i] = g_f32 ? quick_face_flux_f(in.flux[i], low, high, below, above, solid_below,
++                                           solid_above, in.w_pos[0][w], in.w_pos[1][w],
++                                           in.w_pos[2][w], in.w_neg[0][w], in.w_neg[1][w],
++                                           in.w_neg[2][w])
++                       : quick_face_flux(in.flux[i], low, high, below, above, solid_below,
++                                         solid_above, in.w_pos[0][w], in.w_pos[1][w],
++                                         in.w_pos[2][w], in.w_neg[0][w], in.w_neg[1][w],
++                                         in.w_neg[2][w]);
+     }
+ }
+ 
+@@ -315,6 +373,7 @@
+     const double* vol = flux.data();
+     const double* in = inflow.data();
+     double* face_out = out.data();
++    g_f32 = probe106_float_flux || probe106_mode() == 2;
+     // The faces are walked by rows of the field, the lines along direction 0,
+     // whatever the direction they are normal to: a row is contiguous in
+     // memory, and the direction enters as the offsets between a face's nodes.
+@@ -383,6 +442,13 @@
+             }
+             const std::size_t low = ln.cell + f * stride;
+             const std::size_t high = low + stride;
++            if (g_f32) {
++                const bool entering = (g.solid(low) && flux[face] > 0.0) ||
++                                      (g.solid(high) && flux[face] < 0.0);
++                const double room = g.solid(low) ? c[high] : c[low];
++                out[face] = times_f(flux[face], entering ? inflow[face] : room);
++                continue;
++            }
+             out[face] = vent_face_flux(flux[face], g.solid(low), g.solid(high), inflow[face],
+                                        c[low], c[high]);
+         }
+@@ -1178,6 +1244,20 @@
+ template void quick_face_values<2>(const scheme<2>&, int, std::span<const double>,
+                                    std::span<const double>, std::span<const double>,
+                                    std::span<const bool>, std::span<double>);
++thread_local bool probe106_float_flux = false;
++
++int probe106_mode() {
++    static const int mode = [] {
++        const char* v = std::getenv("CFD_PROBE106_FLOAT_FLUX");
++        if (v == nullptr) {
++            return 0;
++        }
++        const std::string s(v);
++        return s == "all" ? 2 : (s == "transport" ? 1 : 0);
++    }();
++    return mode;
++}
++
+ template void advective_flux<1>(const scheme<1>&, int, std::span<const double>,
+                                 std::span<const double>, std::span<const double>, bool,
+                                 std::span<const bool>, std::span<double>);
+diff -ru pristine/core/src/transport.cpp tree/core/src/transport.cpp
+--- a/core/src/transport.cpp	2026-12-04 20:37:49.818190212 -0800
++++ b/core/src/transport.cpp	2026-12-04 20:37:49.905200338 -0800
+@@ -1096,6 +1096,7 @@
+ 
+     // The advective fluxes, with the recirculated inflow values first.
+     recirculate(k);
++    scalar::probe106_float_flux = scalar::probe106_mode() >= 1;
+     for (int d = 0; d < D; ++d) {
+         const std::span<const bool> vents =
+             vents_ ? std::span<const bool>(vent_flags_[d].get(), fields.face_count(d))
+@@ -1103,6 +1104,7 @@
+         scalar::advective_flux(*scheme_, d, c_, q.flux[d], q.inflow[d], keys_.upwind, vents,
+                                adv_[d]);
+     }
++    scalar::probe106_float_flux = false;
+     // The explicit update, the source and its booking.
+     for (const auto& line : fields.lines(0)) {
+         const auto p = place_of(fields, line);
