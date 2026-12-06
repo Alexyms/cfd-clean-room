@@ -492,7 +492,9 @@ PLANTS: tuple[Plant, ...] = (
                 "    del fcntl\n    return True\n",
             ),
         ),
-        ("tests/test_device_safeguards.py::TestTheLock",),
+        (
+            "tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs",
+        ),
     ),
     Plant(
         "l_shared_lock",
@@ -504,7 +506,9 @@ PLANTS: tuple[Plant, ...] = (
                 "        fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)\n",
             ),
         ),
-        ("tests/test_device_safeguards.py::TestTheLock",),
+        (
+            "tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs",
+        ),
     ),
     Plant(
         "l_lock_by_presence",
@@ -537,7 +541,9 @@ PLANTS: tuple[Plant, ...] = (
                 ),
             ),
         ),
-        ("tests/test_device_safeguards.py::TestTheLock",),
+        (
+            "tests/test_device_safeguards.py::TestTheLock::test_a_lock_is_freed_when_its_holder_is_killed",
+        ),
     ),
     Plant(
         "l_wait_not_said",
@@ -549,7 +555,9 @@ PLANTS: tuple[Plant, ...] = (
                 "            if False:\n                self._say(\n",
             ),
         ),
-        ("tests/test_device_safeguards.py::TestTheLock",),
+        (
+            "tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs",
+        ),
     ),
     Plant(
         "l_child_takes_its_own",
@@ -561,7 +569,9 @@ PLANTS: tuple[Plant, ...] = (
                 "    lock = DeviceLock(say=say)\n",
             ),
         ),
-        ("tests/test_device_safeguards.py::TestTheLock",),
+        (
+            "tests/test_device_safeguards.py::TestTheLock::test_a_lock_handed_to_a_child_is_held_through_its_file",
+        ),
     ),
     Plant(
         "l_child_takes_none",

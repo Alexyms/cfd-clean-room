@@ -277,14 +277,16 @@ def test_a_death_in_the_flow_solve_resumes_from_its_steady_checkpoint(
 
     The place is the flow solve's outer iteration; the file holds a steady
     checkpoint of a flow state it does not hold, which a restart continues
-    (``time_integration.RunState.flow_states``). Defect caught: a death in the
+    (``time_integration._Run.flow_states``). Defect caught: a death in the
     flow solve resumed from the march's start, or placed as a march's.
     """
     code, children, err = runner(_dies("flow outer 2", steady=True), _finishes())
     assert code == run_scenario.EXIT_DONE
     assert children.calls[1].restart == tmp_path / "run.h5"
     assert "resume 1 of 2 from the steady checkpoint of 0123456789ab at outer 2" in err
-    (record,) = _records(tmp_path)
+    records = _records(tmp_path)
+    assert len(records) == 1, records
+    (record,) = records
     assert record["place"] == "flow outer 2"
     assert record["from"] == "the steady checkpoint of 0123456789ab at outer 2"
     assert record["from_step"] is None
@@ -296,7 +298,9 @@ def test_a_death_with_no_checkpoint_resumes_from_the_marchs_start(
     """A death before any checkpoint: the restart marches from step 0 on the stored flows."""
     code, _, _ = runner(_dies("march step 1"), _finishes())
     assert code == run_scenario.EXIT_DONE
-    (record,) = _records(tmp_path)
+    records = _records(tmp_path)
+    assert len(records) == 1, records
+    (record,) = records
     assert record["from"] == "the march's start, on the flow states the file holds"
     assert record["from_step"] == 0
 
@@ -319,7 +323,9 @@ def test_a_death_before_the_file_holds_its_configuration_starts_the_run_again(
     second = children.calls[1]
     assert second.out == tmp_path / "run.h5" and second.restart is None
     assert "from the start, the run file holding no configuration" in err
-    (record,) = _records(tmp_path)
+    records = _records(tmp_path)
+    assert len(records) == 1, records
+    (record,) = records
     assert record["from"] == "the start, the run file holding no configuration"
     assert record["from_step"] is None
 
@@ -386,7 +392,9 @@ def test_a_death_in_the_march_after_a_flow_solve_resumes_from_the_marchs_start(
     )
     assert code == run_scenario.EXIT_DONE
     assert f"from {run_scenario.MARCH_START}" in err
-    (record,) = _records(tmp_path)
+    records = _records(tmp_path)
+    assert len(records) == 1, records
+    (record,) = records
     assert (record["from"], record["from_step"]) == (run_scenario.MARCH_START, 0)
 
 
@@ -416,7 +424,9 @@ def test_a_later_restart_adds_to_the_resumes_the_file_records(
     assert code == run_scenario.EXIT_DONE
     assert children.calls[0].restart == path and children.calls[0].out is None
     assert "resume 1 of 2 from the march's checkpoint at step 150" in err
-    first, second = _records(tmp_path)
+    records = _records(tmp_path)
+    assert len(records) == 2, records
+    first, second = records
     assert first == earlier
     assert (second["resume"], second["place"], second["from_step"]) == (
         2,

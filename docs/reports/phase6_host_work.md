@@ -198,9 +198,9 @@ that CI runs them). The resume record's round trip. **(d)**: the cadenced
 door leak with a 719 injected at step 1,450, in the march's call of steps 1,401 to 1,500, is
 resumed from step 1,000 and equals the uninterrupted runs of both trees but for the record (T6).
 
-### 3. The planted defects (T7)
+### 3. The planted defects (T7, T9)
 
-Thirteen, each applied alone to a copy of HEAD's tree and its tests run: the six the prompt names
+The first pass planted thirteen, each applied alone to a copy of HEAD's tree and its tests run: the six the prompt names
 (a chunk's update reading one step's readings twice, a slab written one row short, a lock taken
 after the device is opened, a resume from the checkpoint before the last, the resume record left
 out of the comparator's allowed list, a second death at one step resumed again) and seven more (a
@@ -210,16 +210,18 @@ after its cases, a third resume, an error other than 719 resumed). Every one is 
 failing assertion of the kind it plants. The resume from the checkpoint before the last is planted
 as the runner restoring the checkpoint file the failed attempt started from; its file is still
 the uninterrupted run's (a restart is bit for bit from any checkpoint), so only the record and the
-log, which the test reads, show it.
+log, which the test reads, show it. Round 1 plants a defect for each rule it added a test for (T7
+lists every plant with the assertion that caught it), and runs the forty-seven of test 107 against
+the branch's tests (T9).
 
 ### 4. CLAUDE.md's rule for a change under `core/` (T8)
 
 The binding changed, so the module was built with `CFD_CORE_CUDA=ON` under `-Werror`
 (`scripts/build_core.sh`), CTest's `cuda` label and the device's parity modules ran under
 `CFD_REQUIRE_CUDA=1`, alone on the device: T8 gives the three counts, every test passing. No kernel
-changed, so there is no vectorisation report or kernel timing to read. The Linux and Windows
-suites ran at the safeguards' commit, whose `src/`, `scripts/`, `tests/` and `core/` are the
-branch's head's; every suite passes (T8).
+changed, so there is no vectorisation report or kernel timing to read. The suites ran again in
+round 1 (T8, the commit column): the core was rebuilt first, since the installed `_cfdcore` is the
+last build's, and every suite passes.
 
 ## For Alex
 
@@ -289,3 +291,54 @@ the tester put at about 0.56 from stamps of the runner's own time outside the ch
 B1). The third is not in a table: no trace holds a process's start or end. T0, the status line,
 the "For Alex" item, ADR-018 K, `docs/PROJECT_PLAN.md` and `docs/STATUS.md` say so. No run was
 repeated.
+
+**The tests added (review S1, S4, S5; test B2 to B4, S1, S2, S4).** Each is shown to fail on the
+plant that names it: T7 holds the builder's plants and the assertion each fails, T9 the tester's.
+
+- The clean-out's hold, under `core` and `cuda`: a run that holds off the output interval writes
+  its frame, its sensor and sweep rows and its checkpoint at the hold's step, equal by bytes to
+  the row-by-row march's (`tests/test_core_backend.py`; plant `c_frame_not_at_hold`).
+- `compare_runs.file_differences` lists each kind of change in its place: a dataset's bytes, dtype
+  and shape, a dataset added or removed, an attribute of a dataset, a group or the root, the
+  measured ones, the allowed ones and the same names on another group
+  (`tests/test_compare_runs.py`; the tester's eight plants of the comparator).
+- The chunk update reads a reading at its threshold as above it, in the one-pass and the stepped
+  branches, and refuses a time that is infinite or not a number with the row-by-row update's
+  message (`tests/test_monitor.py`).
+- The checkpoint at the run's last step off the cadence and the alerts the chunk path logs are the
+  row-by-row path's (`tests/test_core_backend.py`).
+- The lock's tests wait a stated time (15 s) and fail on a lock that outlives its holder and on a
+  wait that is not said; they hung before. `inherited_fd` refuses a descriptor that is not the
+  lock's file, which any open file passed before (`tests/test_device_safeguards.py`).
+- The runner's resume rules without a device, against a stand-in child that leaves the files a
+  dying child leaves (`tests/test_run_scenario_resume.py`, which CI runs): which error is
+  resumed, the limit of two, a second death at one place, a death in the flow solve, before the
+  run file holds its configuration and in a run given `--flows-from`, the record written after a
+  child ends and a later restart's added to it, and the rejection paths of the record and of the
+  test-only fault.
+
+**Changes to the code (test S1 and S3, review S7).** `device_lock.inherited_fd` compares the
+descriptor with the lock's file by device and inode before it asks the file's lock. The runner's
+`resume_point` no longer names the steady checkpoint of a flow state the file already holds, which a
+restart does not continue from: the record's `from` says the march's start. A restart of a file
+that records resumes starts the record from them, so that a later death adds to it. `main`'s
+docstring names `EXIT_DEVICE_LOST`. Nothing under `core/`, in the march, the monitor or the run
+file's writers changes.
+
+**The reruns at the head.** The suites ran at a38016c (T8): the Windows and the Linux suites, CTest
+under the CUDA build with `-Werror`, its `cuda` label and the device's parity modules under
+`CFD_REQUIRE_CUDA=1` alone on the device. The head's `src/`, `scripts/` and `core/` are
+a38016c's; its `tests/` differ in `test_run_scenario_resume.py` alone (five assertions of a record's
+length and one docstring), which was run again with the plants it serves. The twenty-three run
+files were made again from rest at the head by the runner, each in the tree's own code and
+`_cfdcore`, and compared with origin/main's files of the first pass (T5), and the injected 719 of (d) was made
+again (T6). The code that makes
+them and changed in this round is the runner's (the resume's record, and for a restart a read of the
+file's earlier records) and `inherited_fd`, which every `cuda` run takes; neither computes a value. The first pass's files are
+kept beside them in `results/builder107/runs_after_round0`.
+
+**For Alex.** Test 107's S5 observation is not acted on: an interrupt now ends the runner's child
+a quarter of a second after it (`subprocess.run` kills it), where origin/main's one process ends
+when its current core call returns. No run was lost in sixteen trials and every restart equalled
+the whole run. If the old behaviour is wanted, the runner can wait for its child after an
+interrupt.

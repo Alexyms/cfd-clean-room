@@ -427,12 +427,15 @@ def _failing_assertion(failures: list[str]) -> str:
     path and cut to a cell's length, so that a plant caught for another reason
     (an error in the planted line) shows as it is.
     """
-    for line in failures:
-        _, found, rest = line.partition("/tree/")
-        if found and ".py:" in rest:
-            text = rest.replace("|", "\\|")
-            return text if len(text) <= 150 else text[:147] + "..."
-    return ""
+    candidates = [
+        rest
+        for _, found, rest in (line.partition("/tree/") for line in failures)
+        if found and ".py:" in rest
+    ] or [line[2:].strip() for line in failures if line.startswith("E ")]
+    if not candidates:
+        return ""
+    text = candidates[0].replace("|", "\\|")
+    return text if len(text) <= 150 else text[:147] + "..."
 
 
 def t7() -> list[str]:
@@ -491,6 +494,95 @@ def t8() -> list[str]:
             f"{row['skipped']} | {row.get('commit', '?')[:12]} |"
         )
     return [*lines, ""]
+
+
+# The tester's own tools among a plant's nets (test 107): a differential fuzz of the
+# monitor's chunk update and a probe of the comparator. They are listed beside the
+# branch's tests and do not count as a catch.
+TESTER_TOOLS = ("fuzz", "cmp")
+# Edits of the tester's whose effect no run file or output shows (test 107, S4): that
+# no test fails on them is not a gap.
+EQUIVALENT_EDITS = (
+    "m_refusal_negative_dropped",
+    "m_closed_unsorted",
+    "r_record_not_written_before_child",
+)
+
+
+def _tester_net(net: dict) -> tuple[str, bool, bool]:
+    """(what a net said, whether it found a defect, whether it is a pytest net)."""
+    summary = net.get("summary", "")
+    if net["net"] in TESTER_TOOLS:
+        return ("differs" if net["exit"] == 1 else "0 differ"), net["exit"] == 1, False
+    if net["exit"] == "timeout" or not summary:
+        return "no summary (a hang or a crash)", False, True
+    return summary.split(" in ")[0], net["exit"] == 1 and "failed" in summary, True
+
+
+def t9() -> list[str]:
+    """T9: the tester's planted defects, run at the round-1 head."""
+    folder = RESULTS / "tester_plants"
+    if not folder.exists():
+        return []
+    rows: list[tuple[str, str, str, str]] = []
+    counts = {"tests": 0, "tools only": 0, "neither": 0, "equivalent": 0}
+    for path in sorted(folder.glob("*.json")):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record["missing"]:
+            rows.append(
+                (
+                    record["plant"],
+                    record["what"],
+                    "does not apply: " + "; ".join(record["missing"]),
+                    "NO EDIT",
+                )
+            )
+            continue
+        parts, by_tests, by_tools = [], False, False
+        for net in record["nets"]:
+            said, found, pytest_net = _tester_net(net)
+            name = net["net"].split("::")[-1] if "::" in net["net"] else net["net"]
+            parts.append(f"{name.replace('tests/', '')}: {said}")
+            if pytest_net:
+                by_tests |= found
+            else:
+                by_tools |= found
+        if by_tests:
+            verdict = "yes"
+            counts["tests"] += 1
+        elif record["plant"] in EQUIVALENT_EDITS:
+            verdict = "no (an equivalent edit)"
+            counts["equivalent"] += 1
+        elif by_tools:
+            verdict = "tools only"
+            counts["tools only"] += 1
+        else:
+            verdict = "NO"
+            counts["neither"] += 1
+        rows.append((record["plant"], record["what"], "; ".join(parts), verdict))
+    lines = [
+        "## T9. The tester's planted defects, at the round-1 head",
+        "",
+        "The forty-seven planted defects of test 107 (`results/tester107/plants.py`, "
+        "`table_own.md`), each applied alone to a copy of the round-1 head's tree on the "
+        "Linux file system and every net of it run whole, with this round's tests among "
+        "the nets (`results/builder107b/tester_plants.py`). A plant is caught by the "
+        "branch's tests where a pytest net failed; a net with no pytest summary is a hang "
+        "or a crash and never a catch. `fuzz` and `cmp` are the tester's own tools and do "
+        "not count.",
+        "",
+        "| Plant | What it does | Nets and what each said | Caught by the branch's tests |",
+        "|---|---|---|---|",
+    ]
+    lines += [f"| {a} | {b} | {c.replace('|', '/')} | {d} |" for a, b, c, d in rows]
+    lines += [
+        "",
+        f"{len(rows)} plants: {counts['tests']} caught by the branch's tests, "
+        f"{counts['tools only']} by the tester's tools only, {counts['neither']} by "
+        f"neither, {counts['equivalent']} equivalent edits that nothing can show.",
+        "",
+    ]
+    return lines
 
 
 # Set by the builder from the walls' record: whether the session was quiet enough
@@ -581,7 +673,7 @@ def t0() -> list[str]:
     return [*lines, ""]
 
 
-TABLES: list[Callable[[], list[str]]] = [t0, t1, t2, t3, t4, t5, t6, t7, t8]
+TABLES: list[Callable[[], list[str]]] = [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9]
 
 
 def render() -> str:
