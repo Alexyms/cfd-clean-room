@@ -219,6 +219,7 @@ PLANTS: tuple[Plant, ...] = (
             ),
         ),
         (
+            "tests/test_run_scenario_resume.py::test_a_death_is_resumed_from_the_marchs_checkpoint_and_recorded",
             "tests/test_device_safeguards.py::TestTheResume::test_a_run_resumed_after_719_is_the_uninterrupted_run",
         ),
         device=True,
@@ -249,6 +250,7 @@ PLANTS: tuple[Plant, ...] = (
             ),
         ),
         (
+            "tests/test_run_scenario_resume.py::test_a_second_death_at_one_place_ends_the_run",
             "tests/test_device_safeguards.py::TestTheResume::test_a_second_death_at_one_place_ends_the_run",
         ),
         device=True,
@@ -258,6 +260,7 @@ PLANTS: tuple[Plant, ...] = (
         "a third death resumed: the limit of two resumes read as three",
         (("scripts/run_scenario.py", "MAX_RESUMES = 2\n", "MAX_RESUMES = 3\n"),),
         (
+            "tests/test_run_scenario_resume.py::test_a_third_death_ends_the_run_after_two_resumes",
             "tests/test_device_safeguards.py::TestTheResume::test_a_death_at_every_attempt_ends_the_run_after_two_resumes",
         ),
         device=True,
@@ -273,6 +276,7 @@ PLANTS: tuple[Plant, ...] = (
             ),
         ),
         (
+            "tests/test_run_scenario_resume.py::test_another_device_error_is_not_recorded_or_resumed",
             "tests/test_device_safeguards.py::TestTheResume::test_another_error_is_not_resumed",
         ),
         device=True,
@@ -470,6 +474,226 @@ PLANTS: tuple[Plant, ...] = (
         ),
         (
             "tests/test_compare_runs.py::test_file_differences_lists_each_change_where_it_belongs",
+        ),
+    ),
+    Plant(
+        "l_no_exclusion",
+        "the lock is always taken (no flock): two processes hold it at once",
+        (
+            (
+                "src/device_lock.py",
+                (
+                    "    try:\n"
+                    "        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                    "    except BlockingIOError:\n"
+                    "        return False\n"
+                    "    return True\n"
+                ),
+                "    del fcntl\n    return True\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheLock",),
+    ),
+    Plant(
+        "l_shared_lock",
+        "the lock is a shared lock, which two processes hold at once",
+        (
+            (
+                "src/device_lock.py",
+                "        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
+                "        fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheLock",),
+    ),
+    Plant(
+        "l_lock_by_presence",
+        "the lock is a file's presence, which outlives a holder that is killed",
+        (
+            (
+                "src/device_lock.py",
+                (
+                    "    try:\n"
+                    "        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                    "    except BlockingIOError:\n"
+                    "        return False\n"
+                    "    return True\n"
+                ),
+                (
+                    "    del fcntl\n"
+                    "    try:\n"
+                    '        os.close(os.open(str(handle.name) + ".held", os.O_CREAT | os.O_EXCL))\n'
+                    "    except FileExistsError:\n"
+                    "        return False\n"
+                    "    return True\n"
+                ),
+            ),
+            (
+                "src/device_lock.py",
+                "            self._handle.close()\n            self._handle = None\n",
+                (
+                    '            os.unlink(str(self._handle.name) + ".held")\n'
+                    "            self._handle.close()\n            self._handle = None\n"
+                ),
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheLock",),
+    ),
+    Plant(
+        "l_wait_not_said",
+        "a run that waits for the lock does not say so",
+        (
+            (
+                "src/device_lock.py",
+                "            if not waiting:\n                self._say(\n",
+                "            if False:\n                self._say(\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheLock",),
+    ),
+    Plant(
+        "l_child_takes_its_own",
+        "the runner's child ignores the lock handed down and takes a lock of its own, which waits for its parent's",
+        (
+            (
+                "src/device_lock.py",
+                "    if inherited_fd() is not None:\n        return None\n    lock = DeviceLock(say=say)\n",
+                "    lock = DeviceLock(say=say)\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheLock",),
+    ),
+    Plant(
+        "l_child_takes_none",
+        "the runner's child takes no lock and ignores the one handed down",
+        (
+            (
+                "src/device_lock.py",
+                (
+                    "    if inherited_fd() is not None:\n"
+                    "        return None\n"
+                    "    lock = DeviceLock(say=say)\n"
+                    "    lock.acquire()\n"
+                    "    return lock\n"
+                ),
+                "    return None\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py",),
+    ),
+    Plant(
+        "l_inherited_file_not_checked",
+        "an inherited descriptor is taken as the lock without asking whether it is the lock's file",
+        (
+            (
+                "src/device_lock.py",
+                (
+                    "    if named is None or (opened.st_dev, opened.st_ino) != (\n"
+                    "        named.st_dev,\n"
+                    "        named.st_ino,\n"
+                    "    ):\n"
+                    "        raise ValueError(\n"
+                    '            f"{INHERITED_FD_ENV}={text!r} is not the lock file {lock_path()}"\n'
+                    "        )\n"
+                ),
+                "    del named\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheInheritedFile",),
+    ),
+    Plant(
+        "l_inherited_not_held_not_checked",
+        "an inherited descriptor of the lock's file is taken as held without asking the file's lock",
+        (
+            (
+                "src/device_lock.py",
+                (
+                    "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                    "        except BlockingIOError as error:\n"
+                ),
+                "            del fcntl\n        except BlockingIOError as error:\n",
+            ),
+        ),
+        ("tests/test_device_safeguards.py::TestTheInheritedFile",),
+    ),
+    Plant(
+        "r_record_not_written_after_child",
+        "the runner does not write the resume record again after a child ends",
+        (
+            (
+                "scripts/run_scenario.py",
+                (
+                    "            if resumes and holds_config(path):\n"
+                    "                RunFile(path).write_device_resumes(resumes)\n"
+                    "            if code != EXIT_DEVICE_LOST or not record.exists():\n"
+                ),
+                "            if code != EXIT_DEVICE_LOST or not record.exists():\n",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::test_a_death_before_the_file_holds_its_configuration_starts_the_run_again",
+        ),
+    ),
+    Plant(
+        "r_flows_from_resumed",
+        "a run given --flows-from is resumed, without the kept flow states",
+        (
+            (
+                "scripts/run_scenario.py",
+                (
+                    "            elif args.flows_from is not None:\n"
+                    '                why = "a run given --flows-from is not resumed"\n'
+                ),
+                "",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::test_a_death_in_a_run_given_flows_from_ends_it",
+        ),
+    ),
+    Plant(
+        "r_stale_file_kept",
+        "a run file that holds no configuration is kept when the run starts again",
+        (
+            (
+                "scripts/run_scenario.py",
+                (
+                    "                for stale in (path, RunFile(path).checkpoint_path):\n"
+                    "                    stale.unlink(missing_ok=True)\n"
+                ),
+                "                pass\n",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::test_a_death_before_the_file_holds_its_configuration_starts_the_run_again",
+        ),
+    ),
+    Plant(
+        "r_exit_without_record_resumed",
+        "a child that exits with status 3 and no death record is resumed",
+        (
+            (
+                "scripts/run_scenario.py",
+                "            if code != EXIT_DEVICE_LOST or not record.exists():\n",
+                "            if code != EXIT_DEVICE_LOST:\n",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::test_any_other_end_of_the_child_is_the_runs_end",
+        ),
+    ),
+    Plant(
+        "r_fault_step_bool_accepted",
+        "the test-only fault accepts a bool as its step",
+        (
+            (
+                "src/core_backend.py",
+                "    if isinstance(step, bool) or not isinstance(step, int) or step < 1:\n",
+                "    if not isinstance(step, int) or step < 1:\n",
+            ),
+        ),
+        (
+            "tests/test_run_scenario_resume.py::test_the_test_only_fault_refuses_what_is_not_a_step_and_an_error",
         ),
     ),
 )

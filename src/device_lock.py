@@ -178,19 +178,35 @@ def inherited_fd() -> int | None:
     Raises
     ------
     ValueError
-        If ``CFD_DEVICE_LOCK_FD`` is set to something that is not a file this
-        process holds the lock through.
+        If ``CFD_DEVICE_LOCK_FD`` is set to something that is not an open
+        descriptor of this process, is not the lock's file (``lock_path()``,
+        by device and inode), or is that file where another process holds the
+        lock.
     """
     text = os.environ.get(INHERITED_FD_ENV)
     if not text:
         return None
     try:
         fd = int(text)
-        os.fstat(fd)
+        opened = os.fstat(fd)
     except (ValueError, OSError) as error:
         raise ValueError(
             f"{INHERITED_FD_ENV}={text!r} names no open file of this process"
         ) from error
+    # Any open file can be flocked where nobody else holds it, so the lock's own
+    # file is told by its identity: a descriptor of another file (a log, a
+    # terminal) would otherwise be taken for the lock and exclude nothing.
+    try:
+        named = os.stat(lock_path())
+    except OSError:
+        named = None
+    if named is None or (opened.st_dev, opened.st_ino) != (
+        named.st_dev,
+        named.st_ino,
+    ):
+        raise ValueError(
+            f"{INHERITED_FD_ENV}={text!r} is not the lock file {lock_path()}"
+        )
     if sys.platform != "win32":
         import fcntl
 

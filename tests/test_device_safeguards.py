@@ -13,14 +13,21 @@ with the device's error 719, resumes it from the last checkpoint, at most twice;
 a second death at one place, or a third death, ends the run, and no other error
 is resumed. The deaths are injected by the runner's test-only switch
 (``CFD_TEST_DEVICE_FAULT``); those tests need the device, are marked ``cuda``,
-skip where it is not found and fail instead under ``CFD_REQUIRE_CUDA=1``.
+skip where it is not found and fail instead under ``CFD_REQUIRE_CUDA=1``. The
+same rules are tested without a device, against a stand-in child, in
+``tests/test_run_scenario_resume.py``, which CI runs. The waits of the lock's
+tests are bounded (WAIT_SECONDS), so that a lock that outlives its holder or a
+wait that is not said fails the test and does not hang it.
 """
 
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -36,6 +43,10 @@ import compare_runs  # noqa: E402 -- scripts/ is not a package; path set above
 import run_scenario  # noqa: E402 -- scripts/ is not a package; path set above
 
 CONFIGS = ROOT / "configs"
+# How long a test waits for a process's line, or for a lock to be taken, before
+# it fails. A lock that outlives its holder or a wait that is not said fails
+# inside it and does not hang the suite.
+WAIT_SECONDS = 15.0
 # A process that takes the lock, says so, and holds it until a file appears (or
 # for good, where none is named).
 HOLDER = """
@@ -52,6 +63,15 @@ while release is None or not release.exists():
 lock.release()
 print("released", time.time(), flush=True)
 """
+# A process that takes the lock, says how long it waited, and lets go.
+TAKER = """
+import sys
+sys.path.insert(0, {root!r})
+from src.device_lock import DeviceLock
+lock = DeviceLock(say=lambda text: print(text, flush=True))
+print("taken after", lock.acquire(), flush=True)
+lock.release()
+"""
 
 
 @pytest.fixture
@@ -63,23 +83,52 @@ def lock_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def _holder(*args: str) -> subprocess.Popen:
-    """A process running HOLDER, its output piped."""
-    return subprocess.Popen(
-        [sys.executable, "-u", "-c", HOLDER.format(root=str(ROOT)), *args],
-        stdout=subprocess.PIPE,
-        text=True,
-        env=os.environ.copy(),
-    )
+class _Process:
+    """A process whose output lines arrive on a queue, so that a wait for one is bounded."""
+
+    def __init__(self, script: str, *args: str) -> None:
+        self.proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", script.format(root=str(ROOT)), *args],
+            stdout=subprocess.PIPE,
+            text=True,
+            env=os.environ.copy(),
+        )
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def line(self, starts: str, timeout: float = WAIT_SECONDS) -> str:
+        """The next line that starts with STARTS; a failure where none comes in TIMEOUT s."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(deadline - time.monotonic(), 0.0))
+            except queue.Empty:
+                pytest.fail(f"no line starting {starts!r} within {timeout} s")
+            if line is None:
+                pytest.fail(f"the process ended with no line starting {starts!r}")
+            if line.startswith(starts):
+                return line
 
 
-def _line(proc: subprocess.Popen, starts: str) -> str:
-    """The next line of PROC's output that starts with STARTS (it must come)."""
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        if line.startswith(starts):
-            return line
-    raise AssertionError(f"no line starting {starts!r}")
+@pytest.fixture
+def spawn() -> Iterator[Callable[..., _Process]]:
+    """Start a process of this module's scripts; every one is killed when the test ends."""
+    made: list[_Process] = []
+
+    def start(script: str, *args: str) -> _Process:
+        made.append(_Process(script, *args))
+        return made[-1]
+
+    yield start
+    for process in made:
+        process.proc.kill()
+        process.proc.wait(30)
 
 
 @pytest.mark.unit
@@ -87,44 +136,62 @@ class TestTheLock:
     """``DeviceLock``: one holder at a time, the rest waiting and saying so."""
 
     def test_a_second_process_waits_for_the_lock_then_runs(
-        self, lock_file: Path, tmp_path: Path
+        self, lock_file: Path, tmp_path: Path, spawn: Callable[..., _Process]
     ) -> None:
         """The second holder waits, says so, and takes the lock when the first lets go.
 
-        Defect caught: a lock that does not exclude (the second takes it at once),
-        or a wait that is not said.
+        Defects caught: a lock that does not exclude (the second takes it at once),
+        a lock that two hold at once (shared), or a wait that is not said. The
+        waits for the lines are bounded, so a wait that is not said fails here
+        and does not hang.
         """
         release = tmp_path / "release_first"
-        first = _holder(str(release))
-        _line(first, "held")
-        second = _holder(str(tmp_path / "release_second"))
-        assert "waiting for the device" in _line(second, "device lock:")
+        first = spawn(HOLDER, str(release))
+        first.line("held")
+        second = spawn(HOLDER, str(tmp_path / "release_second"))
+        assert "waiting for the device" in second.line("device lock:")
         time.sleep(1.5)
-        assert second.poll() is None
+        assert second.proc.poll() is None
         release.touch()
-        released = float(_line(first, "released").split()[1])
-        assert "taken after waiting" in _line(second, "device lock:")
-        held = float(_line(second, "held").split()[1])
+        released = float(first.line("released").split()[1])
+        assert "taken after waiting" in second.line("device lock:")
+        held = float(second.line("held").split()[1])
         assert held >= released
         (tmp_path / "release_second").touch()
-        assert first.wait(30) == 0 and second.wait(30) == 0
+        assert first.proc.wait(30) == 0 and second.proc.wait(30) == 0
 
     def test_a_lock_is_freed_when_its_holder_is_killed(
-        self, lock_file: Path, tmp_path: Path
+        self, lock_file: Path, spawn: Callable[..., _Process]
     ) -> None:
         """A holder killed while holding the lock leaves it free: the next takes it.
 
         Defect caught: a lock that outlives its process (a file's presence, say),
-        which a run killed by the device would leave held for good.
+        which a run killed by the device would leave held for good. The taker
+        is a process of its own that is given WAIT_SECONDS, so that such a lock
+        fails the test and does not hang it.
         """
-        first = _holder()
-        _line(first, "held")
-        first.kill()
-        first.wait(30)
+        first = spawn(HOLDER)
+        first.line("held")
+        first.proc.kill()
+        first.proc.wait(30)
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", TAKER.format(root=str(ROOT))],
+                capture_output=True,
+                text=True,
+                timeout=WAIT_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            pytest.fail(
+                f"the lock was not taken within {WAIT_SECONDS} s of its holder's death"
+            )
+        assert done.returncode == 0, done.stderr
+        waited = float(done.stdout.split("taken after")[1].split()[0])
+        assert waited < 5.0
         lock = device_lock.DeviceLock(path=lock_file, say=lambda _: None)
-        started = time.monotonic()
         lock.acquire()
-        assert lock.held and time.monotonic() - started < 5.0
+        assert lock.held
         lock.release()
         assert not lock.held
 
@@ -146,17 +213,112 @@ class TestTheLock:
             "print(device_lock.hold_for_device() is None, device_lock.held_here())"
         )
         env = {**os.environ, device_lock.INHERITED_FD_ENV: str(lock.fileno())}
-        done = subprocess.run(
-            [sys.executable, "-c", script],
-            env=env,
-            pass_fds=(lock.fileno(),),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-        )
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", script],
+                env=env,
+                pass_fds=(lock.fileno(),),
+                capture_output=True,
+                text=True,
+                timeout=WAIT_SECONDS,
+                check=True,
+            )
+        except subprocess.TimeoutExpired:
+            pytest.fail("the child waited for the lock its parent hands it")
+        finally:
+            lock.release()
         assert done.stdout.split() == ["True", "True"]
+
+    def test_an_unheld_lock_has_no_file_to_hand_on(self, lock_file: Path) -> None:
+        """``fileno`` of a lock not held is refused, held it is the lock's open file."""
+        lock = device_lock.DeviceLock(say=lambda _: None)
+        with pytest.raises(RuntimeError, match="not held"):
+            lock.fileno()
+        lock.acquire()
+        assert os.fstat(lock.fileno()).st_ino == os.stat(lock_file).st_ino
         lock.release()
+        with pytest.raises(RuntimeError, match="not held"):
+            lock.fileno()
+
+
+@pytest.mark.unit
+class TestTheInheritedFile:
+    """``inherited_fd``: a descriptor is taken for the lock only if it is the lock's file."""
+
+    def _set(self, monkeypatch: pytest.MonkeyPatch, value: object) -> None:
+        monkeypatch.setenv(device_lock.INHERITED_FD_ENV, str(value))
+
+    def test_a_descriptor_of_another_file_is_refused(
+        self,
+        lock_file: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        spawn: Callable[..., _Process],
+    ) -> None:
+        """Any open file that nobody has locked would take the lock, so it must be the lock file.
+
+        With another process holding the lock, an unrelated file and the null
+        device (as a stdin or a log can be), each named as the inherited lock:
+        refused, and this process holds no lock. Defect caught: a descriptor
+        taken as the lock because it can be locked, which excludes nothing
+        (test 107 S1).
+        """
+        spawn(HOLDER).line("held")
+        for target in (tmp_path / "other.txt", Path(os.devnull)):
+            descriptor = os.open(target, os.O_RDWR | os.O_CREAT)
+            try:
+                self._set(monkeypatch, descriptor)
+                with pytest.raises(ValueError, match="is not the lock file"):
+                    device_lock.inherited_fd()
+                assert not device_lock.held_here()
+            finally:
+                os.close(descriptor)
+
+    def test_a_descriptor_that_is_not_open_is_refused(
+        self, lock_file: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A value that is no descriptor of this process: refused with its own message."""
+        for value in ("not a number", "99999", "-1"):
+            self._set(monkeypatch, value)
+            with pytest.raises(ValueError, match="names no open file"):
+                device_lock.inherited_fd()
+            assert not device_lock.held_here()
+        monkeypatch.delenv(device_lock.INHERITED_FD_ENV)
+        assert device_lock.inherited_fd() is None
+
+    def test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it(
+        self, lock_file: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The lock's own file, opened by the parent and handed down, is the inherited lock."""
+        lock = device_lock.DeviceLock(say=lambda _: None)
+        lock.acquire()
+        self._set(monkeypatch, lock.fileno())
+        assert device_lock.inherited_fd() == lock.fileno()
+        assert device_lock.held_here()
+        lock.release()
+
+    def test_the_lock_file_held_by_another_process_is_refused(
+        self,
+        lock_file: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        spawn: Callable[..., _Process],
+    ) -> None:
+        """A descriptor of the lock's file that another process holds the lock on: refused.
+
+        Defect caught: the lock file's descriptor taken as a lock this process
+        holds when it does not (the ``flock`` of ``inherited_fd`` left out).
+        """
+        if sys.platform == "win32":
+            pytest.skip("the inherited file is checked by flock, on Linux only")
+        spawn(HOLDER).line("held")
+        descriptor = os.open(lock_file, os.O_RDWR)
+        try:
+            self._set(monkeypatch, descriptor)
+            with pytest.raises(ValueError, match="not a lock this process holds"):
+                device_lock.inherited_fd()
+            assert not device_lock.held_here()
+        finally:
+            os.close(descriptor)
 
 
 def _cuda_scenario(tmp_path: Path, cadence: int | None = None) -> Path:

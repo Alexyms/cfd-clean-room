@@ -206,11 +206,11 @@ Each applied alone to a copy of HEAD's tree on the Linux file system, its tests 
 | fields_read_by_the_writer | the frame's class fields read on the writer's thread, after the device has gone on to the next chunk (the dependency the overlap keeps) | test_a_cuda_run_is_the_core_run_but_for_its_backend_and_stages<br>test_a_cuda_run_with_two_flow_states_is_the_core_run | yes | 1 failed in 49.40s |
 | lock_after_the_device | the runner's child takes the lock after the run has opened the device | TestTheOrder | yes | 1 failed in 0.62s |
 | harness_lock_after_the_cases | the harness takes the lock after its cases have run | TestTheOrder | yes | 1 failed, 2 passed in 0.64s |
-| resume_from_the_checkpoint_before | the runner resumes from the checkpoint the failed attempt started from, not the last one it wrote | TestTheResume::test_a_run_resumed_after_719_is_the_uninterrupted_run | yes | 1 failed in 19.06s |
+| resume_from_the_checkpoint_before | the runner resumes from the checkpoint the failed attempt started from, not the last one it wrote | test_a_death_is_resumed_from_the_marchs_checkpoint_and_recorded<br>TestTheResume::test_a_run_resumed_after_719_is_the_uninterrupted_run | yes | 1 failed in 1.09s |
 | resume_record_not_allowed | the comparator's allowed list leaves out the resume record | TestTheResume::test_a_run_resumed_after_719_is_the_uninterrupted_run | yes | 1 failed in 20.45s |
-| second_death_resumed | a second death at one step is resumed again | TestTheResume::test_a_second_death_at_one_place_ends_the_run | yes | 1 failed in 21.50s |
-| third_resume | a third death resumed: the limit of two resumes read as three | TestTheResume::test_a_death_at_every_attempt_ends_the_run_after_two_resumes | yes | 1 failed in 21.27s |
-| other_error_resumed | any device error resumed, not 719 alone | TestTheResume::test_another_error_is_not_resumed | yes | 1 failed in 17.52s |
+| second_death_resumed | a second death at one step is resumed again | test_a_second_death_at_one_place_ends_the_run<br>TestTheResume::test_a_second_death_at_one_place_ends_the_run | yes | 1 failed in 1.03s |
+| third_resume | a third death resumed: the limit of two resumes read as three | test_a_third_death_ends_the_run_after_two_resumes<br>TestTheResume::test_a_death_at_every_attempt_ends_the_run_after_two_resumes | yes | 1 failed in 0.98s |
+| other_error_resumed | any device error resumed, not 719 alone | test_another_device_error_is_not_recorded_or_resumed<br>TestTheResume::test_another_error_is_not_resumed | yes | 1 failed in 1.01s |
 | c_frame_not_at_hold | a chunk that ends at the hold is not the run's last: no frame or checkpoint for the hold's step | test_a_core_run_that_holds_writes_the_hold_as_the_row_path_does<br>test_a_cuda_run_that_holds_writes_the_hold_as_the_row_path_does | yes | 1 failed in 6.69s |
 | c_checkpoint_not_at_last | the chunk path writes no checkpoint at the run's last step off the cadence | test_the_batched_march_checkpoints_the_runs_last_step_off_its_cadence | yes | 1 failed in 4.62s |
 | c_alerts_not_logged | the chunk path does not log an opened alert | test_the_batched_march_logs_the_alerts_it_opens_as_the_row_path_does | yes | 1 failed in 4.75s |
@@ -224,6 +224,19 @@ Each applied alone to a copy of HEAD's tree on the Linux file system, its tests 
 | f_flow_attrs_all_measured | file_differences counts every differing attribute under flow/ as measured | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 12 passed in 1.01s |
 | f_missing_datasets_ignored | files that hold different datasets are equal | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 5 passed in 0.84s |
 | f_attributes_ignored | files whose attributes differ are equal | test_file_differences_lists_each_change_where_it_belongs | yes | 1 failed, 7 passed in 0.97s |
+| l_no_exclusion | the lock is always taken (no flock): two processes hold it at once | TestTheLock | yes | 1 failed in 0.80s |
+| l_shared_lock | the lock is a shared lock, which two processes hold at once | TestTheLock | yes | 1 failed in 0.71s |
+| l_lock_by_presence | the lock is a file's presence, which outlives a holder that is killed | TestTheLock | yes | 1 failed, 1 passed in 17.91s |
+| l_wait_not_said | a run that waits for the lock does not say so | TestTheLock | yes | 1 failed in 15.63s |
+| l_child_takes_its_own | the runner's child ignores the lock handed down and takes a lock of its own, which waits for its parent's | TestTheLock | yes | 1 failed, 2 passed in 18.42s |
+| l_child_takes_none | the runner's child takes no lock and ignores the one handed down | tests/test_device_safeguards.py | yes | 1 failed, 8 passed in 3.17s |
+| l_inherited_file_not_checked | an inherited descriptor is taken as the lock without asking whether it is the lock's file | TestTheInheritedFile | yes | 1 failed in 0.67s |
+| l_inherited_not_held_not_checked | an inherited descriptor of the lock's file is taken as held without asking the file's lock | TestTheInheritedFile | yes | 1 failed, 3 passed in 0.66s |
+| r_record_not_written_after_child | the runner does not write the resume record again after a child ends | test_a_death_before_the_file_holds_its_configuration_starts_the_run_again | yes | 1 failed in 0.94s |
+| r_flows_from_resumed | a run given --flows-from is resumed, without the kept flow states | test_a_death_in_a_run_given_flows_from_ends_it | yes | 1 failed in 0.94s |
+| r_stale_file_kept | a run file that holds no configuration is kept when the run starts again | test_a_death_before_the_file_holds_its_configuration_starts_the_run_again | yes | 1 failed in 0.84s |
+| r_exit_without_record_resumed | a child that exits with status 3 and no death record is resumed | test_any_other_end_of_the_child_is_the_runs_end | yes | 1 failed in 0.99s |
+| r_fault_step_bool_accepted | the test-only fault accepts a bool as its step | test_the_test_only_fault_refuses_what_is_not_a_step_and_an_error | yes | 1 failed in 0.85s |
 
 ## T8. The suites at the branch's head
 
