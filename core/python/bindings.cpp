@@ -4398,7 +4398,17 @@ nb::dict device_march_steps(DeviceMarch2& m, nb::handle steps_asked) {
     std::vector<std::uint8_t> converged(rows_n * c);
     const cfdcore::march::rows out{step, t, budgets, readings, channels, means, sweeps, converged};
     cfdcore::march::result done;
-    check_device(r.march(static_cast<std::size_t>(n), out, done));
+    cfdcore::cuda::status marched;
+    {
+        // The device's chunk runs without the GIL, so that the orchestration's
+        // writer thread takes the last chunk's rows and writes its frame while
+        // the host waits for this one (prompt 107). The march reads and writes
+        // only its own state and the rows allocated above; no Python object is
+        // touched until the GIL is taken again.
+        nb::gil_scoped_release unlocked;
+        marched = r.march(static_cast<std::size_t>(n), out, done);
+    }
+    check_device(marched);
     if (done.reason == cfdcore::march::stop::refused) {
         raise_refusal(done.refusal);
     }

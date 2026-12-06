@@ -54,6 +54,9 @@ as ``march(n)`` returns them.
 """
 
 import dataclasses
+import functools
+import queue
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -688,11 +691,56 @@ def sync_trackers(
     tracker : RecoveryTrackerView or None
         The reference's recovery tracker, set from the core's state.
     """
-    arrival.restore(arrival_state(core, arrival.onsets))
+    restore_trackers(arrival, tracker, tracker_states(core, arrival, tracker))
+
+
+# The trackers' states as the core holds them: the arrival maps in
+# ``ArrivalTracker.state``'s form, and the recovery tracker's state or None.
+TrackerStates = tuple[dict[str, np.ndarray], dict[str, np.ndarray] | None]
+
+
+def tracker_states(
+    core: MarchCore,
+    arrival: ArrivalTracker,
+    tracker: RecoveryTrackerView | None,
+) -> TrackerStates:
+    """The core's trackers' states, read from it, for ``restore_trackers``.
+
+    The reads are the device's where the march is, so they are made before the
+    march's next call; the restores, which read only these, may come later
+    (prompt 107).
+
+    Parameters
+    ----------
+    core : _cfdcore.March2 or _cfdcore.DeviceMarch2
+        The run.
+    arrival : ArrivalTracker
+        The reference's maps, whose onsets the state carries.
+    tracker : RecoveryTrackerView or None
+        The reference's recovery tracker, or None where the run has none.
+
+    Returns
+    -------
+    TrackerStates
+        The arrival state (``arrival_state``) and the recovery state, or None.
+    """
+    recovery = None
     if tracker is not None:
-        state = core.recovery()
-        assert state is not None
-        tracker.restore(state)
+        recovery = core.recovery()
+        assert recovery is not None
+    return arrival_state(core, arrival.onsets), recovery
+
+
+def restore_trackers(
+    arrival: ArrivalTracker,
+    tracker: RecoveryTrackerView | None,
+    states: TrackerStates,
+) -> None:
+    """Set the reference's trackers from ``tracker_states``, through their restores."""
+    arrival.restore(states[0])
+    if tracker is not None:
+        assert states[1] is not None
+        tracker.restore(states[1])
 
 
 def momentum_predictor(
@@ -1472,17 +1520,20 @@ class CoreMarch:
     -----
     The members of the run it is mixed into: ``config``, ``run``, ``on_step``,
     ``mesh``, ``manager``, ``intervals``, ``n_classes``, ``live``, ``cells``,
-    ``events``, ``states``, ``arrival``, ``tracker``, ``monitor``,
-    ``sweep_rows`` and the methods ``faces``, ``observe``, ``noted``,
-    ``carried``, ``arrival_record`` and ``flush``. Each step's sweep counts and
-    cap flags, as ``march(n)`` returns them (``sweeps`` and ``converged``), join
-    ``sweep_rows``, which ``flush`` writes with the readings (ADR-018 I).
+    ``events``, ``states``, ``arrival``, ``tracker``, ``monitor``, ``names``,
+    ``sweep_rows``, ``records_sweeps`` and the methods ``faces``, ``observe``,
+    ``noted``, ``carried``, ``arrival_record`` and ``write_alert_table``. Each
+    march call's sweep counts and cap flags, as ``march(n)`` returns them
+    (``sweeps`` and ``converged``), join ``sweep_rows`` as a slab, which this
+    class's ``flush`` writes with the readings (ADR-018 I; prompt 107).
 
     ``monitor_reads_fields`` (class attribute, False) puts the monitor on the
-    readings and channels the core returns per step
-    (``AlertMonitor.update_from_readings``), so the march goes to the core in
-    batches to the next frame, checkpoint or interval end, or one step at a
-    time when ``on_step`` is given. True keeps it on the fields, as the
+    readings and channels the core returns, a march call's rows at once
+    (``AlertMonitor.update_from_chunk``, prompt 107), so the march goes to the
+    core in batches to the next frame, checkpoint or interval end, or one step
+    at a time when ``on_step`` is given. A batch's rows are taken on their
+    arrays (``_take_chunk``); under ``cuda`` its writes run on a thread of their
+    own while the device runs the next batch (``_Writer``). True keeps it on the fields, as the
     reference hands them: they are read from the core after every step and
     handed to ``AlertMonitor.update``, and the core's readings and channels are
     checked against the monitor's bit for bit. ``core_calls`` counts the core's
@@ -1506,8 +1557,11 @@ class CoreMarch:
     arrival: ArrivalTracker
     tracker: RecoveryTrackerView | None
     monitor: AlertMonitor | None
-    sweep_rows: list[tuple[int, np.ndarray, np.ndarray]]
+    sweep_rows: list[tuple[np.ndarray, np.ndarray, np.ndarray]]  # type: ignore[assignment]
     device_flows: dict[str, object]
+    names: list[str]
+    records_sweeps: bool
+    write_alert_table: Callable[[], None]
 
     def __init__(
         self,
@@ -1645,16 +1699,66 @@ class CoreMarch:
         whether the hold stopped it, as ``_Run.march`` does.
         """
         core = self.core
-        config = self.config
-        output, cadence = config.output_interval, config.checkpoint_interval
         restore_march(core, fields, budgets, step, t, self.arrival, self.tracker)
         pending: list[tuple[int, float, np.ndarray, np.ndarray]] = []
         held = core.held()
-        current = tuple(budgets)
         every_step = self.on_step is not None or (
             self.monitor is not None and self.monitor_reads_fields
         )
         first_plan, first_i = start
+        # The device's march writes each chunk's rows on a thread of its own
+        # while the device runs the next chunk (prompt 107); the CPU core's,
+        # whose march holds the GIL, writes them in line.
+        writer = (
+            _Writer()
+            if not every_step and isinstance(core, _device_march_type())
+            else None
+        )
+        try:
+            held = self._march_plans(
+                core,
+                plans,
+                first_plan,
+                first_i,
+                step,
+                held,
+                every_step,
+                pending,
+                writer,
+            )
+        except BaseException:
+            if writer is not None:
+                writer.close(raise_error=False)
+            raise
+        if writer is not None:
+            writer.close()
+        fields = unstacked(core.class_fields())
+        current = tuple(budgets_of(core))
+        sync_trackers(core, self.arrival, self.tracker)
+        self.flush(pending)
+        return fields, copies_of(current), int(core.step), float(core.t), held
+
+    def _march_plans(
+        self,
+        core: MarchCore,
+        plans: list[IntervalPlan],
+        first_plan: int,
+        first_i: int,
+        step: int,
+        held: bool,
+        every_step: bool,
+        pending: list[tuple[int, float, np.ndarray, np.ndarray]],
+        writer: "_Writer | None",
+    ) -> bool:
+        """``march``'s loop over the plans, from (FIRST_PLAN, FIRST_I) at STEP.
+
+        Returns whether the hold stopped it.
+        """
+        config = self.config
+        output, cadence = config.output_interval, config.checkpoint_interval
+        fields: dict[int, np.ndarray] = {}
+        current: tuple[MassBudget, ...] = ()
+        t = 0.0
         for p in range(first_plan, len(plans)):
             if held:
                 break
@@ -1684,12 +1788,26 @@ class CoreMarch:
                 self.core_calls += 1
                 rows = len(result["step"])
                 stopped = self._stop_of(core, result, rows)
+                if not every_step:
+                    if rows:
+                        step = self._take_chunk(
+                            plan, p == len(plans) - 1, result, stopped, pending, writer
+                        )
+                    error = breach_error(result)
+                    if error is not None:
+                        raise error
+                    held = stopped == "held"
+                    continue
                 for r in range(rows):
                     step, t = int(result["step"][r]), float(result["t"][r])
-                    # The implicit solve's counts (ADR-018 I), as the reference's
-                    # march holds them for ``flush``.
+                    # The implicit solve's counts (ADR-018 I), a slab of one row
+                    # for ``flush``.
                     self.sweep_rows.append(
-                        (step, result["sweeps"][r].copy(), ~result["converged"][r])
+                        (
+                            np.array([step], dtype=np.int64),
+                            result["sweeps"][r : r + 1].copy(),
+                            ~result["converged"][r : r + 1],
+                        )
                     )
                     current = tuple(budgets_of_row(result["budgets"][r]))
                     held = stopped == "held" and r == rows - 1
@@ -1745,11 +1863,220 @@ class CoreMarch:
                     raise error
                 # Read once per call: a march that took no step and held ends the loop.
                 held = stopped == "held"
-        fields = unstacked(core.class_fields())
-        current = tuple(budgets_of(core))
-        sync_trackers(core, self.arrival, self.tracker)
-        self.flush(pending)
-        return fields, copies_of(current), int(core.step), float(core.t), held
+        return held
+
+    def _take_chunk(
+        self,
+        plan: IntervalPlan,
+        last_plan: bool,
+        result: Mapping[str, np.ndarray],
+        stopped: str,
+        pending: list[tuple[int, float, np.ndarray, np.ndarray]],
+        writer: "_Writer | None",
+    ) -> int:
+        """A march call's rows taken on their arrays: what the per-row loop does, at once.
+
+        What reads the device is done here, before the next call changes it: the
+        class fields and the trackers' states, when the call's last step is a
+        frame or a checkpoint (or the hold, or the run's end). The rest, which
+        reads only these and the call's rows, is ``_write_chunk``, run here or,
+        with a WRITER, on its thread while the device runs the next call: the
+        march does not depend on it, since the hold, the breach and the
+        interval's end are the device's own decisions and the monitor's alerts
+        decide nothing the march reads (prompt 107).
+
+        Returns
+        -------
+        int
+            The call's last step.
+
+        Raises
+        ------
+        AssertionError
+            If a row before the last needs the fields.
+        """
+        core = self.core
+        output, cadence = self.config.output_interval, self.config.checkpoint_interval
+        steps = np.array(result["step"], dtype=np.int64)
+        inner = steps[:-1]
+        needs = (inner % output == 0) | (
+            (inner % cadence == 0) if cadence is not None else False
+        )
+        if np.any(needs):
+            raise AssertionError(
+                f"step {int(inner[np.argmax(needs)])} needs the fields but is not a "
+                "march's last"
+            )
+        step = int(steps[-1])
+        held = stopped == "held"
+        last = held or (last_plan and core.remaining == 0)
+        frame = step % output == 0 or last
+        checkpoint = cadence is not None and (step % cadence == 0 or last)
+        fields = states = None
+        if frame or checkpoint:
+            fields = unstacked(core.class_fields())
+            states = tracker_states(core, self.arrival, self.tracker)
+        task = functools.partial(
+            self._write_chunk,
+            plan,
+            steps,
+            result,
+            fields,
+            states,
+            frame,
+            checkpoint,
+            pending,
+        )
+        if writer is None:
+            task()
+        else:
+            writer.submit(task)
+        return step
+
+    def _write_chunk(
+        self,
+        plan: IntervalPlan,
+        steps: np.ndarray,
+        result: Mapping[str, np.ndarray],
+        fields: dict[int, np.ndarray] | None,
+        states: "TrackerStates | None",
+        frame: bool,
+        checkpoint: bool,
+        pending: list[tuple[int, float, np.ndarray, np.ndarray]],
+    ) -> None:
+        """A chunk's rows into the records and the run file, as the per-row loop puts them.
+
+        The rows' sweep counts and readings join ``sweep_rows`` and PENDING as
+        slabs, the monitor takes the rows in one call
+        (``AlertMonitor.update_from_chunk``) and logs each opened alert as the
+        row-by-row path does, the budgets are formed for the last row alone,
+        and at a frame or checkpoint the trackers are set from STATES and the
+        frame, the rows and the checkpoint are written. Every write and every
+        value written is the row-by-row path's (prompt 107). It reads nothing of
+        the device.
+        """
+        times = np.array(result["t"], dtype=np.float64)
+        step, t = int(steps[-1]), float(times[-1])
+        # The implicit solve's counts (ADR-018 I), as a slab for ``flush``.
+        self.sweep_rows.append(
+            (steps, np.array(result["sweeps"]), ~np.asarray(result["converged"]))
+        )
+        if self.monitor is not None:
+            readings = np.array(result["readings"], dtype=np.float64)
+            channels = np.array(result["channels"], dtype=np.float64)
+            changed = self.monitor.update_from_chunk(steps, times, readings, channels)
+            pending.append((steps, times, readings, channels))  # type: ignore[arg-type]
+            for r, alerts in enumerate(changed):
+                if alerts:
+                    self.noted(alerts, int(steps[r]), float(times[r]), [])
+        if not (frame or checkpoint):
+            return
+        assert fields is not None and states is not None
+        current = tuple(budgets_of_row(result["budgets"][-1]))
+        restore_trackers(self.arrival, self.tracker, states)
+        if frame:
+            self.run.write_frame(step, t, fields, current)
+            self.flush(pending)
+        if checkpoint:
+            self.flush(pending)
+            self.run.write_arrival(self.arrival_record(t))
+            self.run.checkpoint(
+                step,
+                t,
+                fields,
+                current,
+                plan.fingerprint,
+                recovery=self.carried(),
+                plan_start=plan.t_start,
+            )
+
+    def flush(self, pending: list[tuple[int, float, np.ndarray, np.ndarray]]) -> None:
+        """``_Run.flush`` on rows held one by one or as slabs (prompt 107).
+
+        An entry of PENDING is a step's (step, t, readings [classes, sensors],
+        channels) or a chunk's (steps [rows], times [rows], readings [rows,
+        classes, sensors], channels [rows, ...]); an entry of ``sweep_rows`` is a
+        slab (steps [rows], sweeps [rows, classes], capped [rows, classes]). The
+        arrays written are those ``_Run.flush`` writes from the same rows held
+        one by one, in dtype and in every byte.
+        """
+        if pending and self.monitor is not None:
+            shape = (-1, *self.monitor.thresholds.shape, len(self.names))
+            self.run.write_sensor_readings(
+                np.concatenate(
+                    [np.asarray(row[0], np.int64).reshape(-1) for row in pending]
+                ),
+                np.concatenate(
+                    [np.asarray(row[1], np.float64).reshape(-1) for row in pending]
+                ),
+                np.concatenate([np.reshape(row[2], shape) for row in pending]),
+                self.names,
+                channels=np.concatenate([np.reshape(row[3], shape) for row in pending]),
+            )
+            self.write_alert_table()
+        pending.clear()
+        if self.sweep_rows:
+            if self.records_sweeps:
+                self.run.write_sweep_counts(
+                    np.concatenate(
+                        [np.asarray(row[0], np.int64) for row in self.sweep_rows]
+                    ),
+                    np.concatenate([row[1] for row in self.sweep_rows]),
+                    np.concatenate([row[2] for row in self.sweep_rows]),
+                )
+            self.sweep_rows.clear()
+
+
+class _Writer:
+    """One thread that runs a march's writes in order, while the device marches on.
+
+    The device's march releases the GIL while it waits for its chunk
+    (``_cfdcore.DeviceMarch2.march``, prompt 107), so the host's work on the last
+    chunk (the monitor, the trackers' restores, the frame, the rows and the
+    checkpoint) runs here meanwhile. The tasks run one at a time in the order
+    given, as they would in line. After a task fails no later task runs, and the
+    error is raised in the march's thread at its next ``submit`` or at ``close``.
+    At most WAITING tasks wait, so that a device faster than the writes holds
+    the march back rather than the rows in memory.
+    """
+
+    WAITING = 2
+
+    def __init__(self) -> None:
+        self._queue: queue.Queue[Callable[[], None] | None] = queue.Queue(
+            maxsize=self.WAITING
+        )
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._work, name="march-writer")
+        self._thread.start()
+
+    def _work(self) -> None:
+        while True:
+            task = self._queue.get()
+            if task is None:
+                return
+            if self._error is None:
+                try:
+                    task()
+                except BaseException as error:
+                    # Kept for the march's thread, which raises it.
+                    self._error = error
+
+    def submit(self, task: Callable[[], None]) -> None:
+        """Queue TASK after those given before; raise a task's error first."""
+        self._raise()
+        self._queue.put(task)
+
+    def close(self, raise_error: bool = True) -> None:
+        """Wait for every task to end; with RAISE_ERROR, raise a task's error."""
+        self._queue.put(None)
+        self._thread.join()
+        if raise_error:
+            self._raise()
+
+    def _raise(self) -> None:
+        if self._error is not None:
+            raise self._error
 
 
 # ---- The steady solve (prompt 95) ---------------------------------------------

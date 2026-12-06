@@ -93,20 +93,24 @@ class _StopError(RuntimeError):
     """The crash a restart continues from."""
 
 
-# Per run, how often the monitor was updated from the fields and from the readings.
+# Per run, how many steps the monitor took from the fields, from one step's
+# readings, and from a chunk's readings (prompt 107).
 UPDATES: dict[str, dict[str, int]] = {}
 
 
 @contextlib.contextmanager
 def _counting(name: str) -> Iterator[None]:
-    """Count the monitor's two updates over the calls made inside, under NAME."""
-    counts = UPDATES.setdefault(name, {"update": 0, "update_from_readings": 0})
+    """Count the steps of the monitor's three updates over the calls made inside."""
+    counts = UPDATES.setdefault(
+        name, {"update": 0, "update_from_readings": 0, "update_from_chunk": 0}
+    )
     with pytest.MonkeyPatch.context() as patch:
         for method in counts:
             inner = getattr(AlertMonitor, method)
 
             def counted(self, *args, _inner=inner, _method=method, **keys):
-                counts[_method] += 1
+                rows = len(args[0]) if _method == "update_from_chunk" else 1
+                counts[_method] += rows
                 return _inner(self, *args, **keys)
 
             patch.setattr(AlertMonitor, method, counted)
@@ -301,19 +305,32 @@ def test_the_monitor_is_updated_from_the_readings_or_from_the_fields_as_asked(
     """``monitor_reads_fields`` puts the monitor on the fields; by default it is not.
 
     The reference updates from the fields every step; the core's batched march
-    updates from the readings every step and from the fields once, at step 0; with
-    ``monitor_reads_fields`` set it updates from the fields every step and never
-    from the readings. The runs' files are equal (``test_the_monitor_on_the_readings_is_the_monitor_on_the_fields``),
-    so only this tells the two routes apart.
+    updates from the readings a chunk at a time (prompt 107), every step once, and
+    from the fields once, at step 0; with ``monitor_reads_fields`` set it updates
+    from the fields every step and never from the readings. The runs' files are
+    equal (``test_the_monitor_on_the_readings_is_the_monitor_on_the_fields``), so
+    only this tells the routes apart.
 
-    Defect caught: the flag set and the monitor still on the readings (test 96 S2),
-    which would compare the readings with themselves.
+    Defects caught: the flag set and the monitor still on the readings (test 96
+    S2), which would compare the readings with themselves; a chunk's step taken
+    twice or not at all.
     """
     steps = int(RunFile(runs["core"]).read_sensor_readings().steps[-1])
-    assert UPDATES["ref"]["update"] == steps + 1
-    assert UPDATES["ref"]["update_from_readings"] == 0
-    assert UPDATES["core"] == {"update": 1, "update_from_readings": steps}
-    assert UPDATES["fields"] == {"update": steps + 1, "update_from_readings": 0}
+    assert UPDATES["ref"] == {
+        "update": steps + 1,
+        "update_from_readings": 0,
+        "update_from_chunk": 0,
+    }
+    assert UPDATES["core"] == {
+        "update": 1,
+        "update_from_readings": 0,
+        "update_from_chunk": steps,
+    }
+    assert UPDATES["fields"] == {
+        "update": steps + 1,
+        "update_from_readings": 0,
+        "update_from_chunk": 0,
+    }
 
 
 def test_a_restart_from_a_checkpoint_of_the_batched_march_is_the_whole_run(
