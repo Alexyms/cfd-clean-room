@@ -94,7 +94,7 @@ BAND_320 = ROOT / "results" / "builder97" / "compare" / "band320.json"
 
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
-for _probe in ("probe85", "probe90", "probe97", "probe102", "probe105", "probe106"):
+for _probe in ("probe85", "probe90", "probe97", "probe102", "probe106"):
     sys.path.insert(0, str(ROOT / "docs" / "reports" / _probe))
 sys.path.insert(0, str(ROOT / "docs" / "reports" / "probe107"))
 
@@ -607,8 +607,6 @@ class Clocks:
 
     def summary(self, start: float, end: float) -> dict:
         """The samples inside [start, end] (``time.time``), summarised."""
-        import probe105
-
         samples: list[dict] = []
         for line in self.path.read_text(encoding="utf-8").splitlines():
             parts = [p.strip() for p in line.split(",")]
@@ -628,7 +626,70 @@ class Clocks:
                 )
             except ValueError:
                 continue
-        return probe105._summary(samples, start, end)
+        return clock_summary(samples, start, end)
+
+
+# prompt 105's helpers, copied: probe105 reads core_backend.COARSEST_ON_HOST at its
+# import, which section 1 removed, so it is not imported here.
+HOLD_SECONDS = 1.0
+_HOLD: list[object] = []
+
+
+def clock_summary(samples: list[dict], start: float, end: float) -> dict:
+    """The clock samples inside [start, end], summarised (probe105's ``_summary``)."""
+    import numpy as np
+
+    inside = [x for x in samples if start <= x["t"] <= end]
+    if not inside:
+        return {"samples": 0}
+    sm = [x["sm"] for x in inside]
+    util = [x["util"] for x in inside]
+    return {
+        "samples": len(inside),
+        "sm_median": float(np.median(sm)),
+        "sm_min": min(sm),
+        "sm_max": max(sm),
+        "util_median": float(np.median(util)),
+        "power_median": float(np.median([x["power"] for x in inside])),
+        "temp_max": max(x["temp"] for x in inside),
+    }
+
+
+def hold_busy() -> float:
+    """The device held busy by a small resident solve's chunks for HOLD_SECONDS (probe105's)."""
+    import numpy as np
+    import yaml
+
+    from src import core_backend
+    from src.boundary_staggered import StaggeredBoundary
+    from src.config import SimConfig
+    from src.mesh import Mesh
+
+    if not _HOLD:
+        raw = yaml.safe_load(
+            (ROOT / "configs" / "validation_cavity.yaml").read_text(encoding="utf-8")
+        )
+        raw.setdefault("solver", {})["backend"] = "cuda"
+        config = SimConfig.from_dict(raw, ROOT / "configs")
+        mesh = Mesh(config)
+        solver = core_backend.CoreSolver(mesh, config, StaggeredBoundary(mesh, config))
+        flow = core_backend.flow_solver(
+            solver._modules,
+            config,
+            solver._boundary,
+            solver.reference_velocity,
+            solver.flux_scale,
+        )
+        ny, nx = mesh.cell_type.shape
+        _HOLD.extend(
+            [flow, (np.zeros((ny, nx + 1)), np.zeros((ny + 1, nx)), np.zeros((ny, nx)))]
+        )
+    flow, fields = _HOLD
+    started = time.perf_counter()
+    while time.perf_counter() - started < HOLD_SECONDS:
+        flow.flow_state(*fields)
+        flow.solve_steady(20, 0)
+    return time.perf_counter() - started
 
 
 def run_times(path: Path, text: str) -> dict:
@@ -657,7 +718,6 @@ def run_times(path: Path, text: str) -> dict:
 
 def timing(grid: str, session: int) -> int:
     """One session on GRID: each backend once, alone, in the session's order."""
-    import probe105
     import wall106b
 
     folder = timing_dir(grid, session)
@@ -683,7 +743,7 @@ def timing(grid: str, session: int) -> int:
                 )
                 time.sleep(30.0)
                 state = machine_state()
-            held = probe105.hold_busy() if side == CUDA else 0.0
+            held = hold_busy() if side == CUDA else 0.0
             log = folder / f"{side}.log"
             with (
                 wall106b.ClockSteps() as steps,
@@ -788,6 +848,10 @@ def jobs(stage: str) -> list[tuple[list[str], Path, str, list[Path]]]:
     out: list[tuple[list[str], Path, str, list[Path]]] = []
     if stage == "s1":
         return [(a, r, lane, []) for a, r, lane in s1_jobs()]
+    if stage == "all":
+        out = jobs("s1") + jobs("runs") + jobs("rows")
+        out.sort(key=lambda job: (job[2] != "large", job[2] == "compare"))
+        return out
     if stage == "runs":
         for side, name in all_runs():
             lane = (
@@ -848,6 +912,36 @@ def jobs(stage: str) -> list[tuple[list[str], Path, str, list[Path]]]:
     raise ValueError(f"no stage {stage!r}")
 
 
+def halted() -> bool:
+    """Whether a stop rule's HALT exists; a HALT that starts "pause" pauses a queue
+    made before this rule (prompt 108's first queue) and no other."""
+    return HALT.exists() and not HALT.read_text(encoding="utf-8").startswith("pause")
+
+
+def running_jobs() -> dict[str, int]:
+    """This probe's job processes already running (not a queue): job name to process id.
+
+    A queue started while another's jobs run adopts them, so that the caps hold
+    across both; it reads each process's command line from /proc.
+    """
+    out: dict[str, int] = {}
+    me = str(Path(__file__))
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        argv = [a.decode(errors="replace") for a in argv if a]
+        if me not in argv:
+            continue
+        args = argv[argv.index(me) + 1 :]
+        if args and args[0] not in ("queue", "status"):
+            out["_".join(args)] = int(entry.name)
+    return out
+
+
 def queue(
     stage: str, processes: int, no_device: bool = False, tree: str | None = None
 ) -> int:
@@ -856,7 +950,7 @@ def queue(
     NO_DEVICE leaves the device's jobs (for a time when another uses it); TREE
     keeps section 1's jobs of that tree alone.
     """
-    if HALT.exists():
+    if halted():
         print(f"{HALT} exists; nothing started", flush=True)
         return 1
     processes = min(processes, MAX_PROCESSES)
@@ -867,12 +961,19 @@ def queue(
         and not (no_device and job[2] == "device")
         and (tree is None or job[0][1] == tree)
     ]
-    running: dict[str, tuple[subprocess.Popen, str]] = {}
+    running: dict[str, tuple[object, str]] = {}
     failed: list[str] = []
     limits = {"device": 1, "large": MAX_LARGE, "compare": 1}
+    adopted = running_jobs()
+    for job in list(waiting):
+        name = "_".join(job[0])
+        if name in adopted:
+            waiting.remove(job)
+            running[name] = (_Adopted(adopted[name]), job[2])
+            log_line(f"adopted {name} pid {adopted[name]}")
     log_line(f"queue {stage}: {len(waiting)} jobs to do")
     while waiting or running:
-        if not HALT.exists():
+        if not halted():
             for job in list(waiting):
                 args, _, lane, needs = job
                 if not all(p.exists() for p in needs):
@@ -928,6 +1029,23 @@ def queue(
             break
     log_line(f"queue {stage} ends; failed: {failed if failed else 'none'}")
     return 1 if failed else 0
+
+
+class _Adopted:
+    """A job process this queue did not start, polled by its process id."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+
+    def poll(self) -> int | None:
+        """None while the process lives; 0 once it is gone (its record says the rest)."""
+        try:
+            state = (
+                Path(f"/proc/{self.pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            )
+        except OSError:
+            return 0
+        return 0 if state == "Z" else None
 
 
 def status() -> int:
@@ -1087,7 +1205,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("session", type=int)
     sub.add_parser("timing-compare")
     p = sub.add_parser("queue")
-    p.add_argument("stage", choices=("s1", "runs", "rows", "timing"))
+    p.add_argument("stage", choices=("s1", "runs", "rows", "timing", "all"))
     p.add_argument("--processes", type=int, default=MAX_PROCESSES)
     p.add_argument("--no-device", action="store_true")
     p.add_argument("--tree", choices=("before", "after"))
