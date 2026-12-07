@@ -51,13 +51,25 @@ written to the log and to the run file (``RunFile.write_device_resumes``,
 switch ``CFD_TEST_DEVICE_FAULT`` (``step[:error]`` per attempt, comma
 separated) makes the child's device march fail at a chosen step
 (``core_backend.inject_device_fault``), so that the tests can show a resume.
+
+An interrupt (Ctrl-C) of a ``cuda`` run reaches the runner alone, since the
+child runs in a session of its own; the runner passes it to the child, which
+ends at the end of its current core call as a one-process run does, leaving a
+run file that ``--restart`` continues, and waits GRACE_SECONDS for it (Alex,
+2026-12-06). A child still running then, or at a second interrupt, is killed.
+On Linux the child asks the kernel to end it when the runner dies
+(``prctl(PR_SET_PDEATHSIG)``), and ends at once where the runner died before it
+asked, so that a runner killed outright leaves no child holding the device's
+lock. The test-only switch ``CFD_RUN_GRACE_SECONDS`` sets the grace period.
 """
 
 import argparse
+import ctypes
 import json
 import logging
 import math
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -107,6 +119,17 @@ FAULT_ENV = "CFD_TEST_DEVICE_FAULT"
 ATTEMPT_ENV = "CFD_RUN_ATTEMPT"
 # Where a restart that finds no checkpoint to continue begins.
 MARCH_START = "the march's start, on the flow states the file holds"
+# How long the runner waits for its interrupted child to end at the end of its
+# current core call before it kills it (Alex, 2026-12-06), seconds.
+GRACE_SECONDS = 30.0
+# The test-only switch that sets the grace period, seconds.
+GRACE_ENV = "CFD_RUN_GRACE_SECONDS"
+# The runner's process id, set by the runner for its child, which checks that
+# its parent is still that process once it has asked to end with it.
+PARENT_ENV = "CFD_RUN_PARENT"
+# prctl's option that has the kernel signal a process when its parent ends
+# (<linux/prctl.h>).
+PR_SET_PDEATHSIG = 1
 
 
 def commit() -> str:
@@ -470,6 +493,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--death-record", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.child:
+        end_with_parent()
     if not args.quiet:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
@@ -519,6 +544,115 @@ def main(argv: Sequence[str] | None = None) -> int:
 def say(text: str) -> None:
     """A line of the runner's own to stderr, flushed: the lock's waiting, a resume."""
     print(text, file=sys.stderr, flush=True)
+
+
+def end_with_parent() -> None:
+    """Have the kernel end this child when the runner dies, or end it now if it has.
+
+    Linux only, and only in a child the runner started (``CFD_RUN_PARENT`` set):
+    ``prctl(PR_SET_PDEATHSIG, SIGKILL)``, then a check that the parent is still
+    the runner, since a runner that died before the request was made sends no
+    signal. A child whose runner is gone kills itself as the signal would.
+
+    Raises
+    ------
+    OSError
+        Where the kernel refuses the request.
+    """
+    parent = os.environ.get(PARENT_ENV)
+    if parent is None or not sys.platform.startswith("linux"):
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_PDEATHSIG, int(signal.SIGKILL), 0, 0, 0) != 0:
+        number = ctypes.get_errno()
+        raise OSError(number, f"prctl(PR_SET_PDEATHSIG): {os.strerror(number)}")
+    if os.getppid() != int(parent):
+        say(
+            f"the runner (process {parent}) ended before its child started; the child ends"
+        )
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+def grace_seconds() -> float:
+    """The grace period an interrupted child is given: GRACE_SECONDS, or the test's switch.
+
+    Raises
+    ------
+    ValueError
+        Where ``CFD_RUN_GRACE_SECONDS`` is not a finite number at or above zero.
+    """
+    text = os.environ.get(GRACE_ENV)
+    if text is None:
+        return GRACE_SECONDS
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError(f"{GRACE_ENV}={text!r} is not a finite number of seconds >= 0")
+    return value
+
+
+def run_child(command: list[str], env: dict[str, str], fd: int, grace: float) -> int:
+    """Run the runner's child to its end and return its exit status.
+
+    The child runs in a session of its own on POSIX, so that a terminal's
+    interrupt reaches the runner alone. An interrupt of the runner is passed on
+    (``stop_child``) and raised again once the child has ended.
+
+    Parameters
+    ----------
+    command : list[str]
+        The child's command.
+    env : dict[str, str]
+        Its environment.
+    fd : int
+        The device lock's descriptor, which the child inherits.
+    grace : float
+        Seconds an interrupted child is given to end, s.
+
+    Returns
+    -------
+    int
+        The child's exit status (negative: the signal that ended it).
+    """
+    child = subprocess.Popen(
+        command, env=env, pass_fds=(fd,), start_new_session=os.name == "posix"
+    )
+    try:
+        return child.wait()
+    except KeyboardInterrupt:
+        stop_child(child, grace)
+        raise
+
+
+def stop_child(child: subprocess.Popen, grace: float) -> None:
+    """End an interrupted runner's child: the interrupt passed on, then a kill after GRACE.
+
+    The child ends at the end of its current core call, as a one-process run
+    does, where it honours the interrupt within GRACE seconds; otherwise, or at
+    a second interrupt, it is killed. Off POSIX it is killed at once (the device
+    runs under Linux only).
+    """
+    if child.poll() is not None:
+        return
+    if os.name != "posix":
+        child.kill()
+        child.wait()
+        return
+    say(f"interrupted: the child ends at its current core call (at most {grace:g} s)")
+    child.send_signal(signal.SIGINT)
+    try:
+        child.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        say(f"the child did not end within {grace:g} s; it is killed")
+        child.kill()
+        child.wait()
+    except KeyboardInterrupt:
+        say("interrupted again: the child is killed")
+        child.kill()
+        child.wait()
+        raise
 
 
 def inject_from_switch() -> None:
@@ -618,15 +752,22 @@ def supervise(args: argparse.Namespace) -> int:
         The last child's exit status, or EXIT_DEVICE_LOST when a death ended
         the run.
     """
+    try:
+        grace = grace_seconds()
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return EXIT_REFUSED
     lock = device_lock.DeviceLock(say=say)
     lock.acquire()
     try:
-        return _attempts(args, lock)
+        return _attempts(args, lock, grace)
     finally:
         lock.release()
 
 
-def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
+def _attempts(
+    args: argparse.Namespace, lock: device_lock.DeviceLock, grace: float
+) -> int:
     """The children of one cuda run, the lock held, until one ends otherwise than by 719."""
     path = args.out if args.out is not None else args.restart
     deaths: list[dict] = []
@@ -646,6 +787,7 @@ def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
                 **os.environ,
                 device_lock.INHERITED_FD_ENV: str(lock.fileno()),
                 ATTEMPT_ENV: str(attempt),
+                PARENT_ENV: str(os.getpid()),
             }
             command = [
                 sys.executable,
@@ -655,9 +797,7 @@ def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
                 "--death-record",
                 str(record),
             ]
-            code = subprocess.run(
-                command, env=env, pass_fds=(lock.fileno(),), check=False
-            ).returncode
+            code = run_child(command, env, lock.fileno(), grace)
             if resumes and holds_config(path):
                 RunFile(path).write_device_resumes(resumes)
             if code != EXIT_DEVICE_LOST or not record.exists():

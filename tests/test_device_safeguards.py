@@ -382,20 +382,20 @@ class TestTheOrder:
         """
         handed: list[tuple] = []
 
-        def child(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-            env = kwargs["env"]
-            assert isinstance(env, dict)
+        def child(
+            command: list[str], env: dict[str, str], fd: int, grace: float
+        ) -> int:
             handed.append(
                 (
                     device_lock.held_here(),
                     env.get(device_lock.INHERITED_FD_ENV),
-                    kwargs.get("pass_fds"),
+                    (fd,),
                     "--child" in command,
                 )
             )
-            return subprocess.CompletedProcess(command, 0)
+            return run_scenario.EXIT_DONE
 
-        monkeypatch.setattr(run_scenario.subprocess, "run", child)
+        monkeypatch.setattr(run_scenario, "run_child", child)
         code = run_scenario.main(
             [str(_cuda_scenario(tmp_path)), "--out", str(tmp_path / "run.h5")]
         )
