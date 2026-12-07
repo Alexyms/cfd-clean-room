@@ -25,19 +25,10 @@ using internal::view;
 namespace in = internal;
 
 // The threads of a row's kernel (one block a row of cells), of the one-block
-// V-cycle and of the one-block build and eigensolver.
+// V-cycle and of the one-block build.
 constexpr unsigned row_threads = 128;
 constexpr unsigned cycle_threads = 1024;
 constexpr unsigned dense_threads = 256;
-
-// dense.cpp's constants: the sweeps allowed and the cosine at which two rows
-// are orthogonal; std::numeric_limits<double>::epsilon(), the factor's stop.
-constexpr int max_sweeps = 60;
-constexpr double orthogonal = 0x1.0p-50;
-constexpr double epsilon = 0x1.0p-52;
-// The quiet NaN a non-finite matrix's pseudo-inverse holds
-// (std::numeric_limits<double>::quiet_NaN() on x86-64).
-constexpr std::uint64_t quiet_nan_bits = 0x7ff8000000000000ULL;
 
 __device__ __forceinline__ std::size_t thread_index() {
     return static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -267,7 +258,6 @@ __global__ void reset_kernel(view v) {
     w[in::w_capped] = 0;
     w[in::w_products] = 0;
     w[in::w_below] = 0;
-    w[in::w_rank] = 0;
     v.reals[in::x_norm] = 0.0;
 }
 
@@ -468,228 +458,6 @@ __global__ void block_build_kernel(view v) {
         if (i1 > 0) {
             v.matrix[i * m + i - c.n0] = 0.0 - c.s[i];
         }
-    }
-}
-
-// The dense arrays of a pseudo-inverse: an n by n matrix, its pseudo-inverse
-// (out), the factor's scratch, its rows, the eigenvalues and the pivots' order.
-struct dense_view {
-    std::size_t n = 0;
-    const double* matrix = nullptr;
-    double* out = nullptr;
-    double* work = nullptr;
-    double* factor = nullptr;
-    double* values = nullptr;
-    std::int64_t* order = nullptr;
-};
-
-// `semidefinite::pseudo_inverse` by the threads of one block: the finiteness
-// test, Cholesky's method with pivoting (`factorise`), the one-sided rotations
-// in the CPU core's cyclic order by the first warp (`decompose`), and NumPy's
-// cutoff. Returns 0 (ok) or 1 (not converged) to every thread; `out` is not
-// written after 1.
-__device__ int pseudo_inverse_block(const dense_view& d, double rcond) {
-    __shared__ int finite;
-    __shared__ int stop;
-    __shared__ std::int64_t pivot_row;
-    __shared__ double root;
-    __shared__ double smallest;
-    __shared__ int converged;
-    __shared__ double cutoff;
-    const std::size_t n = d.n;
-    if (threadIdx.x == 0) {
-        finite = 1;
-    }
-    __syncthreads();
-    for (std::size_t k = threadIdx.x; k < n * n; k += blockDim.x) {
-        if (k % n <= k / n && !isfinite(d.matrix[k])) {
-            finite = 0;
-        }
-    }
-    __syncthreads();
-    if (finite == 0) {
-        for (std::size_t k = threadIdx.x; k < n * n; k += blockDim.x) {
-            d.out[k] = __longlong_as_double(static_cast<long long>(quiet_nan_bits));
-        }
-        __syncthreads();
-        return 0;
-    }
-    // factorise: the lower triangle and its mirror; the pivots in order.
-    for (std::size_t k = threadIdx.x; k < n * n; k += blockDim.x) {
-        const std::size_t i = k / n;
-        const std::size_t j = k % n;
-        if (j <= i) {
-            d.work[i * n + j] = d.matrix[i * n + j];
-            d.work[j * n + i] = d.matrix[i * n + j];
-        }
-    }
-    for (std::size_t i = threadIdx.x; i < n; i += blockDim.x) {
-        d.order[i] = static_cast<std::int64_t>(i);
-        d.values[i] = 0.0;
-    }
-    __syncthreads();
-    std::size_t rank = 0;
-    for (std::size_t k = 0; k < n; ++k) {
-        if (threadIdx.x == 0) {
-            std::size_t at = k;
-            for (std::size_t m = k + 1; m < n; ++m) {
-                if (d.work[d.order[m] * (n + 1)] > d.work[d.order[at] * (n + 1)]) {
-                    at = m;
-                }
-            }
-            const std::int64_t held = d.order[k];
-            d.order[k] = d.order[at];
-            d.order[at] = held;
-            const std::int64_t p = d.order[k];
-            const double pivot = d.work[p * (n + 1)];
-            if (k == 0) {
-                smallest = epsilon * pivot;
-            }
-            stop = pivot <= smallest ? 1 : 0;
-            root = sqrt(pivot);
-            pivot_row = p;
-        }
-        __syncthreads();
-        if (stop != 0) {
-            break;
-        }
-        const std::size_t p = static_cast<std::size_t>(pivot_row);
-        double* row = d.factor + k * n;
-        for (std::size_t j = threadIdx.x; j < n; j += blockDim.x) {
-            row[j] = d.work[p * n + j] / root;
-        }
-        __syncthreads();
-        rank = k + 1;
-        for (std::size_t t = threadIdx.x; t < (n - k - 1) * n; t += blockDim.x) {
-            const std::size_t i = static_cast<std::size_t>(d.order[k + 1 + t / n]);
-            const std::size_t j = t % n;
-            const double scale = -row[i];
-            if (row[i] != 0.0) {
-                d.work[i * n + j] = d.work[i * n + j] + scale * row[j];
-            }
-        }
-        __syncthreads();
-        for (std::size_t j = threadIdx.x; j < n; j += blockDim.x) {
-            d.work[j * n + p] = 0.0;
-        }
-        __syncthreads();
-    }
-    // decompose: the rows rotated in pairs until orthogonal, by the first warp.
-    if (threadIdx.x == 0) {
-        converged = 0;
-    }
-    __syncthreads();
-    if (threadIdx.x < 32) {
-        const unsigned lane = threadIdx.x;
-        for (int sweep = 0; sweep < max_sweeps; ++sweep) {
-            bool rotated = false;
-            for (std::size_t k = lane; k < rank; k += 32) {
-                const double* row = d.factor + k * n;
-                d.values[k] = in::dense_dot(row, row, n);
-            }
-            __syncwarp();
-            for (std::size_t p = 0; p + 1 < rank; ++p) {
-                double* x = d.factor + p * n;
-                for (std::size_t q = p + 1; q < rank; ++q) {
-                    double* y = d.factor + q * n;
-                    const double entry = in::dense_dot_warp(x, y, n);
-                    const double vp = d.values[p];
-                    const double vq = d.values[q];
-                    if (entry * entry <= orthogonal * orthogonal * vp * vq) {
-                        continue;
-                    }
-                    rotated = true;
-                    const double difference = vq - vp;
-                    const double twice = 2.0 * entry;
-                    const double r =
-                        fabs(difference) + sqrt(difference * difference + twice * twice);
-                    const double t = (difference < 0.0 ? -twice : twice) / r;
-                    const double c = 1.0 / sqrt(1.0 + t * t);
-                    const double s = t * c;
-                    const double tau = s / (1.0 + c);
-                    __syncwarp();
-                    if (lane == 0) {
-                        d.values[p] = vp - t * entry;
-                        d.values[q] = vq + t * entry;
-                    }
-                    for (std::size_t i = lane; i < n; i += 32) {
-                        const double xi = x[i];
-                        const double yi = y[i];
-                        x[i] = xi - s * (yi + tau * xi);
-                        y[i] = yi + s * (xi - tau * yi);
-                    }
-                    __syncwarp();
-                }
-            }
-            if (!rotated) {
-                if (lane == 0) {
-                    converged = 1;
-                }
-                break;
-            }
-        }
-    }
-    __syncthreads();
-    if (converged == 0) {
-        return 1;
-    }
-    if (threadIdx.x == 0) {
-        double largest = 0.0;
-        for (std::size_t k = 0; k < n; ++k) {
-            largest = largest < d.values[k] ? d.values[k] : largest;
-        }
-        cutoff = rcond * largest;
-    }
-    for (std::size_t k = threadIdx.x; k < n * n; k += blockDim.x) {
-        d.out[k] = 0.0;
-    }
-    __syncthreads();
-    for (std::size_t k = 0; k < rank; ++k) {
-        const double value = d.values[k];
-        if (!(value > cutoff)) {
-            continue;
-        }
-        const double* row = d.factor + k * n;
-        for (std::size_t t = threadIdx.x; t < n * n; t += blockDim.x) {
-            const std::size_t i = t / n;
-            const std::size_t j = t % n;
-            if (j <= i) {
-                const double scale = row[i] / value / value;
-                d.out[t] = d.out[t] + scale * row[j];
-            }
-        }
-        __syncthreads();
-    }
-    for (std::size_t t = threadIdx.x; t < n * n; t += blockDim.x) {
-        const std::size_t i = t / n;
-        const std::size_t j = t % n;
-        if (j < i) {
-            d.out[j * n + i] = d.out[t];
-        }
-    }
-    __syncthreads();
-    return 0;
-}
-
-dense_view dense_of(const view& v) {
-    return {v.m, v.matrix, v.inverse, v.work, v.factor, v.values, v.order};
-}
-
-// The coarsest level's pseudo-inverse, unless the build has refused the system.
-__global__ void eigen_kernel(view v, dense_view d) {
-    if (v.words[in::w_status] != in::status_ok) {
-        return;
-    }
-    if (pseudo_inverse_block(d, v.rcond) != 0 && threadIdx.x == 0) {
-        v.words[in::w_status] = in::status_not_converged;
-    }
-}
-
-// A planted matrix's pseudo-inverse alone; its status into status[0].
-__global__ void planted_inverse_kernel(dense_view d, double rcond, std::int64_t* status) {
-    const int s = pseudo_inverse_block(d, rcond);
-    if (threadIdx.x == 0) {
-        status[0] = s;
     }
 }
 
@@ -1116,6 +884,14 @@ struct solver::state {
     pinned<std::int64_t> out_words;
     pinned<double> out_reals;
     std::size_t slot = 0;
+    // With the multigrid, the solve's second graph (the conjugate gradients on
+    // the pseudo-inverse the host formed), the coarsest dense matrix out, its
+    // pseudo-inverse and the build's status in, and the CPU core's eigensolver.
+    std::size_t second_slot = 0;
+    pinned<double> host_matrix;
+    pinned<double> host_inverse;
+    pinned<std::int64_t> status_in;
+    std::unique_ptr<dense::semidefinite> eigen;
     bool built = false;
     std::int64_t nodes_outside = 0;
     std::int64_t nodes_body = 0;
@@ -1147,6 +923,75 @@ buffers buffers_of(const view& v) {
     }
     b.result[last] = last == 0 ? v.z : v.level[last].x;
     return b;
+}
+
+status copy_async(void* to, const void* from, std::size_t bytes, cudaMemcpyKind kind,
+                  cudaStream_t stream, const char* what) {
+    return detail::status_of(cudaMemcpyAsync(to, from, bytes, kind, stream), what);
+}
+
+// The build's end to the host: the coarsest dense matrix (with the multigrid)
+// and the solve's words, whose status says whether the build refused the system.
+status enqueue_coarsest_out(solver::state& s) {
+    const view& v = s.v;
+    status st;
+    if (v.m > 0) {
+        st = copy_async(s.host_matrix.data, v.matrix, v.m * v.m * sizeof(double),
+                        cudaMemcpyDeviceToHost, s.stream(), "cudaMemcpyAsync (matrix)");
+    }
+    if (st.ok()) {
+        st = copy_async(s.out_words.data, v.words, in::word_count * sizeof(std::int64_t),
+                        cudaMemcpyDeviceToHost, s.stream(), "cudaMemcpyAsync (words)");
+    }
+    return st;
+}
+
+// The host's step back to the device: the pseudo-inverse (with the multigrid)
+// and the status `host_coarsest` set.
+status enqueue_coarsest_in(solver::state& s) {
+    const view& v = s.v;
+    status st;
+    if (v.m > 0) {
+        st = copy_async(v.inverse, s.host_inverse.data, v.m * v.m * sizeof(double),
+                        cudaMemcpyHostToDevice, s.stream(), "cudaMemcpyAsync (inverse)");
+    }
+    if (st.ok()) {
+        st = copy_async(v.words + in::w_status, s.status_in.data, sizeof(std::int64_t),
+                        cudaMemcpyHostToDevice, s.stream(), "cudaMemcpyAsync (status)");
+    }
+    return st;
+}
+
+// The host's step, after `enqueue_coarsest_out` has finished: the coarsest
+// level's pseudo-inverse by the CPU core's eigensolver (dense::semidefinite,
+// NumPy's cutoff), unless the build refused the system or `go` is false (the
+// caller's work failed before it); the status for `enqueue_coarsest_in`, the
+// build's, or not_converged where the eigensolver does not converge, as the CPU
+// core's hierarchy reports it.
+void host_coarsest(solver::state& s, bool go) {
+    std::int64_t word = s.out_words.data[in::w_status];
+    if (go && word == in::status_ok && s.eigen != nullptr) {
+        const std::size_t m = s.v.m;
+        if (s.eigen->pseudo_inverse({s.host_matrix.data, m * m}, s.keys.rcond,
+                                    {s.host_inverse.data, m * m}) != dense::eigen_status::ok) {
+            word = in::status_not_converged;
+        }
+    }
+    s.status_in.data[0] = word;
+}
+
+// The host's step for a call the host drives (build, precondition): the
+// matrix out, the eigensolver, the pseudo-inverse and the status back.
+status coarsest_now(solver::state& s) {
+    status st = enqueue_coarsest_out(s);
+    if (st.ok()) {
+        st = s.run->synchronize();
+    }
+    if (st.ok()) {
+        host_coarsest(s, true);
+        st = enqueue_coarsest_in(s);
+    }
+    return st;
 }
 
 // Enqueues one V-cycle of the built hierarchy, v.r to v.z.
@@ -1199,10 +1044,11 @@ status enqueue_cycle(const view& v, cudaStream_t stream) {
 }
 
 // Enqueues the preconditioner's set-up for the system on level 0 (`prepare`):
-// the hierarchy's build, or the Jacobi inverse; with the cells with an equation
-// first on a projected solve.
-status enqueue_prepare(const view& v, cudaStream_t stream, bool with_active = true,
-                       bool eigen = true) {
+// the hierarchy's build to its coarsest level's dense matrix, or the Jacobi
+// inverse; with the cells with an equation first on a projected solve. The
+// coarsest level's pseudo-inverse is the CPU core's eigensolver's, formed on the
+// host between this and the solve (`host_coarsest`).
+status enqueue_prepare(const view& v, cudaStream_t stream, bool with_active = true) {
     status st;
     if (v.project && with_active) {
         active_kernel<<<1, cycle_threads, 0, stream>>>(v);
@@ -1225,10 +1071,6 @@ status enqueue_prepare(const view& v, cudaStream_t stream, bool with_active = tr
     if (st.ok()) {
         block_build_kernel<<<1, dense_threads, 0, stream>>>(v);
         st = detail::launched("block_build_kernel");
-    }
-    if (st.ok() && eigen) {
-        eigen_kernel<<<1, dense_threads, 0, stream>>>(v, dense_of(v));
-        st = detail::launched("eigen_kernel");
     }
     return st;
 }
@@ -1344,11 +1186,10 @@ std::size_t solver_arena_bytes(const std::vector<std::array<std::size_t, 2>>& si
         }
     }
     const std::size_t m = with_multigrid ? sides.back()[0] * sides.back()[1] : 0;
-    for (int k = 0; k < 4; ++k) {
+    // the matrix and its pseudo-inverse
+    for (int k = 0; k < 2; ++k) {
         b.add(m * m);
     }
-    b.add(m);
-    b.add(m);
     // f, x, r, z, p, q, the inverse diagonal; the cells with an equation; the
     // rows' sums.
     for (int k = 0; k < 7; ++k) {
@@ -1443,10 +1284,6 @@ std::unique_ptr<solver> solver::create(const layout::layout<2>& fields, bool wit
     v.m = m;
     v.matrix = run.carve(m * m).data;
     v.inverse = run.carve(m * m).data;
-    v.work = run.carve(m * m).data;
-    v.factor = run.carve(m * m).data;
-    v.values = run.carve(m).data;
-    v.order = run.carve_words(m).data;
     v.f = run.carve(n).data;
     v.x = run.carve(n).data;
     v.r = run.carve(n).data;
@@ -1505,12 +1342,25 @@ std::unique_ptr<solver> solver::create(const layout::layout<2>& fields, bool wit
         out = s->out_reals.allocate(in::real_count);
     }
     if (out.ok()) {
+        out = s->status_in.allocate(1);
+    }
+    if (with_multigrid) {
+        s->eigen = std::make_unique<dense::semidefinite>(m);
+        if (out.ok()) {
+            out = s->host_matrix.allocate(m * m);
+        }
+        if (out.ok()) {
+            out = s->host_inverse.allocate(m * m);
+        }
+    }
+    if (out.ok()) {
         out = run.synchronize();
     }
     if (!out.ok()) {
         return nullptr;
     }
     s->slot = run.add_graph();
+    s->second_slot = run.add_graph();
     return std::unique_ptr<solver>(new solver(std::move(s)));
 }
 
@@ -1572,6 +1422,9 @@ status solver::build(multigrid::build_status& built) {
     status st = detail::launched("reset_kernel");
     if (st.ok()) {
         st = enqueue_prepare(v, s.stream());
+    }
+    if (st.ok()) {
+        st = coarsest_now(s);
     }
     std::vector<std::int64_t> words(in::word_count);
     if (st.ok()) {
@@ -1699,6 +1552,9 @@ status solver::precondition(const host::solve_keys& k, bool project, std::span<c
     if (st.ok()) {
         st = enqueue_prepare(v, stream);
     }
+    if (st.ok() && multigrid) {
+        st = coarsest_now(s);
+    }
     std::vector<std::int64_t> words(in::word_count);
     if (st.ok()) {
         st = s.run->download_words({v.words, in::word_count}, words);
@@ -1730,28 +1586,27 @@ status solver::precondition(const host::solve_keys& k, bool project, std::span<c
 
 namespace {
 
-// The planted solve's graph: the right-hand side and the keys in, the solve,
-// the solution and the state out.
+// The planted solve's graphs: the right-hand side and the keys in, the solve,
+// the solution and the state out. Without the multigrid one graph; with it two,
+// the first ending with the hierarchy's coarsest dense matrix out, the second
+// starting with its pseudo-inverse in, the host's eigensolver between them
+// (`host_coarsest`).
 status record_solve(solver::state& s, bool multigrid, bool project) {
     device_run<2>& run = *s.run;
     const device_span key[] = {device_span{nullptr, multigrid ? 1u : 0u},
                                device_span{nullptr, project ? 1u : 0u},
                                device_span{nullptr, static_cast<std::size_t>(s.v.first_block)}};
-    if (detail::current(*run.state().graphs[s.slot], detail::key_of(key))) {
+    // With the multigrid both graphs must be current: the first alone is what a
+    // second recording that failed leaves.
+    if (detail::current(*run.state().graphs[s.slot], detail::key_of(key)) &&
+        (!multigrid || detail::current(*run.state().graphs[s.second_slot], detail::key_of(key)))) {
         return {};
     }
     s.v.multigrid = multigrid;
     s.v.project = project;
-    cudaGraph_t graph = nullptr;
-    status st = detail::status_of(cudaGraphCreate(&graph, 0), "cudaGraphCreate");
-    if (!st.ok()) {
-        return st;
-    }
-    detail::graph_owner owner(graph);
-    detail::graph_builder build(s.stream());
     cudaStream_t stream = s.stream();
     const view& v = s.v;
-    st = build.capture(graph, [&] {
+    const auto inputs = [&] {
         status w = detail::status_of(cudaMemcpyAsync(v.f, s.in_field.data, v.n * sizeof(double),
                                                      cudaMemcpyHostToDevice, stream),
                                      "cudaMemcpyAsync (f)");
@@ -1772,37 +1627,74 @@ status record_solve(solver::state& s, bool multigrid, bool project) {
             w = detail::launched("reset_kernel");
         }
         return w;
-    });
-    if (st.ok()) {
-        st = build_solve(s, graph, build, true, true);
-    }
-    if (st.ok()) {
-        st = build.capture(graph, [&] {
-            status w = detail::status_of(cudaMemcpyAsync(s.out_field.data, s.v.x,
-                                                         v.n * sizeof(double),
-                                                         cudaMemcpyDeviceToHost, stream),
-                                         "cudaMemcpyAsync (x)");
-            if (w.ok()) {
-                w = detail::status_of(
-                    cudaMemcpyAsync(s.out_words.data, v.words, in::word_count * sizeof(std::int64_t),
-                                    cudaMemcpyDeviceToHost, stream),
-                    "cudaMemcpyAsync (words)");
+    };
+    const auto outputs = [&] {
+        status w = detail::status_of(cudaMemcpyAsync(s.out_field.data, s.v.x,
+                                                     v.n * sizeof(double),
+                                                     cudaMemcpyDeviceToHost, stream),
+                                     "cudaMemcpyAsync (x)");
+        if (w.ok()) {
+            w = detail::status_of(
+                cudaMemcpyAsync(s.out_words.data, v.words, in::word_count * sizeof(std::int64_t),
+                                cudaMemcpyDeviceToHost, stream),
+                "cudaMemcpyAsync (words)");
+        }
+        if (w.ok()) {
+            w = detail::status_of(
+                cudaMemcpyAsync(s.out_reals.data, v.reals, in::real_count * sizeof(double),
+                                cudaMemcpyDeviceToHost, stream),
+                "cudaMemcpyAsync (reals)");
+        }
+        return w;
+    };
+    s.nodes_outside = 0;
+    for (int which = 0; which < (multigrid ? 2 : 1); ++which) {
+        cudaGraph_t graph = nullptr;
+        status st = detail::status_of(cudaGraphCreate(&graph, 0), "cudaGraphCreate");
+        if (!st.ok()) {
+            return st;
+        }
+        detail::graph_owner owner(graph);
+        detail::graph_builder build(s.stream());
+        if (!multigrid) {
+            st = build.capture(graph, inputs);
+            if (st.ok()) {
+                st = build_solve(s, graph, build, true, true);
             }
-            if (w.ok()) {
-                w = detail::status_of(
-                    cudaMemcpyAsync(s.out_reals.data, v.reals, in::real_count * sizeof(double),
-                                    cudaMemcpyDeviceToHost, stream),
-                    "cudaMemcpyAsync (reals)");
+            if (st.ok()) {
+                st = build.capture(graph, outputs);
             }
-            return w;
-        });
+        } else if (which == 0) {
+            st = build.capture(graph, [&] {
+                status w = inputs();
+                if (w.ok()) {
+                    w = enqueue_prepare(v, stream, true);
+                }
+                if (w.ok()) {
+                    w = enqueue_coarsest_out(s);
+                }
+                return w;
+            });
+        } else {
+            st = build.capture(graph, [&] { return enqueue_coarsest_in(s); });
+            if (st.ok()) {
+                st = build_solve(s, graph, build, false, false);
+            }
+            if (st.ok()) {
+                st = build.capture(graph, outputs);
+            }
+        }
+        if (!st.ok()) {
+            return st;
+        }
+        s.nodes_outside += detail::graph_builder::count(graph);
+        st = detail::instantiate(*run.state().graphs[which == 0 ? s.slot : s.second_slot],
+                                 owner.release(), detail::key_of(key));
+        if (!st.ok()) {
+            return st;
+        }
     }
-    if (!st.ok()) {
-        return st;
-    }
-    s.nodes_outside = detail::graph_builder::count(graph);
-    return detail::instantiate(*run.state().graphs[s.slot], owner.release(),
-                               detail::key_of(key));
+    return {};
 }
 
 host::solve_result result_of(const std::int64_t* words, const double* reals) {
@@ -1836,6 +1728,15 @@ status solver::solve(std::span<const double> f, const host::solve_keys& k, bool 
     s.in_reals.data[1] = k.floor;
     s.in_words.data[0] = k.max_iter;
     st = s.run->replay(s.slot);
+    if (st.ok() && multigrid) {
+        // The coarsest matrix to the CPU core's eigensolver, unless the build
+        // refused the system; the pseudo-inverse and the status back.
+        st = s.run->synchronize();
+        if (st.ok()) {
+            host_coarsest(s, true);
+            st = s.run->replay(s.second_slot);
+        }
+    }
     if (st.ok()) {
         st = s.run->synchronize();
     }
@@ -1958,59 +1859,10 @@ void solver::set_shape(shape form) {
     s.form = form;
     s.v.first_block = static_cast<int>(first_block_of(s.sides, form.block_cells));
     s.run->state().graphs[s.slot]->clear();
+    s.run->state().graphs[s.second_slot]->clear();
 }
 
 shape solver::current_shape() const { return state_->form; }
-
-// ---------------------------------------------------------------------------
-// A planted matrix's pseudo-inverse
-
-status pseudo_inverse(std::span<const double> matrix, std::size_t n, double rcond,
-                      std::span<double> out, dense::eigen_status& eigen) {
-    require_length(matrix.size(), n * n, "semidefinite: the matrix is not n by n");
-    require_length(out.size(), n * n, "semidefinite: the matrix is not n by n");
-    bytes_of b;
-    for (int k = 0; k < 5; ++k) {
-        b.add(n * n);
-    }
-    b.add(n);
-    b.add(n);
-    b.add(1);
-    status st;
-    auto run = device_resources::create(std::max<std::size_t>(1, b.total), st);
-    if (run == nullptr) {
-        return st;
-    }
-    const device_span m = run->carve(n * n);
-    const device_span o = run->carve(n * n);
-    dense_view d;
-    d.n = n;
-    d.matrix = m.data;
-    d.out = o.data;
-    d.work = run->carve(n * n).data;
-    d.factor = run->carve(n * n).data;
-    run->carve(n * n);
-    d.values = run->carve(n).data;
-    d.order = run->carve_words(n).data;
-    const device_words status_word = run->carve_words(1);
-    st = run->upload(m, matrix);
-    if (st.ok()) {
-        planted_inverse_kernel<<<1, dense_threads, 0, run->stream()>>>(d, rcond, status_word.data);
-        st = detail::launched("planted_inverse_kernel");
-    }
-    std::vector<std::int64_t> word(1, 0);
-    if (st.ok()) {
-        st = run->download_words(status_word, word);
-    }
-    if (!st.ok()) {
-        return st;
-    }
-    eigen = word[0] == 0 ? dense::eigen_status::ok : dense::eigen_status::not_converged;
-    if (eigen == dense::eigen_status::ok) {
-        st = run->download(o, out);
-    }
-    return st;
-}
 
 // ---------------------------------------------------------------------------
 // The corrector
@@ -2031,13 +1883,11 @@ struct corrector::state {
     std::int64_t nodes_body = 0;
     // The solve alone (the conjugate gradients from their start), for time_parts.
     std::size_t solve_slot = 0;
-    // The shape's option: the second graph (the solve on), the dense matrix out
-    // and its pseudo-inverse and the status in, and the CPU core's eigensolver.
     shape form{};
+    // With the multigrid, the correction's second graph (the solve on the
+    // pseudo-inverse the host formed, the correction, the fields out); the
+    // first ends with the coarsest dense matrix out.
     std::size_t second_slot = 0;
-    pinned<double> host_matrix, host_inverse;
-    pinned<std::int64_t> status_in;
-    std::unique_ptr<dense::semidefinite> eigen;
     // Whether a flow solve enqueues on this corrector (`share_stream`): its
     // recorded graph holds the shape, so the shape no longer changes.
     bool shared = false;
@@ -2118,11 +1968,6 @@ status enqueue_apply(const assembly_view& a, const view& v, cudaStream_t stream)
     return st;
 }
 
-status copy_async(void* to, const void* from, std::size_t bytes, cudaMemcpyKind kind,
-                  cudaStream_t stream, const char* what) {
-    return detail::status_of(cudaMemcpyAsync(to, from, bytes, kind, stream), what);
-}
-
 status enqueue_upload(corrector::state& c) {
     const assembly_view& a = c.a;
     cudaStream_t stream = c.stream();
@@ -2176,8 +2021,8 @@ status enqueue_download(corrector::state& c) {
     return st;
 }
 
-// The option's first graph: the arguments in, the equation, the hierarchy to
-// its coarsest dense matrix, and the matrix and the state out.
+// With the multigrid, the first graph: the arguments in, the equation, the
+// hierarchy to its coarsest dense matrix, and the matrix and the state out.
 status record_first(corrector::state& c, const std::vector<std::uintptr_t>& key) {
     device_run<2>& run = c.run();
     solver::state& s = c.s();
@@ -2195,15 +2040,10 @@ status record_first(corrector::state& c, const std::vector<std::uintptr_t>& key)
             w = enqueue_equation(c.a, v, c.pin, true, c.stream());
         }
         if (w.ok()) {
-            w = enqueue_prepare(v, c.stream(), false, false);
-        }
-        if (w.ok() && v.m > 0) {
-            w = copy_async(c.host_matrix.data, v.matrix, v.m * v.m * sizeof(double),
-                           cudaMemcpyDeviceToHost, c.stream(), "cudaMemcpyAsync (matrix)");
+            w = enqueue_prepare(v, c.stream(), false);
         }
         if (w.ok()) {
-            w = copy_async(s.out_words.data, v.words, in::word_count * sizeof(std::int64_t),
-                           cudaMemcpyDeviceToHost, c.stream(), "cudaMemcpyAsync (words)");
+            w = enqueue_coarsest_out(s);
         }
         return w;
     });
@@ -2214,8 +2054,8 @@ status record_first(corrector::state& c, const std::vector<std::uintptr_t>& key)
     return detail::instantiate(*run.state().graphs[c.slot], owner.release(), key);
 }
 
-// The option's second graph: the pseudo-inverse and the state in, the solve, the
-// correction and the fields out.
+// With the multigrid, the second graph: the pseudo-inverse and the state in, the
+// solve, the correction and the fields out.
 status record_second(corrector::state& c, const std::vector<std::uintptr_t>& key) {
     device_run<2>& run = c.run();
     solver::state& s = c.s();
@@ -2227,18 +2067,7 @@ status record_second(corrector::state& c, const std::vector<std::uintptr_t>& key
     detail::graph_owner owner(graph);
     detail::graph_builder build(c.stream());
     const view& v = s.v;
-    st = build.capture(graph, [&] {
-        status w;
-        if (v.m > 0) {
-            w = copy_async(v.inverse, c.host_inverse.data, v.m * v.m * sizeof(double),
-                           cudaMemcpyHostToDevice, c.stream(), "cudaMemcpyAsync (inverse)");
-        }
-        if (w.ok()) {
-            w = copy_async(v.words + in::w_status, c.status_in.data, sizeof(std::int64_t),
-                           cudaMemcpyHostToDevice, c.stream(), "cudaMemcpyAsync (status)");
-        }
-        return w;
-    });
+    st = build.capture(graph, [&] { return enqueue_coarsest_in(s); });
     if (st.ok()) {
         st = build_solve(s, graph, build, false, false);
     }
@@ -2260,21 +2089,21 @@ status record_second(corrector::state& c, const std::vector<std::uintptr_t>& key
 }
 
 // The correction's graph: the arguments in, the equation, the solve, the
-// correction and the fields out; under the option, its two graphs.
+// correction and the fields out; with the multigrid, its two graphs, the CPU
+// core's eigensolver between them.
 status record_correction(corrector::state& c) {
     device_run<2>& run = c.run();
     solver::state& s = c.s();
-    const device_span key[] = {device_span{nullptr, static_cast<std::size_t>(s.v.first_block)},
-                               device_span{nullptr, c.form.coarsest_on_host ? 1u : 0u}};
-    // Under the option both graphs must be current. The first alone is what a
+    const bool two = s.with_multigrid;
+    const device_span key[] = {device_span{nullptr, static_cast<std::size_t>(s.v.first_block)}};
+    // With the multigrid both graphs must be current. The first alone is what a
     // second recording that failed leaves, and replaying the second then would
     // launch a graph that was never made; both are recorded again instead.
     if (detail::current(*run.state().graphs[c.slot], detail::key_of(key)) &&
-        (!c.form.coarsest_on_host ||
-         detail::current(*run.state().graphs[c.second_slot], detail::key_of(key)))) {
+        (!two || detail::current(*run.state().graphs[c.second_slot], detail::key_of(key)))) {
         return {};
     }
-    if (c.form.coarsest_on_host) {
+    if (two) {
         status st = record_first(c, detail::key_of(key));
         if (st.ok()) {
             st = record_second(c, detail::key_of(key));
@@ -2358,10 +2187,6 @@ std::unique_ptr<corrector> corrector::create(const grid::grid<2>& g,
     c->cpu = std::make_unique<host::corrector<2>>(g, input);
     const auto& f = g.fields();
     const bool multigrid = input.method == host::preconditioner::multigrid;
-    if (form.coarsest_on_host && !multigrid) {
-        throw std::invalid_argument("device pressure: the option has no coarsest level without "
-                                    "the multigrid");
-    }
     c->solve = solver::create(f, multigrid, input.levels, out, form, assembly_bytes(f));
     if (c->solve == nullptr) {
         return nullptr;
@@ -2477,22 +2302,6 @@ std::unique_ptr<corrector> corrector::create(const grid::grid<2>& g,
         return nullptr;
     }
     c->form = form;
-    if (multigrid) {
-        const std::size_t m = s.v.m;
-        c->eigen = std::make_unique<dense::semidefinite>(m);
-        if (out.ok()) {
-            out = c->host_matrix.allocate(m * m);
-        }
-        if (out.ok()) {
-            out = c->host_inverse.allocate(m * m);
-        }
-    }
-    if (out.ok()) {
-        out = c->status_in.allocate(1);
-    }
-    if (!out.ok()) {
-        return nullptr;
-    }
     c->slot = run.add_graph();
     c->solve_slot = run.add_graph();
     c->second_slot = run.add_graph();
@@ -2532,21 +2341,12 @@ host::solve_result corrector::correct(const std::array<std::span<const double>, 
     std::copy(diagonal[1].begin(), diagonal[1].end(), c.in_diag1.data);
     std::copy(p.begin(), p.end(), c.in_p.data);
     c.last = c.run().replay(c.slot);
-    if (c.last.ok() && c.form.coarsest_on_host) {
+    if (c.last.ok() && c.s().with_multigrid) {
         // The coarsest matrix to the CPU core's eigensolver, unless the build
         // refused the system; the pseudo-inverse and the status back.
         c.last = c.run().synchronize();
         if (c.last.ok()) {
-            std::int64_t status_word = c.s().out_words.data[in::w_status];
-            if (status_word == in::status_ok && c.eigen != nullptr) {
-                const std::size_t m = c.s().v.m;
-                if (c.eigen->pseudo_inverse({c.host_matrix.data, m * m}, c.s().keys.rcond,
-                                            {c.host_inverse.data, m * m}) !=
-                    dense::eigen_status::ok) {
-                    status_word = in::status_not_converged;
-                }
-            }
-            c.status_in.data[0] = status_word;
+            host_coarsest(c.s(), true);
             c.last = c.run().replay(c.second_slot);
         }
     }
@@ -2693,13 +2493,6 @@ status corrector::time_parts(correction_times& out) {
     timed(out.upload, [&] { return enqueue_upload(c); });
     timed(out.equation, [&] { return enqueue_equation(c.a, s.v, c.pin, true, stream); });
     timed(out.build, [&] { return enqueue_prepare(s.v, stream, false); });
-    timed(out.pseudo_inverse, [&] {
-        if (!s.v.multigrid) {
-            return status{};
-        }
-        eigen_kernel<<<1, dense_threads, 0, stream>>>(s.v, dense_of(s.v));
-        return detail::launched("eigen_kernel");
-    });
     timed(out.solve, [&] { return run.replay(c.solve_slot); });
     timed(out.apply, [&] { return enqueue_apply(c.a, s.v, stream); });
     timed(out.download, [&] { return enqueue_download(c); });
@@ -2710,21 +2503,30 @@ status corrector::time_graph(double& seconds) {
     state& c = *state_;
     status st = record_correction(c);
     if (st.ok()) {
-        st = c.run().device_seconds([&] { return c.run().replay(c.slot); }, seconds);
+        // With the multigrid both launches and the host's eigensolver between
+        // them, as `correct` makes them.
+        st = c.run().device_seconds(
+            [&] {
+                status w = c.run().replay(c.slot);
+                if (w.ok() && c.s().with_multigrid) {
+                    w = c.run().synchronize();
+                    if (w.ok()) {
+                        host_coarsest(c.s(), true);
+                        w = c.run().replay(c.second_slot);
+                    }
+                }
+                return w;
+            },
+            seconds);
     }
     return st;
 }
 
 void corrector::set_shape(shape form) {
     state& c = *state_;
-    if (c.shared && (form.coarsest_on_host != c.form.coarsest_on_host ||
-                     form.block_cells != c.form.block_cells)) {
+    if (c.shared && form.block_cells != c.form.block_cells) {
         throw std::invalid_argument("device pressure: the shape is fixed once a flow solve is "
                                     "built on the corrector");
-    }
-    if (form.coarsest_on_host && c.eigen == nullptr) {
-        throw std::invalid_argument("device pressure: the option has no coarsest level without "
-                                    "the multigrid");
     }
     c.form = form;
     c.solve->set_shape(form);
@@ -2734,6 +2536,7 @@ void corrector::set_shape(shape form) {
 }
 
 shape corrector::current_shape() const { return state_->form; }
+bool corrector::has_coarsest() const { return state_->solve->internals().with_multigrid; }
 std::int64_t corrector::nodes_outside() const { return state_->nodes_outside; }
 std::int64_t corrector::nodes_per_iteration() const { return state_->nodes_body; }
 std::int64_t corrector::recordings() const {
@@ -2771,11 +2574,12 @@ status corrector::share_stream(const device_resources& owner) {
 
 status corrector::add_resident(CUgraph_st* root, CUgraph_st* graph, int part) {
     state& c = *state_;
-    if (part < 0 || part > 2 || (part != 0 && !c.form.coarsest_on_host)) {
-        throw std::invalid_argument("device pressure: a resident part is 0, or 1 or 2 under the "
-                                    "option");
-    }
     solver::state& s = c.s();
+    const bool two = s.with_multigrid;
+    if (part < 0 || part > 2 || (part == 0 && two) || (part != 0 && !two)) {
+        throw std::invalid_argument("device pressure: a resident part is 0 without a coarsest "
+                                    "level, 1 or 2 with one");
+    }
     const view& v = s.v;
     detail::graph_builder build(c.stream());
     status st;
@@ -2783,15 +2587,9 @@ status corrector::add_resident(CUgraph_st* root, CUgraph_st* graph, int part) {
         st = build.capture(graph, [&] {
             status w = enqueue_equation(c.a, v, c.pin, true, c.stream());
             if (w.ok() && part == 1) {
-                w = enqueue_prepare(v, c.stream(), false, false);
-                if (w.ok() && v.m > 0) {
-                    w = copy_async(c.host_matrix.data, v.matrix, v.m * v.m * sizeof(double),
-                                   cudaMemcpyDeviceToHost, c.stream(), "cudaMemcpyAsync (matrix)");
-                }
+                w = enqueue_prepare(v, c.stream(), false);
                 if (w.ok()) {
-                    w = copy_async(s.out_words.data, v.words,
-                                   in::word_count * sizeof(std::int64_t), cudaMemcpyDeviceToHost,
-                                   c.stream(), "cudaMemcpyAsync (words)");
+                    w = enqueue_coarsest_out(s);
                 }
             }
             return w;
@@ -2800,18 +2598,7 @@ status corrector::add_resident(CUgraph_st* root, CUgraph_st* graph, int part) {
             st = build_solve(s, graph, build, true, false, root);
         }
     } else {
-        st = build.capture(graph, [&] {
-            status w;
-            if (v.m > 0) {
-                w = copy_async(v.inverse, c.host_inverse.data, v.m * v.m * sizeof(double),
-                               cudaMemcpyHostToDevice, c.stream(), "cudaMemcpyAsync (inverse)");
-            }
-            if (w.ok()) {
-                w = copy_async(v.words + in::w_status, c.status_in.data, sizeof(std::int64_t),
-                               cudaMemcpyHostToDevice, c.stream(), "cudaMemcpyAsync (status)");
-            }
-            return w;
-        });
+        st = build.capture(graph, [&] { return enqueue_coarsest_in(s); });
         if (st.ok()) {
             st = build_solve(s, graph, build, false, false, root);
         }
@@ -2824,18 +2611,11 @@ status corrector::add_resident(CUgraph_st* root, CUgraph_st* graph, int part) {
 
 status corrector::host_pseudo_inverse(bool go) {
     state& c = *state_;
-    if (!c.form.coarsest_on_host) {
-        throw std::invalid_argument("device pressure: the host's pseudo-inverse is the option's");
+    if (!c.s().with_multigrid) {
+        throw std::invalid_argument("device pressure: there is no coarsest level without the "
+                                    "multigrid");
     }
-    std::int64_t status_word = c.s().out_words.data[in::w_status];
-    if (go && status_word == in::status_ok && c.eigen != nullptr) {
-        const std::size_t m = c.s().v.m;
-        if (c.eigen->pseudo_inverse({c.host_matrix.data, m * m}, c.s().keys.rcond,
-                                    {c.host_inverse.data, m * m}) != dense::eigen_status::ok) {
-            status_word = in::status_not_converged;
-        }
-    }
-    c.status_in.data[0] = status_word;
+    host_coarsest(c.s(), go);
     return {};
 }
 

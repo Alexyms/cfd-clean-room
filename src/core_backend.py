@@ -75,7 +75,6 @@ from src.config import (
     CORE_BACKEND,
     CUDA_BACKEND,
     ERROR_ESTIMATE,
-    MULTIGRID,
     UPWIND,
     BoundarySpec,
     SimConfig,
@@ -160,16 +159,6 @@ type MarchCore = _cfdcore.March2 | _cfdcore.DeviceMarch2
 MARCH_STAGE = "march"
 FLOW_STAGE = "flow"
 DEVICE_STAGES: tuple[str, ...] = (MARCH_STAGE, FLOW_STAGE)
-
-# The form of the coarsest pseudo-inverse of the device's pressure correction
-# (ADR-018 F): False its own one-block kernel, True the CPU core's eigensolver
-# between two launches. Both give the same bits. The host form is the default
-# (Alex, 2026-12-04, ADR-018 F closed): it was the faster on every grid in every
-# round of prompt 105's resident solves with the device's clock at its boost. The
-# device form stays in the code until the phase gate's cleanup removes it. Either
-# form is the multigrid's: under the Jacobi preconditioner there is no coarsest
-# level, and the switch is not read (``flow_modules``).
-COARSEST_ON_HOST = True
 
 
 def device_stages(config: SimConfig) -> tuple[str, ...] | None:
@@ -860,16 +849,17 @@ def device_pressure_corrector(
     boundary: StaggeredBoundary,
     reference: PressureCorrector,
     grid: "_cfdcore.Grid2 | None" = None,
-    coarsest_on_host: bool = False,
 ) -> "_cfdcore.DevicePressureCorrector2":
     """The device's pressure correction from ``PressureCorrector``'s own arguments (prompt 103).
+
+    With the multigrid the coarsest level's pseudo-inverse is formed by the CPU
+    core's eigensolver between two launches (ADR-018 F, closed by Alex on
+    2026-12-04; the device's own form was removed at the phase gate, prompt 108).
 
     Parameters
     ----------
     mesh, config, boundary, reference, grid
         As ``pressure_corrector`` takes them.
-    coarsest_on_host : bool
-        The form of the coarsest pseudo-inverse (``COARSEST_ON_HOST``).
 
     Returns
     -------
@@ -898,7 +888,6 @@ def device_pressure_corrector(
         config.max_pressure_iter,
         config.pressure_preconditioner,
         MULTIGRID_LEVELS,
-        coarsest_on_host=coarsest_on_host,
     )
 
 
@@ -1326,9 +1315,7 @@ def flow_modules(
     FlowModules
         The predictor, the corrector, the outlets and, with the turbulence
         section, the model and its boundary; under ``solver.backend: cuda`` the
-        device's modules too (``DEVICE_STAGES``' flow stage), the corrector's
-        coarsest pseudo-inverse in the form ``COARSEST_ON_HOST`` names where the
-        preconditioner is the multigrid.
+        device's modules too (``DEVICE_STAGES``' flow stage).
     """
     import _cfdcore
 
@@ -1341,14 +1328,7 @@ def flow_modules(
     if stages is not None and FLOW_STAGE in stages:
         device = DeviceFlowModules(
             device_momentum_predictor(mesh, config, boundary, grid),
-            device_pressure_corrector(
-                mesh,
-                config,
-                boundary,
-                corrector,
-                grid,
-                COARSEST_ON_HOST and config.pressure_preconditioner == MULTIGRID,
-            ),
+            device_pressure_corrector(mesh, config, boundary, corrector, grid),
             None if model is None else _cfdcore.DeviceKEpsilon2(model),
             None if walls is None else _cfdcore.DeviceTurbulenceBoundary2(walls),
         )

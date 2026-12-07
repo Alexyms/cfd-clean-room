@@ -1,8 +1,9 @@
 // The pressure correction on the device against the CPU core's (prompt 103):
 // every block bit for bit on planted inputs (the equation with outlets, a closed
 // domain, SOLID cells and faces without a diagonal; the hierarchy's levels with
-// odd sides and both of its stops; the V-cycle; the pseudo-inverse of planted
-// coarsest systems, singular ones among them; the conjugate gradients at the
+// odd sides and both of its stops; the coarsest pseudo-inverse, formed by the
+// CPU core's eigensolver on the host between two launches, and its status where
+// it does not converge; the V-cycle; the conjugate gradients at the
 // cap, at a stop met at equality and with a zero right-hand side, under both
 // preconditioners; the projection and the pin; the correction), and the
 // refusals. Labelled `cuda`; each test skips where no device is found.
@@ -463,8 +464,7 @@ TEST(DevicePressureCorrection, EqualsTheCPUCoresOnEveryRoomUnderBothPrecondition
     }
 }
 
-// The cap, and every shape of the V-cycle's block, the coarsest pseudo-inverse
-// on the device and on the host: the same bits.
+// The cap, and every shape of the V-cycle's block: the same bits.
 TEST(DevicePressureCorrection, AtTheCapAndInEveryShapeOfTheCycle) {
     REQUIRE_DEVICE();
     for (auto& [name, r] : rooms()) {
@@ -476,21 +476,16 @@ TEST(DevicePressureCorrection, AtTheCapAndInEveryShapeOfTheCycle) {
         const solve_result h = host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
         ASSERT_TRUE(h.reached_cap) << name;
         for (const std::size_t block : {0u, 16u, 64u, 300u, 100000u}) {
-            for (const bool on_host : {false, true}) {
-                cfdcore::cuda::status st;
-                auto dev =
-                    device::corrector::create(g, r.input(), st, device::shape{block, on_host});
-                ASSERT_TRUE(st.ok());
-                std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()),
-                    dp(r.p.size());
-                const solve_result d =
-                    dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
-                expect_same(d, h, name);
-                expect_bits(du, hu, name);
-                expect_bits(dv, hv, name);
-                expect_bits(dn, hn, name);
-                expect_bits(dp, hp, name);
-            }
+            cfdcore::cuda::status st;
+            auto dev = device::corrector::create(g, r.input(), st, device::shape{block});
+            ASSERT_TRUE(st.ok());
+            std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
+            const solve_result d = dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
+            expect_same(d, h, name);
+            expect_bits(du, hu, name);
+            expect_bits(dv, hv, name);
+            expect_bits(dn, hn, name);
+            expect_bits(dp, hp, name);
         }
     }
 }
@@ -507,10 +502,10 @@ TEST(DevicePressureCorrection, AChangeOfShapeRecordsTheGraphAgain) {
     cfdcore::cuda::status st;
     auto dev = device::corrector::create(g, r.input(), st);
     ASSERT_TRUE(st.ok());
-    for (const device::shape form : {device::shape{0, false}, device::shape{1000, true},
-                                     device::shape{50, false}, device::shape{600, true}}) {
+    for (const device::shape form :
+         {device::shape{0}, device::shape{1000}, device::shape{50}, device::shape{600}}) {
         dev->set_shape(form);
-        EXPECT_EQ(dev->current_shape().coarsest_on_host, form.coarsest_on_host);
+        EXPECT_EQ(dev->current_shape().block_cells, form.block_cells);
         std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
         expect_same(dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp), h, "shape");
         expect_bits(dn, hn, "shape");
@@ -544,15 +539,27 @@ TEST(DevicePressureCorrector, RefusesWhatTheCPUCoreRefuses) {
     refused([](auto& in) { in.levels.sweeps = 0; });
     refused([](auto& in) { in.levels.coarsest_cells = 0; });
     {
-        // The option has no coarsest level to form under jacobi.
+        // Under jacobi there is no coarsest level: a correction is one graph, the
+        // flow solve's part 0, and there is no host step; with the multigrid two
+        // parts and the host step between them.
         corrector_input<2> in = r.input();
         in.method = preconditioner::jacobi;
         cfdcore::cuda::status st;
-        EXPECT_THROW((void)device::corrector::create(g, in, st, device::shape{600, true}),
-                     std::invalid_argument);
         auto jacobi = device::corrector::create(g, in, st);
         ASSERT_TRUE(st.ok());
-        EXPECT_THROW(jacobi->set_shape(device::shape{600, true}), std::invalid_argument);
+        EXPECT_FALSE(jacobi->has_coarsest());
+        EXPECT_THROW((void)jacobi->add_resident(nullptr, nullptr, 1), std::invalid_argument);
+        EXPECT_THROW((void)jacobi->add_resident(nullptr, nullptr, 2), std::invalid_argument);
+        EXPECT_THROW((void)jacobi->host_pseudo_inverse(true), std::invalid_argument);
+        in.method = preconditioner::multigrid;
+        auto multigrid = device::corrector::create(g, in, st);
+        ASSERT_TRUE(st.ok());
+        EXPECT_TRUE(multigrid->has_coarsest());
+        EXPECT_THROW((void)multigrid->add_resident(nullptr, nullptr, 0), std::invalid_argument);
+        for (const int part : {-1, 3}) {
+            EXPECT_THROW((void)multigrid->add_resident(nullptr, nullptr, part),
+                         std::invalid_argument);
+        }
     }
     cfdcore::cuda::status st;
     auto dev = device::corrector::create(g, r.input(), st);
@@ -786,127 +793,6 @@ TEST(DeviceMultigrid, ProgrammingErrorsThrow) {
 // ---------------------------------------------------------------------------
 // The pseudo-inverse
 
-std::vector<double> dense_five_point(std::size_t nx, std::size_t ny, std::size_t seed, bool open) {
-    const layout<2> fields({nx, ny});
-    system<2> s(fields);
-    fill(s, seed, open);
-    const std::size_t n = nx * ny;
-    std::vector<double> a(n * n, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        a[i * n + i] = s.centre[i];
-        if (i % nx + 1 < nx) {
-            a[i * n + i + 1] = 0.0 - s.high[0][i];
-        }
-        if (i % nx > 0) {
-            a[i * n + i - 1] = 0.0 - s.low[0][i];
-        }
-        if (i / nx + 1 < ny) {
-            a[i * n + i + nx] = 0.0 - s.high[1][i];
-        }
-        if (i / nx > 0) {
-            a[i * n + i - nx] = 0.0 - s.low[1][i];
-        }
-    }
-    return a;
-}
-
-void expect_inverse(const std::vector<double>& matrix, std::size_t n, double rcond,
-                    const char* what) {
-    cfdcore::dense::semidefinite eigen(n);
-    std::vector<double> host(n * n, -7.0), got(n * n, -7.0);
-    const auto h = eigen.pseudo_inverse(matrix, rcond, host);
-    cfdcore::dense::eigen_status d{};
-    DEVICE_OK(device::pseudo_inverse(matrix, n, rcond, got, d));
-    EXPECT_EQ(d, h) << what;
-    if (h == cfdcore::dense::eigen_status::ok) {
-        expect_bits(got, host, what);
-    }
-}
-
-TEST(DevicePseudoInverse, EqualsTheCPUCoresOnPlantedCoarsestSystems) {
-    REQUIRE_DEVICE();
-    std::size_t seed = 500;
-    // Closed systems (singular, a null vector of constants), open ones, and
-    // ones with SOLID cells (zero rows), on the coarsest levels' sizes.
-    for (const auto& [nx, ny] : {std::pair<std::size_t, std::size_t>{1, 1}, {2, 1}, {2, 2}, {3, 1},
-                                 {5, 2}, {4, 4}, {10, 4}, {8, 8}, {11, 6}, {13, 9}}) {
-        for (const bool open : {false, true}) {
-            const auto a = dense_five_point(nx, ny, ++seed, open);
-            expect_inverse(a, nx * ny, 1e-15, open ? "open" : "closed");
-            expect_inverse(a, nx * ny, 0.0, "cutoff 0");
-            expect_inverse(a, nx * ny, 1e-6, "cutoff 1e-6");
-        }
-    }
-}
-
-TEST(DevicePseudoInverse, EqualsTheCPUCoresOnHardMatrices) {
-    REQUIRE_DEVICE();
-    // A zero matrix; diag(8, small) either side of the cutoff; the factor's stop
-    // near the smallest pivot the cutoff keeps; paths with a small corner; the
-    // upper triangle ignored; a value that is not finite.
-    expect_inverse(std::vector<double>(9, 0.0), 3, 1e-15, "zero");
-    for (const double small : {1.0e-14, 8.1e-15, 7.9e-15, 2.0e-15, 1.0e-18}) {
-        expect_inverse({8.0, 0.0, 0.0, small}, 2, 1e-15, "diag");
-    }
-    for (const double units : {30.0, 80.0, 26.0, 4.0}) {
-        const double delta = units * 0x1.0p-54;
-        const std::size_t n = 8;
-        std::vector<double> a(n * n, 0.0);
-        for (std::size_t i = 0; i < n; i += 2) {
-            a[i * n + i] = 1.0;
-            a[i * n + i + 1] = 0.5;
-            a[(i + 1) * n + i] = 0.5;
-            a[(i + 1) * n + i + 1] = 0.25 + delta;
-        }
-        expect_inverse(a, n, 1e-15, "blocks");
-    }
-    for (const std::size_t m : {4u, 16u}) {
-        for (const double corner : {0.0, 1e-15, 1e-13, 1e-10, 0.5}) {
-            const std::size_t n = 2 * m;
-            std::vector<double> a(n * n, 0.0);
-            for (std::size_t part = 0; part < 2; ++part) {
-                const std::size_t at = part * m;
-                for (std::size_t i = 0; i + 1 < m; ++i) {
-                    a[(at + i) * n + at + i] += 1.0;
-                    a[(at + i + 1) * n + at + i + 1] += 1.0;
-                    a[(at + i) * n + at + i + 1] = -1.0;
-                    a[(at + i + 1) * n + at + i] = -1.0;
-                }
-                a[at * n + at] += corner * static_cast<double>(4 * m);
-            }
-            expect_inverse(a, n, 1e-15, "paths");
-        }
-    }
-    std::vector<double> lower = dense_five_point(5, 3, 77, true);
-    for (std::size_t i = 0; i < 15; ++i) {
-        for (std::size_t j = i + 1; j < 15; ++j) {
-            lower[i * 15 + j] = 1.0e3 * hashed(i * 15 + j);
-        }
-    }
-    expect_inverse(lower, 15, 1e-15, "upper ignored");
-    // A larger one than any coarsest level of the project's meshes.
-    expect_inverse(dense_five_point(12, 10, 91, false), 120, 1e-15, "120");
-    for (const double bad : {nan_value, infinity, -infinity}) {
-        std::vector<double> a = dense_five_point(4, 3, 5, true);
-        a[5 * 12 + 4] = bad;
-        cfdcore::dense::eigen_status d{};
-        std::vector<double> got(144);
-        DEVICE_OK(device::pseudo_inverse(a, 12, 1e-15, got, d));
-        EXPECT_EQ(d, cfdcore::dense::eigen_status::ok);
-        cfdcore::dense::semidefinite eigen(12);
-        std::vector<double> host(144);
-        ASSERT_EQ(eigen.pseudo_inverse(a, 1e-15, host), cfdcore::dense::eigen_status::ok);
-        expect_bits(got, host, "not finite");
-    }
-    std::vector<double> out(4);
-    cfdcore::dense::eigen_status d{};
-    EXPECT_THROW((void)device::pseudo_inverse(std::vector<double>(5), 2, 1e-15, out, d),
-                 std::invalid_argument);
-    std::vector<double> three(3);
-    EXPECT_THROW((void)device::pseudo_inverse(std::vector<double>(4), 2, 1e-15, three, d),
-                 std::invalid_argument);
-}
-
 // ---------------------------------------------------------------------------
 // The conjugate gradients
 
@@ -966,6 +852,45 @@ TEST(DevicePressureConjugateGradient, EqualsTheCPUCoresUnderBothPreconditioners)
             }
         }
     }
+}
+
+// A closed system scaled by 1e155: dominant, but its coarsest dense matrix's
+// eigenvalues lie so far apart that the rotations' difference squared overflows,
+// so the CPU core's eigensolver does not converge. The build's status and a
+// multigrid solve's are the CPU core's, the host's step passing the status on.
+TEST(DeviceMultigrid, ACoarsestLevelThatDoesNotConvergeIsTheCPUCoresStatus) {
+    REQUIRE_DEVICE();
+    int not_converged = 0;
+    std::size_t seed = 900;
+    for (const auto& [nx, ny] : shapes) {
+        for (const std::int64_t coarsest : {4, 64}) {
+            const layout<2> fields({nx, ny});
+            system<2> s(fields);
+            fill(s, ++seed, false);
+            for (auto* a : {&s.centre, &s.high[0], &s.low[0], &s.high[1], &s.low[1]}) {
+                for (double& x : *a) {
+                    x *= 1e155;
+                }
+            }
+            const keys k = level_keys(coarsest, 1);
+            hierarchy<2> host(fields, k);
+            const build_status h = host.build(s);
+            not_converged += h == build_status::not_converged ? 1 : 0;
+            auto dev = device_solver(fields, true, k);
+            DEVICE_OK(dev->load(s));
+            build_status built{};
+            DEVICE_OK(dev->build(built));
+            EXPECT_EQ(built, h) << nx << "x" << ny;
+            std::vector<double> f = field(nx * ny, 60 + seed);
+            for (std::size_t i = 0; i < f.size(); ++i) {
+                f[i] = s.centre[i] > 0.0 ? f[i] : 0.0;
+            }
+            expect_solve(s, f, keys_of(preconditioner::multigrid, 1e-10, 0.0, 400), false, *dev, k,
+                         "not converged");
+        }
+    }
+    // The guard: the planted systems reach the status the host's step passes on.
+    EXPECT_GT(not_converged, 0);
 }
 
 // At its cap (each count from one), at a floor met at equality, and with a zero
@@ -1097,7 +1022,8 @@ TEST(DevicePressureConjugateGradient, TheRestartAfterAMissedConfirmationEqualsTh
     EXPECT_GT(seen.capped_after_a_miss, 0);
 }
 
-// The corrector in each form of its graph, on the planted rooms.
+// The corrector in each form of its graph (one graph under jacobi, two with the
+// host's eigensolver between them under the multigrid), on the planted rooms.
 TEST(DevicePressureCorrection, TheRestartAfterAMissedConfirmationEqualsTheCPUCoresInBothForms) {
     REQUIRE_DEVICE();
     endings seen[2];
@@ -1115,27 +1041,21 @@ TEST(DevicePressureCorrection, TheRestartAfterAMissedConfirmationEqualsTheCPUCor
                         hp(r.p.size());
                     const solve_result h =
                         host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
-                    for (const bool on_host : {false, true}) {
-                        if (on_host && method == preconditioner::jacobi) {
-                            continue;
-                        }
-                        cfdcore::cuda::status st;
-                        auto dev = device::corrector::create(g, r.input(), st,
-                                                             device::shape{600, on_host});
-                        ASSERT_TRUE(st.ok());
-                        std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()),
-                            dp(r.p.size());
-                        const solve_result d =
-                            dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
-                        expect_same(d, h, name);
-                        if (h.status == solve_status::ok) {
-                            expect_bits(du, hu, name);
-                            expect_bits(dv, hv, name);
-                            expect_bits(dn, hn, name);
-                            expect_bits(dp, hp, name);
-                        }
-                        seen[on_host ? 1 : 0].count(h);
+                    cfdcore::cuda::status st;
+                    auto dev = device::corrector::create(g, r.input(), st);
+                    ASSERT_TRUE(st.ok());
+                    std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()),
+                        dp(r.p.size());
+                    const solve_result d =
+                        dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
+                    expect_same(d, h, name);
+                    if (h.status == solve_status::ok) {
+                        expect_bits(du, hu, name);
+                        expect_bits(dv, hv, name);
+                        expect_bits(dn, hn, name);
+                        expect_bits(dp, hp, name);
                     }
+                    seen[method == preconditioner::multigrid ? 1 : 0].count(h);
                 }
             }
         }
@@ -1148,33 +1068,12 @@ TEST(DevicePressureCorrection, TheRestartAfterAMissedConfirmationEqualsTheCPUCor
 
 // ---------------------------------------------------------------------------
 // The eigensolver's status, and a second graph that was not recorded
-// (prompt 103b, review S2 and S4)
-
-// Finite matrices whose rotations cannot turn: two eigenvalues so far apart that
-// the square of their difference overflows, with a coupling large enough that
-// the pair is not taken for orthogonal. The rotation's t comes out zero, nothing
-// turns, and the sweeps run out: the CPU core's status not_converged.
-TEST(DevicePseudoInverse, NotConvergedOnFiniteMatricesIsTheCPUCoresStatus) {
-    REQUIRE_DEVICE();
-    const std::vector<std::pair<std::vector<double>, std::size_t>> matrices{
-        {{1e155, 1e149, 1e149, 1e145}, 2},
-        {{1e155, 1e150, 0.0, 1e150, 1e146, 0.0, 0.0, 0.0, 1.0}, 3}};
-    for (const auto& [matrix, n] : matrices) {
-        cfdcore::dense::semidefinite eigen(n);
-        std::vector<double> host(n * n, nan_value);
-        ASSERT_EQ(eigen.pseudo_inverse(matrix, 1e-15, host),
-                  cfdcore::dense::eigen_status::not_converged);
-        std::vector<double> got(n * n, nan_value);
-        cfdcore::dense::eigen_status d{};
-        DEVICE_OK(device::pseudo_inverse(matrix, n, 1e-15, got, d));
-        EXPECT_EQ(d, cfdcore::dense::eigen_status::not_converged);
-        // Neither writes its output after the status.
-        expect_bits(got, host, "not converged");
-    }
-}
+// (prompt 103b, review S2 and S4; the host's eigensolver's status is the CPU
+// core's own, and its pseudo-inverse's parity tests are the CPU core's)
 
 // Momentum diagonals of 1e-155: the coarsest matrix's entries overflow the
-// rotations, and the correction ends as the CPU core's does, in either form.
+// rotations, and the correction ends as the CPU core's does, the host's step
+// passing the eigensolver's status to the second graph.
 TEST(DevicePressureCorrection, ACoarsestLevelThatDoesNotConvergeEndsAsTheCPUCoresDoes) {
     REQUIRE_DEVICE();
     int not_converged = 0;
@@ -1191,23 +1090,19 @@ TEST(DevicePressureCorrection, ACoarsestLevelThatDoesNotConvergeEndsAsTheCPUCore
         std::vector<double> hu(r.u.size()), hv(r.v.size()), hn(r.p.size()), hp(r.p.size());
         const solve_result h = host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
         not_converged += h.status == solve_status::not_converged ? 1 : 0;
-        for (const bool on_host : {false, true}) {
-            cfdcore::cuda::status st;
-            auto dev =
-                device::corrector::create(g, r.input(), st, device::shape{600, on_host});
-            ASSERT_TRUE(st.ok());
-            std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
-            const solve_result d =
-                dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
-            ASSERT_TRUE(dev->last_status().ok()) << name;
-            expect_same(d, h, name);
-        }
+        cfdcore::cuda::status st;
+        auto dev = device::corrector::create(g, r.input(), st);
+        ASSERT_TRUE(st.ok());
+        std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
+        const solve_result d = dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
+        ASSERT_TRUE(dev->last_status().ok()) << name;
+        expect_same(d, h, name);
     }
     // The guard: the planted rooms reach the status the device is to share.
     EXPECT_GT(not_converged, 0);
 }
 
-// Under the option a correction makes two graphs. A second recording that fails
+// With the multigrid a correction makes two graphs. A second recording that fails
 // leaves the first current and the second not; the next correction must record
 // both, not replay a graph that was never made.
 TEST(DevicePressureCorrection, ASecondGraphThatWasNotRecordedIsRecordedAgain) {
@@ -1219,8 +1114,9 @@ TEST(DevicePressureCorrection, ASecondGraphThatWasNotRecordedIsRecordedAgain) {
     std::vector<double> hu(r.u.size()), hv(r.v.size()), hn(r.p.size()), hp(r.p.size());
     const solve_result h = host.correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {hu, hv}, hn, hp);
     cfdcore::cuda::status st;
-    auto dev = device::corrector::create(g, r.input(), st, device::shape{600, true});
+    auto dev = device::corrector::create(g, r.input(), st);
     ASSERT_TRUE(st.ok());
+    ASSERT_TRUE(dev->has_coarsest());
     std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
     expect_same(dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp), h, "first");
     EXPECT_EQ(dev->recordings(), 1);

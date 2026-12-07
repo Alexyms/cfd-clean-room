@@ -5,7 +5,8 @@
 the CPU core's, given the same inputs, every value bit for bit: the equation
 (the coefficients and the faces' d), the right-hand side and its projection,
 the correction by a given p', the operator, every level of the hierarchy, the
-coarsest matrix and its pseudo-inverse, the V-cycle, the preconditioner, the
+coarsest matrix and its pseudo-inverse (formed by the CPU core's eigensolver on
+the host between two launches, prompt 108), the V-cycle, the preconditioner, the
 conjugate gradients and the whole correction with its counts, in every shape
 of the device's graph. On prompt 87's meshes, the cavity's and small rooms, closed
 and with planted outlets, the planted inputs of ``tests/test_core_pressure.py``
@@ -102,8 +103,8 @@ pytestmark = [pytest.mark.parity, pytest.mark.integration, pytest.mark.cuda]
 
 COUNTS = ("iterations", "reached_cap", "products", "residual_norm")
 # The device's shapes: the V-cycle's one-block kernel from levels of at most so
-# many cells, and the coarsest pseudo-inverse on the device or by the CPU core.
-SHAPES = [(600, False), (0, False), (100000, False), (600, True)]
+# many cells.
+SHAPES = [600, 0, 100000]
 
 
 def _bits(a: np.ndarray) -> np.ndarray:
@@ -154,11 +155,11 @@ def _arguments(room: Room, **changed: object) -> tuple[object, ...]:
 
 
 def _device(
-    room: Room, block_cells: int = 600, on_host: bool = False, **changed: object
+    room: Room, block_cells: int = 600, **changed: object
 ) -> "_cfdcore.DevicePressureCorrector2":
     """The device's corrector built from the room's own arguments, in a shape."""
     return _cfdcore.DevicePressureCorrector2(
-        *_arguments(room, **changed), block_cells=block_cells, coarsest_on_host=on_host
+        *_arguments(room, **changed), block_cells=block_cells
     )
 
 
@@ -234,29 +235,29 @@ def test_the_equation_and_the_correction_by_a_given_p_prime_are_the_cores(
 # ---- The whole correction -------------------------------------------------------
 
 
-# Each preconditioner with each shape it has: jacobi forms no coarsest level, so
-# the option of the coarsest pseudo-inverse on the host is not one of its.
+# Each preconditioner with each shape: jacobi forms no coarsest level and a
+# correction is one graph; the multigrid's is two, the CPU core's eigensolver
+# between them.
 SOLVES = [
     (preconditioner, shape)
     for preconditioner in (PRESSURE_JACOBI, MULTIGRID)
     for shape in SHAPES
-    if preconditioner == MULTIGRID or not shape[1]
 ]
 
 
 @pytest.mark.parametrize(
     ("preconditioner", "shape"),
     SOLVES,
-    ids=[f"{p}-block{s[0]}-host{int(s[1])}" for p, s in SOLVES],
+    ids=[f"{p}-block{s}" for p, s in SOLVES],
 )
 @pytest.mark.parametrize("name", NAMES)
 def test_a_correction_is_the_cores_bit_for_bit(
-    name: str, preconditioner: str, shape: tuple[int, bool]
+    name: str, preconditioner: str, shape: int
 ) -> None:
     """Every field and count of a correction, closed and open, in every shape (prediction (a))."""
     rng = np.random.default_rng([SEED, 1031, NAMES.index(name)])
     for room in _rooms(name, preconditioner):
-        device = _device(room, *shape)
+        device = _device(room, shape)
         for _call in range(2):
             inputs = _planted(room, rng)
             expected = room.core.correct(*inputs.arguments)
@@ -282,7 +283,7 @@ def test_small_rooms_of_every_shape_are_the_cores(ny: int, opened: bool) -> None
             solid = 0.0 if min(nx, ny) == 1 else 0.15
             room = _small_room(ny, nx, rng, opened, solid=solid, max_iter=max_iter)
             for shape in SHAPES:
-                device = _device(room, *shape)
+                device = _device(room, shape)
                 inputs = _planted(room, rng)
                 expected = room.core.correct(*inputs.arguments)
                 assert (
@@ -297,10 +298,10 @@ def test_a_change_of_shape_keeps_every_bit() -> None:
     inputs = _planted(room, rng)
     expected = room.core.correct(*inputs.arguments)
     device = _device(room)
-    for block, on_host in [(0, False), (40, True), (2400, False), (600, True)]:
+    assert device.has_coarsest
+    for block in [0, 40, 2400, 600]:
         device.block_cells = block
-        device.coarsest_on_host = on_host
-        assert (device.block_cells, device.coarsest_on_host) == (block, on_host)
+        assert device.block_cells == block
         assert _same_correction(device.correct(*inputs.arguments), expected) == {}
     nodes = device.nodes()
     assert nodes["outside"] > 0 and nodes["per_iteration"] > 0
@@ -378,23 +379,16 @@ def test_the_operator_the_preconditioner_and_the_solve_are_the_cores(
 def test_the_pseudo_inverse_of_planted_coarsest_systems_is_the_cores(
     shape: tuple[int, int],
 ) -> None:
-    """Closed (singular), parted by SOLID cells and with an outlet's term (prediction (a))."""
+    """Closed (singular), parted by SOLID cells and with an outlet's term (prediction (a)).
+
+    Each system is its hierarchy's coarsest level, whose dense matrix crosses to
+    the host, where the CPU core's eigensolver forms its pseudo-inverse, and back.
+    """
     for _case, five in planted_coarsest(shape):
-        matrix = _cfdcore.Multigrid2(*five, LEVELS).coarsest_matrix()
-        for rcond in (core_backend.PINV_RCOND, 0.0, 1e-6):
-            assert (
-                _differ(
-                    _cfdcore.device_pseudo_inverse(matrix, rcond),
-                    _cfdcore.pseudo_inverse(matrix, rcond),
-                )
-                == 0
-            )
-    for bad in (np.nan, np.inf):
-        matrix = np.eye(6) * 2.0
-        matrix[0, 0] = bad
-        assert np.isnan(
-            _cfdcore.device_pseudo_inverse(matrix, core_backend.PINV_RCOND)
-        ).all()
+        core = _cfdcore.Multigrid2(*five, LEVELS)
+        device = _cfdcore.DeviceMultigrid2(*five, LEVELS)
+        assert _differ(device.coarsest_matrix(), core.coarsest_matrix()) == 0
+        assert _differ(device.coarsest_inverse(), core.coarsest_inverse()) == 0
 
 
 # ---- The conjugate gradients' restart after a missed confirmation ----------------
@@ -480,13 +474,9 @@ def test_the_solve_restarts_after_a_missed_confirmation_as_the_core_does(
         assert endings[ending] >= least, (ending, dict(endings))
 
 
-@pytest.mark.parametrize(
-    ("preconditioner", "on_host"),
-    [(PRESSURE_JACOBI, False), (MULTIGRID, False), (MULTIGRID, True)],
-    ids=["jacobi", "multigrid", "multigrid-host-inverse"],
-)
+@pytest.mark.parametrize("preconditioner", [PRESSURE_JACOBI, MULTIGRID])
 def test_a_correction_restarts_after_a_missed_confirmation_as_the_core_does(
-    preconditioner: str, on_host: bool
+    preconditioner: str,
 ) -> None:
     """The corrector in each form of its graph, to the edge of double precision (test B1)."""
     endings: collections.Counter = collections.Counter()
@@ -496,7 +486,7 @@ def test_a_correction_restarts_after_a_missed_confirmation_as_the_core_does(
             # missed confirmation needs.
             changed = {"rtol": rtol, "floor": 0.0, "max_iter": cap}
             core = _cfdcore.PressureCorrector2(*_arguments(room, **changed))
-            device = _device(room, 600, on_host, **changed)
+            device = _device(room, 600, **changed)
             arguments = inputs.arguments
             expected = _outcome(lambda c=core, a=arguments: c.correct(*a))
             got = _outcome(lambda d=device, a=arguments: d.correct(*a))
@@ -577,8 +567,9 @@ def test_the_constructions_refusals_are_the_cores() -> None:
         _cfdcore.DevicePressureCorrector2(*base, block_cells=-1)
     jacobi = list(base)
     jacobi[10] = PRESSURE_JACOBI
-    with pytest.raises(ValueError, match="no coarsest level"):
-        _cfdcore.DevicePressureCorrector2(*jacobi, coarsest_on_host=True)
+    # Jacobi has no coarsest level, so no pseudo-inverse to form between launches.
+    assert not _cfdcore.DevicePressureCorrector2(*jacobi).has_coarsest
+    assert _cfdcore.DevicePressureCorrector2(*base).has_coarsest
     two = SimpleNamespace(
         **{k: getattr(mesh, k) for k in ("x", "xc", "y", "yc", "dx_cell", "dy_cell")}
     )
@@ -758,46 +749,27 @@ def test_a_capped_steady_solve_under_cuda_is_the_cores(name: str, mode: str) -> 
 
 # ---- The eigensolver's status, and a CUDA error in a correction ----------------
 
+
 # Finite matrices whose rotations cannot turn: two eigenvalues so far apart that
 # the square of their difference overflows, with a coupling large enough that
 # the pair is not taken for orthogonal. t comes out zero, nothing rotates, and
 # the sweeps run out, which is the status not_converged (prompt 103b, review S2).
-RUNAWAY = [
-    np.array([[1e155, 1e149], [1e149, 1e145]]),
-    np.array([[1e155, 1e150, 0.0], [1e150, 1e146, 0.0], [0.0, 0.0, 1.0]]),
-]
-
-
-def test_a_matrix_whose_rotations_overflow_is_not_converged_as_the_core_says() -> None:
-    """pseudo_inverse of finite matrices the eigensolver runs out of sweeps on."""
-    for matrix in RUNAWAY:
-        assert np.isfinite(matrix).all()
-        expected = _outcome(
-            lambda m=matrix: _cfdcore.pseudo_inverse(m, core_backend.PINV_RCOND)
-        )
-        # The guard: the CPU core ends in the status the device is to share.
-        assert isinstance(expected, tuple) and "not_converged" in expected[1]
-        got = _outcome(
-            lambda m=matrix: _cfdcore.device_pseudo_inverse(m, core_backend.PINV_RCOND)
-        )
-        assert got == expected
-
-
-@pytest.mark.parametrize(
-    "on_host", [False, True], ids=["device-inverse", "host-inverse"]
-)
 @pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
 def test_a_coarsest_level_that_does_not_converge_ends_the_correction_as_the_cores_does(
-    opened: bool, on_host: bool
+    opened: bool,
 ) -> None:
-    """Momentum diagonals of 1e-155: the coarsest matrix's entries overflow the rotations."""
+    """Momentum diagonals of 1e-155: the coarsest matrix's entries overflow the rotations.
+
+    The host's eigensolver does not converge and its status crosses to the
+    second graph, which ends the correction as the CPU core's ends.
+    """
     room = _rooms(NAMES[0])[int(opened)]
     rng = np.random.default_rng([SEED, 1038, int(opened)])
     inputs = _planted(room, rng)
     runaway = dataclasses.replace(
         inputs, a_p_u=inputs.a_p_u * 1e-155, a_p_v=inputs.a_p_v * 1e-155
     )
-    device = _device(room, 600, on_host)
+    device = _device(room, 600)
     expected = _outcome(lambda: room.core.correct(*runaway.arguments))
     assert isinstance(expected, tuple) and "not_converged" in expected[1]
     assert _outcome(lambda: device.correct(*runaway.arguments)) == expected
@@ -948,24 +920,6 @@ def test_a_pin_cell_without_an_equation_is_corrected_as_the_core_does() -> None:
     assert {n: _differ(got[n], expected[n]) for n in FIELDS} == dict.fromkeys(FIELDS, 0)
 
 
-def test_a_value_above_the_diagonal_is_not_read_by_the_pseudo_inverse() -> None:
-    """The CPU core reads the lower triangle alone: a NaN or an infinity above it is no matter."""
-    rng = np.random.default_rng([SEED, 1042])
-    b = rng.standard_normal((6, 4))
-    matrix = b @ b.T
-    expected = _cfdcore.pseudo_inverse(matrix, core_backend.PINV_RCOND)
-    assert np.isfinite(expected).all()
-    for bad in (np.nan, np.inf, -np.inf):
-        above = matrix.copy()
-        above[0, 3] = bad
-        got = _cfdcore.device_pseudo_inverse(above, core_backend.PINV_RCOND)
-        assert _differ(got, expected) == 0
-        assert (
-            _differ(_cfdcore.pseudo_inverse(above, core_backend.PINV_RCOND), expected)
-            == 0
-        )
-
-
 # Rooms of the tester's fuzz (prompt 103's test round, seeds 164 and 431) where a
 # hierarchy of one level meets cells without an equation: SOLID cells whose edges
 # carry outlet flags. The solve of the single level must leave those cells at zero;
@@ -996,12 +950,9 @@ ONE_LEVEL_ROOMS = {
 }
 
 
-@pytest.mark.parametrize(
-    "on_host", [False, True], ids=["device-inverse", "host-inverse"]
-)
 @pytest.mark.parametrize("room", list(ONE_LEVEL_ROOMS))
 def test_a_hierarchy_of_one_level_leaves_solid_cells_at_zero_as_the_core_does(
-    room: str, on_host: bool
+    room: str,
 ) -> None:
     """Outlet flags at the edges of SOLID cells, one level: every draw of the planted inputs."""
     x, y, types, outlets, keys = ONE_LEVEL_ROOMS[room]
@@ -1026,9 +977,10 @@ def test_a_hierarchy_of_one_level_leaves_solid_cells_at_zero_as_the_core_does(
         levels,
     )
     core = _cfdcore.PressureCorrector2(*arguments)
-    device = _cfdcore.DevicePressureCorrector2(*arguments, coarsest_on_host=on_host)
+    device = _cfdcore.DevicePressureCorrector2(*arguments)
     standing = SimpleNamespace(mesh=SimpleNamespace(cell_type=cell))
-    rng = np.random.default_rng([SEED, 1043, len(room), int(on_host)])
+    # The draws of the host form's case before the device form was removed.
+    rng = np.random.default_rng([SEED, 1043, len(room), 1])
     compared = 0
     for faces in ("unknowns", "some", "any"):
         for _draw in range(15):

@@ -27,11 +27,13 @@
 // node that the checks before them close. The numbers a failure names that the
 // device does not form (the bad cells of k or eps, which condition failed) are
 // formed after the chunk by the CPU core's own checks on the device's arrays.
-// Under the corrector's option (pressure.hpp, shape::coarsest_on_host) an outer
-// iteration is two graph launches with the CPU core's eigensolver between them.
-// The form is read when the solver is created, and from then on the corrector
-// refuses a change of its shape (`corrector::set_shape`), since the recorded
-// graph holds it. The mass imbalance is formed with the corrector's density, as
+// With the multigrid preconditioner (a correction with a coarsest level,
+// pressure.hpp) an outer iteration is two graph launches with the CPU core's
+// eigensolver between them, which forms the coarsest pseudo-inverse; with the
+// Jacobi preconditioner a chunk is the one graph above, the conjugate gradients'
+// while node nested in the outer iteration's. Once the solver is created the
+// corrector refuses a change of its shape (`corrector::set_shape`), since the
+// recorded graph holds it. The mass imbalance is formed with the corrector's density, as
 // the CPU core's is (`corrector::mass_imbalance`), and the effective viscosity
 // with the input's.
 //

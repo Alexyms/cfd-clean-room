@@ -7,7 +7,8 @@ backend, every outer iteration's record, every checkpoint, callback, log line,
 failure and final field bit for bit: outer iterations warm-started from a planted
 state on prompt 87's meshes, the cavity and a small room with outlets on every
 edge, laminar, under a fixed eddy viscosity and coupled; whole solves to their
-stop in each form of the coarsest pseudo-inverse; ``test_core_flow.py``'s planted
+stop (with the multigrid each outer iteration two launches, the CPU core's
+eigensolver forming the coarsest pseudo-inverse between them); ``test_core_flow.py``'s planted
 failures (condition (e)'s scale, the eddy, effective and wall viscosities, the
 faces, k and eps not positive); a resume from a checkpoint; a capped correction
 under the velocity step. Then the device's rule fed planted calls against the CPU
@@ -166,20 +167,21 @@ def test_outer_iterations_equal_the_cpu_cores(name: str, mode: str) -> None:
     assert solver.core_seconds["device"] > 0.0
 
 
-@pytest.mark.parametrize("on_host", [False, True])
 @pytest.mark.parametrize(("name", "mode"), [*CASES, ("80x30", "coupled")])
-def test_whole_solves_equal_the_cpu_cores(
-    name: str, mode: str, on_host: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """From rest to the stop, in each form of the coarsest pseudo-inverse."""
-    monkeypatch.setattr(core_backend, "COARSEST_ON_HOST", on_host)
-    core, cuda, solver = _both(_solve_raw(name, mode), lambda s: s.solve_steady())
+def test_whole_solves_equal_the_cpu_cores(name: str, mode: str) -> None:
+    """From rest to the stop, the coarsest pseudo-inverse the host's."""
+    raw = _solve_raw(name, mode)
+    core, cuda, solver = _both(raw, lambda s: s.solve_steady())
     assert core == cuda
     assert core["converged"]
     assert solver._modules.device is not None
-    # The switch reaches the corrector the solve ran on (test 105 S5): the bits
-    # are the same in both forms, so only this tells which form ran.
-    assert solver._modules.device.corrector.coarsest_on_host is on_host
+    # The corrector the solve ran on has a coarsest level exactly where the
+    # preconditioner is the multigrid (test 105 S5): the bits do not tell which
+    # graphs ran, so this does.
+    multigrid = (
+        _configured(copy.deepcopy(raw))[1].pressure_preconditioner == "multigrid"
+    )
+    assert solver._modules.device.corrector.has_coarsest is multigrid
     assert solver.device_flow is not None
 
 
@@ -466,27 +468,24 @@ def test_a_turbulence_solve_that_falls_back_without_failing_is_the_cpu_cores(
     assert any(k or e for k, e, _c in seen["core"])
 
 
-def test_the_corrector_refuses_another_form_once_a_flow_solve_is_built_on_it() -> None:
-    """The flow solve's graph holds the form it was built with (review 105 S8 (a)).
+def test_the_corrector_refuses_another_shape_once_a_flow_solve_is_built_on_it() -> None:
+    """The flow solve's graph holds the shape it was built with (review 105 S8 (a)).
 
-    Before a DeviceFlow2 is built on it the corrector takes either form; after,
-    a change of the form or of the V-cycle's block is refused and the same form
-    is taken.
+    Before a DeviceFlow2 is built on it the corrector takes another V-cycle
+    block; after, another block is refused and the same one is taken.
     """
     raw = _with(_solve_raw("cavity", "laminar"), "cuda")
     solver = _core_solver(raw)
     corrector = solver._modules.device.corrector
-    form = corrector.coarsest_on_host
-    corrector.coarsest_on_host = not form
-    corrector.coarsest_on_host = form
+    block = corrector.block_cells
+    corrector.block_cells = block + 1
+    corrector.block_cells = block
     flow, solver = _device_flow("cavity", "laminar", ("velocity_step", 1e-6))
     corrector = solver._modules.device.corrector
     with pytest.raises(ValueError, match="fixed once a flow solve is built"):
-        corrector.coarsest_on_host = not form
-    with pytest.raises(ValueError, match="fixed once a flow solve is built"):
         corrector.block_cells = corrector.block_cells + 1
-    corrector.coarsest_on_host = form
-    assert corrector.coarsest_on_host is form
+    corrector.block_cells = block
+    assert corrector.block_cells == block
     assert flow.chunk_capacity == 2048
 
 
