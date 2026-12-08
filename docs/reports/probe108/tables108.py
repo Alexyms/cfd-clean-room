@@ -12,6 +12,7 @@ code differs from the latest record's in anything that computes a record
 
 import argparse
 import json
+import re
 import statistics
 import subprocess
 import sys
@@ -140,6 +141,51 @@ def t2() -> list[str]:
     ]
 
 
+def t2b() -> list[str]:
+    """T2b: the tiers and the coverage of the Linux suite at the gate's code."""
+    cov = _load(RESULTS / "suites" / "coverage.json")
+    if cov is None:
+        return []
+    commit_file = RESULTS / "suites" / "linux_cov.commit"
+    commit = commit_file.read_text().strip()[:12] if commit_file.exists() else "?"
+    lines = [
+        "## T2b. The tiers and the coverage (WSL2, the whole suite under coverage)",
+        "",
+        f"One run at {commit} (`pytest tests/ --cov=src --cov-branch`, the device "
+        "required); the tiers by `--collect-only -m <tier>`.",
+        "",
+        "| tier | collected |",
+        "|---|---|",
+    ]
+    for tier in ("unit", "integration", "validation"):
+        log = RESULTS / "suites" / f"collect_{tier}.log"
+        if log.exists():
+            last = log.read_text(encoding="utf-8").strip().splitlines()[-1]
+            lines.append(f"| {tier} | {last.split()[0]} |")
+    t = cov["totals"]
+    lines += [
+        "",
+        "| measure | covered | of | per cent |",
+        "|---|---|---|---|",
+        f"| statements | {t['covered_lines']} | {t['num_statements']} | "
+        f"{100.0 * t['covered_lines'] / t['num_statements']:.2f} |",
+        f"| branches | {t['covered_branches']} | {t['num_branches']} | "
+        f"{100.0 * t['covered_branches'] / t['num_branches']:.2f} |",
+        "",
+        "| file | statements not run | branch arms not taken |",
+        "|---|---|---|",
+    ]
+    for name, d in sorted(cov["files"].items()):
+        missing = d["missing_lines"]
+        arms = d.get("missing_branches") or []
+        if missing or arms:
+            lines.append(
+                f"| {name} | {', '.join(str(x) for x in missing) or 'none'} | "
+                f"{', '.join(f'{a}->{b}' for a, b in arms) or 'none'} |"
+            )
+    return [*lines, ""]
+
+
 def _plant_rows(folder: Path) -> list[dict]:
     return [
         json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))
@@ -163,9 +209,16 @@ def t3() -> list[str]:
         "|---|---|---|---|---|",
     ]
     for section, r in rows:
+        if "caught_by_gtest" in r:
+            summary = (
+                f"GoogleTest {'fails' if r['caught_by_gtest'] else 'passes'}, "
+                f"the parity modules {'fail' if r['caught_by_pytest'] else 'pass'}"
+            )
+        else:
+            summary = r.get("summary", "")
         lines.append(
             f"| {section} | {r.get('plant', r.get('name', '?'))} | {r.get('what', '')} | "
-            f"{'yes' if r.get('caught') else 'NO'} | {r.get('summary', '')} |"
+            f"{'yes' if r.get('caught') else 'NO'} | {summary} |"
         )
     caught = sum(1 for _, r in rows if r.get("caught"))
     return [*lines, "", f"{caught} of {len(rows)} caught.", ""]
@@ -200,6 +253,14 @@ def t4() -> list[str]:
         *rows,
         "",
     ]
+
+
+def _bitwise(value: object) -> str:
+    """The records two runs hold bit for bit, from the comparator's map of them."""
+    if isinstance(value, dict):
+        same = [k for k, v in value.items() if v is True]
+        return ", ".join(same) if same else "none"
+    return str(value)
 
 
 def _verdict(c: dict) -> str:
@@ -284,7 +345,7 @@ def t6() -> list[str]:
                 failing = [i["name"] for i in c["items"] if i["passed"] is False]
                 rows.append(
                     f"| {name} | {pair.replace(' ', ' against ')} | {_verdict(c)} | "
-                    f"{c['bitwise']} | "
+                    f"{_bitwise(c['bitwise'])} | "
                     f"{_worst_field(c)} | {', '.join(failing) or 'none'} |"
                 )
     if not rows:
@@ -298,7 +359,7 @@ def t6() -> list[str]:
         "probe's), the others against the comparator's own spreads; the limits "
         "unchanged. The worst field is the largest difference over its spread.",
         "",
-        "| run | pair | verdict | bitwise | worst field | failing items |",
+        "| run | pair | verdict | bit for bit | worst field | failing items |",
         "|---|---|---|---|---|---|",
         *rows,
         "",
@@ -419,6 +480,38 @@ def t9() -> list[str]:
         "",
         "| grid | session | backend | exit | wall (Windows), s | wall (perf_counter), s | flow solve, s | march, s | SM clock | clock steps |",
         "|---|---|---|---|---|---|---|---|---|---|",
+        *rows,
+        "",
+    ]
+
+
+SET_ASIDE = RESULTS / "timing_set_aside"
+_SET_ASIDE_LINE = re.compile(
+    r"^(\S+) (\d+) (\S+) (-?\d+) windows ([0-9.]+) perf ([0-9.]+)$", re.M
+)
+
+
+def t9b() -> list[str]:
+    """T9b: the runs of a session set aside before it finished, from its runner's output."""
+    rows = []
+    for out in sorted(SET_ASIDE.glob("*/timing_*.out")):
+        for m in _SET_ASIDE_LINE.finditer(out.read_text(encoding="utf-8")):
+            grid, session, side, code, windows, perf = m.groups()
+            rows.append(
+                f"| {grid} | {session} | {side} | {code} | {float(windows):.2f} | "
+                f"{float(perf):.2f} | {out.parent.name} |"
+            )
+    if not rows:
+        return []
+    return [
+        "## T9b. Runs of a session set aside, not scored",
+        "",
+        "A session stopped before its record was written, its folder moved under "
+        "`results/builder108/timing_set_aside/` with a note of why; the walls are its "
+        "runner's printed lines. The session was made again whole (T9).",
+        "",
+        "| grid | session | backend | exit | wall (Windows), s | wall (perf_counter), s | folder |",
+        "|---|---|---|---|---|---|---|",
         *rows,
         "",
     ]
@@ -655,8 +748,40 @@ def t0() -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+# The probe's definitions that no record's numbers come from: the runner, and the
+# timing's own helpers (each timing record is of one commit). A record of an
+# earlier commit is accepted where the probe differs in these alone.
+PROBE = "docs/reports/probe108/probe108.py"
+PROBE_ONLY = {
+    "jobs",
+    "queue",
+    "running_jobs",
+    "_Adopted",
+    "halted",
+    "status",
+    "main",
+    "lists",
+    "_git",
+    "_size",
+    "timing",
+    "run_times",
+    "hold_busy",
+    "clock_summary",
+    "HOLD_SECONDS",
+    "_HOLD",
+    "Clocks",
+    "parse_summary",
+    "for _probe in",
+}
+
+
 def record_commits() -> dict[str, list[str]]:
-    """Every record's commit, by commit: the records that name it."""
+    """Every record's commit, by commit: the records that name it.
+
+    Section 1's runs from the ``before`` tree are left out: they ran that
+    tree's code (origin/main, recorded with the run), not the commit the
+    probe's checkout stood at.
+    """
     out: dict[str, list[str]] = {}
     for path in RESULTS.rglob("*.json"):
         if "plants" in path.parts or path.name == "lists.json":
@@ -665,77 +790,129 @@ def record_commits() -> dict[str, list[str]]:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, UnicodeDecodeError):
             continue
-        commit = record.get("commit") if isinstance(record, dict) else None
+        if not isinstance(record, dict) or record.get("tree") == "before":
+            continue
+        commit = record.get("commit")
         if isinstance(commit, str) and len(commit) == 40:
             out.setdefault(commit, []).append(str(path.relative_to(RESULTS)))
     return out
 
 
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout
+
+
+def _definitions(commit: str) -> dict[str, str]:
+    """The probe's top-level statements at COMMIT, by name, as syntax trees."""
+    import ast
+
+    tree = ast.parse(_git("show", f"{commit}:{PROBE}"))
+    out: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            name = node.name
+        elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            name = node.target.id
+        elif isinstance(node, ast.For):
+            name = "for " + ast.unparse(node.target) + " in"
+        else:
+            name = ast.unparse(node).splitlines()[0]
+        out[name] = ast.dump(node)
+    return out
+
+
+def _differences(commit: str, latest: str) -> list[str]:
+    """What a record of COMMIT is computed by that differs at LATEST."""
+    files = _git("diff", "--name-only", commit, latest, "--", *COMPUTED_BY).split()
+    out = [f for f in files if f != PROBE]
+    if PROBE in files:
+        a, b = _definitions(commit), _definitions(latest)
+        changed = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
+        out += [f"{PROBE}:{n}" for n in changed if n not in PROBE_ONLY]
+    return out
+
+
+def _ordered() -> tuple[dict[str, list[str]], list[str]]:
+    commits = record_commits()
+    order = _git("rev-list", "--topo-order", "HEAD").split()
+    known = sorted(commits, key=lambda c: order.index(c) if c in order else -1)
+    return commits, known
+
+
 def commits_section() -> list[str]:
     """The records' commits and what differs between them in COMPUTED_BY."""
-    commits = record_commits()
-    if not commits:
+    commits, known = _ordered()
+    if not known:
         return []
-    order = subprocess.run(
-        ["git", "rev-list", "--topo-order", "HEAD"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-    known = sorted(commits, key=lambda c: order.index(c) if c in order else -1)
     latest = known[0]
     lines = [
         "## The records' commits",
         "",
         f"The latest is {latest[:12]}. A record of another commit is accepted where "
         "nothing it is computed by (" + ", ".join(f"`{c}`" for c in COMPUTED_BY) + ") "
-        "differs between the two.",
+        "differs between the two, but for the probe's definitions that no record's "
+        "numbers come from (`PROBE_ONLY`: the runner and the timing's helpers), "
+        "compared by their syntax trees. Section 1's runs from the `before` tree ran "
+        "that tree's code and are not counted here.",
         "",
-        "| commit | records | files that differ from the latest's |",
-        "|---|---|---|",
+        "| commit | records | what differs from the latest's | probe definitions differing (allowed) |",
+        "|---|---|---|---|",
     ]
     for c in known:
-        diff = subprocess.run(
-            ["git", "diff", "--name-only", c, latest, "--", *COMPUTED_BY],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        lines.append(f"| {c[:12]} | {len(commits[c])} | {', '.join(diff) or 'none'} |")
+        files = _git("diff", "--name-only", c, latest, "--", *COMPUTED_BY).split()
+        allowed = ""
+        if PROBE in files:
+            a, b = _definitions(c), _definitions(latest)
+            allowed = ", ".join(
+                sorted(
+                    n
+                    for n in set(a) | set(b)
+                    if a.get(n) != b.get(n) and n in PROBE_ONLY
+                )
+            )
+        lines.append(
+            f"| {c[:12]} | {len(commits[c])} | {', '.join(_differences(c, latest)) or 'none'} | "
+            f"{allowed or 'none'} |"
+        )
     return [*lines, ""]
 
 
 def differing_commits() -> list[str]:
-    """The records' commits whose COMPUTED_BY differs from the latest's."""
-    commits = record_commits()
-    if len(commits) < 2:
+    """The records' commits whose code differs from the latest's beyond the allowed."""
+    _, known = _ordered()
+    if len(known) < 2:
         return []
-    order = subprocess.run(
-        ["git", "rev-list", "--topo-order", "HEAD"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-    known = sorted(commits, key=lambda c: order.index(c) if c in order else -1)
     latest = known[0]
     bad = []
     for c in known[1:]:
-        diff = subprocess.run(
-            ["git", "diff", "--name-only", c, latest, "--", *COMPUTED_BY],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
+        diff = _differences(c, latest)
         if diff:
             bad.append(f"{c[:12]}: {', '.join(diff)}")
     return bad
 
 
-TABLES = (t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, commits_section)
+TABLES = (
+    t0,
+    t1,
+    t2,
+    t2b,
+    t3,
+    t4,
+    t5,
+    t6,
+    t7,
+    t8,
+    t9,
+    t9b,
+    t10,
+    t11,
+    t12,
+    commits_section,
+)
 
 
 def render() -> str:

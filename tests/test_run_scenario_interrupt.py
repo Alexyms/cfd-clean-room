@@ -473,6 +473,7 @@ def whole_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, int
 
 @on_linux
 @pytest.mark.cuda
+@pytest.mark.integration
 def test_an_interrupt_mid_march_leaves_a_file_that_restarts_to_the_whole_run(
     whole_run: tuple[Path, Path, int], tmp_path: Path
 ) -> None:

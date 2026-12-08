@@ -385,6 +385,14 @@ in a test log is a rerun, not a catch. Processes that share the device draw the 
 ("Graphics FECS Exception") from nested conditional nodes without any wrong result; a context
 died twice in a day of shared runs, once with "SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed".
 
+A `cuda` run through `scripts/run_scenario.py` takes the device's lock (`src/device_lock.py`) and
+runs the scenario in a child in a session of its own, which it resumes from the last checkpoint
+after an error 719, at most twice (prompt 107). Ctrl-C reaches the runner alone, which passes it
+on: the child ends at the end of its current core call, leaving a run file that `--restart`
+continues bit for bit, and is killed if it is still running 30 s later or at a second Ctrl-C. On
+Linux the child ends with its runner (`PR_SET_PDEATHSIG`), so a runner killed outright leaves no
+process holding the lock (prompt 108).
+
 A `compute-sanitizer` run of a planted defect runs alone on the machine (no other session's
 work), with a timeout of at most 60 s, and a plant that deadlocks the device is avoided where a
 plant that does not will show the same thing (prompt 106b: Windows stopped with bugcheck 0x154
