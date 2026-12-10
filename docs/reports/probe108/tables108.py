@@ -149,10 +149,12 @@ def t2b() -> list[str]:
     commit_file = RESULTS / "suites" / "linux_cov.commit"
     commit = commit_file.read_text().strip()[:12] if commit_file.exists() else "?"
     lines = [
-        "## T2b. The tiers and the coverage (WSL2, the whole suite under coverage)",
+        "## T2b. The tiers and the coverage (WSL2, the pytest process alone)",
         "",
         f"One run at {commit} (`pytest tests/ --cov=src --cov-branch`, the device "
-        "required); the tiers by `--collect-only -m <tier>`.",
+        "required); the tiers by `--collect-only -m <tier>`. Child processes were "
+        "not followed and Windows was not combined: round 1 measured again (R1 to R3), "
+        "which supersedes this table's coverage.",
         "",
         "| tier | collected |",
         "|---|---|",
@@ -420,7 +422,7 @@ def t8() -> list[str]:
         cuda = r["cuda"]
         ref = r["reference"]
         if cuda is None:
-            kept = f"not run (exit {r['exit']})"
+            kept = f"NO: no cuda record (exit {r['exit']})"
         else:
             same = (
                 cuda["passed"] == ref["passed"]
@@ -522,7 +524,8 @@ def ratios() -> dict:
     out: dict = {}
     for s in sessions():
         walls = {r["side"]: r for r in s["runs"]}
-        if set(walls) != set(probe108.SIDES):
+        # A session counts only when each of its runs exited 0 (review 108 S5).
+        if set(walls) != set(probe108.SIDES) or any(r["exit"] != 0 for r in s["runs"]):
             continue
         g = out.setdefault(s["grid"], {"sessions": []})
         g["sessions"].append(
@@ -658,7 +661,9 @@ def t12() -> list[str]:
             lines.append(f"| `{b['branch']}` | {text} |")
         lines.append("")
     lines += [
-        "Git worktrees:",
+        f"Git worktrees: {len(r['worktrees'])} entries of `git worktree list`, the "
+        f"first the primary checkout, so {len(r['worktrees']) - 1} worktrees beside it "
+        "(review 108 S6):",
         "",
         "| path | head | branch | head in main |",
         "|---|---|---|---|",
@@ -670,6 +675,627 @@ def t12() -> list[str]:
             f"{w.get('head in main')} |"
         )
     return [*lines, ""]
+
+
+# ---------------------------------------------------------------------------
+# Round 1's fixes (prompt 108b): the records in results/builder108b/
+
+ROUND1 = ROOT / "results" / "builder108b"
+ROUND1_SUITES = ROUND1 / "suites"
+# The coverage of the gate's record (T2b), every process's at the first commit
+# of round 1 (child processes followed, both platforms combined) and at round
+# 1's head.
+COVERAGE_RUNS = (
+    (
+        "the gate's record: WSL2, the pytest process alone",
+        RESULTS / "suites",
+        "coverage.json",
+    ),
+    (
+        "round 1's first commit: every process, WSL2 and Windows combined",
+        ROUND1_SUITES / "c1",
+        "combined.json",
+    ),
+    (
+        "round 1's head: every process, WSL2 and Windows combined",
+        ROUND1_SUITES / "head",
+        "combined.json",
+    ),
+)
+# What the first commit's measurement left, sorted (review 108 B1): each
+# statement or branch arm not run, by file and its line at that commit, as
+# "removed" (dead code taken out), "reached" (a test now runs it; the test named)
+# or "excluded" (``# pragma: no cover`` or ``no branch`` on its line, the reason
+# beside it). Filled from the record; one not sorted here is listed UNSORTED.
+SORTED: dict[tuple[str, str], tuple[str, str]] = {
+    ("src/core_backend.py", "622"): (
+        "reached",
+        "tests/test_core_backend.py::test_a_budget_rows_unset_initial_and_current_are_none",
+    ),
+    ("src/core_backend.py", "621->622"): (
+        "reached",
+        "tests/test_core_backend.py::test_a_budget_rows_unset_initial_and_current_are_none",
+    ),
+    ("src/core_backend.py", "1203"): (
+        "removed",
+        "`turbulence_state`, a function with no caller",
+    ),
+    ("src/core_backend.py", "1204"): (
+        "removed",
+        "`turbulence_state`, a function with no caller",
+    ),
+    ("src/core_backend.py", "1205"): (
+        "removed",
+        "`turbulence_state`, a function with no caller",
+    ),
+    ("src/core_backend.py", "1206"): (
+        "removed",
+        "`turbulence_state`, a function with no caller",
+    ),
+    ("src/core_backend.py", "1204->1205"): (
+        "removed",
+        "`turbulence_state`, a function with no caller",
+    ),
+    ("src/core_backend.py", "1204->1206"): (
+        "removed",
+        "`turbulence_state`, a function with no caller",
+    ),
+    ("src/core_backend.py", "1440"): (
+        "reached",
+        "tests/test_core_flow.py::test_flow2_hands_on_a_refusal_other_than_the_viscositys_unchanged",
+    ),
+    ("src/core_backend.py", "1437->1440"): (
+        "reached",
+        "tests/test_core_flow.py::test_flow2_hands_on_a_refusal_other_than_the_viscositys_unchanged",
+    ),
+    ("src/core_backend.py", "1630"): (
+        "excluded",
+        "an internal guard: the core does not do this, and no test can make it (the breach record and the stop disagree)",
+    ),
+    ("src/core_backend.py", "1629->1630"): ("excluded", "the arm to the guard above"),
+    ("src/core_backend.py", "1649"): (
+        "reached",
+        "tests/test_core_march.py::test_march_equals_run_march_after_every_step[quiet]",
+    ),
+    ("src/core_backend.py", "1648->1649"): (
+        "reached",
+        "tests/test_core_march.py::test_march_equals_run_march_after_every_step[quiet]",
+    ),
+    ("src/core_backend.py", "1662"): (
+        "excluded",
+        "an internal guard: the core does not do this, and no test can make it (the core's readings are not the monitor's)",
+    ),
+    ("src/core_backend.py", "1657->1662"): ("excluded", "the arm to the guard above"),
+    ("src/core_backend.py", "1744"): (
+        "reached",
+        "tests/test_core_march.py::test_march_equals_run_march_after_every_step[held_early]",
+    ),
+    ("src/core_backend.py", "1743->1744"): (
+        "reached",
+        "tests/test_core_march.py::test_march_equals_run_march_after_every_step[held_early]",
+    ),
+    ("src/core_backend.py", "1801"): (
+        "excluded",
+        "an internal guard: the core does not do this, and no test can make it (a row that needs the fields not the call's last: the row path asks one step a call)",
+    ),
+    ("src/core_backend.py", "1800->1801"): ("excluded", "the arm to the guard above"),
+    ("src/core_backend.py", "1805->1808"): (
+        "excluded",
+        "`no branch`: the row path runs every step, one row a call, always the call's end",
+    ),
+    ("src/core_backend.py", "1902"): (
+        "excluded",
+        "an internal guard: the core does not do this, and no test can make it (a chunk's inner step needs the fields)",
+    ),
+    ("src/core_backend.py", "1901->1902"): ("excluded", "the arm to the guard above"),
+    ("src/core_backend.py", "1960->1968"): (
+        "reached",
+        "tests/test_core_march.py::test_march_in_batches_equals_run_march[quiet]",
+    ),
+    ("src/core_backend.py", "2015->2023"): (
+        "reached",
+        "tests/test_host_work.py::test_a_run_that_records_no_counts_writes_none_in_either_form",
+    ),
+    ("src/core_backend.py", "2111"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_an_error_that_is_not_the_devices_has_no_number_and_no_place[no_module]",
+    ),
+    ("src/core_backend.py", "2112"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_an_error_that_is_not_the_devices_has_no_number_and_no_place[no_module]",
+    ),
+    ("src/core_backend.py", "2120"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_an_error_that_is_not_the_devices_has_no_number_and_no_place",
+    ),
+    ("src/core_backend.py", "2119->2120"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_an_error_that_is_not_the_devices_has_no_number_and_no_place",
+    ),
+    ("src/core_backend.py", "2341"): (
+        "reached",
+        "tests/test_core_flow.py::test_a_failure_of_a_steady_chunk_is_marked_with_where_the_solve_stood",
+    ),
+    ("src/core_backend.py", "2343"): (
+        "reached",
+        "tests/test_core_flow.py::test_a_failure_of_a_steady_chunk_is_marked_with_where_the_solve_stood",
+    ),
+    ("src/core_backend.py", "2344"): (
+        "reached",
+        "tests/test_core_flow.py::test_a_failure_of_a_steady_chunk_is_marked_with_where_the_solve_stood",
+    ),
+    ("src/core_backend.py", "2386->2333"): (
+        "reached",
+        "tests/test_core_flow.py::test_a_checkpoint_of_fields_that_are_not_finite_is_not_taken",
+    ),
+    ("src/device_lock.py", "118"): (
+        "reached",
+        "tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released",
+    ),
+    ("src/device_lock.py", "117->118"): (
+        "reached",
+        "tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released",
+    ),
+    ("src/device_lock.py", "146->-144"): (
+        "reached",
+        "tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released",
+    ),
+    ("src/device_lock.py", "201"): (
+        "reached",
+        "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused",
+    ),
+    ("src/device_lock.py", "202"): (
+        "reached",
+        "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused",
+    ),
+    ("src/io_manager.py", "1102"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_the_resume_record_round_trips_and_is_refused_where_not_json",
+    ),
+    ("src/io_manager.py", "1101->1102"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_the_resume_record_round_trips_and_is_refused_where_not_json",
+    ),
+    ("src/io_manager.py", "1112->-1075"): (
+        "reached",
+        "tests/test_device_safeguards.py::test_the_resume_record_round_trips_and_is_refused_where_not_json",
+    ),
+    ("src/monitor.py", "712"): (
+        "excluded",
+        "an internal guard: the core does not do this, and no test can make it (a row the chunk refused is taken by the row's own update)",
+    ),
+    ("src/monitor.py", "1091"): (
+        "reached",
+        "tests/test_monitor.py::TestArrivalTracker::test_its_channels_are_the_classes_it_was_given",
+    ),
+    ("src/scalar_scheme.py", "564->566"): (
+        "reached",
+        "tests/test_scalar_scheme.py::TestConjugateGradient::test_jacobi_without_an_acceptance_is_jacobi_with_one_that_takes_all",
+    ),
+    ("src/scalar_scheme.py", "653->655"): (
+        "reached",
+        "tests/test_scalar_scheme.py::TestConjugateGradient::test_a_start_that_meets_the_stop_is_returned_without_an_acceptance",
+    ),
+    ("src/time_integration.py", "537->540"): (
+        "excluded",
+        "`no branch`: two dicts that differ differ at a key, so the loop over the keys returns",
+    ),
+}
+
+
+def _cov_name(path: str) -> str:
+    """A coverage record's file as src/<module>.py, whichever platform wrote it."""
+    text = path.replace("\\", "/")
+    return "src/" + text.split("/src/", 1)[1] if "/src/" in text else text
+
+
+def _commit_of(folder: Path, name: str) -> str:
+    path = folder / name
+    return path.read_text(encoding="utf-8").strip()[:12] if path.exists() else "?"
+
+
+def r1() -> list[str]:
+    """R1: coverage measured three ways."""
+    rows = []
+    for label, folder, name in COVERAGE_RUNS:
+        cov = _load(folder / name)
+        if cov is None:
+            continue
+        t = cov["totals"]
+        commit = _commit_of(
+            folder, "linux_cov.commit" if name == "coverage.json" else "linux.commit"
+        )
+        rows.append(
+            f"| {label} | {commit} | {t['covered_lines']} of {t['num_statements']} | "
+            f"{100.0 * t['covered_lines'] / t['num_statements']:.2f} | "
+            f"{t['covered_branches']} of {t['num_branches']} | "
+            f"{100.0 * t['covered_branches'] / t['num_branches']:.2f} | "
+            f"{t['excluded_lines']} |"
+        )
+    if not rows:
+        return []
+    return [
+        "## R1. Coverage, measured three ways (round 1)",
+        "",
+        "Phase 5's gate: statements 100.00%, branches 99.96% (Windows, the Phase 5 "
+        "report's Cv1). Round 1's measurements follow every process a test starts "
+        '(`pyproject.toml`, `[tool.coverage.run] patch = ["subprocess"]`) and combine '
+        "the Linux suite's two parts with the Windows suite (`coverage combine` through "
+        "`[tool.coverage.paths]`, `results/builder108b/combine.sh`).",
+        "",
+        "| measurement | commit | statements | per cent | branches | per cent | excluded lines |",
+        "|---|---|---|---|---|---|---|",
+        *rows,
+        "",
+    ]
+
+
+def _platform_rows(tag: str) -> list[str]:
+    rows = []
+    for part, label in (
+        ("linux_nocuda", "WSL2, not `cuda`"),
+        ("linux_cuda", "WSL2, `cuda`"),
+        ("windows", "Windows"),
+    ):
+        cov = _load(ROUND1_SUITES / tag / f"{part}.json")
+        if cov is None:
+            continue
+        t = cov["totals"]
+        rows.append(
+            f"| {label} | {t['covered_lines']} of {t['num_statements']} | "
+            f"{t['covered_branches']} of {t['num_branches']} |"
+        )
+    return rows
+
+
+def _left(cov: dict) -> list[tuple[str, str]]:
+    """Every (file, line or arm) a coverage record leaves, in file order."""
+    out = []
+    for path, d in sorted(cov["files"].items(), key=lambda kv: _cov_name(kv[0])):
+        name = _cov_name(path)
+        out += [(name, str(x)) for x in d["missing_lines"]]
+        out += [(name, f"{a}->{b}") for a, b in d.get("missing_branches") or []]
+    return out
+
+
+def _source_line(commit: str, name: str, line: int) -> str:
+    try:
+        text = _git("show", f"{commit}:{name}").splitlines()
+    except subprocess.CalledProcessError:
+        return "?"
+    return text[line - 1].strip() if 0 < line <= len(text) else "?"
+
+
+def r2() -> list[str]:
+    """R2: what round 1's first measurement left, each sorted."""
+    cov = _load(ROUND1_SUITES / "c1" / "combined.json")
+    if cov is None:
+        return []
+    commit = (ROUND1_SUITES / "c1" / "linux.commit").read_text(encoding="utf-8").strip()
+    lines = [
+        "## R2. What the first commit's measurement left, sorted",
+        "",
+        f"At {commit[:12]}, every process, both platforms. Each part alone:",
+        "",
+        "| part | statements | branches |",
+        "|---|---|---|",
+        *_platform_rows("c1"),
+        "",
+        "Each statement or branch arm (`a->b`, an arm from line a to b, a negative b "
+        "the function's exit) the combined record leaves, with its source at that "
+        "commit and how round 1 sorted it.",
+        "",
+        "| file | line or arm | source | sorted | why, or the test that reaches it |",
+        "|---|---|---|---|---|",
+    ]
+    unsorted = 0
+    for name, where in _left(cov):
+        at = int(where.split("->")[0])
+        source = _source_line(commit, name, at).replace("|", "\\|")
+        kind, why = SORTED.get((name, where), ("UNSORTED", ""))
+        unsorted += kind == "UNSORTED"
+        lines.append(f"| {name} | {where} | `{source}` | {kind} | {why} |")
+    counts: dict[str, int] = {}
+    for name, where in _left(cov):
+        kind = SORTED.get((name, where), ("UNSORTED", ""))[0]
+        counts[kind] = counts.get(kind, 0) + 1
+    lines += [
+        "",
+        ", ".join(f"{k}: {v}" for k, v in sorted(counts.items())) + ".",
+        "",
+    ]
+    return lines
+
+
+_PRAGMA = re.compile(r"#\s*pragma:\s*no (cover|branch)\s*--\s*(.*)$")
+
+
+def r3() -> list[str]:
+    """R3: round 1's head: what is excluded, with its reason, and what is left."""
+    cov = _load(ROUND1_SUITES / "head" / "combined.json")
+    if cov is None:
+        return []
+    commit = (
+        (ROUND1_SUITES / "head" / "linux.commit").read_text(encoding="utf-8").strip()
+    )
+    lines = [
+        "## R3. Round 1's head: the exclusions and what is left",
+        "",
+        f"At {commit[:12]}, every process, both platforms. Each part alone:",
+        "",
+        "| part | statements | branches |",
+        "|---|---|---|",
+        *_platform_rows("head"),
+        "",
+        "Every `# pragma: no cover` and `# pragma: no branch` under `src/` at that "
+        "commit, with the reason on its line:",
+        "",
+        "| file | line | pragma | reason |",
+        "|---|---|---|---|",
+    ]
+    for name in _git("ls-tree", "-r", "--name-only", commit, "src").split():
+        if not name.endswith(".py"):
+            continue
+        for n, text in enumerate(_git("show", f"{commit}:{name}").splitlines(), 1):
+            m = _PRAGMA.search(text)
+            if m:
+                lines.append(
+                    f"| {name} | {n} | no {m.group(1)} | {m.group(2).strip()} |"
+                )
+    left = _left(cov)
+    lines += [
+        "",
+        "Statements and branch arms the head's record leaves: "
+        + (", ".join(f"{n} {w}" for n, w in left) if left else "none")
+        + ".",
+        "",
+    ]
+    return lines
+
+
+R1_SUITES = (
+    ("CTest, every test (the CUDA build)", "ctest"),
+    ("CTest, the `cuda` label", "ctest_cuda"),
+    ("the device's parity modules (`tests/test_core_cuda_*.py`)", "cuda_parity"),
+    ("the Linux suite, not `cuda` (WSL2)", "linux_nocuda"),
+    ("the Linux suite, `cuda` (WSL2)", "linux_cuda"),
+    ("the Windows suite", "windows"),
+)
+
+
+def _outcomes(path: Path) -> dict[str, str]:
+    """A JUnit record's test cases by pytest node id: passed, failed or skipped."""
+    out: dict[str, str] = {}
+    if not path.exists():
+        return out
+    for case in ET.parse(path).getroot().iter("testcase"):
+        parts = (case.get("classname") or "").split(".")
+        if len(parts) < 2:
+            continue  # a module skipped whole, recorded as no test of its own
+        node = "::".join(
+            ["/".join(parts[:2]) + ".py", *parts[2:], case.get("name", "")]
+        )
+        if case.find("failure") is not None or case.find("error") is not None:
+            out[node] = "failed"
+        elif case.find("skipped") is not None:
+            out[node] = "skipped"
+        else:
+            out[node] = "passed"
+    return out
+
+
+def _collected(path: Path) -> list[str]:
+    """The node ids a ``--collect-only -q`` log lists."""
+    if not path.exists():
+        return []
+    return [
+        x.strip()
+        for x in path.read_text(encoding="utf-8").splitlines()
+        if x.startswith("tests/") and "::" in x
+    ]
+
+
+def _tier_rows(folder: Path) -> list[str]:
+    """Per tier on WSL2: collected, and passed, failed and skipped in the two parts' runs."""
+    outcomes = {
+        **_outcomes(folder / "linux_nocuda.xml"),
+        **_outcomes(folder / "linux_cuda.xml"),
+    }
+    every = _collected(folder / "collect_all.log")
+    rows, seen = [], set()
+    for tier in ("unit", "integration", "validation"):
+        nodes = _collected(folder / f"collect_{tier}.log")
+        seen.update(nodes)
+        rows.append((tier, nodes))
+    rows.append(("no tier marker", [n for n in every if n not in seen]))
+    rows.append(("all", every))
+    out = []
+    for tier, nodes in rows:
+        got = [outcomes.get(n, "not in a record") for n in nodes]
+        out.append(
+            f"| {tier} | {len(nodes)} | {got.count('passed')} | {got.count('failed')} | "
+            f"{got.count('skipped')} | {got.count('not in a record')} |"
+        )
+    return out
+
+
+def r4() -> list[str]:
+    """R4: the suites at round 1's head."""
+    folder = ROUND1_SUITES / "head"
+    rows = []
+    for label, stem in R1_SUITES:
+        counts = _junit(folder / f"{stem}.xml")
+        if counts is None:
+            continue
+        passed = (
+            counts["tests"] - counts["failures"] - counts["errors"] - counts["skipped"]
+        )
+        rows.append(
+            f"| {label} | {counts['tests']} | {passed} | {counts['failures']} | "
+            f"{counts['errors']} | {counts['skipped']} |"
+        )
+    if not rows:
+        return []
+    commit = _commit_of(folder, "linux.commit")
+    return [
+        "## R4. The suites at round 1's head",
+        "",
+        f"At {commit}: the CUDA build under `-Werror`, CTest and the device's parity "
+        "modules under `CFD_REQUIRE_CUDA=1`, alone on the device; the Linux suite in "
+        "two parts by the `cuda` marker (the second alone on the device) and the "
+        "Windows suite, each under coverage (R1). From the JUnit records in "
+        "`results/builder108b/suites/head/`.",
+        "",
+        "| suite | tests | passed | failed | errors | skipped |",
+        "|---|---|---|---|---|---|",
+        *rows,
+        "",
+        "The tiers on WSL2, where every test runs: each tier's node ids "
+        "(`--collect-only -q -m <tier>`) matched to the two parts' JUnit records.",
+        "",
+        "| tier | collected | passed | failed | skipped | not in a record |",
+        "|---|---|---|---|---|---|",
+        *_tier_rows(folder),
+        "",
+    ]
+
+
+def r5() -> list[str]:
+    """R5: section 1's runs remade at round 1's head, against origin/main's files."""
+    record = _load(ROUND1 / "s1" / "compare.json")
+    if record is None:
+        return []
+    rows = [
+        f"| {f['file']} | {f['datasets']} | {'yes' if f['holds'] else 'NO'} | "
+        f"{', '.join(f['differing datasets'] + f['differing attributes']) or 'none'} |"
+        for f in record["files"]
+    ]
+    held = sum(1 for f in record["files"] if f["holds"])
+    return [
+        "## R5. Section 1's runs remade at round 1's head",
+        "",
+        f"The ten scenarios under `core` and `cuda` and both restarts, through the "
+        f"runner at {record['tree']['commit'][:12]} (its wait for its child changed in "
+        "round 1), each against the gate's file of the same run from origin/main's "
+        "code (`results/builder108/s1/runs/before`), by `compare_runs.file_differences`.",
+        "",
+        "| file | datasets | equal | differing |",
+        "|---|---|---|---|",
+        *rows,
+        "",
+        f"{held} of {len(rows)} equal.",
+        "",
+    ]
+
+
+def r6() -> list[str]:
+    """R6: the planted defects at round 1's head."""
+    python = _plant_rows(ROUND1 / "plants")
+    core = _plant_rows(ROUND1 / "plants_core")
+    rows = []
+    for r in python:
+        if "plant" not in r:
+            continue
+        failed = (
+            ", ".join(sorted({f.split("::")[-1] for f in r.get("failed", [])}))
+            or "none"
+        )
+        rows.append(
+            f"| runner | {r['origin']} | {r['plant']} | {r['what']} | "
+            f"{'yes' if r.get('caught') else 'NO'} | {failed} |"
+        )
+    for r in core:
+        if r.get("plant", "").startswith("unplanted"):
+            continue
+        origin = "builder" if r["plant"].startswith("b_") else "tester"
+        nets = r.get("caught_by") or []
+        rows.append(
+            f"| device code | {origin} | {r['plant']} | {r['what']} | "
+            f"{'yes' if nets else 'NO'} | {', '.join(nets) or 'none'} |"
+        )
+    if not rows:
+        return []
+    caught = sum(1 for x in rows if "| yes |" in x)
+    unplanted = []
+    for r in python + core:
+        if r.get("plant", "unplanted").startswith("unplanted"):
+            for n in r.get("nets", []):
+                unplanted.append(f"| {n['net']} | {n['exit']} | {n['summary']} |")
+    return [
+        "## R6. The planted defects at round 1's head",
+        "",
+        "Each applied alone to a copy of the head's tree: the runner's "
+        "(`results/builder108b/plants108b.py`: the builder's thirteen of prompt 108 "
+        "and the tester's fourteen, each ported to the runner as round 1 changed it, "
+        "and round 1's own), and the device code's "
+        "(`results/builder108b/plants_core.py`, the tester's eighteen, the builder's "
+        "five among them, each built). Caught where a net fails with a summary; a "
+        "net that crashed or timed out is not a catch.",
+        "",
+        "| code | origin | plant | what | caught | failed |",
+        "|---|---|---|---|---|---|",
+        *rows,
+        "",
+        f"{caught} of {len(rows)} caught. The unchanged tree, after the plants:",
+        "",
+        "| net | exit | summary |",
+        "|---|---|---|",
+        *unplanted,
+        "",
+    ]
+
+
+def r8() -> list[str]:
+    """R8: the validation rows of record by VAL id, under the three backends."""
+    records = [
+        json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted((RESULTS / "rows").glob("*.json"))
+    ]
+    if not records:
+        return []
+
+    def cell(s: dict | None) -> str:
+        if s is None:
+            return "no record"
+        verdict = {True: "PASS", False: "FAIL", None: "reported"}[s["passed"]]
+        return f"{verdict}, {s['value']:.6g}"
+
+    lines = [
+        "## R8. The validation tests of record under each backend",
+        "",
+        "CLAUDE.md's Validation Tests table for the rows the harness runs "
+        "(`benchmarks/results.jsonl`; T8 gives each row's stop and outer count). A "
+        "row whose `passed` is None is reported, not scored, on every backend alike.",
+        "",
+        "| ID | case | method | criterion | reference | core | cuda |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in records:
+        val = "VAL-" + r["case"].split("_", 1)[0].removeprefix("val")
+        lines.append(
+            f"| {val} | {r['case']} | {r['method']} | {r['reference']['metric']} | "
+            f"{cell(r['reference'])} | {cell(r['core'])} | {cell(r['cuda'])} |"
+        )
+    return [*lines, ""]
+
+
+def r7() -> list[str]:
+    """R7: the device interrupt test repeated on the unchanged head (test 108 U1)."""
+    runs = _plant_rows(ROUND1 / "u1")
+    if not runs:
+        return []
+    passed = sum(1 for r in runs if r["exit"] == 0)
+    return [
+        "## R7. The device interrupt test repeated (test 108 U1)",
+        "",
+        "`test_an_interrupt_mid_march_leaves_a_file_that_restarts_to_the_whole_run`, "
+        "which now waits for the march's first checkpoint before it signals, run "
+        "again and again on the head's unchanged tree under `CFD_REQUIRE_CUDA=1`, "
+        "alone on the device.",
+        "",
+        f"{passed} of {len(runs)} runs passed.",
+        "",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -717,29 +1343,39 @@ def t0() -> list[str]:
         for p in sorted((RESULTS / "rows").glob("*.json"))
     ]
     if rows and len(rows) == len(probe108.rows_of_record(probe108.REF)):
-        ran = [r for r in rows if r["cuda"] is not None]
+        # Every stage is on the device, so no row has a refusal to give: a row
+        # with no cuda record crashed or failed, and fails the prediction
+        # (review 108 S5).
+        failed = [r for r in rows if r["cuda"] is None or r["exit"] != 0]
         kept = [
             r
-            for r in ran
-            if r["cuda"]["passed"] == r["reference"]["passed"]
+            for r in rows
+            if r not in failed
+            and r["cuda"]["passed"] == r["reference"]["passed"]
             and r["cuda"]["stop_reason"] == r["reference"]["stop_reason"]
         ]
-        verdict = "HOLDS" if len(kept) == len(ran) and ran else "FAILS"
+        verdict = "HOLDS" if len(kept) == len(rows) else "FAILS"
         lines.append(
-            f"| (c) | {len(kept)} of {len(ran)} rows the device runs keep the reference's "
-            f"verdict and stop; {len(rows) - len(ran)} not run | {verdict} |"
+            f"| (c) | {len(kept)} of {len(rows)} rows keep the reference's verdict and "
+            f"stop under cuda; {len(failed)} with no cuda record or a non-zero exit | "
+            f"{verdict} |"
         )
     r = ratios().get(probe108.PRODUCT)
-    if (
-        r is not None
-        and len(r["sessions"]) == probe108.TIMING_SESSIONS[probe108.PRODUCT]
-    ):
-        median = r["median"]["reference/cuda"]
-        each = ", ".join(f"{s['reference/cuda']:.1f}" for s in r["sessions"])
-        lines.append(
-            f"| (d) | 320x120 reference over cuda, median {median:.2f} (sessions {each}) "
-            f"against 30 | {'HOLDS' if median >= 30 else 'FAILS'} |"
-        )
+    made = [s for s in sessions() if s["grid"] == probe108.PRODUCT]
+    if len(made) == probe108.TIMING_SESSIONS[probe108.PRODUCT]:
+        counted = [] if r is None else r["sessions"]
+        if len(counted) == len(made):
+            median = r["median"]["reference/cuda"]
+            each = ", ".join(f"{s['reference/cuda']:.1f}" for s in counted)
+            lines.append(
+                f"| (d) | 320x120 reference over cuda, median {median:.2f} (sessions "
+                f"{each}) against 30 | {'HOLDS' if median >= 30 else 'FAILS'} |"
+            )
+        else:
+            lines.append(
+                f"| (d) | {len(counted)} of {len(made)} 320x120 sessions counted (a "
+                "session with a run that did not exit 0 is not) | FAILS |"
+            )
     if len(lines) == 4:
         return []
     return [*lines, ""]
@@ -825,11 +1461,27 @@ def _definitions(commit: str) -> dict[str, str]:
     return out
 
 
+def _has_probe(commit: str) -> bool:
+    """Whether the probe exists at COMMIT (a record older than it was made without it)."""
+    return (
+        subprocess.run(
+            ["git", "cat-file", "-e", f"{commit}:{PROBE}"],
+            cwd=ROOT,
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
 def _differences(commit: str, latest: str) -> list[str]:
     """What a record of COMMIT is computed by that differs at LATEST."""
     files = _git("diff", "--name-only", commit, latest, "--", *COMPUTED_BY).split()
     out = [f for f in files if f != PROBE]
-    if PROBE in files:
+    if PROBE in files and not (_has_probe(commit) and _has_probe(latest)):
+        # Refused by name (review 108 S5): no definitions to compare.
+        out.append(f"{PROBE} (absent at one of {commit[:12]} and {latest[:12]})")
+    elif PROBE in files:
         a, b = _definitions(commit), _definitions(latest)
         changed = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
         out += [f"{PROBE}:{n}" for n in changed if n not in PROBE_ONLY]
@@ -865,7 +1517,7 @@ def commits_section() -> list[str]:
     for c in known:
         files = _git("diff", "--name-only", c, latest, "--", *COMPUTED_BY).split()
         allowed = ""
-        if PROBE in files:
+        if PROBE in files and _has_probe(c) and _has_probe(latest):
             a, b = _definitions(c), _definitions(latest)
             allowed = ", ".join(
                 sorted(
@@ -911,6 +1563,14 @@ TABLES = (
     t10,
     t11,
     t12,
+    r1,
+    r2,
+    r3,
+    r4,
+    r5,
+    r6,
+    r7,
+    r8,
     commits_section,
 )
 
@@ -929,12 +1589,39 @@ def render() -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+# The gate report holds copies of three tables (round 1: CLAUDE.md's Test Results
+# template asks for them in the report), each between its markers, its heading one
+# level down.
+REPORT = ROOT / "docs" / "reports" / "phase6_gate_report.md"
+EMBEDDED = {"suites": r4, "validation": r8, "coverage": r1}
+
+
+def embedded(report: str) -> str:
+    """REPORT's text with each embedded region holding its table as the records give it."""
+    for name, table in EMBEDDED.items():
+        begin, end = (
+            f"<!-- tables108 {name} begin -->",
+            f"<!-- tables108 {name} end -->",
+        )
+        if begin not in report or end not in report:
+            continue
+        head, rest = report.split(begin, 1)
+        _, tail = rest.split(end, 1)
+        lines = table()
+        if lines and lines[0].startswith("## "):
+            lines = ["#" + lines[0], *lines[1:]]
+        body = "\n".join(lines).strip()
+        report = f"{head}{begin}\n{body}\n{end}{tail}"
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     """Write the tables, or with --check compare them with the file and check the commits."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     text = render()
+    report = REPORT.read_text(encoding="utf-8")
     if args.check:
         bad = differing_commits()
         if bad:
@@ -943,10 +1630,16 @@ def main(argv: list[str] | None = None) -> int:
         if OUT.read_text(encoding="utf-8") != text:
             print("tables108.md is not what the records give")
             return 1
-        print("tables108.md matches the records")
+        if embedded(report) != report:
+            print(
+                "the gate report's copies of the tables are not what the records give"
+            )
+            return 1
+        print("tables108.md and the report's copies match the records")
         return 0
     OUT.write_text(text, encoding="utf-8", newline="\n")
-    print("wrote", OUT)
+    REPORT.write_text(embedded(report), encoding="utf-8", newline="\n")
+    print("wrote", OUT, "and the report's copies")
     return 0
 
 

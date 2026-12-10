@@ -389,9 +389,12 @@ A `cuda` run through `scripts/run_scenario.py` takes the device's lock (`src/dev
 runs the scenario in a child in a session of its own, which it resumes from the last checkpoint
 after an error 719, at most twice (prompt 107). Ctrl-C reaches the runner alone, which passes it
 on: the child ends at the end of its current core call, leaving a run file that `--restart`
-continues bit for bit, and is killed if it is still running 30 s later or at a second Ctrl-C. On
-Linux the child ends with its runner (`PR_SET_PDEATHSIG`), so a runner killed outright leaves no
-process holding the lock (prompt 108).
+continues bit for bit, and is killed if it is still running 30 s later or at a second Ctrl-C at
+any time after the first. The device's flow solve is one core call, so an interrupt in it waits
+for the whole solve (up to 20.5 s on 320x120, test 108): a solve longer than 30 s is killed, not
+ended, and its file restarts from what it holds. Ctrl-Z stops the runner and not the child, which
+runs on and holds the lock. On Linux the child ends with its runner (`PR_SET_PDEATHSIG`), so a
+runner killed outright leaves no process holding the lock (prompt 108).
 
 A `compute-sanitizer` run of a planted defect runs alone on the machine (no other session's
 work), with a timeout of at most 60 s, and a plant that deadlocks the device is avoided where a

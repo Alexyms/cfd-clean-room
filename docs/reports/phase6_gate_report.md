@@ -1,12 +1,12 @@
 # Phase 6 Completion Report: The Compiled Core and CUDA
 
-**Date:** 2026-12-07 (the predictions), 2026-12-08 (the runs' end and this report; the machine's local date)
-**Phase Gate Verdict:** for Alex (the phase goes to GATE REVIEW). The builder proposes CONDITIONAL PASS (The proposed verdict, at the end).
+**Date:** 2026-12-07 (the predictions), 2026-12-08 (the runs' end and this report), 2026-12-09 (round 1's fixes; the machine's local date)
+**Phase Gate Verdict:** for Alex (the phase goes to GATE REVIEW). The builder proposes PASS, restated in round 1 from CONDITIONAL PASS once criterion 4 was measured whole (The proposed verdict, at the end).
 **Branches Merged:** 24 pull requests, #115 to #138 (Scope, Delivered), and this branch, `phase6/gate`, to be opened
-**Prompt:** 108 (`docs/prompts/cc-prompt-108-gate.md`), branch `phase6/gate`
-**Status:** complete. The predictions were committed alone before any run (e12da5b); the rest follows the runs.
+**Prompt:** 108 (`docs/prompts/cc-prompt-108-gate.md`) and round 1's fixes, 108b (`docs/prompts/cc-prompt-108b-round1-fixes.md`, after `docs/prompts/review-108.md` and `test-108.md`), branch `phase6/gate`
+**Status:** complete, with round 1's fixes. The predictions were committed alone before any run (e12da5b); the rest follows the runs. Round 1 measured coverage again with every process followed and both platforms combined, sorted what it left, pinned the runner's second interrupt, its child's session and the host step's cutoff, and ran every suite, section 1's runs and every plant again at its head (0b0fb9e).
 
-The numbers live in the tables `docs/reports/probe108/tables108.py` generates from `results/builder108/` (untracked, this machine) into `docs/reports/probe108/tables108.md`; its `--check` regenerates and compares, and checks that each record was made by the probe's code of the commit it names. The sentences point at the tables and restate a number only where a verdict turns on it.
+The numbers live in the tables `docs/reports/probe108/tables108.py` generates from `results/builder108/` (untracked, this machine) into `docs/reports/probe108/tables108.md`; its `--check` regenerates and compares, and checks that each record was made by the probe's code of the commit it names. Round 1's records are in `results/builder108b/` (untracked), its tables R1 to R8 in the same file; three of them are copied into this report between markers, and `--check` compares the copies too. The sentences point at the tables and restate a number only where a verdict turns on it.
 
 This report closes Phase 6 (`docs/PROJECT_PLAN.md`, Phase 6): ADR-017's steps 0 to 7 and
 ADR-018's items 1 to 9, the ninth being this pass's end-to-end benchmark on the device. Prompt 108
@@ -80,6 +80,13 @@ record.
 
 A failed prediction is a finding, recorded and scored as such.
 
+*Round 1 (prompt 108b, review 108 S5).* `tables108.py` scored looser than the rules above: a
+row with no `cuda` record counted as "not run", and a session's walls counted whatever its runs'
+exit codes. Every stage is on the device, so no row has a refusal to give: a row with no `cuda`
+record, or a non-zero exit, now fails (c), and a session counts only when each of its runs exited
+0. A record whose commit is older than the probe is refused by name. On the records no verdict
+changes; each rule was shown to fail on a planted record (`results/builder108b/drive_tables.py`).
+
 ## Stop rules (the prompt's)
 
 - A run file of section 1 that differs from `origin/main`'s by a bit.
@@ -96,10 +103,15 @@ At each the first difference is recorded and the pass stops; it goes to Alex.
   for bit (T1).
 - (b) HOLDS: 17 `cuda` files (the ten scenarios and the seven timing runs) equal their `core`
   files but for the allowed items, and the placement under `cuda` passes against `core` (T5, T7).
-- (c) HOLDS: the sixteen validation rows ran under `cuda`, none refused, each with the reference's
-  verdict and stop (T8).
+- (c) HOLDS: the sixteen validation rows ran under `cuda`, each with a record, an exit of 0 and the
+  reference's verdict and stop (T8).
 - (d) HOLDS: the 320x120 dust release's reference over `cuda`, the median of three sessions, is
   46.41 against 30 (T10).
+
+Round 1 changed the runner's wait for its child, which every `cuda` run goes through, so the
+ten scenario pairs and both restarts were made again at its head and compared with the same
+origin/main files: every one is equal (R5). Nothing round 1 changed computes a field: `turbulence_state` had no
+caller, and the exclusions are comments.
 
 ## Scope
 
@@ -158,28 +170,112 @@ resume after error 719 (prompt 107), and the runner's interrupt (this pass).
 
 ## Test Results
 
-The counts of CLAUDE.md's rule for a change under `core/` (the build with `CFD_CORE_CUDA=ON`
-under `-Werror`, CTest with its `cuda` label under `CFD_REQUIRE_CUDA=1`, the device's parity
-modules under `CFD_REQUIRE_CUDA=1`) and the two platforms' suites are `tables108.md` T2: every
-suite passes with no failure and no error, at c33b06a's tree, the last commit that changes
-`core/`, `src/` or `tests/` but for one tier marker added with the records (below). The tiers and
-the coverage are T2b, from one run of the Linux suite under coverage at d1d6b39 (the same code).
+Round 1 ran every suite again at its head, 0b0fb9e, the last commit that changes `core/`, `src/`,
+`scripts/` or `tests/`: the CUDA build under `-Werror`, CTest and its `cuda` label and the
+device's parity modules under `CFD_REQUIRE_CUDA=1`, alone on the device; the Linux suite in two
+parts by the `cuda` marker, the second alone on the device, and the Windows suite, each under
+coverage that follows every process a test starts. The suites at prompt 108's own commit are T2
+(c33b06a's tree); round 1's supersede them.
 
-Five tests carry no tier marker: four of prompt 107's (`TestTheResume` in
-`tests/test_device_safeguards.py`) and the device test of section 0, which now carries
-`integration`; the four are a Suggestion for the next pass.
+<!-- tables108 suites begin -->
+### R4. The suites at round 1's head
+
+At 0b0fb9ede517: the CUDA build under `-Werror`, CTest and the device's parity modules under `CFD_REQUIRE_CUDA=1`, alone on the device; the Linux suite in two parts by the `cuda` marker (the second alone on the device) and the Windows suite, each under coverage (R1). From the JUnit records in `results/builder108b/suites/head/`.
+
+| suite | tests | passed | failed | errors | skipped |
+|---|---|---|---|---|---|
+| CTest, every test (the CUDA build) | 436 | 436 | 0 | 0 | 0 |
+| CTest, the `cuda` label | 165 | 165 | 0 | 0 | 0 |
+| the device's parity modules (`tests/test_core_cuda_*.py`) | 1866 | 1866 | 0 | 0 | 0 |
+| the Linux suite, not `cuda` (WSL2) | 9590 | 9573 | 0 | 0 | 17 |
+| the Linux suite, `cuda` (WSL2) | 1876 | 1876 | 0 | 0 | 0 |
+| the Windows suite | 3516 | 3449 | 0 | 0 | 67 |
+
+The tiers on WSL2, where every test runs: each tier's node ids (`--collect-only -q -m <tier>`) matched to the two parts' JUnit records.
+
+| tier | collected | passed | failed | skipped | not in a record |
+|---|---|---|---|---|---|
+| unit | 2983 | 2983 | 0 | 0 | 0 |
+| integration | 8403 | 8386 | 0 | 17 | 0 |
+| validation | 80 | 80 | 0 | 0 | 0 |
+| no tier marker | 0 | 0 | 0 | 0 | 0 |
+| all | 11466 | 11449 | 0 | 17 | 0 |
+<!-- tables108 suites end -->
+
+### Unit Tests and Integration Tests
+
+The tier rows above: every collected test of each tier passed or skipped and none failed. The
+skips are the parity module's cases larger than any slice its budget sums (`tests.test_core_parity`,
+the same on every run of this phase) on WSL2, and on Windows the modules that need `_cfdcore`
+and the tests that send signals or read `prctl`, which run on Linux only.
+Every collected test carries a tier marker: round 1 marked prompt 107's four `TestTheResume` tests
+`integration`, and moved the interrupt and parent tests from `unit` to `integration`, since they
+start and signal processes (review 108 S7).
+
+### Validation Tests
+
+Phase 6's validation is REQ-N03 at its two levels on each backend (the gate's table below) and the
+harness's rows of record under each backend, here by VAL id (T8 gives each row's stop and outer
+count). The test-carried validation tests of the earlier phases are the `validation` tier above.
+
+<!-- tables108 validation begin -->
+### R8. The validation tests of record under each backend
+
+CLAUDE.md's Validation Tests table for the rows the harness runs (`benchmarks/results.jsonl`; T8 gives each row's stop and outer count). A row whose `passed` is None is reported, not scored, on every backend alike.
+
+| ID | case | method | criterion | reference | core | cuda |
+|---|---|---|---|---|---|---|
+| VAL-001 | val001_80x40 | staggered-cg | l2_relative_error_u_midchannel | reported, 0.00041077 | reported, 0.00041077 | reported, 0.00041077 |
+| VAL-001 | val001_80x40 | staggered-mgcg | l2_relative_error_u_midchannel | reported, 0.00041077 | reported, 0.00041077 | reported, 0.00041077 |
+| VAL-001 | val001_80x40_stretched | staggered-cg | l2_relative_error_u_midchannel | reported, 0.00302366 | reported, 0.00302366 | reported, 0.00302366 |
+| VAL-001 | val001_80x40_stretched | staggered-mgcg | l2_relative_error_u_midchannel | reported, 0.00302366 | reported, 0.00302366 | reported, 0.00302366 |
+| VAL-002 | val002_20x20 | staggered-mgcg | max_normalized_centerline_error_cubic | reported, 0.0214363 | reported, 0.0214363 | reported, 0.0214363 |
+| VAL-002 | val002_40x40 | staggered-mgcg | max_normalized_centerline_error_cubic | reported, 0.00454871 | reported, 0.00454871 | reported, 0.00454871 |
+| VAL-002 | val002_80x80 | staggered-cg | max_normalized_centerline_error_cubic | reported, 0.00105721 | reported, 0.00105721 | reported, 0.00105721 |
+| VAL-002 | val002_80x80 | staggered-mgcg | max_normalized_centerline_error_cubic | reported, 0.00105721 | reported, 0.00105721 | reported, 0.00105721 |
+| VAL-017 | val017_216x72 | staggered-cg | rms_u_over_published_rms_scored_lines | PASS, 0.843952 | PASS, 0.843952 | PASS, 0.843952 |
+| VAL-017 | val017_216x72 | staggered-mgcg | rms_u_over_published_rms_scored_lines | PASS, 0.843952 | PASS, 0.843952 | PASS, 0.843952 |
+| VAL-018 | val018_320x120 | staggered-mgcg | outer_iterations_over_cap_report_only | PASS, 0.4389 | PASS, 0.2926 | PASS, 0.2926 |
+| VAL-019 | val019_656x60 | staggered-cg | x_r_relative_departure_report_only | reported, 0.223865 | reported, 0.223865 | reported, 0.223865 |
+| VAL-019 | val019_656x60 | staggered-mgcg | x_r_relative_departure_report_only | reported, 0.224582 | reported, 0.224582 | reported, 0.224582 |
+| VAL-020 | val020_272x90 | staggered-mgcg | centreline_rms_v_over_v0_report_only | reported, 0.0664615 | reported, 0.0664615 | reported, 0.0664615 |
+| VAL-024 | val024_280x50 | staggered-mgcg | largest_scored_width_departure | PASS, 0.14725 | PASS, 0.14725 | PASS, 0.14725 |
+| VAL-024 | val024_560x100 | staggered-mgcg | largest_scored_width_departure | PASS, 0.148286 | PASS, 0.148286 | PASS, 0.148286 |
+<!-- tables108 validation end -->
 
 ### Coverage
 
-T2b. The coverage is lower than Phase 5's gate (statements 100.00%, branches 99.96%, on Windows,
-the Phase 5 report's Cv1): 99.30% of statements and 98.84% of branches on WSL2. The files with a
-statement not run are Phase 6's: `src/core_backend.py` (35 statements: the device's error paths
-that need a failing device, `mark_place` and `device_error_number` on a non-device error, a
-refused binding import), `src/device_lock.py` (21: the Windows branch of the file lock, which a
-Linux run cannot reach, and the lock's waits and refusals on another holder), and three lines of
-`io_manager` and `monitor`. On Windows the core's tests skip, so neither platform alone covers
-every line; the two were not combined. Criterion 4 of the phase gate ("coverage does not
-decrease") is not met as measured; that is for Alex below.
+Prompt 108's figure (T2b) measured the pytest process alone: lines run in the processes a test
+starts (the scenario runner's child, the lock's waiting processes) counted as not run, and the two
+platforms were not combined, so the account of what was left was wrong (review 108 B1, test 108
+B1). Coverage now follows every process (`pyproject.toml`, `[tool.coverage.run] patch =
+["subprocess"]`, with branches on), and the Linux suite's two parts and the Windows suite are
+combined by `coverage combine` through `[tool.coverage.paths]`, which maps the Windows copy's
+`src\` and WSL2's `src/` onto one tree (`results/builder108b/combine.sh`).
+
+<!-- tables108 coverage begin -->
+### R1. Coverage, measured three ways (round 1)
+
+Phase 5's gate: statements 100.00%, branches 99.96% (Windows, the Phase 5 report's Cv1). Round 1's measurements follow every process a test starts (`pyproject.toml`, `[tool.coverage.run] patch = ["subprocess"]`) and combine the Linux suite's two parts with the Windows suite (`coverage combine` through `[tool.coverage.paths]`, `results/builder108b/combine.sh`).
+
+| measurement | commit | statements | per cent | branches | per cent | excluded lines |
+|---|---|---|---|---|---|---|
+| the gate's record: WSL2, the pytest process alone | d1d6b3999e6a | 8346 of 8405 | 99.30 | 2971 of 3006 | 98.84 | 14 |
+| round 1's first commit: every process, WSL2 and Windows combined | 353c08dd5645 | 8381 of 8405 | 99.71 | 2984 of 3006 | 99.27 | 14 |
+| round 1's head: every process, WSL2 and Windows combined | 0b0fb9ede517 | 8395 of 8395 | 100.00 | 2996 of 2996 | 100.00 | 19 |
+<!-- tables108 coverage end -->
+
+R2 lists every statement and branch arm the first commit's measurement left, each with its source
+and how round 1 sorted it: removed (`turbulence_state`, which had no caller), reached by a test
+named beside it, or excluded with `# pragma: no cover` or `# pragma: no branch` and its reason on
+the same line. R3 lists every exclusion under `src/` at the head with its reason, and what the
+head's record leaves.
+
+At round 1's head every statement and every branch arm under `src/` that is not excluded is
+run (R1's last row, R3), against Phase 5's 100.00% and 99.96%: criterion 4 is met. No
+statement was left that was neither reached nor excludable with a stated reason. Neither
+platform alone covers every line (R3's parts): the lock's Windows branch runs on Windows only,
+and the core's modules on WSL2 only.
 
 ## Phase 6's validation gate
 
@@ -194,9 +290,10 @@ decrease") is not met as measured; that is for Alex below.
 | Validation on the device | Every row the device's stages run | MET | T8: the sixteen rows under `cuda`, each with the reference's verdict, stop and outer count |
 
 The phase gate's criteria (CLAUDE.md): (1) the planned validation, the rows above, met; (2) every
-unit and integration test passes (T2); (3) `ruff format --check` and `ruff check` pass on the
-branch; (4) coverage does not decrease, not met as measured (T2b, above); (5) SYSTEM.md is current
-with this pass's interfaces (its history row of 2026-12-07); (6) this report.
+unit and integration test passes (R4); (3) `ruff format --check` and `ruff check` pass on the
+branch; (4) coverage does not decrease, met at round 1's head (R1, above); (5) SYSTEM.md is
+current with this pass's interfaces (its history rows of 2026-12-07 and 2026-12-09); (6) this
+report.
 
 ## The benchmark
 
@@ -225,7 +322,8 @@ The dust release from rest under each backend, each run alone through `scripts/r
 three sessions on 320x120 and two on 160x60 and 80x30, the order rotated (T9). On 320x120 the
 median of the sessions' reference over `cuda` is 46.41 on Windows' wall, each session above 46
 (T10), so prediction (d) holds with room: an overlap with another job slows the reference and
-raises the ratio, and the cleanest session, the first, gives 46.03. The `cuda` run is about a
+raises the ratio. No session was free of other work: T11 lists two Python processes, not
+identified, before the first session's `core` and `cuda` runs. The `cuda` run is about a
 minute where the reference takes about 45 minutes and `core` six and a half. The march gains more
 than the flow solve on every grid (T10's two right columns); the cause was not measured here. The device's lead
 over the CPU core grows with the grid, from 1.11 on 80x30 to 2.94 on 160x60 and 6.53 on 320x120,
@@ -268,9 +366,42 @@ sends no signal). A child started by hand or a test process taking the child's p
 request. The tests (`tests/test_run_scenario_interrupt.py`) run the real runner and the real
 child's path with the run replaced by a stand-in (Linux, no device, so CI runs them) and one march
 on the device interrupted mid-run whose file restarts to the uninterrupted run's bytes; T3 lists
-the thirteen planted defects, each caught. Not pinned by a test: the new session itself (the tests
-signal the runner's process, which the session does not change), whose purpose is that a
-terminal's Ctrl-C is not delivered to the child twice.
+the thirteen planted defects, each caught.
+
+*Round 1 (review 108 S1 to S3, test 108).* `Popen.wait` waits a quarter second after a
+KeyboardInterrupt for a child it takes to share the terminal's interrupt, and a second interrupt
+inside that quarter second was taken for the first, so the runner waited out the grace period. The
+runner now counts its interrupts in a SIGINT handler of its own while the child runs and polls the
+child (`Interrupts`, `wait_for`): a second interrupt at any time after the first kills the child,
+and a test sends two 0.02, 0.1 and 0.2 s apart. The child's own session is now pinned by a test.
+The device's interrupt test waits for the march's first checkpoint before it signals, so it no
+longer rests on the march's speed, and its docstring no longer claims to catch a child killed in a
+write: a child killed at once leaves a file that restarts from the same checkpoint, which the
+stand-in's tests catch instead. A `CFD_RUN_PARENT` that is not a process id is refused by name.
+Two limits are recorded and not changed. The device's flow solve is one core call, so an interrupt
+during it waits for the whole solve: up to 20.5 s on 320x120 (test 108 S7) against the 30 s grace,
+and a flow solve longer than the grace is killed, not ended; its file restarts from what it holds
+(test 108 B6). An interrupt read between chunks of the flow solve is carried to Phase 8. And the
+child's own session means Ctrl-Z stops the runner and not the child, which runs on and holds the
+device's lock until the runner is resumed or ended.
+
+Every plant was applied again at round 1's head (R6): the builder's thirteen and the tester's
+fourteen of the runner, ported to the new wait, round 1's own four, and the device code's eighteen.
+Each is caught but six. Three are the tester's device variants of the runner's plants (the child
+killed at once, SIGTERM passed on, the child in the runner's session), which the device test does
+not tell from the unchanged tree, since each leaves a file that restarts from the same checkpoint;
+their stand-in variants are caught. Three are device code plants that test 108 found equivalent on
+every input it reached (the host step ignoring `go`, the flow solve always passing `go`, a refused
+build still inverted): extra host work, the same results. The device interrupt test, run again and
+again on the unchanged head, passed every time (R7), which settles test 108's U1.
+
+*Round 1 (review 108 S4, test 108 S5).* No device test passed the host step a cutoff other than
+1e-15, so a fixed cutoff passed them all: `DeviceMultigrid.TheCoarsestInverseAtEveryCutoffIsTheCPUCores`
+compares the build's status, the inverse and a cycle with the CPU core's at cutoffs of 0, 1e-6, 1e-3
+and 0.5, with a guard that the cutoff changes the CPU core's inverse on the planted systems.
+`time_graph`'s two launches and host step are pinned by
+`DevicePressureCorrection.TimeGraphReplaysTheWholeCorrection`, which writes NaN over the
+correction's outputs on the device before it and reads them back after. R6 has both plants caught.
 
 **The device form of the coarsest pseudo-inverse removed (section 1; Alex, 2026-12-04).** The
 one-block eigensolver, its planted entry and the switch are gone (ADR-018 F, as built); wherever
@@ -356,7 +487,7 @@ what they taught:
   from about 13 on 80x30 to 6.8 on 320x120, not the 8 asked: the reference gets cheaper per cell on
   finer grids, the core does not get dearer (98's answer).
 - **The device's speed, part by part (101 (e), 103 (d)).** The class step on the device was 3.2
-  times the CPU core's, not 5: its time is its kernels' own durations, not the graph's nodes. The
+  times as fast as the CPU core's, not 5: its time is its kernels' own durations, not the graph's nodes. The
   correction on the device was slower than the CPU core's on 320x120 (0.36): the one-block
   eigensolver's chain of dependent rotations. The host form of that pseudo-inverse became the
   default (Alex, 2026-12-04) and is removed from the device here.
@@ -374,31 +505,35 @@ what they taught:
 | Item | State | Where recorded |
 |---|---|---|
 | The shared device's unexplained deaths | Open. A context died twice in a day of shared runs (error 719, once with "SKEDCHECK22_INVALIDATE_ACTIVE_QMD failed"), unexplained; processes sharing the device draw the driver's event 13 from nested conditional nodes with no wrong result. The rule stands: a `cuda` run whose record matters runs alone on the device, and a 719 is a rerun; the runner resumes after one (prompt 107). No run of this pass died. The nesting remains in the march's chunk and in the flow solve under the Jacobi preconditioner (section 1 above) | CLAUDE.md, Testing; `phase6_device_flow.md`, round 1; `docs/prompts/check-105b.md` |
-| The sanitizer's open items | Open: racecheck's process ending on the unplanted planted test; `direction_kernel` losing the context when instrumented; synccheck dropping records in the new form; the kernels no finished run instrumented, per tool. The device's code changed here only by removal | `phase6_fp32_ceiling.md`, round 1 section 3 (tables106 T16c); ADR-018 K item 8 |
+| The sanitizer's open items | Open: racecheck's process ending on the unplanted planted test; `direction_kernel` losing the context when instrumented; synccheck dropping records in the new form; the kernels no finished run instrumented, per tool. The device's code changed here by more than removal: the planted solver's multigrid solve is now two graphs, and its build and preconditioner cross to the host for the pseudo-inverse (section 1). No sanitizer run was made of the new form | `phase6_fp32_ceiling.md`, round 1 section 3 (tables106 T16c); ADR-018 K item 8 |
 | The three stalled flow states | Open: the widest inputs on 320x120, the door's open state at the control arm on 160x60, the vents room on 80x30 from rest; the product's inputs converge | PLAN, Deferred |
 | The dust release's several positions | Deferred until after the port (Alex, 2026-11-15); the port is done, so the wait is over. Nine positions approved; the set cover's cap measured (prompt 82) | PLAN, Deferred |
 | The converted-office room type | After the port (Alex, 2026-11-15); the wait is over | PLAN, Deferred |
 | The CPU core's threads | After the CUDA step or at Phase 8's opening (Alex, 2026-11-29); ADR-017 G keeps every bit the same at any thread count | ADR-017 G; this report |
+| An interrupt in the device's flow solve | Carried to Phase 8 (round 1). The flow solve is one core call, so an interrupt waits for the whole solve, up to 20.5 s on 320x120 against the 30 s grace; a longer solve is killed, not ended, and its file restarts from what it holds. The proposal: read the interrupt between chunks of the flow solve | this report (Implementation decisions); ADR-018 J; CLAUDE.md, Testing |
 | The SysML model of the system's structure | Planned after the port | this report (first recorded here) |
 | The website's series | Alex, 2026-12-03; for Phase 7 (the portfolio page is a Phase 7 deliverable) | this report (first recorded here); PLAN, Phase 7 |
 
 ## Phase Gate Criteria
 
-1. **All planned validation tests pass.** Holds: the validation gate's rows above, and every
-   test-carried row of the earlier phases in the suite (T2).
-2. **All unit and integration tests pass.** Holds: every suite of T2 passes with no failure and no
-   error, at c33b06a's tree.
+1. **All planned validation tests pass.** Holds: the validation gate's rows above, the harness's
+   rows by VAL id under each backend (R8), and every test-carried row of the earlier phases in the
+   suite's `validation` tier (R4).
+2. **All unit and integration tests pass.** Holds: every suite of R4 passes with no failure and no
+   error at round 1's head, 0b0fb9e (prompt 108's at c33b06a's tree, T2, also passed).
 3. **No ruff errors.** Holds: `ruff format --check .` and `ruff check .` pass at the report's
    commit.
-4. **Coverage does not decrease.** Not met as measured: 99.30% of statements and 98.84% of
-   branches on WSL2 (T2b) against Phase 5's 100.00% and 99.96% on Windows. Of the 59 statements
-   not run, 56 are the device's error paths in `core_backend` (35), which need a failing device,
-   and the lock (21), mostly its Windows branch, which a Linux run cannot reach; the other three
-   are a type guard in `io_manager` and two lines of `monitor`. Every one was written after Phase
-   5's gate (`git blame`). On Windows the core's tests skip, so neither platform alone covers them.
+4. **Coverage does not decrease.** Holds at round 1's head: every statement and branch arm not
+   excluded is run, with the suites' child processes followed and the Windows and WSL2 suites
+   combined (R1), against Phase 5's 100.00% and 99.96%. Prompt 108's figure (T2b) had measured the
+   pytest process alone on WSL2, and its account of what was left was wrong (review 108 B1). What
+   the whole measurement left at round 1's first commit is sorted line by line in R2: removed,
+   reached by a named test, or excluded with its reason on its line (R3 lists the exclusions:
+   internal `AssertionError` guards and two branch arms no input can take).
 5. **SYSTEM.md is current.** Holds on the generated regions (`scripts/gen_system_map.py --check` at
    the report's commit) and on the hand-authored ones: each step's pull request brought the core/
-   row and the contracts current, and the Document History carries this gate (2026-12-07).
+   row and the contracts current, and the Document History carries this gate (2026-12-07) and its
+   round 1 (2026-12-09).
 6. **The report is filled out and committed.** This report. The verdict at its head is for Alex.
 
 ## Deviations from Architecture
@@ -408,7 +543,9 @@ what they taught:
   `src/device_lock.py` (prompt 107), as ADR-017 E and ADR-018 planned them, the last added by
   decision. SYSTEM.md section 3 is generated from the source.
 - **Interfaces of this pass.** `scripts/run_scenario.py` gains `run_child`, `stop_child`,
-  `end_with_parent` and `grace_seconds`, and reads `CFD_RUN_GRACE_SECONDS` and `CFD_RUN_PARENT`.
+  `end_with_parent` and `grace_seconds`, and reads `CFD_RUN_GRACE_SECONDS` and `CFD_RUN_PARENT`;
+  round 1 adds `Interrupts` and `wait_for`, `stop_child` takes the interrupts' count, and
+  `core_backend.turbulence_state`, which had no caller, is removed.
   `_cfdcore.device_pseudo_inverse`, `core_backend.COARSEST_ON_HOST` and the corrector's
   `coarsest_on_host` are removed; the device's corrector gains `has_coarsest`.
 - **Configuration.** `solver.backend` (`reference`, `core`, `cuda`; prompts 96 and 99) in the restart
@@ -433,6 +570,10 @@ Each change was recorded in SYSTEM.md's Document History when it was made.
 - **The device's time is its kernels' own.** The graph's nodes cost little; the class step and the
   correction were bounded by what their kernels did (a chain of dependent rotations in a single
   block), which is why the host form of the pseudo-inverse won and the device form is gone.
+- **Coverage of a program that starts processes has to follow them.** The gate's figure counted
+  as not run 26 lines (test 108 B1) the suite runs in the scenario runner's children and the lock's waiting
+  processes, and the account of what was left that rested on it was wrong. Measured whole, the
+  question was settled in one pass.
 - **A shared machine needs a gate on load, not a record of it.** The timing waited for the device to
   be free, but recorded the processor's other users only before each run. A job of another project
   that started a minute into a reference run overlapped it whole; the session was set aside and
@@ -440,21 +581,24 @@ Each change was recorded in SYSTEM.md's Document History when it was made.
 
 ## The proposed verdict
 
-The builder's proposal is CONDITIONAL PASS. The case, for Alex to decide:
+The builder's proposal is PASS, restated in round 1. Prompt 108 proposed CONDITIONAL PASS on
+criterion 4 alone; measured whole (every process, both platforms), the coverage left 24 statements
+and 22 branch arms, and round 1 removed, reached or excluded each with its reason (R2, R3). The
+case, for Alex to decide:
 
-**Why not FAIL.** Every planned validation row is met; every suite passes; lint and the system map
-pass; SYSTEM.md is current. The four predictions of this pass hold (T0). Every `cuda` run is its
-`core` run's bytes but for the named items, every scenario passes the band's first tier against
-the reference on both backends, and nothing found here is a wrong computed result against a stated
-contract.
+**Why PASS.** Every planned validation row is met; every suite passes at round 1's head (R4); lint
+and the system map pass; SYSTEM.md is current; coverage does not decrease (R1). The four
+predictions of this pass hold (T0), and the ten scenario pairs and both restarts made again through
+round 1's runner equal origin/main's files (R5). Every `cuda` run is its `core` run's bytes but for
+the named items, every scenario passes the band's first tier against the reference on both
+backends, and nothing found here or in round 1's review and test is a wrong computed result
+against a stated contract.
 
-**Why not an unconditional PASS.** Criterion 4 is not met as measured. The statements not run are
-the device's error paths and the lock's Windows branch: none computes a field, but the error paths
-are where a device failure becomes the reference's exception, which is load-bearing for a run that
-must stop cleanly. The proposed condition: before Phase 7's first pull request, each of those
-statements is reached by a test (a failing binding planted for the error paths, the lock's Windows
-branch run on Windows) or excluded with its reason written beside it, and the coverage measured on
-both platforms combined.
+**What a PASS rests on that is not a test.** The exclusions (R3): internal guards that no input
+the core accepts can reach, and two branch arms no input can take; each says why on its line. And
+two limits of the runner's interrupt, recorded and carried: an interrupt during the device's flow
+solve waits for the whole solve, so a solve longer than the 30 s grace is killed, not ended (Phase
+8), and Ctrl-Z stops the runner and not its child.
 
 **What Alex may want to decide beside the verdict.**
 
@@ -466,4 +610,5 @@ both platforms combined.
 3. **The work the port held back.** The dust release's several positions and the converted-office
    room were deferred until after the port (Alex, 2026-11-15); the port is done. The CPU core's
    threads were set for after the CUDA step or Phase 8's opening (2026-11-29).
-4. **The four untiered tests** of prompt 107 (`TestTheResume`), a Suggestion.
+4. **The interrupt in the flow solve.** Read between chunks of the device's flow solve, so that
+   an interrupt there ends the child at a chunk's end (carried to Phase 8 above).

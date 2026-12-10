@@ -858,6 +858,17 @@ asks the kernel to end it when the runner dies (`prctl(PR_SET_PDEATHSIG, SIGKILL
 once where the runner died before it asked, so that a runner killed outright leaves no child
 holding the device's lock (`tests/test_run_scenario_interrupt.py`).
 
+*Round 1 (prompt 108b, 2026-12-09).* A second interrupt inside a quarter second of the first
+waited out the grace period (`Popen.wait` waits that long after a KeyboardInterrupt, and the
+second was taken for the first; review 108 S1). The runner now counts its interrupts in a SIGINT
+handler of its own while the child runs and polls the child (`Interrupts`, `wait_for`), so a
+second interrupt at any time after the first kills the child. The child's session is pinned by a
+test. Two limits are recorded, not changed: the device's flow solve is one core call, so an
+interrupt in it waits for the whole solve (up to 20.5 s on 320x120 against the 30 s grace, test
+108 S7) and a longer solve is killed, not ended, carried to Phase 8 as an interrupt read between
+chunks of the flow solve; and Ctrl-Z stops the runner and not the child, which runs on and holds
+the device's lock until the runner is resumed or ended.
+
 ## K. The step's prompts, in order
 
 1. Prompt 98 (this pass): the toolchain, the device measured, parity measured, this record.
