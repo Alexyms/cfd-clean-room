@@ -1,0 +1,645 @@
+"""Draw the Phase 7 scenario frames: stills now, videos after the look is agreed.
+
+The drawing side of the renderer. What a frame shows comes from
+``scripts/visual_frames.py``, which reads the run files and derives it; this
+script only draws. A frame is the room at its true 8 by 3 proportion with
+the 0.5 um channel over its ISO 14644-1 Class 5 limit on one logarithmic
+scale for every scenario, the limit's line, faint streamlines of the flow
+state in force, the two sensor layouts (configured circles, searched
+squares; on filled, off hollow) and, under the room, a strip with a row per
+layout: its first alarm and its sensors' states up to now, the event's span
+shaded.
+
+Run under WSL2 (the run files' ``scenario.base`` is a ``/mnt/c/...`` path):
+
+    python scripts/visualize.py stills                    # all five
+    python scripts/visualize.py stills --scenario door --at 12.5
+    python scripts/visualize.py table                     # the control table
+    python scripts/visualize.py table --check docs/reports/phase7_visualize.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import matplotlib
+import numpy as np
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import visual_frames as vf
+
+OUT_DIR = vf.REPO_ROOT / "results" / "builder109"
+TABLE_BEGIN = "<!-- visualize table begin -->"
+TABLE_END = "<!-- visualize table end -->"
+DPI = 100
+# Colours: the sensor's on state is the Okabe-Ito blue, which no part of the
+# warm concentration map reaches; equipment is a mid grey the map does not
+# use either. Off is hollow, so the state reads without colour too.
+ON_COLOUR = "#0072B2"
+OFF_FILL = "white"
+EDGE = "#1a1a1a"
+SOLID_COLOUR = "#8c8c8c"
+FLOW_COLOUR = "#5a5a5a"
+EVENT_COLOUR = "#1a1a1a"
+SHADE = "#e6e6e6"
+MARKERS = {vf.CONFIGURED: "o", vf.SEARCHED: "s"}
+# Text sizes in points at 100 dpi; the smallest is about 10 pixels high when
+# the 1280-pixel frame is shown 640 wide.
+TITLE_PT = 22
+BIG_PT = 18
+TEXT_PT = 15
+SMALL_PT = 14
+# The frame's regions, in pixels of the 1280x720 frame, from the bottom left.
+ROOM_PX = (30, 248, 1016, 381)  # left, bottom, width, height: 8 by 3
+COLOURBAR_PX = (1150, 268, 18, 300)
+STRIP_PX = (400, 58, 646, 150)
+LABELS_PX = (30, 58, 360, 150)
+LEGEND_PX = (1080, 58, 190, 150)
+# The searched layout's caveat (prompt 109): chosen on the four release events.
+SEARCHED_NOTE_RELEASE = (
+    "Searched layout: placed by a search over these same four release events."
+)
+SEARCHED_NOTE_CLEAN = (
+    "Searched layout: placed to detect releases, not to declare the room clean."
+)
+
+
+def _axes(fig: Figure, px: tuple[float, float, float, float], size: tuple[int, int]):
+    """An axes at the pixel rectangle PX of a figure SIZE pixels."""
+    width, height = size
+    left, bottom, w, h = px
+    return fig.add_axes((left / width, bottom / height, w / width, h / height))
+
+
+def _pretty(name: str) -> str:
+    """A configured name for the frame: underscores to spaces."""
+    return name.replace("_", " ")
+
+
+def _seconds(value: float) -> str:
+    """A latency for the frame: two decimals below 10 s, one above."""
+    return f"{value:.2f} s" if value < 10.0 else f"{value:.1f} s"
+
+
+class FrameRenderer:
+    """Draw a scenario's frames on one figure, updated in place per instant.
+
+    Parameters
+    ----------
+    scenario : visual_frames.ScenarioFrames
+        The derived frames.
+    settings : visual_frames.Settings
+        The renderer's settings.
+    """
+
+    def __init__(self, scenario: vf.ScenarioFrames, settings: vf.Settings) -> None:
+        self.scenario = scenario
+        self.settings = settings
+        self.entry = settings.scenario(scenario.name)
+        self.size = (settings.width, settings.height)
+        first_onset = min(onset for _, onset in scenario.onsets)
+        self.start = max(float(scenario.times[0]), first_onset - settings.lead)
+        self.end = scenario.t_final if self.entry.end is None else self.entry.end
+        self.fig = plt.figure(
+            figsize=(settings.width / DPI, settings.height / DPI), dpi=DPI
+        )
+        self.fig.patch.set_facecolor("white")
+        self._contour = None
+        self._dynamic: list = []
+        self._draw_room()
+        self._draw_colourbar()
+        self._draw_strip_frame()
+        self._draw_legend()
+        self._draw_header()
+
+    # -- fixed parts ---------------------------------------------------
+
+    def _draw_room(self) -> None:
+        """The room: field image, equipment, boundaries, streamlines, sensors."""
+        sc = self.scenario
+        ax = _axes(self.fig, ROOM_PX, self.size)
+        self.room = ax
+        x0, x1 = float(sc.x_faces[0]), float(sc.x_faces[-1])
+        y0, y1 = float(sc.y_faces[0]), float(sc.y_faces[-1])
+        cmap = matplotlib.colormaps[self.settings.colour_map].copy()
+        cmap.set_under("white")
+        cmap.set_bad(SOLID_COLOUR)
+        self.norm = LogNorm(self.settings.colour_low, self.settings.colour_high)
+        self.cmap = cmap
+        self.image = ax.imshow(
+            self._display(0),
+            origin="lower",
+            extent=(x0, x1, y0, y1),
+            cmap=cmap,
+            norm=self.norm,
+            interpolation="nearest",
+            zorder=1,
+        )
+        ax.set_xlim(x0, x1)
+        ax.set_ylim(y0, y1)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_color(EDGE)
+            spine.set_linewidth(1.2)
+
+        renderer = self.fig.canvas.get_renderer()
+        px_per_m = ROOM_PX[2] / (x1 - x0)
+        for obstacle in sc.config.obstacles:
+            label = ax.text(
+                0.5 * (obstacle.x_start + obstacle.x_end),
+                0.5 * (obstacle.y_start + obstacle.y_end),
+                "\n".join(_pretty(obstacle.name).split()),
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=SMALL_PT,
+                linespacing=1.1,
+                zorder=4,
+            )
+            # A name wider than its block runs up the block instead.
+            room = (obstacle.x_end - obstacle.x_start) * px_per_m - 8.0
+            if label.get_window_extent(renderer).width > room:
+                label.set_text(_pretty(obstacle.name))
+                label.set_rotation(90)
+        self._draw_boundaries(ax)
+
+        xc = 0.5 * (sc.x_faces[:-1] + sc.x_faces[1:])
+        yc = 0.5 * (sc.y_faces[:-1] + sc.y_faces[1:])
+        self.xc, self.yc = xc, yc
+        self.streams = {}
+        for fingerprint, velocity in sc.flows.items():
+            u = np.ma.masked_invalid(velocity[0])
+            v = np.ma.masked_invalid(velocity[1])
+            stream = ax.streamplot(
+                xc,
+                yc,
+                u,
+                v,
+                density=(1.7, 0.65),
+                color=FLOW_COLOUR,
+                linewidth=0.5,
+                arrowsize=0.6,
+                broken_streamlines=True,
+                zorder=2,
+            )
+            stream.lines.set_alpha(0.4)
+            stream.arrows.set_alpha(0.4)
+            self.streams[fingerprint] = stream
+
+        self.sensors = {}
+        for layout in sc.layouts:
+            self.sensors[layout.name] = ax.scatter(
+                layout.positions[:, 0],
+                layout.positions[:, 1],
+                s=150,
+                marker=MARKERS[layout.name],
+                facecolors=OFF_FILL,
+                edgecolors=EDGE,
+                linewidths=1.8,
+                zorder=6,
+                clip_on=False,
+            )
+
+        self.event_artists = []
+        for mark in sc.events:
+            if mark.kind == "box":
+                artist = Rectangle(
+                    (mark.x0, mark.y0),
+                    mark.x1 - mark.x0,
+                    mark.y1 - mark.y0,
+                    fill=False,
+                    edgecolor=EVENT_COLOUR,
+                    linewidth=2.0,
+                    zorder=5,
+                )
+                ax.add_patch(artist)
+                label = ax.text(
+                    mark.x1 + 0.08,
+                    mark.y1 + 0.08,
+                    _pretty(mark.name),
+                    fontsize=TEXT_PT,
+                    ha="left",
+                    va="bottom",
+                    zorder=5,
+                )
+            else:
+                artist = Line2D(
+                    [mark.x0, mark.x1],
+                    [mark.y0, mark.y1],
+                    color=EVENT_COLOUR,
+                    linewidth=7,
+                    solid_capstyle="butt",
+                    zorder=5,
+                    clip_on=False,
+                )
+                ax.add_line(artist)
+                vertical = mark.x0 == mark.x1
+                if vertical:
+                    label = ax.text(
+                        mark.x0 + 0.1,
+                        0.5 * (mark.y0 + mark.y1) + 0.15,
+                        _pretty(mark.name),
+                        fontsize=TEXT_PT,
+                        ha="left",
+                        va="bottom",
+                        zorder=5,
+                    )
+                else:
+                    label = ax.text(
+                        0.5 * (mark.x0 + mark.x1),
+                        mark.y0 - 0.1,
+                        _pretty(mark.name),
+                        fontsize=TEXT_PT,
+                        ha="center",
+                        va="top",
+                        zorder=5,
+                    )
+            label.set_bbox(
+                dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1.5)
+            )
+            self.event_artists.append((mark, artist, label))
+
+    def _draw_boundaries(self, ax) -> None:
+        """Supply, outlets and door as bars outside the room's edges."""
+        sc = self.scenario
+        x_hi = float(sc.x_faces[-1])
+        y_hi = float(sc.y_faces[-1])
+        bar = 0.06
+        for name, seg in sc.config.boundaries.items():
+            if seg.location not in ("top", "bottom", "left", "right"):
+                continue
+            if seg.type == "velocity_inlet":
+                colour = "#9ecae1"
+            elif seg.type in ("fixed_flow_outlet", "pressure_outlet"):
+                colour = "#404040"
+            elif name == "door":
+                colour = "#c9a66b"
+            else:
+                continue
+            if seg.location in ("top", "bottom"):
+                a = 0.0 if seg.x_start is None else seg.x_start
+                b = x_hi if seg.x_end is None else seg.x_end
+                y = y_hi if seg.location == "top" else -bar
+                rect = Rectangle((a, y), b - a, bar, color=colour, clip_on=False)
+            else:
+                a = 0.0 if seg.y_start is None else seg.y_start
+                b = y_hi if seg.y_end is None else seg.y_end
+                x = -bar if seg.location == "left" else x_hi
+                rect = Rectangle((x, a), bar, b - a, color=colour, clip_on=False)
+            rect.set_zorder(3)
+            ax.add_patch(rect)
+
+    def _draw_colourbar(self) -> None:
+        """The scale, in multiples of the limit, with the limit's line."""
+        cax = _axes(self.fig, COLOURBAR_PX, self.size)
+        bar = self.fig.colorbar(self.image, cax=cax, extend="min")
+        ticks = [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+        bar.set_ticks(ticks)
+        bar.set_ticklabels(["0.01", "0.1", "limit", "10", "100", "1000"])
+        bar.ax.tick_params(labelsize=SMALL_PT)
+        bar.ax.axhline(1.0, color="black", linewidth=2.0)
+        bar.ax.minorticks_off()
+        self.fig.text(
+            (COLOURBAR_PX[0] + COLOURBAR_PX[2] / 2) / self.size[0],
+            (COLOURBAR_PX[1] + COLOURBAR_PX[3] + 14) / self.size[1],
+            "0.5 um and larger,\ntimes the limit",
+            ha="center",
+            va="bottom",
+            fontsize=SMALL_PT,
+        )
+
+    def _draw_legend(self) -> None:
+        """The key to the marks: a sensor on and off, the limit, the flow."""
+        ax = _axes(self.fig, LEGEND_PX, self.size)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 4)
+        ax.axis("off")
+        rows = (
+            (3.4, "sensor on"),
+            (2.4, "sensor off"),
+            (1.4, "the limit"),
+            (0.4, "air flow"),
+        )
+        for y, text in rows:
+            ax.text(0.34, y, text, fontsize=SMALL_PT, ha="left", va="center")
+        for y, fill in ((3.4, ON_COLOUR), (2.4, OFF_FILL)):
+            for x, marker in ((0.05, "o"), (0.2, "s")):
+                ax.scatter(
+                    [x],
+                    [y],
+                    s=110,
+                    marker=marker,
+                    facecolors=fill,
+                    edgecolors=EDGE,
+                    linewidths=1.6,
+                )
+        ax.plot([0.0, 0.26], [1.4, 1.4], color="black", linewidth=1.3)
+        ax.plot([0.0, 0.26], [0.4, 0.4], color=FLOW_COLOUR, linewidth=0.8, alpha=0.6)
+
+    def _draw_header(self) -> None:
+        """The title, the searched layout's note and the clock's text."""
+        width, height = self.size
+        self.fig.text(
+            30 / width,
+            (height - 14) / height,
+            self.entry.title,
+            fontsize=TITLE_PT,
+            fontweight="bold",
+            ha="left",
+            va="top",
+        )
+        note = (
+            SEARCHED_NOTE_CLEAN if self.scenario.starts_dirty else SEARCHED_NOTE_RELEASE
+        )
+        self.fig.text(
+            30 / width,
+            (height - 50) / height,
+            note,
+            fontsize=SMALL_PT,
+            ha="left",
+            va="top",
+            color="#333333",
+        )
+        self.clock = self.fig.text(
+            (width - 30) / width,
+            (height - 14) / height,
+            "",
+            fontsize=TITLE_PT,
+            ha="right",
+            va="top",
+        )
+        self.air = self.fig.text(
+            (width - 30) / width,
+            (height - 50) / height,
+            "",
+            fontsize=SMALL_PT,
+            ha="right",
+            va="top",
+            color="#333333",
+        )
+
+    def _draw_strip_frame(self) -> None:
+        """The strip's fixed parts: axes, lanes, the event's span, labels."""
+        sc = self.scenario
+        ax = _axes(self.fig, STRIP_PX, self.size)
+        self.strip = ax
+        n = len(sc.layouts[0].sensors)
+        self.lanes = {}
+        top = 0.0
+        for layout in sc.layouts:
+            rows = []
+            for s in range(len(layout.sensors)):
+                rows.append(top - s - 1)
+            self.lanes[layout.name] = rows
+            top -= len(layout.sensors) + 1.2
+        bottom = top + 0.2
+        ax.set_ylim(bottom, 0.4)
+        ax.set_xlim(self.start, self.end)
+        ax.set_yticks([])
+        for side in ("left", "right", "top"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(axis="x", labelsize=SMALL_PT)
+        ax.set_xlabel(
+            f"time (s), played at {self.entry.speed:g}x real time", fontsize=SMALL_PT
+        )
+        for rows in self.lanes.values():
+            for y in rows:
+                ax.plot(
+                    [self.start, self.end],
+                    [y + 0.4, y + 0.4],
+                    color="#d0d0d0",
+                    linewidth=0.8,
+                    zorder=1,
+                )
+        for mark in sc.events:
+            ax.axvspan(mark.start, mark.end, color=SHADE, zorder=0)
+            ax.text(
+                mark.start,
+                0.35,
+                f" {_pretty(mark.name)}",
+                fontsize=SMALL_PT,
+                ha="left",
+                va="top",
+                color="#444444",
+            )
+        del n
+
+        lab = _axes(self.fig, LABELS_PX, self.size)
+        lab.set_xlim(0, 1)
+        lab.set_ylim(bottom, 0.4)
+        lab.axis("off")
+        self.status = {}
+        for layout in sc.layouts:
+            rows = self.lanes[layout.name]
+            y_mid = 0.5 * (rows[0] + rows[-1]) + 0.4
+            lab.scatter(
+                [0.03],
+                [y_mid + 0.9],
+                s=150,
+                marker=MARKERS[layout.name],
+                facecolors=OFF_FILL,
+                edgecolors=EDGE,
+                linewidths=1.8,
+            )
+            lab.text(
+                0.08,
+                y_mid + 0.9,
+                layout.name,
+                fontsize=BIG_PT,
+                fontweight="bold",
+                ha="left",
+                va="center",
+            )
+            self.status[layout.name] = lab.text(
+                0.08, y_mid - 0.7, "", fontsize=TEXT_PT, ha="left", va="center"
+            )
+        self.strip_bars: list = []
+
+    # -- per instant ---------------------------------------------------
+
+    def _display(self, index: int) -> np.ndarray:
+        """Frame INDEX's ratio for the image: zeros below the range, SOLID NaN."""
+        ratio = self.scenario.ratio[index]
+        # LogNorm masks values at or below zero as bad, which would draw clean
+        # air in the equipment's grey; anything below the range shows as under.
+        return np.maximum(ratio, 0.5 * self.settings.colour_low)
+
+    def _status(self, name: str, index: int) -> str:
+        """A layout's status text on frame INDEX."""
+        sc = self.scenario
+        t = float(sc.times[index])
+        on = sc.states[name][index]
+        if sc.starts_dirty:
+            if on.any():
+                return f"{int(on.sum())} of {on.size} sensors on"
+            past = sc.states[name][: index + 1].any(axis=1)
+            last_on = np.nonzero(past)[0]
+            if last_on.size:
+                cleared = float(sc.times[last_on[-1] + 1])
+                return f"all off from {cleared:.0f} s"
+            return "all off"
+        first = sc.first_alarm(name)
+        onset = sc.onsets[0][1]
+        if np.isinf(first):
+            return "no alarm"
+        if t >= onset + first:
+            return f"alarm {_seconds(first)} after onset"
+        return "no alarm yet"
+
+    def draw(self, t: float) -> int:
+        """Update the figure to the playback instant T; return the frame shown."""
+        sc = self.scenario
+        index = vf.frame_index(sc.times, t)
+        t_frame = float(sc.times[index])
+        self.image.set_data(self._display(index))
+        if self._contour is not None:
+            self._contour.remove()
+        ratio = sc.ratio[index]
+        if np.nanmax(ratio) >= 1.0:
+            # SOLID cells masked, not zeroed: a zero there would trace the limit
+            # along every equipment face the contamination touches.
+            self._contour = self.room.contour(
+                self.xc,
+                self.yc,
+                np.ma.masked_invalid(ratio),
+                levels=[1.0],
+                colors="black",
+                linewidths=1.3,
+                zorder=3,
+            )
+        else:
+            self._contour = None
+
+        flow = vf.flow_at(sc.spans, t_frame)
+        for fingerprint, stream in self.streams.items():
+            stream.lines.set_visible(fingerprint == flow)
+            stream.arrows.set_visible(fingerprint == flow)
+
+        for name, artist in self.sensors.items():
+            on = sc.states[name][index]
+            artist.set_facecolors([ON_COLOUR if s else OFF_FILL for s in on])
+
+        for mark, artist, label in self.event_artists:
+            active = mark.start <= t_frame < mark.end
+            artist.set_visible(active)
+            label.set_visible(active)
+
+        for bar in self.strip_bars:
+            bar.remove()
+        self.strip_bars = []
+        times = sc.times
+        upper = np.append(times[1:], sc.t_final)
+        for name, rows in self.lanes.items():
+            states = sc.states[name]
+            for s, y in enumerate(rows):
+                on = np.nonzero(states[: index + 1, s])[0]
+                spans = [
+                    (float(times[i]), float(min(upper[i], t_frame) - times[i]))
+                    for i in on
+                ]
+                spans = [(a, w) for a, w in spans if w > 0.0]
+                if spans:
+                    self.strip_bars.append(
+                        self.strip.broken_barh(
+                            spans, (y, 0.8), facecolors=ON_COLOUR, zorder=2
+                        )
+                    )
+            self.status[name].set_text(self._status(name, index))
+        self.strip_bars.append(
+            self.strip.axvline(t_frame, color="black", linewidth=1.2, zorder=3)
+        )
+
+        self.clock.set_text(f"t = {t_frame:.2f} s")
+        share = 100.0 * float(sc.share_above[index])
+        self.air.set_text(f"air above the limit: {share:.1f}%")
+        return index
+
+    def save(self, path: Path) -> None:
+        """Write the figure as a PNG of the video's size."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.fig.savefig(path, dpi=DPI)
+
+    def close(self) -> None:
+        """Release the figure."""
+        plt.close(self.fig)
+
+
+def draw_still(
+    settings: vf.Settings, name: str, at: float | None, out_dir: Path
+) -> Path:
+    """Draw scenario NAME's still at time AT (its settings' still when None)."""
+    scenario = vf.load_scenario(settings, name)
+    renderer = FrameRenderer(scenario, settings)
+    t = settings.scenario(name).still if at is None else at
+    renderer.draw(t)
+    path = out_dir / f"{name}.png"
+    renderer.save(path)
+    renderer.close()
+    return path
+
+
+def table_block(text: str) -> str:
+    """The table between its report markers."""
+    return f"{TABLE_BEGIN}\n{text}{TABLE_END}"
+
+
+def check_table(text: str, report: Path) -> bool:
+    """Whether REPORT holds TEXT between the table's markers."""
+    content = report.read_text(encoding="utf-8")
+    if TABLE_BEGIN not in content or TABLE_END not in content:
+        raise ValueError(f"{report} holds no {TABLE_BEGIN} ... {TABLE_END} block")
+    start = content.index(TABLE_BEGIN)
+    stop = content.index(TABLE_END) + len(TABLE_END)
+    return content[start:stop] == table_block(text)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The command line: stills, or the control table with its check."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    stills = sub.add_parser("stills", help="one PNG per scenario")
+    stills.add_argument("--scenario", action="append", help="default: all")
+    stills.add_argument("--at", type=float, help="seconds; default: the settings'")
+    stills.add_argument("--out", type=Path, default=OUT_DIR / "stills")
+    table = sub.add_parser("table", help="the control table")
+    table.add_argument("--check", type=Path, help="a report holding the table")
+    parser.add_argument("--settings", type=Path, default=vf.SETTINGS_PATH)
+    args = parser.parse_args(argv)
+    settings = vf.load_settings(args.settings)
+    names = [entry.name for entry in settings.scenarios]
+
+    if args.command == "stills":
+        for name in args.scenario or names:
+            print(draw_still(settings, name, args.at, args.out))
+        return 0
+
+    scenarios = []
+    for name in names:
+        scenarios.append(vf.load_scenario(settings, name))
+        # A clean-out's fields are about a gigabyte: keep only what the table reads.
+        object.__setattr__(scenarios[-1], "ratio", None)
+    text = vf.table_text(scenarios, settings)
+    if args.check is None:
+        print(text, end="")
+        return 0
+    if check_table(text, args.check):
+        print(f"{args.check}: the table matches")
+        return 0
+    print(f"{args.check}: the table differs; generated:\n{text}", end="")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

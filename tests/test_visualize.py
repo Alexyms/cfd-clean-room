@@ -1,4 +1,4 @@
-"""Tests of the Phase 7 renderer's data side (prompt 109).
+"""Tests of the Phase 7 renderer's data side and drawing (prompt 109).
 
 Small run files on 80x30 are written in ``tmp_path`` with the product room
 as their base, so each test controls the fields, the arrival map and the
@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import visual_frames as vf  # noqa: E402 -- scripts/ is not a package; path set above
+import visualize  # noqa: E402 -- scripts/ is not a package; path set above
 
 from src.config import SimConfig  # noqa: E402 -- follows the scripts path
 from src.io_manager import CUMULATIVE, PER_CLASS, ArrivalRecord, RunFile  # noqa: E402
@@ -561,3 +562,94 @@ class TestSettings:
         assert vf.class_of(config, 0.5e-6) == 2
         with pytest.raises(ValueError, match="no particle class"):
             vf.class_of(config, 0.7e-6)
+
+
+@pytest.mark.unit
+class TestDrawing:
+    def test_the_renderer_shows_the_state_in_force(self, tmp_path: Path) -> None:
+        """The visible streamlines and event mark are those of the frame's time.
+
+        Defect caught: the flow state drawn always the first (the base state
+        shown while the door is open).
+        """
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 1.5, 2.0, 3.0))
+        sc = load(tmp_path, "door")
+        settings = vf.load_settings(tmp_path / "visualize.yaml")
+        renderer = visualize.FrameRenderer(sc, settings)
+        try:
+            for t, flow, open_door in (
+                (0.5, sc.spans[0][2], False),
+                (1.6, sc.spans[1][2], True),
+                (2.5, sc.spans[2][2], False),
+            ):
+                assert renderer.draw(t) == vf.frame_index(sc.times, t)
+                visible = [
+                    fp for fp, s in renderer.streams.items() if s.lines.get_visible()
+                ]
+                assert visible == [flow]
+                _, artist, label = renderer.event_artists[0]
+                assert artist.get_visible() == open_door == label.get_visible()
+            renderer.save(tmp_path / "still.png")
+        finally:
+            renderer.close()
+        assert (tmp_path / "still.png").stat().st_size > 0
+
+    def test_the_status_texts(self, tmp_path: Path) -> None:
+        """No alarm, no alarm yet, the alarm, and a dirty room's all-off time."""
+
+        def from_149(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            if t >= 1.49:
+                fields[4] = np.where(live, 2 * LIMIT, 0.0)
+            return fields
+
+        def dirty(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            if t < 2.0:
+                fields[4] = np.where(live, 2 * LIMIT, 0.0)
+            return fields
+
+        frames = (0.0, 1.0, 1.49, 2.0, 3.0)
+        write_run(tmp_path, "lat", [DUST], frames, from_149, first_above=1.32)
+        write_run(tmp_path, "none", [DUST], (0.0, 3.0))
+        write_run(tmp_path, "clean", [DIRTY], (0.0, 1.0, 2.0, 3.0), dirty, 0.0)
+        path = write_settings(
+            tmp_path, settings_mapping(tmp_path, ("lat", "none", "clean"))
+        )
+        settings = vf.load_settings(path)
+        cases = (
+            ("lat", 1.2, vf.SEARCHED, "no alarm yet"),
+            ("lat", 1.5, vf.SEARCHED, "alarm 0.32 s after onset"),
+            ("none", 2.0, vf.SEARCHED, "no alarm"),
+            ("clean", 1.0, vf.CONFIGURED, "4 of 4 sensors on"),
+            ("clean", 2.5, vf.CONFIGURED, "all off from 2 s"),
+        )
+        for name, t, layout, text in cases:
+            renderer = visualize.FrameRenderer(
+                vf.load_scenario(settings, name), settings
+            )
+            try:
+                renderer.draw(t)
+                assert renderer.status[layout].get_text() == text
+            finally:
+                renderer.close()
+
+    def test_the_report_check(self, tmp_path: Path) -> None:
+        """The table's block in a report: matched, differing, and absent."""
+        text = "| a | b |\n"
+        report = tmp_path / "report.md"
+        report.write_text(f"before\n{visualize.table_block(text)}\nafter\n")
+        assert visualize.check_table(text, report)
+        assert not visualize.check_table("| a | c |\n", report)
+        report.write_text("no markers\n")
+        with pytest.raises(ValueError, match="holds no"):
+            visualize.check_table(text, report)
+
+    def test_the_command_line_draws_a_still(self, tmp_path: Path) -> None:
+        """``stills --scenario NAME --at T`` writes NAME.png into the out folder."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 2.0, 3.0))
+        path = write_settings(tmp_path, settings_mapping(tmp_path, ("dust",)))
+        out = tmp_path / "stills"
+        argv = ["--settings", str(path), "stills", "--scenario", "dust"]
+        assert visualize.main([*argv, "--at", "1.5", "--out", str(out)]) == 0
+        assert (out / "dust.png").stat().st_size > 0
