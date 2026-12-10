@@ -804,6 +804,57 @@ class TestConjugateGradient:
         assert not result.converged
         assert np.array_equal(result.field, jacobi.field)
 
+    def test_a_start_that_meets_the_stop_is_returned_without_an_acceptance(
+        self,
+    ) -> None:
+        """No acceptance (None): a start already at the stop is taken, no iteration made.
+
+        The solution of a tight solve is given back as the start; with ``accept``
+        None (every iterate accepted, no leftover formed) it comes back at once,
+        converged, unchanged. Defect caught: the acceptance read where there is
+        none (review 108 B1, a branch coverage left).
+        """
+        mesh = _mesh()
+        rng = np.random.default_rng(37)
+        solid = mesh.cell_type == SOLID
+        g_u, g_v = _conductances(mesh, rng, high=1e3)
+        c_star = np.where(solid, 0.0, rng.uniform(0.5, 1.0, size=solid.shape))
+        volume = np.outer(mesh.dy_cell, mesh.dx_cell)
+        a_p = volume + g_u[:, :-1] + g_u[:, 1:] + g_v[:-1, :] + g_v[1:, :]
+        stop = 1e-10
+        args = (a_p, volume * c_star, g_u, g_v, solid, stop)
+        solved, taken, met = scalar_scheme._conjugate_gradient(
+            c_star.copy(), *args, 500
+        )
+        assert met and taken > 0
+        again, taken, met = scalar_scheme._conjugate_gradient(solved.copy(), *args, 500)
+        assert (taken, met) == (0, True)
+        assert np.array_equal(again, solved)
+
+    def test_jacobi_without_an_acceptance_is_jacobi_with_one_that_takes_all(
+        self,
+    ) -> None:
+        """``_jacobi`` with ``accept`` None returns what an acceptance with no bound does.
+
+        Defect caught: the acceptance read where there is none (review 108 B1,
+        a branch coverage left).
+        """
+        mesh = _mesh()
+        rng = np.random.default_rng(41)
+        solid = mesh.cell_type == SOLID
+        g_u, g_v = _conductances(mesh, rng)
+        c_star = np.where(solid, 0.0, rng.uniform(0.5, 1.0, size=solid.shape))
+        volume = np.outer(mesh.dy_cell, mesh.dx_cell)
+        a_p = volume + g_u[:, :-1] + g_u[:, 1:] + g_v[:-1, :] + g_v[1:, :]
+        b = volume * c_star
+        stop = 1e-6 * float(np.abs(b).max())
+        args = (c_star, a_p, b, g_u, g_v, solid, None, stop, 20000)
+        bare = scalar_scheme._jacobi(*args)
+        accept = scalar_scheme._Acceptance(1.0, solid, None)
+        taken = scalar_scheme._jacobi(*args, accept)
+        assert bare[1:] == taken[1:] and bare[2]
+        assert np.array_equal(bare[0], taken[0])
+
     def test_a_cap_of_zero_returns_the_start_unconverged(self) -> None:
         """No iteration is taken and the start comes back, with the stop unmet.
 

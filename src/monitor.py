@@ -709,7 +709,9 @@ class AlertMonitor:
             self.update_from_readings(
                 steps[bad], times[bad], arrays["readings"][bad], arrays["channels"][bad]
             )
-            raise AssertionError(f"row {bad} of the chunk was refused and then taken")
+            raise AssertionError(
+                f"row {bad} of the chunk was refused and then taken"
+            )  # pragma: no cover -- an internal guard: a refused row is refused again by the row's update
         return out
 
     def _advance_chunk(

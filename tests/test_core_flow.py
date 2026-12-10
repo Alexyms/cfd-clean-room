@@ -2058,6 +2058,125 @@ def test_the_core_key_builds_the_core_solver_in_a_scenario_run(
 # ---- The binding's refusals, continued -------------------------------------------
 
 
+def test_flow2_hands_on_a_refusal_other_than_the_viscositys_unchanged() -> None:
+    """A ValueError of the build that is not the fixed viscosity's keeps its words.
+
+    Only the viscosity's refusal is put in the predictor's words; any other
+    (here outlets built on another grid) is raised as the core gave it. Defect
+    caught: every ValueError of the build rewritten or swallowed (review 108 B1,
+    a branch coverage left).
+    """
+    mesh, config = _configured(_raw("80x30", "laminar", max_simple_iter=2))
+    other_mesh, other_config = _configured(_raw("40x15-uniform-open", "laminar"))
+    solver = _solver(StaggeredSolver, mesh, config)
+    other = _solver(StaggeredSolver, other_mesh, other_config)
+    modules = core_backend.flow_modules(
+        mesh, config, solver._boundary, solver._corrector
+    )
+    elsewhere = core_backend.flow_modules(
+        other_mesh, other_config, other._boundary, other._corrector
+    )
+    crossed = dataclasses.replace(modules, outlets=elsewhere.outlets)
+    with pytest.raises(ValueError, match=r"^Flow2: the outlets are on another grid$"):
+        core_backend.flow_solver(
+            crossed,
+            config,
+            solver._boundary,
+            solver.reference_velocity,
+            solver.flux_scale,
+            None,
+        )
+
+
+def test_a_failure_of_a_steady_chunk_is_marked_with_where_the_solve_stood(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error out of the core's steady chunk is raised, a device error marked first.
+
+    The scenario runner reads the mark (``flow outer N``, the outer iterations
+    taken) to tell a fault that repeats at one place from the driver's
+    (prompt 107). A stand-in core fails its second chunk with
+    ``_cfdcore.DeviceError`` where the module has it (a CUDA build), else with
+    a RuntimeError, which is raised unmarked. Defects caught: the error lost or
+    replaced, the mark naming another iteration (review 108 B1, lines coverage
+    left).
+    """
+    kind = getattr(_cfdcore, "DeviceError", None) or RuntimeError
+    original = core_backend.flow_solver
+
+    class Failing:
+        """The core's Flow2, its second ``solve_steady`` call failing."""
+
+        def __init__(self, core: object) -> None:
+            self._core = core
+            self.calls = 0
+
+        def solve_steady(self, n: int, iteration: int) -> dict:
+            self.calls += 1
+            if self.calls == 2:
+                raise kind("planted")
+            return self._core.solve_steady(n, iteration)  # type: ignore[attr-defined]
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._core, name)
+
+    monkeypatch.setattr(
+        core_backend, "flow_solver", lambda *a, **k: Failing(original(*a, **k))
+    )
+    mesh, config = _configured(_raw("cavity", "laminar", checkpoint_interval=10))
+    solver = _solver(CoreSolver, mesh, config)
+    with pytest.raises(kind, match=r"^planted$") as raised:
+        solver.solve_steady(on_checkpoint=lambda _: None)
+    if kind is RuntimeError:
+        assert not hasattr(raised.value, core_backend.PLACE_ATTR)
+    else:
+        assert getattr(raised.value, core_backend.PLACE_ATTR) == "flow outer 10"
+
+
+def test_a_checkpoint_of_fields_that_are_not_finite_is_not_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At a checkpoint's iteration a state that is not finite is not handed on.
+
+    The reference's rule (``StaggeredSolver._finite``): a checkpoint holds a
+    state a restart can read. A stand-in core gives NaN in u at the first
+    checkpoint's read of the fields; that checkpoint is skipped and the solve
+    goes on to the next. Defect caught: a checkpoint of NaN fields taken, or
+    the solve ended there (review 108 B1, a branch coverage left).
+    """
+    original = core_backend.flow_solver
+
+    class Spoilt:
+        """The core's Flow2, its first ``flow_fields`` read holding a NaN in u."""
+
+        def __init__(self, core: object) -> None:
+            self._core = core
+            self.reads = 0
+
+        def flow_fields(self) -> dict:
+            fields = dict(self._core.flow_fields())  # type: ignore[attr-defined]
+            self.reads += 1
+            if self.reads == 1:
+                fields["u"] = np.array(fields["u"])
+                fields["u"][0, 0] = math.nan
+            return fields
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._core, name)
+
+    raw = _raw("cavity", "laminar", checkpoint_interval=10, max_simple_iter=40)
+    mesh, config = _configured(raw)
+    whole: list[SteadyCheckpoint] = []
+    _solver(CoreSolver, mesh, config).solve_steady(on_checkpoint=whole.append)
+    monkeypatch.setattr(
+        core_backend, "flow_solver", lambda *a, **k: Spoilt(original(*a, **k))
+    )
+    kept: list[SteadyCheckpoint] = []
+    _solver(CoreSolver, mesh, config).solve_steady(on_checkpoint=kept.append)
+    assert [c.state.outer for c in whole] == [10, 20, 30, 40]
+    assert [c.state.outer for c in kept] == [20, 30, 40]
+
+
 def test_flow2_refuses_a_fixed_viscosity_as_the_predictor_refuses_it() -> None:
     """A fixed ``mu_eff`` that is not finite or not positive in a non-SOLID cell.
 

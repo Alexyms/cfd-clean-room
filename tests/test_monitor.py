@@ -874,6 +874,16 @@ def run_series(
 
 @pytest.mark.unit
 class TestArrivalTracker:
+    def test_its_channels_are_the_classes_it_was_given(self) -> None:
+        """``channels`` reads back the classes each channel sums, as tuples.
+
+        Defect caught: the property answering another tracker's or the
+        default's channels (review 108 B1, a line coverage left).
+        """
+        given = [[0], [0, 1]]
+        tracker = ArrivalTracker(THRESHOLDS, LIVE, [0.0], channels=given)
+        assert tracker.channels == ((0,), (0, 1))
+
     def test_a_cell_at_or_above_at_the_onset_reads_the_onset(self) -> None:
         """The first update at or after the onset, the onset itself where it is one.
 

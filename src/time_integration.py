@@ -534,7 +534,9 @@ def _first_flow_difference(
         if a == b:
             continue
         if isinstance(a, Mapping) and isinstance(b, Mapping):
-            for key in list(a) + [k for k in b if k not in a]:
+            for key in list(a) + [
+                k for k in b if k not in a
+            ]:  # pragma: no branch -- two dicts that differ differ at a key
                 if a.get(key) != b.get(key) or (key in a) != (key in b):
                     return f"{section}.{key}"
         return section

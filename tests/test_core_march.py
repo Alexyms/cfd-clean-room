@@ -354,13 +354,40 @@ def test_recovery_equals_the_tracker(room: str) -> None:
 # the march
 
 
-def _scenario(name: str, hold: float | None = None) -> SimConfig:
-    """A reference scenario on 80x30, with a hold for the clean-out when given."""
+def _scenario(
+    name: str, hold: float | None = None, sensors: bool = True, source: bool = False
+) -> SimConfig:
+    """A reference scenario on 80x30, with a hold for the clean-out when given.
+
+    Without SENSORS the run has no monitor. With SOURCE the clean-out has a weak
+    source from SOURCE_START on, which splits its march into three plans.
+    """
     raw = yaml.safe_load((CONFIGS / SCENARIOS[name]).read_text(encoding="utf-8"))
     raw["domain"] = {"nx": 80, "ny": 30}
     if hold is not None:
         raw["scenario"]["hold_time"] = hold
+    if not sensors:
+        raw["sensors"] = []
+    if source:
+        raw["scenario"]["events"].append(
+            {
+                "name": "weak_source",
+                "start": SOURCE_START,
+                "duration": 30.0,
+                "source": {
+                    "x_start": 3.8,
+                    "x_end": 3.9,
+                    "y_start": 2.0,
+                    "y_end": 2.1,
+                    "emission": [1e-6] * 5,
+                },
+            }
+        )
     return SimConfig.from_dict(raw, CONFIGS)
+
+
+# When the weak source of ``_scenario`` starts, s: after the clean-out's first step.
+SOURCE_START = 0.05
 
 
 def _planted_flow(mesh: Mesh, rng: np.random.Generator) -> FlowState:
@@ -445,12 +472,21 @@ def _case(name: str, tmp: Path) -> Case:
     end, whose last step's time is ``t_end`` and not ``t_start + steps dt``; and
     the clean-out from the third step of its first interval with the sensors
     above their thresholds, which they fall below at different steps (the
-    channels one after another, the room's last), held four steps later.
+    channels one after another, the room's last), held four steps later. Two
+    more reach the driver's other paths: the dust release without sensors (no
+    monitor), and the clean-out within spec from the start with a weak source
+    that splits its march into three plans, held in the second, so that the
+    third is not begun.
     """
     rng = np.random.default_rng([SEED, 4, len(name)])
-    probe = _scenario(
-        {"held": "clean", "door_end": "door", "decay": "clean"}.get(name, name)
-    )
+    base = {
+        "held": "clean",
+        "door_end": "door",
+        "decay": "clean",
+        "quiet": "dust",
+        "held_early": "clean",
+    }.get(name, name)
+    probe = _scenario(base, sensors=name != "quiet", source=name == "held_early")
     world = _World(probe, tmp)
     plans = world.state.plans()
     thresholds = np.array(probe.class_thresholds("the test"), dtype=np.float64)
@@ -464,9 +500,13 @@ def _case(name: str, tmp: Path) -> Case:
         keep = [(2, plans[2].steps - 3, plans[2].steps)]
     elif name == "decay":
         keep = [(0, 3, 20)]
+    elif name == "quiet":
+        keep = [(0, plans[0].steps - 3, plans[0].steps), (1, 0, 4), (2, 0, 2)]
+    elif name == "held_early":
+        keep = [(0, 0, plans[0].steps), (1, 0, 8), (2, 0, 3)]
     else:
         keep = [(0, 0, 8)]
-    if name == "held":
+    if name in ("held", "held_early"):
         fields = world.state.manager.initial_fields()
         fields = {k: f * 1e-3 for k, f in fields.items()}
     elif name == "decay":
@@ -481,6 +521,10 @@ def _case(name: str, tmp: Path) -> Case:
         }
     cut, start = _sliced(plans, keep)
     config = probe
+    if name == "held_early":
+        # Within spec from t = 0: the hold ends the march at the second plan's
+        # fourth step, the third plan not begun.
+        config = _scenario("clean", hold=cut[1].time(4), source=True)
     if name == "held":
         # Within spec from t = 0, so the hold ends the march at the step whose
         # time is the hold exactly.
@@ -497,7 +541,16 @@ class _World:
         self.state = _world(Case("probe", config, [], (0, 0), {}), tmp, _Run, "probe")
 
 
-MARCH_CASES = ["dust", "door", "clean", "held", "door_end", "decay"]
+MARCH_CASES = [
+    "dust",
+    "door",
+    "clean",
+    "held",
+    "door_end",
+    "decay",
+    "quiet",
+    "held_early",
+]
 
 
 @dataclasses.dataclass
@@ -552,9 +605,12 @@ def _reference_march(case: Case, tmp: Path) -> Taken:
             if state.tracker is None
             else {k: _bits(v) for k, v in state.tracker.state().items()}
         )
-        assert state.monitor is not None
-        taken.readings.append(_bits(state.monitor.readings))
-        taken.channels.append(_bits(state.monitor.channel_readings))
+        if state.monitor is None:
+            taken.readings.append(None)
+            taken.channels.append(None)
+        else:
+            taken.readings.append(_bits(state.monitor.readings))
+            taken.channels.append(_bits(state.monitor.channel_readings))
         taken.means.append(
             None
             if state.tracker is None
@@ -611,8 +667,12 @@ def _core_march(
         taken.recovery.append(
             None if recovery is None else {k: _bits(v) for k, v in recovery.items()}
         )
-        taken.readings.append(_bits(result["readings"][-1]))
-        taken.channels.append(_bits(result["channels"][-1]))
+        if state.monitor is None:
+            taken.readings.append(None)
+            taken.channels.append(None)
+        else:
+            taken.readings.append(_bits(result["readings"][-1]))
+            taken.channels.append(_bits(result["channels"][-1]))
         means = result["means"]
         taken.means.append(None if means is None else _bits(means[-1]))
 
@@ -661,6 +721,11 @@ def test_march_equals_run_march_after_every_step(name: str, tmp_path: Path) -> N
     elif name == "decay":
         assert reference.end[4] is True
         assert len(reference.steps) == DECAY_HELD - case.start[1]
+    elif name == "held_early":
+        # Held in the second of three plans: the third is not begun.
+        assert len(case.plans) == 3 and reference.end[4] is True
+        assert len(reference.steps) == case.plans[0].steps + 4
+        assert reference.steps[-1][1] < case.plans[2].t_start
     else:
         assert reference.end[4] is False and len(reference.steps) == steps
     if name == "door_end":
@@ -671,6 +736,8 @@ def test_march_equals_run_march_after_every_step(name: str, tmp_path: Path) -> N
     if name in ("dust", "door"):
         assert len(case.plans) == 3
         assert len({p.fingerprint for p in case.plans}) == (2 if name == "door" else 1)
+    if name == "quiet":
+        assert state.monitor is None and len(case.plans) == 3
     if name in ("clean", "held", "decay"):
         final = reference.final_recovery
         assert final is not None

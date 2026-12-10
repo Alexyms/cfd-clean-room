@@ -1198,14 +1198,6 @@ def turbulence_boundary(
     )
 
 
-def turbulence_state(core: Mapping[str, np.ndarray]) -> TurbulenceState:
-    """A step of the core's, by name, as the reference's state, its arrays read-only."""
-    arrays = {name: core[name] for name in ("k", "eps", "nu_t")}
-    for array in arrays.values():
-        array.setflags(write=False)
-    return TurbulenceState(**arrays)
-
-
 def turbulence_conditions(core: Mapping[str, np.ndarray]) -> TurbulenceConditions:
     """The core's conditions, by name, as the reference's."""
     return TurbulenceConditions(**core)
@@ -1627,7 +1619,9 @@ class CoreMarch:
                 f"steps left, held {core.held()}"
             )
         if (result["breach"] is not None) != (stopped == "breach"):
-            raise AssertionError(f"a breach record with the stop {stopped!r}")
+            raise AssertionError(
+                f"a breach record with the stop {stopped!r}"
+            )  # pragma: no cover -- an internal guard: the core's breach record and its stop agree
         if rows == 0 and stopped not in ("held", "breach"):
             raise AssertionError(
                 f"a march that returned no step stopped as {stopped!r}, "
@@ -1659,7 +1653,7 @@ class CoreMarch:
             or self.monitor.channel_readings.tobytes()
             != result["channels"][r].tobytes()
         ):
-            raise AssertionError(
+            raise AssertionError(  # pragma: no cover -- an internal guard: the core reads the monitor's own readings
                 f"the core's readings at step {step} are not the monitor's"
             )
         return alerts
@@ -1798,11 +1792,13 @@ class CoreMarch:
                     checkpoint = cadence is not None and (step % cadence == 0 or last)
                     end_of_call = r == rows - 1
                     if (frame or checkpoint or every_step) and not end_of_call:
-                        raise AssertionError(
+                        raise AssertionError(  # pragma: no cover -- an internal guard: the row path asks one step a call, its one row the call's end
                             f"step {step} needs the fields but is not a march's last"
                         )
                     fields_now = None
-                    if end_of_call and (frame or checkpoint or every_step):
+                    if (
+                        end_of_call and (frame or checkpoint or every_step)
+                    ):  # pragma: no branch -- the row path runs every_step, one row a call, always the call's end
                         fields_now = unstacked(core.class_fields())
                         fields = fields_now
                     monitor_fields = fields_now if self.monitor_reads_fields else None
@@ -1899,7 +1895,7 @@ class CoreMarch:
             (inner % cadence == 0) if cadence is not None else False
         )
         if np.any(needs):
-            raise AssertionError(
+            raise AssertionError(  # pragma: no cover -- an internal guard: a chunk ends at its first frame or checkpoint
                 f"step {int(inner[np.argmax(needs)])} needs the fields but is not a "
                 "march's last"
             )

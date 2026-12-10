@@ -871,3 +871,22 @@ def test_a_cuda_run_that_holds_writes_the_hold_as_the_row_path_does(
     """The same under ``cuda``, where the chunk's writes run on the writer's thread."""
     _need_device()
     _same_held_runs(*_held_runs(tmp_path, "cuda"))
+
+
+def test_a_budget_rows_unset_initial_and_current_are_none() -> None:
+    """A NaN ``initial`` or ``current`` in a march's budget row reads as None.
+
+    The core holds a term not yet set as NaN; the reference's budget holds None.
+    Defect caught: the NaN handed on as a number, which a budget's sums would
+    carry into every later step (review 108 B1, a branch coverage left).
+    """
+    import _cfdcore
+
+    names = list(_cfdcore.budget_terms)
+    row = np.arange(2.0 * len(names), dtype=np.float64).reshape(2, len(names))
+    row[0, names.index("initial")] = np.nan
+    row[1, names.index("current")] = np.nan
+    first, second = core_backend.budgets_of_row(row)
+    assert first.initial is None and second.current is None
+    assert first.current == row[0, names.index("current")]
+    assert second.initial == row[1, names.index("initial")]

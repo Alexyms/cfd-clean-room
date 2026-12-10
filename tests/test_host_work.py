@@ -166,3 +166,48 @@ class TestWriter:
         gate.set()
         writer.close(raise_error=False)
         assert done == [1]
+
+
+@pytest.mark.unit
+def test_a_run_that_records_no_counts_writes_none_in_either_form(
+    tmp_path: Path,
+) -> None:
+    """With ``records_sweeps`` False the counts are held, then dropped, in both forms.
+
+    A restart of a file written before prompt 99 records no counts (they would
+    read as the whole run's). The core's slabs and the reference's rows are
+    flushed into files of their own: neither holds counts, both hold the
+    readings, the held rows are cleared, and the files are equal by bytes.
+    Defect caught: the core's flush writing the counts it was told not to
+    record (review 108 B1, a branch coverage left).
+    """
+    config = SimConfig(CONFIGS / "clean_room_default.yaml")
+    mesh = Mesh(config)
+    rows = _Rows(tmp_path / "rows.h5", AlertMonitor(config, mesh))
+    slabs = _Rows(tmp_path / "slabs.h5", AlertMonitor(config, mesh))
+    rows.records_sweeps = slabs.records_sweeps = False
+    steps, times, readings, channels, sweeps, capped = _series(rows.monitor, 12)
+    held: list = []
+    for n in range(12):
+        rows.monitor.update_from_readings(
+            int(steps[n]), float(times[n]), readings[n], channels[n]
+        )
+        held.append(
+            (
+                int(steps[n]),
+                float(times[n]),
+                rows.monitor.readings,
+                rows.monitor.channel_readings,
+            )
+        )
+        rows.sweep_rows.append((int(steps[n]), sweeps[n].copy(), capped[n]))
+    time_integration._Run.flush(rows, held)  # type: ignore[arg-type]
+    slabs.monitor.update_from_chunk(steps, times, readings, channels)
+    slabs.sweep_rows.append((steps, sweeps, capped))
+    core_backend.CoreMarch.flush(slabs, [(steps, times, readings, channels)])  # type: ignore[arg-type]
+    for each in (rows, slabs):
+        assert each.sweep_rows == []
+        assert each.run.read_sweep_counts() is None
+        assert each.run.read_sensor_readings().steps.shape == (12,)
+    differences = compare_runs.file_differences(rows.run.path, slabs.run.path)
+    assert differences.equal, differences
