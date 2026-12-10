@@ -211,7 +211,7 @@ def runners(tmp_path: Path) -> Iterator[Callable[..., _Runner]]:
 
 
 @on_linux
-@pytest.mark.unit
+@pytest.mark.integration
 class TestTheInterrupt:
     """An interrupt of the runner passed on, and the grace period's kill."""
 
@@ -282,9 +282,49 @@ class TestTheInterrupt:
         assert _lock_free(lock_file)
         assert "interrupted again: the child is killed" in runner.output()
 
+    @pytest.mark.parametrize("gap", [0.02, 0.1, 0.2])
+    def test_a_second_interrupt_within_a_quarter_second_kills_the_child_at_once(
+        self, gap: float, lock_file: Path, runners: Callable[..., _Runner]
+    ) -> None:
+        """Two interrupts GAP seconds apart: the child is killed, the grace not waited out.
+
+        ``Popen.wait`` waits a quarter second after a KeyboardInterrupt, and a
+        second interrupt inside it left the runner as the first's (review 108
+        S1). Defect caught: a second interrupt inside the quarter second taken
+        for the first, so that the runner waits the whole grace period.
+        """
+        runner = runners(**{run_scenario.GRACE_ENV: "20", "STANDIN_IGNORES": "1"})
+        started = time.monotonic()
+        runner.proc.send_signal(signal.SIGINT)
+        time.sleep(gap)
+        runner.proc.send_signal(signal.SIGINT)
+        code = runner.ended()
+        elapsed = time.monotonic() - started
+        assert code == -signal.SIGINT
+        assert elapsed < 5.0, f"the runner took {elapsed:.1f} s to end"
+        assert not _alive(runner.child)
+        assert _lock_free(lock_file)
+        output = runner.output()
+        assert "interrupted again: the child is killed" in output
+        assert "did not end within" not in output
+
+    def test_the_child_leads_a_session_of_its_own(
+        self, lock_file: Path, runners: Callable[..., _Runner]
+    ) -> None:
+        """The child's session is its own, not the runner's (review 108 S2).
+
+        Without it a terminal's Ctrl-C reaches the child as well as the runner,
+        which passes it on, so that the child is interrupted twice, the second
+        time possibly inside its clean-up. Defect caught: the child started in
+        the runner's session.
+        """
+        runner = runners()
+        assert os.getsid(runner.child) == runner.child
+        assert os.getsid(runner.child) != os.getsid(runner.proc.pid)
+
 
 @on_linux
-@pytest.mark.unit
+@pytest.mark.integration
 class TestTheChildEndsWithItsParent:
     """``prctl(PR_SET_PDEATHSIG)`` in the runner's child."""
 
@@ -379,6 +419,30 @@ def test_a_child_not_started_by_the_runner_makes_no_request(
     assert called == []
 
 
+@on_linux
+@pytest.mark.unit
+@pytest.mark.parametrize("text", ["soon", "", "0", "-3", "1.5"])
+def test_a_parent_that_is_not_a_process_id_is_refused(
+    text: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``CFD_RUN_PARENT`` that is no process id: refused by name, before ``prctl``.
+
+    Defects caught: a bare traceback from ``int()`` (review 108 S7), and a
+    zero or negative id taken, which ``getppid`` never returns, so that the
+    child would end itself.
+    """
+    monkeypatch.setenv(run_scenario.PARENT_ENV, text)
+    called: list[object] = []
+    monkeypatch.setattr(run_scenario.ctypes, "CDLL", lambda *a, **k: called.append(a))
+    with pytest.raises(ValueError, match=f"{run_scenario.PARENT_ENV}=.* is not a"):
+        run_scenario.end_with_parent()
+    assert called == []
+    code = run_scenario.main(
+        [str(tmp_path / "s.yaml"), "--out", str(tmp_path / "r.h5"), "--child"]
+    )
+    assert code == run_scenario.EXIT_REFUSED
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("text", ["-1", "nan", "inf", "soon"])
 def test_a_grace_period_that_is_not_a_time_is_refused(
@@ -430,6 +494,19 @@ def _long_scenario(folder: Path) -> Path:
     return path
 
 
+# How long the device test waits for the march's first checkpoint, s.
+MARCH_WAIT_SECONDS = 600.0
+
+
+def _march_checkpoint(out: Path) -> bool:
+    """Whether the run at OUT has written a march checkpoint."""
+    try:
+        RunFile(out).read_checkpoint()
+    except (KeyError, OSError):
+        return False
+    return True
+
+
 def _script(scenario: Path, *args: str) -> list[str]:
     return [
         sys.executable,
@@ -479,13 +556,17 @@ def test_an_interrupt_mid_march_leaves_a_file_that_restarts_to_the_whole_run(
 ) -> None:
     """Ctrl-C in the march: the child ends at its core call, the file restarts bit for bit.
 
-    The interrupt is sent to the runner once the march has started (the
-    run's ``scenario:`` line follows the flow solves). The run file holds its
-    configuration and a march checkpoint short of the run's end; ``--restart``
-    continues it to a file equal to the uninterrupted run's but for nothing.
-    Defects caught: the interrupt not passed on (the run goes to its end), a
-    child killed in a write (an unreadable file or a restart that differs), a
-    restart that is not the whole run.
+    The interrupt is sent to the runner once the march has written its first
+    checkpoint (read from the checkpoint file, which is replaced whole, so the
+    read never meets a file half written), so that the test does not rest on
+    the march's speed (review 108 S3). The run file holds its configuration and
+    a march checkpoint short of the run's end; ``--restart`` continues it to a
+    file equal to the uninterrupted run's but for nothing. Defects caught: the
+    interrupt not passed on (the run goes to its end), a run file the
+    interrupted child leaves unreadable or whose restart differs, a restart
+    that is not the whole run. A child killed at once is not told apart here
+    (its file restarts from the same checkpoint): the stand-in's tests above
+    catch that.
     """
     scenario, whole, whole_steps = whole_run
     out = tmp_path / "interrupted.h5"
@@ -499,16 +580,20 @@ def test_an_interrupt_mid_march_leaves_a_file_that_restarts_to_the_whole_run(
     )
     assert proc.stdout is not None
     seen: list[str] = []
+    reader = threading.Thread(target=lambda: seen.extend(proc.stdout), daemon=True)
+    reader.start()
     try:
-        for line in proc.stdout:
-            seen.append(line)
-            if line.startswith("scenario:"):
-                proc.send_signal(signal.SIGINT)
-                break
-        else:
-            pytest.fail(f"the run ended before its march: {''.join(seen)}")
-        seen.extend(proc.stdout)
+        deadline = time.monotonic() + MARCH_WAIT_SECONDS
+        while not _march_checkpoint(out):
+            if proc.poll() is not None:
+                reader.join(WAIT_SECONDS)
+                pytest.fail(f"the run ended before a checkpoint: {''.join(seen)}")
+            if time.monotonic() > deadline:
+                pytest.fail(f"no checkpoint within {MARCH_WAIT_SECONDS} s")
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGINT)
         code = proc.wait(WAIT_SECONDS + run_scenario.GRACE_SECONDS)
+        reader.join(WAIT_SECONDS)
     finally:
         if proc.poll() is None:
             proc.kill()

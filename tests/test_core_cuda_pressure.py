@@ -750,10 +750,6 @@ def test_a_capped_steady_solve_under_cuda_is_the_cores(name: str, mode: str) -> 
 # ---- The eigensolver's status, and a CUDA error in a correction ----------------
 
 
-# Finite matrices whose rotations cannot turn: two eigenvalues so far apart that
-# the square of their difference overflows, with a coupling large enough that
-# the pair is not taken for orthogonal. t comes out zero, nothing rotates, and
-# the sweeps run out, which is the status not_converged (prompt 103b, review S2).
 @pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
 def test_a_coarsest_level_that_does_not_converge_ends_the_correction_as_the_cores_does(
     opened: bool,

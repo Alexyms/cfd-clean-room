@@ -548,6 +548,7 @@ def uninterrupted(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]
 
 
 @pytest.mark.cuda
+@pytest.mark.integration
 class TestTheResume:
     """A cuda run resumed after the device's error 719, injected by the test-only switch."""
 

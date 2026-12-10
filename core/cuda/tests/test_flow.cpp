@@ -3,10 +3,11 @@
 // laminar and under a fixed eddy viscosity, by the velocity step and by the error
 // estimate, the multigrid (an outer iteration in two launches, the CPU core's
 // eigensolver forming the coarsest pseudo-inverse between them) and the Jacobi
-// preconditioner (a chunk in one graph), chunks of one and of many iterations, a capped correction, a
-// restored window and a solve begun again; every record, the chunk's result and
-// the fields bit for bit. The coupled solve, the planted failures and the scenario
-// rooms are the parity module's (tests/test_core_cuda_flow.py).
+// preconditioner (a chunk in one graph), chunks of one and of many iterations,
+// a capped correction, a restored window and a solve begun again; every record,
+// the chunk's result and the fields bit for bit. The coupled solve, the planted
+// failures and the scenario rooms are the parity module's
+// (tests/test_core_cuda_flow.py).
 
 #include <gtest/gtest.h>
 

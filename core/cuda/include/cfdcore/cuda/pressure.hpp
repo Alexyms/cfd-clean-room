@@ -8,8 +8,9 @@
 // it, the couplings and the diagonal, zero in SOLID cells), the right-hand side
 // (less its mean on a closed domain), the multigrid's hierarchy built for each
 // system (the finest level's dominance test, each level's smoother, the 2x2
-// aggregation's Galerkin sums and the coarsest level's dense matrix), the V-cycle (weighted Jacobi, restriction, prolongation, the coarsest
-// level's product with its pseudo-inverse in `reduce`'s order), or the Jacobi
+// aggregation's Galerkin sums and the coarsest level's dense matrix), the
+// V-cycle (weighted Jacobi, restriction, prolongation, the coarsest level's
+// product with its pseudo-inverse in `reduce`'s order), or the Jacobi
 // preconditioner, the conjugate gradients with every dot product in
 // `reduce::blocked_dot`'s fixed order (a block per row of cells, the rows'
 // sums added in order) and the stop confirmed on the true residual, the closed

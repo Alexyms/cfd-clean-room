@@ -793,6 +793,59 @@ TEST(DeviceMultigrid, ProgrammingErrorsThrow) {
 // ---------------------------------------------------------------------------
 // The pseudo-inverse
 
+// The host step forms the coarsest pseudo-inverse at the keys' cutoff, not the
+// default's (review 108 S4): at cutoffs of 0, 1e-6, 1e-3 and 0.5 the build's
+// status, the inverse and a cycle are the CPU core's at the same cutoff. The
+// guard: on the planted systems the cutoff changes the CPU core's inverse, so a
+// cutoff fixed at 1e-15 cannot pass.
+TEST(DeviceMultigrid, TheCoarsestInverseAtEveryCutoffIsTheCPUCores) {
+    REQUIRE_DEVICE();
+    std::size_t seed = 500;
+    std::size_t changed = 0;
+    for (const auto& [nx, ny] : shapes) {
+        for (const bool open : {false, true}) {
+            for (const std::int64_t coarsest : {4, 64}) {
+                const layout<2> fields({nx, ny});
+                system<2> s(fields);
+                ++seed;
+                fill(s, seed, open);
+                hierarchy<2> by_default(fields, level_keys(coarsest));
+                const build_status default_status = by_default.build(s);
+                for (const double rcond : {0.0, 1e-6, 1e-3, 0.5}) {
+                    keys k = level_keys(coarsest);
+                    k.rcond = rcond;
+                    hierarchy<2> host(fields, k);
+                    const build_status hb = host.build(s);
+                    auto dev = device_solver(fields, true, k);
+                    DEVICE_OK(dev->load(s));
+                    build_status built{};
+                    DEVICE_OK(dev->build(built));
+                    ASSERT_EQ(built, hb) << nx << "x" << ny << " at " << rcond;
+                    if (hb != build_status::ok) {
+                        continue;
+                    }
+                    const auto hi = host.coarsest_inverse();
+                    const std::vector<double> inverse_here(hi.begin(), hi.end());
+                    if (default_status == build_status::ok) {
+                        const auto di = by_default.coarsest_inverse();
+                        changed += bits_differing(inverse_here,
+                                                  std::vector<double>(di.begin(), di.end())) > 0;
+                    }
+                    std::vector<double> matrix, inverse;
+                    DEVICE_OK(dev->coarsest(matrix, inverse));
+                    expect_bits(inverse, inverse_here, "inverse");
+                    const std::vector<double> r = field(nx * ny, 700 + seed);
+                    std::vector<double> hz(nx * ny), dz(nx * ny, nan_value);
+                    host.cycle(r, hz);
+                    DEVICE_OK(dev->cycle(r, dz));
+                    expect_bits(dz, hz, "cycle");
+                }
+            }
+        }
+    }
+    EXPECT_GT(changed, 0u);
+}
+
 // ---------------------------------------------------------------------------
 // The conjugate gradients
 
@@ -1133,6 +1186,48 @@ TEST(DevicePressureCorrection, ASecondGraphThatWasNotRecordedIsRecordedAgain) {
     // And a graph that is current is not recorded again.
     dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {eu, ev}, en, ep);
     EXPECT_EQ(dev->recordings(), 2);
+}
+
+// time_graph replays a whole correction: with the multigrid both graphs and the
+// host's step between them (test 108 S5). Its outputs on the device, written
+// over with NaN before it runs, are the correction's again, so that a
+// time_graph that launched the first graph alone would leave them NaN.
+TEST(DevicePressureCorrection, TimeGraphReplaysTheWholeCorrection) {
+    REQUIRE_DEVICE();
+    std::size_t with_coarsest = 0;
+    for (auto& [name, r] : rooms()) {
+        for (const auto method : {preconditioner::jacobi, preconditioner::multigrid}) {
+            r.method = method;
+            r.sweeps = 1;
+            const auto g = r.grid();
+            cfdcore::cuda::status st;
+            auto dev = device::corrector::create(g, r.input(), st);
+            ASSERT_TRUE(st.ok());
+            with_coarsest += dev->has_coarsest();
+            std::vector<double> du(r.u.size()), dv(r.v.size()), dn(r.p.size()), dp(r.p.size());
+            (void)dev->correct({r.u, r.v}, {r.a_u, r.a_v}, r.p, {du, dv}, dn, dp);
+            ASSERT_TRUE(dev->last_status().ok()) << dev->last_status().message;
+            const auto res = dev->resident();
+            auto io = cfdcore::cuda::device_resources::create(
+                cfdcore::cuda::device_resources::carve_bytes(1), st);
+            ASSERT_TRUE(st.ok()) << st.message;
+            DEVICE_OK(io->upload(res.velocity[0], std::vector<double>(du.size(), nan_value)));
+            DEVICE_OK(io->upload(res.velocity[1], std::vector<double>(dv.size(), nan_value)));
+            DEVICE_OK(io->upload(res.p_next, std::vector<double>(dn.size(), nan_value)));
+            double seconds = -1.0;
+            DEVICE_OK(dev->time_graph(seconds));
+            EXPECT_GT(seconds, 0.0) << name;
+            std::vector<double> gu(du.size()), gv(dv.size()), gn(dn.size());
+            DEVICE_OK(io->download(res.velocity[0], gu));
+            DEVICE_OK(io->download(res.velocity[1], gv));
+            DEVICE_OK(io->download(res.p_next, gn));
+            expect_bits(gu, du, name);
+            expect_bits(gv, dv, name);
+            expect_bits(gn, dn, name);
+        }
+    }
+    // The guard: the rooms reach the form with two graphs.
+    EXPECT_GT(with_coarsest, 0u);
 }
 
 }  // namespace
