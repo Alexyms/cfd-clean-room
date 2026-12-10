@@ -172,7 +172,7 @@ def settings_mapping(tmp_path: Path, names: tuple[str, ...]) -> dict:
         "grid": f"{GRID[0]}x{GRID[1]}",
         "channel": 0.5e-6,
         "colour": {"map": "magma_r", "low": 0.01, "high": 1000.0},
-        "video": {"width": 1280, "height": 720, "fps": 30, "lead": 0.5},
+        "video": {"width": 1280, "height": 720, "fps": 30, "crf": 23, "lead": 0.5},
         "searched_layout": {
             "source": "test",
             "sensors": [
@@ -453,6 +453,7 @@ REFUSALS = [
     ("text channel", lambda m: _put(m, "0.5 um", "channel"), TypeError, "number"),
     ("odd width", lambda m: _put(m, 1281, "video", "width"), ValueError, "even"),
     ("bool fps", lambda m: _put(m, True, "video", "fps"), TypeError, "int"),
+    ("crf above 51", lambda m: _put(m, 52, "video", "crf"), ValueError, "crf"),
     ("negative lead", lambda m: _put(m, -1.0, "video", "lead"), ValueError, "lead"),
     ("range above 1", lambda m: _put(m, 2.0, "colour", "low"), ValueError, "bracket"),
     (
@@ -653,3 +654,57 @@ class TestDrawing:
         argv = ["--settings", str(path), "stills", "--scenario", "dust"]
         assert visualize.main([*argv, "--at", "1.5", "--out", str(out)]) == 0
         assert (out / "dust.png").stat().st_size > 0
+
+
+@pytest.mark.unit
+class TestVideo:
+    def test_a_two_frame_video_encodes_and_reads_back(self, tmp_path: Path) -> None:
+        """Two 64x48 frames: H.264, yuv420p, 64x48, two frames, index first.
+
+        Read back with the same pinned ffmpeg. Defects caught: one frame
+        dropped (a count of 1), the size swapped (48x64), and the index left
+        at the end (a page cannot start playing before the whole file loads).
+        """
+        imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
+        frames = [np.zeros((48, 64, 3), dtype=np.uint8) for _ in range(2)]
+        frames[1][:, :32] = 255
+        path = tmp_path / "two.mp4"
+        assert visualize.encode(iter(frames), path, (64, 48), 30, 23) == 2
+        reader = imageio_ffmpeg.read_frames(str(path))
+        meta = next(reader)
+        read = list(reader)
+        assert meta["size"] == (64, 48)
+        assert meta["codec"].startswith("h264")
+        assert meta["pix_fmt"].startswith("yuv420p")
+        assert len(read) == 2
+        assert all(len(frame) == 64 * 48 * 3 for frame in read)
+        first = np.frombuffer(read[1], dtype=np.uint8).reshape(48, 64, 3)
+        assert first[:, :28].mean() > 200 and first[:, 36:].mean() < 50
+        data = path.read_bytes()
+        assert data.index(b"moov") < data.index(b"mdat")
+
+    def test_the_encoder_refuses_odd_sizes_and_wrong_frames(
+        self, tmp_path: Path
+    ) -> None:
+        """yuv420p needs even sizes; every frame must be the video's size."""
+        pytest.importorskip("imageio_ffmpeg")
+        with pytest.raises(ValueError, match="even"):
+            visualize.encode(iter([]), tmp_path / "odd.mp4", (63, 48), 30, 23)
+        wrong = [np.zeros((48, 64, 3), dtype=np.uint8), np.zeros((40, 64, 3), np.uint8)]
+        with pytest.raises(ValueError, match="frame 1"):
+            visualize.encode(iter(wrong), tmp_path / "wrong.mp4", (64, 48), 30, 23)
+
+    def test_the_command_line_writes_a_video(self, tmp_path: Path) -> None:
+        """``videos`` on a 3 s run at 2x and 30 fps from 0 s (1 s of lead): 46 frames."""
+        imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
+        write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 2.0, 3.0), first_above=1.5)
+        mapping = settings_mapping(tmp_path, ("dust",))
+        mapping["video"]["lead"] = 1.0
+        path = write_settings(tmp_path, mapping)
+        out = tmp_path / "videos"
+        argv = ["--settings", str(path), "videos", "--out", str(out)]
+        assert visualize.main(argv) == 0
+        reader = imageio_ffmpeg.read_frames(str(out / "dust.mp4"))
+        meta = next(reader)
+        assert meta["size"] == (1280, 720)
+        assert sum(1 for _ in reader) == 46

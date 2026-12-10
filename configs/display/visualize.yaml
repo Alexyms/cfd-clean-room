@@ -26,12 +26,15 @@ colour:
   low: 0.01
   high: 1000.0
 
-# The video's frame. Even sizes, as yuv420p needs. `lead` is the simulated
-# time shown before the first onset, seconds.
+# The video's frame. Even sizes, as yuv420p needs. `crf` is libx264's
+# constant rate factor (lower is larger and sharper), chosen so each video
+# stays under 5 MB. `lead` is the simulated time shown before the first
+# onset, seconds.
 video:
   width: 1280
   height: 720
   fps: 30
+  crf: 23
   lead: 2.0
 
 # The searched layout: the product layout of docs/reports/cumulative_build.md,

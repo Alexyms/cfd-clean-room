@@ -11,3 +11,7 @@ coverage>=7.10
 # installed with pip install --no-build-isolation ./core, so these versions build it.
 scikit-build-core~=1.1.2
 nanobind~=3.1.0
+# The Phase 7 videos' encoder (prompt 109), pinned to the minor: its wheels carry
+# their own ffmpeg with libx264 (0.8.2's, checked 2026-12-10), so the videos do
+# not depend on a system ffmpeg or the machine they are made on.
+imageio-ffmpeg~=0.8.2

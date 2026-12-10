@@ -1,4 +1,4 @@
-"""Draw the Phase 7 scenario frames: stills now, videos after the look is agreed.
+"""Draw the Phase 7 scenario frames as stills and videos.
 
 The drawing side of the renderer. What a frame shows comes from
 ``scripts/visual_frames.py``, which reads the run files and derives it; this
@@ -14,6 +14,7 @@ Run under WSL2 (the run files' ``scenario.base`` is a ``/mnt/c/...`` path):
 
     python scripts/visualize.py stills                    # all five
     python scripts/visualize.py stills --scenario door --at 12.5
+    python scripts/visualize.py videos                    # results/builder109/videos/
     python scripts/visualize.py table                     # the control table
     python scripts/visualize.py table --check docs/reports/phase7_visualize.md
 """
@@ -22,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib
@@ -29,6 +32,7 @@ import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -74,7 +78,9 @@ SEARCHED_NOTE_CLEAN = (
 )
 
 
-def _axes(fig: Figure, px: tuple[float, float, float, float], size: tuple[int, int]):
+def _axes(
+    fig: Figure, px: tuple[float, float, float, float], size: tuple[int, int]
+) -> Axes:
     """An axes at the pixel rectangle PX of a figure SIZE pixels."""
     width, height = size
     left, bottom, w, h = px
@@ -271,7 +277,7 @@ class FrameRenderer:
             )
             self.event_artists.append((mark, artist, label))
 
-    def _draw_boundaries(self, ax) -> None:
+    def _draw_boundaries(self, ax: Axes) -> None:
         """Supply, outlets and door as bars outside the room's edges."""
         sc = self.scenario
         x_hi = float(sc.x_faces[-1])
@@ -571,6 +577,11 @@ class FrameRenderer:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.fig.savefig(path, dpi=DPI)
 
+    def rgb(self) -> np.ndarray:
+        """The figure as drawn now: [height, width, 3] uint8."""
+        self.fig.canvas.draw()
+        return np.ascontiguousarray(np.asarray(self.fig.canvas.buffer_rgba())[:, :, :3])
+
     def close(self) -> None:
         """Release the figure."""
         plt.close(self.fig)
@@ -588,6 +599,101 @@ def draw_still(
     renderer.save(path)
     renderer.close()
     return path
+
+
+def encode(
+    frames: Iterable[np.ndarray], path: Path, size: tuple[int, int], fps: int, crf: int
+) -> int:
+    """Encode RGB frames as an MP4 every browser plays.
+
+    H.264 (libx264) in yuv420p, with the index at the front (``+faststart``)
+    so a page can start playing before the file has loaded. The encoder is
+    the ffmpeg that the pinned imageio-ffmpeg wheel carries.
+
+    Parameters
+    ----------
+    frames : Iterable[np.ndarray]
+        [height, width, 3] uint8 each.
+    path : Path
+        The MP4 to write.
+    size : tuple[int, int]
+        (width, height) in pixels, both even.
+    fps : int
+        Frames per second.
+    crf : int
+        libx264's constant rate factor.
+
+    Returns
+    -------
+    int
+        The number of frames written.
+    """
+    import imageio_ffmpeg  # the encoder, needed only here
+
+    width, height = size
+    if width % 2 or height % 2:
+        raise ValueError(f"yuv420p needs even sizes, got {width}x{height}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    writer = imageio_ffmpeg.write_frames(
+        str(path),
+        size,
+        fps=fps,
+        codec="libx264",
+        pix_fmt_in="rgb24",
+        pix_fmt_out="yuv420p",
+        quality=None,
+        macro_block_size=2,
+        ffmpeg_log_level="error",
+        output_params=["-crf", str(crf), "-preset", "slow", "-movflags", "+faststart"],
+    )
+    writer.send(None)
+    count = 0
+    try:
+        for frame in frames:
+            if frame.shape != (height, width, 3):
+                raise ValueError(
+                    f"frame {count} is {frame.shape}; the video is {height}x{width}x3"
+                )
+            writer.send(frame)
+            count += 1
+    finally:
+        writer.close()
+    return count
+
+
+def write_video(settings: vf.Settings, name: str, out_dir: Path) -> tuple[Path, int]:
+    """Render scenario NAME's video on the uniform clock; return its path and frames."""
+    scenario = vf.load_scenario(settings, name)
+    renderer = FrameRenderer(scenario, settings)
+    entry = settings.scenario(name)
+    clock = vf.playback_times(renderer.start, renderer.end, entry.speed, settings.fps)
+
+    def frames() -> Iterator[np.ndarray]:
+        for t in clock:
+            renderer.draw(float(t))
+            yield renderer.rgb()
+
+    path = out_dir / f"{name}.mp4"
+    try:
+        count = encode(
+            frames(),
+            path,
+            (settings.width, settings.height),
+            settings.fps,
+            settings.crf,
+        )
+    finally:
+        renderer.close()
+    return path, count
+
+
+def _without_fields(scenario: vf.ScenarioFrames) -> vf.ScenarioFrames:
+    """SCENARIO without its field frames, for readers of the rest alone.
+
+    A clean-out's fields are about a gigabyte, and the table and the
+    deposition figure read none of them.
+    """
+    return replace(scenario, ratio=np.empty((0, 0, 0)))
 
 
 def table_block(text: str) -> str:
@@ -613,6 +719,9 @@ def main(argv: list[str] | None = None) -> int:
     stills.add_argument("--scenario", action="append", help="default: all")
     stills.add_argument("--at", type=float, help="seconds; default: the settings'")
     stills.add_argument("--out", type=Path, default=OUT_DIR / "stills")
+    videos = sub.add_parser("videos", help="one MP4 per scenario")
+    videos.add_argument("--scenario", action="append", help="default: all")
+    videos.add_argument("--out", type=Path, default=OUT_DIR / "videos")
     table = sub.add_parser("table", help="the control table")
     table.add_argument("--check", type=Path, help="a report holding the table")
     parser.add_argument("--settings", type=Path, default=vf.SETTINGS_PATH)
@@ -624,12 +733,13 @@ def main(argv: list[str] | None = None) -> int:
         for name in args.scenario or names:
             print(draw_still(settings, name, args.at, args.out))
         return 0
+    if args.command == "videos":
+        for name in args.scenario or names:
+            path, count = write_video(settings, name, args.out)
+            print(f"{path}: {count} frames, {path.stat().st_size} bytes")
+        return 0
 
-    scenarios = []
-    for name in names:
-        scenarios.append(vf.load_scenario(settings, name))
-        # A clean-out's fields are about a gigabyte: keep only what the table reads.
-        object.__setattr__(scenarios[-1], "ratio", None)
+    scenarios = [_without_fields(vf.load_scenario(settings, name)) for name in names]
     text = vf.table_text(scenarios, settings)
     if args.check is None:
         print(text, end="")

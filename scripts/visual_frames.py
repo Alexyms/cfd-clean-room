@@ -61,6 +61,8 @@ CLOCK_ATOL = 1.0e-9
 # Two diameters are one class when they agree to this relative tolerance, the
 # configuration's own rule for matching a threshold key to a class.
 DIAMETER_RTOL = 1.0e-9
+# libx264's largest constant rate factor.
+MAX_CRF = 51
 _SCENARIO_KEYS = ("file", "title", "speed", "still")
 _SETTINGS_KEYS = (
     "runs",
@@ -139,6 +141,9 @@ class Settings:
         The video's size in pixels, even.
     fps : int
         Video frames per second.
+    crf : int
+        libx264's constant rate factor, 0 to 51: lower is larger and
+        closer to the frames drawn.
     lead : float
         Seconds of simulated time shown before the first onset, non-negative.
     searched : tuple[SensorPosition, ...]
@@ -160,6 +165,7 @@ class Settings:
     width: int
     height: int
     fps: int
+    crf: int
     lead: float
     searched: tuple[SensorPosition, ...]
     searched_source: str
@@ -254,7 +260,7 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
     ValueError
         If a value is out of range: a non-positive speed or size, a colour
         range not around the limit, an odd video size, a negative still or
-        lead, an end not after the still, a grid not of the form NxM, a
+        lead, a crf above 51, an end not after the still, a grid not of the form NxM, a
         repeated scenario or sensor name, or a colour map matplotlib does
         not know.
     """
@@ -283,7 +289,7 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         raise ValueError(f"colour.map {colour_map!r} is not a matplotlib colour map")
 
     video = _mapping(raw["video"], "video")
-    _keys(video, ("width", "height", "fps", "lead"), "video")
+    _keys(video, ("width", "height", "fps", "crf", "lead"), "video")
     width = _count(video["width"], "video.width")
     height = _count(video["height"], "video.height")
     if width % 2 or height % 2:
@@ -292,6 +298,9 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
             f"{width}x{height}"
         )
     fps = _count(video["fps"], "video.fps")
+    crf = _count(video["crf"], "video.crf")
+    if crf > MAX_CRF:
+        raise ValueError(f"video.crf must be at most {MAX_CRF}, got {crf}")
     lead = _number(video["lead"], "video.lead")
     if lead < 0.0:
         raise ValueError(f"video.lead must be non-negative, got {lead}")
@@ -361,6 +370,7 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         width=width,
         height=height,
         fps=fps,
+        crf=crf,
         lead=lead,
         searched=tuple(sensors),
         searched_source=_text(layout["source"], "searched_layout.source"),
