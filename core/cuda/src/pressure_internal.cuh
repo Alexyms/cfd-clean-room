@@ -1,6 +1,6 @@
 // The pressure correction's device side (pressure.hpp): what its kernels read,
 // and the per-element expressions, each the CPU core's on the same operands
-// (multigrid.cpp, pressure.cpp, dense.cpp), transcribed for two directions
+// (multigrid.cpp, pressure.cpp), transcribed for two directions
 // (ADR-018 G, option 2) and tested bit for bit against them.
 
 #pragma once
@@ -66,7 +66,6 @@ enum word : int {
     w_products,    // the products with the operator, as the result counts them
     w_below,       // the finest system is not weakly dominant
     w_count,       // the cells with an equation, on a projected solve
-    w_rank,        // the coarsest matrix's factor's rows
     w_max_iter,    // the cap
     word_count
 };
@@ -104,15 +103,12 @@ struct view {
     double allowance = 0.0;
     double rcond = 0.0;
     level_view level[max_levels];
-    // The coarsest level's cells and its dense arrays (n by n each, but values
-    // and order).
+    // The coarsest level's cells, its dense matrix and the matrix's
+    // pseudo-inverse (m by m each), which the CPU core's eigensolver forms on
+    // the host.
     std::size_t m = 0;
     double* matrix = nullptr;
     double* inverse = nullptr;
-    double* work = nullptr;
-    double* factor = nullptr;
-    double* values = nullptr;
-    std::int64_t* order = nullptr;
     // The conjugate gradients' vectors on the finest level, the Jacobi
     // preconditioner's inverse diagonal and the rows' sums of a dot product.
     double* f = nullptr;
@@ -324,37 +320,6 @@ __device__ inline double row_sum(const row_plan& plan, const double* terms, doub
     const double sum = values[plan.root];
     __syncthreads();
     return sum;
-}
-
-// ---------------------------------------------------------------------------
-// The dense eigenproblem (dense.cpp)
-
-// dense.cpp's `dot` in one thread: eight running sums, term i into sum i % 8 in
-// the order of i, combined as it combines them.
-__device__ __forceinline__ double dense_dot(const double* a, const double* b, std::size_t n) {
-    double sums[lanes::width] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    for (std::size_t i = 0; i < n; ++i) {
-        sums[i % lanes::width] = sums[i % lanes::width] + a[i] * b[i];
-    }
-    return ((sums[0] + sums[1]) + (sums[2] + sums[3])) + ((sums[4] + sums[5]) + (sums[6] + sums[7]));
-}
-
-// The same by the lanes of one warp: lane k (k below 8) forms running sum k,
-// and every lane receives the combination. Every lane of the warp calls it.
-__device__ __forceinline__ double dense_dot_warp(const double* a, const double* b,
-                                                 std::size_t n) {
-    const unsigned lane = threadIdx.x % 32;
-    double sum = 0.0;
-    if (lane < lanes::width) {
-        for (std::size_t i = lane; i < n; i += lanes::width) {
-            sum = sum + a[i] * b[i];
-        }
-    }
-    double s[lanes::width];
-    for (int k = 0; k < static_cast<int>(lanes::width); ++k) {
-        s[k] = __shfl_sync(0xffffffffu, sum, k);
-    }
-    return ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
 }
 
 }  // namespace cfdcore::cuda::pressure::internal

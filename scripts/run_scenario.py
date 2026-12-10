@@ -51,18 +51,35 @@ written to the log and to the run file (``RunFile.write_device_resumes``,
 switch ``CFD_TEST_DEVICE_FAULT`` (``step[:error]`` per attempt, comma
 separated) makes the child's device march fail at a chosen step
 (``core_backend.inject_device_fault``), so that the tests can show a resume.
+
+An interrupt (Ctrl-C) of a ``cuda`` run reaches the runner alone, since the
+child runs in a session of its own; the runner passes it to the child, which
+ends at the end of its current core call as a one-process run does, leaving a
+run file that ``--restart`` continues, and waits GRACE_SECONDS for it (Alex,
+2026-12-06). A child still running then, or at a second interrupt at any time
+after the first, is killed. The child's session is also why Ctrl-Z stops the
+runner and not the child, which runs on and keeps the device's lock until the
+runner is resumed or ended. On Linux the child asks the kernel to end it when
+the runner dies (``prctl(PR_SET_PDEATHSIG)``), and ends at once where the
+runner died before it asked, so that a runner killed outright leaves no child
+holding the device's lock. The test-only switch ``CFD_RUN_GRACE_SECONDS`` sets
+the grace period.
 """
 
 import argparse
+import ctypes
 import json
 import logging
 import math
 import os
+import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import FrameType
 
 import numpy as np
 
@@ -107,6 +124,20 @@ FAULT_ENV = "CFD_TEST_DEVICE_FAULT"
 ATTEMPT_ENV = "CFD_RUN_ATTEMPT"
 # Where a restart that finds no checkpoint to continue begins.
 MARCH_START = "the march's start, on the flow states the file holds"
+# How long the runner waits for its interrupted child to end at the end of its
+# current core call before it kills it (Alex, 2026-12-06), seconds.
+GRACE_SECONDS = 30.0
+# The test-only switch that sets the grace period, seconds.
+GRACE_ENV = "CFD_RUN_GRACE_SECONDS"
+# How often the runner looks at its child and at its own interrupts while it
+# waits, seconds: the delay before a second interrupt kills the child.
+POLL_SECONDS = 0.05
+# The runner's process id, set by the runner for its child, which checks that
+# its parent is still that process once it has asked to end with it.
+PARENT_ENV = "CFD_RUN_PARENT"
+# prctl's option that has the kernel signal a process when its parent ends
+# (<linux/prctl.h>).
+PR_SET_PDEATHSIG = 1
 
 
 def commit() -> str:
@@ -470,6 +501,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--death-record", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.child:
+        try:
+            end_with_parent()
+        except ValueError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return EXIT_REFUSED
     if not args.quiet:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
@@ -519,6 +556,199 @@ def main(argv: Sequence[str] | None = None) -> int:
 def say(text: str) -> None:
     """A line of the runner's own to stderr, flushed: the lock's waiting, a resume."""
     print(text, file=sys.stderr, flush=True)
+
+
+def end_with_parent() -> None:
+    """Have the kernel end this child when the runner dies, or end it now if it has.
+
+    Linux only, and only in a child the runner started (``CFD_RUN_PARENT`` set):
+    ``prctl(PR_SET_PDEATHSIG, SIGKILL)``, then a check that the parent is still
+    the runner, since a runner that died before the request was made sends no
+    signal. A child whose runner is gone kills itself as the signal would.
+
+    Raises
+    ------
+    ValueError
+        Where ``CFD_RUN_PARENT`` is not a process id.
+    OSError
+        Where the kernel refuses the request.
+    """
+    text = os.environ.get(PARENT_ENV)
+    if text is None or not sys.platform.startswith("linux"):
+        return
+    try:
+        parent = int(text)
+    except ValueError:
+        parent = 0
+    if parent <= 0:
+        raise ValueError(f"{PARENT_ENV}={text!r} is not a process id")
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_PDEATHSIG, int(signal.SIGKILL), 0, 0, 0) != 0:
+        number = ctypes.get_errno()
+        raise OSError(number, f"prctl(PR_SET_PDEATHSIG): {os.strerror(number)}")
+    if os.getppid() != parent:
+        say(
+            f"the runner (process {parent}) ended before its child started; the child ends"
+        )
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+def grace_seconds() -> float:
+    """The grace period an interrupted child is given: GRACE_SECONDS, or the test's switch.
+
+    Returns
+    -------
+    float
+        The period, s: ``CFD_RUN_GRACE_SECONDS`` where set, else GRACE_SECONDS.
+
+    Raises
+    ------
+    ValueError
+        Where ``CFD_RUN_GRACE_SECONDS`` is not a finite number at or above zero.
+    """
+    text = os.environ.get(GRACE_ENV)
+    if text is None:
+        return GRACE_SECONDS
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError(f"{GRACE_ENV}={text!r} is not a finite number of seconds >= 0")
+    return value
+
+
+class Interrupts:
+    """The runner's interrupts while its child runs, counted by a SIGINT handler.
+
+    In place of the KeyboardInterrupt that ``Popen.wait`` would see: that waits a
+    quarter second after the first for a child it takes to share the terminal's
+    interrupt, and a second interrupt inside the quarter second left it as the
+    first's, so that the runner waited out the grace period (review 108 S1).
+    Counted here, every interrupt is seen wherever the runner is when it comes.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self, signum: int, frame: FrameType | None) -> None:
+        """Count one interrupt (the handler's signature)."""
+        self.count += 1
+
+
+def wait_for(
+    child: subprocess.Popen, until: Callable[[], bool], timeout: float | None
+) -> int | None:
+    """Wait for CHILD to end, at most TIMEOUT seconds, or until UNTIL() holds.
+
+    Parameters
+    ----------
+    child : subprocess.Popen
+        The child.
+    until : Callable[[], bool]
+        Read every POLL_SECONDS; the wait ends when it holds.
+    timeout : float or None
+        The longest wait, s; None for no limit.
+
+    Returns
+    -------
+    int or None
+        The child's exit status, or None where it is still running.
+    """
+    end = None if timeout is None else time.monotonic() + timeout
+    while not until():
+        left = POLL_SECONDS
+        if end is not None:
+            left = min(left, end - time.monotonic())
+            if left <= 0.0:
+                break
+        try:
+            return child.wait(timeout=left)
+        except subprocess.TimeoutExpired:
+            pass
+    return child.poll()
+
+
+def run_child(command: list[str], env: dict[str, str], fd: int, grace: float) -> int:
+    """Run the runner's child to its end and return its exit status.
+
+    The child runs in a session of its own on POSIX, so that a terminal's
+    interrupt reaches the runner alone. The runner's interrupts are counted
+    (``Interrupts``) while the child runs; at the first the interrupt is passed
+    on (``stop_child``) and KeyboardInterrupt raised once the child has ended.
+
+    Parameters
+    ----------
+    command : list[str]
+        The child's command.
+    env : dict[str, str]
+        Its environment.
+    fd : int
+        The device lock's descriptor, which the child inherits.
+    grace : float
+        Seconds an interrupted child is given to end, s.
+
+    Returns
+    -------
+    int
+        The child's exit status (negative: the signal that ended it).
+
+    Raises
+    ------
+    KeyboardInterrupt
+        Where the runner was interrupted, once its child has ended.
+    """
+    interrupts = Interrupts()
+    previous = signal.signal(signal.SIGINT, interrupts)
+    try:
+        child = subprocess.Popen(
+            command, env=env, pass_fds=(fd,), start_new_session=os.name == "posix"
+        )
+        code = wait_for(child, lambda: interrupts.count > 0, None)
+        if interrupts.count == 0 and code is not None:
+            return code
+        stop_child(child, grace, interrupts)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    raise KeyboardInterrupt
+
+
+def stop_child(child: subprocess.Popen, grace: float, interrupts: Interrupts) -> None:
+    """End an interrupted runner's child: the interrupt passed on, then a kill after GRACE.
+
+    The child ends at the end of its current core call, as a one-process run
+    does, where it honours the interrupt within GRACE seconds; otherwise, or at
+    a second interrupt at any time after the first, it is killed. Off POSIX it
+    is killed at once (the device runs under Linux only).
+
+    Parameters
+    ----------
+    child : subprocess.Popen
+        The runner's child.
+    grace : float
+        Seconds the child is given to end, s.
+    interrupts : Interrupts
+        The runner's interrupts, the first already counted.
+    """
+    if child.poll() is not None:
+        return
+    if os.name != "posix":
+        child.kill()
+        child.wait()
+        return
+    if interrupts.count < 2:
+        say(
+            f"interrupted: the child ends at its current core call (at most {grace:g} s)"
+        )
+        child.send_signal(signal.SIGINT)
+        if wait_for(child, lambda: interrupts.count >= 2, grace) is not None:
+            return
+    if interrupts.count >= 2:
+        say("interrupted again: the child is killed")
+    else:
+        say(f"the child did not end within {grace:g} s; it is killed")
+    child.kill()
+    child.wait()
 
 
 def inject_from_switch() -> None:
@@ -618,15 +848,22 @@ def supervise(args: argparse.Namespace) -> int:
         The last child's exit status, or EXIT_DEVICE_LOST when a death ended
         the run.
     """
+    try:
+        grace = grace_seconds()
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return EXIT_REFUSED
     lock = device_lock.DeviceLock(say=say)
     lock.acquire()
     try:
-        return _attempts(args, lock)
+        return _attempts(args, lock, grace)
     finally:
         lock.release()
 
 
-def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
+def _attempts(
+    args: argparse.Namespace, lock: device_lock.DeviceLock, grace: float
+) -> int:
     """The children of one cuda run, the lock held, until one ends otherwise than by 719."""
     path = args.out if args.out is not None else args.restart
     deaths: list[dict] = []
@@ -646,6 +883,7 @@ def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
                 **os.environ,
                 device_lock.INHERITED_FD_ENV: str(lock.fileno()),
                 ATTEMPT_ENV: str(attempt),
+                PARENT_ENV: str(os.getpid()),
             }
             command = [
                 sys.executable,
@@ -655,9 +893,7 @@ def _attempts(args: argparse.Namespace, lock: device_lock.DeviceLock) -> int:
                 "--death-record",
                 str(record),
             ]
-            code = subprocess.run(
-                command, env=env, pass_fds=(lock.fileno(),), check=False
-            ).returncode
+            code = run_child(command, env, lock.fileno(), grace)
             if resumes and holds_config(path):
                 RunFile(path).write_device_resumes(resumes)
             if code != EXIT_DEVICE_LOST or not record.exists():

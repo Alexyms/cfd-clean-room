@@ -240,6 +240,38 @@ class TestTheLock:
         with pytest.raises(RuntimeError, match="not held"):
             lock.fileno()
 
+    def test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released(
+        self, lock_file: Path
+    ) -> None:
+        """``acquire`` of a lock held returns at once; ``release`` of one not held does nothing.
+
+        Defects caught: a second acquire that opens the file again and waits
+        for itself, a release that closes a file it does not hold (review 108
+        B1, lines coverage left).
+        """
+        said: list[str] = []
+        lock = device_lock.DeviceLock(say=said.append)
+        lock.release()
+        lock.acquire()
+        handle = lock.fileno()
+        assert lock.acquire() == 0.0
+        assert lock.fileno() == handle and len(said) == 1
+        lock.release()
+        lock.release()
+        assert not device_lock.held_here()
+
+    def test_a_holder_whose_file_cannot_be_read_is_unknown(
+        self, tmp_path: Path
+    ) -> None:
+        """What the waiting message names where the lock's file says nothing or is unreadable."""
+        empty = tmp_path / "empty.lock"
+        empty.write_text("", encoding="utf-8")
+        assert device_lock._holder(empty) == "holder unknown"
+        assert device_lock._holder(tmp_path) == "holder unknown"
+        named = tmp_path / "named.lock"
+        named.write_text("pid 7 since now\n", encoding="utf-8")
+        assert device_lock._holder(named) == "by pid 7 since now"
+
 
 @pytest.mark.unit
 class TestTheInheritedFile:
@@ -273,6 +305,23 @@ class TestTheInheritedFile:
                 assert not device_lock.held_here()
             finally:
                 os.close(descriptor)
+
+    def test_a_descriptor_where_the_lock_file_is_gone_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No lock file at the lock's path: no descriptor can be it, and it is refused.
+
+        Defect caught: the missing file's ``stat`` raised past the refusal
+        (review 108 B1, lines coverage left).
+        """
+        monkeypatch.setenv(device_lock.LOCK_PATH_ENV, str(tmp_path / "gone.lock"))
+        descriptor = os.open(tmp_path / "other.txt", os.O_RDWR | os.O_CREAT)
+        try:
+            self._set(monkeypatch, descriptor)
+            with pytest.raises(ValueError, match="is not the lock file"):
+                device_lock.inherited_fd()
+        finally:
+            os.close(descriptor)
 
     def test_a_descriptor_that_is_not_open_is_refused(
         self, lock_file: Path, monkeypatch: pytest.MonkeyPatch
@@ -382,20 +431,20 @@ class TestTheOrder:
         """
         handed: list[tuple] = []
 
-        def child(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-            env = kwargs["env"]
-            assert isinstance(env, dict)
+        def child(
+            command: list[str], env: dict[str, str], fd: int, grace: float
+        ) -> int:
             handed.append(
                 (
                     device_lock.held_here(),
                     env.get(device_lock.INHERITED_FD_ENV),
-                    kwargs.get("pass_fds"),
+                    (fd,),
                     "--child" in command,
                 )
             )
-            return subprocess.CompletedProcess(command, 0)
+            return run_scenario.EXIT_DONE
 
-        monkeypatch.setattr(run_scenario.subprocess, "run", child)
+        monkeypatch.setattr(run_scenario, "run_child", child)
         code = run_scenario.main(
             [str(_cuda_scenario(tmp_path)), "--out", str(tmp_path / "run.h5")]
         )
@@ -499,6 +548,7 @@ def uninterrupted(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]
 
 
 @pytest.mark.cuda
+@pytest.mark.integration
 class TestTheResume:
     """A cuda run resumed after the device's error 719, injected by the test-only switch."""
 
@@ -582,6 +632,27 @@ def core_backend_resumes(path: Path) -> list[dict]:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("importable", [True, False], ids=["module", "no_module"])
+def test_an_error_that_is_not_the_devices_has_no_number_and_no_place(
+    importable: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``device_error_number`` and ``mark_place`` on an ordinary error: None, no mark.
+
+    With the module importable (where it has no DeviceError, or the error is not
+    one) and with it not importable (Windows, or a refused build), the scenario
+    runner reads no number and resumes nothing. Defects caught: an ordinary
+    error taken for the device's 719, or a refused import raised past the
+    runner (review 108 B1, lines coverage left).
+    """
+    if not importable:
+        monkeypatch.setitem(sys.modules, "_cfdcore", None)
+    error = ValueError("not the device's")
+    assert core_backend.device_error_number(error) is None
+    core_backend.mark_place(error, "march step 3")
+    assert not hasattr(error, core_backend.PLACE_ATTR)
+
+
+@pytest.mark.unit
 def test_the_resume_record_round_trips_and_is_refused_where_not_json(
     tmp_path: Path,
 ) -> None:
@@ -591,6 +662,9 @@ def test_the_resume_record_round_trips_and_is_refused_where_not_json(
     stored = RunFile(tmp_path / "run.h5")
     stored.write_config({"a": 1}, commit="c", started="s", machine="m", concurrent=0)
     assert stored.read_device_resumes() == []
+    # An empty list on a file with no record leaves it with none.
+    stored.write_device_resumes([])
+    assert stored.read_device_resumes() == []
     records = [{"resume": 1, "place": "march step 200", "from_step": 200}]
     stored.write_device_resumes(records)
     assert stored.read_device_resumes() == records
@@ -598,6 +672,9 @@ def test_the_resume_record_round_trips_and_is_refused_where_not_json(
         stored.write_device_resumes([{"bad": object()}])
     with pytest.raises(TypeError):
         stored.write_device_resumes("text")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="a resume must be a mapping, got int"):
+        stored.write_device_resumes([1])  # type: ignore[list-item]
+    assert stored.read_device_resumes() == records
     stored.write_device_resumes([])
     assert stored.read_device_resumes() == []
     import h5py

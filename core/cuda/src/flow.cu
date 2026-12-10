@@ -373,7 +373,8 @@ __global__ void decide_predict_kernel(flow_view f) {
     cudaGraphSetConditional(f.go, f.words[c_go] != 0 ? 1u : 0u);
 }
 
-// The IF node's condition again, for the second graph of the corrector's option.
+// The IF node's condition again, for an outer iteration's second graph (with the
+// multigrid).
 __global__ void go_kernel(flow_view f) {
     cudaGraphSetConditional(f.go, f.words[c_failed] == 0 ? 1u : 0u);
 }
@@ -845,7 +846,9 @@ struct solver_state {
     modules m;
     host::flow_input<2> input;
     bool coupled = false;
-    bool option = false;
+    // An outer iteration in two launches with the CPU core's eigensolver between
+    // them: the corrector has a coarsest level (the multigrid).
+    bool split = false;
     std::unique_ptr<device_resources> run;
     flow_view f;
     std::vector<double> fixed_mu;
@@ -954,7 +957,7 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     s->m = m;
     s->input = input;
     s->coupled = input.mode == host::viscosity_mode::coupled;
-    s->option = m.corrector->current_shape().coarsest_on_host;
+    s->split = m.corrector->has_coarsest();
     s->fixed_mu.assign(input.mu_eff.begin(), input.mu_eff.end());
     s->input.mu_eff = {};
     if (input.rule == host::stop_rule::error_estimate) {
@@ -1324,7 +1327,7 @@ status add_front(solver_state& s, detail::graph_builder& build, cudaGraph_t grap
 }
 
 // The prediction and the correction's inputs copied in, then the correction's
-// `part` (0 whole, 1 or 2 under the option), in `graph`.
+// `part` (0 whole without a coarsest level, 1 or 2 with one), in `graph`.
 status add_prediction(solver_state& s, detail::graph_builder& build, cudaGraph_t root,
                       cudaGraph_t graph, int part) {
     const flow_view& f = s.f;
@@ -1473,7 +1476,7 @@ status add_back(solver_state& s, detail::graph_builder& build, cudaGraph_t root,
 }
 
 // The chunk's graph: the entry kernel and a while node over the outer
-// iterations (the default form).
+// iterations (the Jacobi preconditioner's form, with no coarsest level).
 status record_chunk(solver_state& s) {
     device_resources& run = *s.run;
     const device_span key[] = {device_span{nullptr, 1}};
@@ -1526,10 +1529,10 @@ status record_chunk(solver_state& s) {
     return detail::instantiate(*run.state().graphs[s.slot], owner.release(), detail::key_of(key));
 }
 
-// Under the corrector's option, an outer iteration's two graphs: the front, the
+// With the multigrid, an outer iteration's two graphs: the front, the
 // prediction and the correction's first part, and the chunk's words copied to
 // the pinned buffer; then the correction's second part and the back.
-status record_option(solver_state& s) {
+status record_split(solver_state& s) {
     device_resources& run = *s.run;
     const device_span key[] = {device_span{nullptr, 2}};
     if (detail::current(*run.state().graphs[s.slot_front], detail::key_of(key)) &&
@@ -1603,8 +1606,9 @@ status record_option(solver_state& s) {
     return {};
 }
 
-// One graph launch of at most `count` outer iterations (the default form), or
-// that many iterations of the option's two graphs, and the chunk's words read.
+// One graph launch of at most `count` outer iterations (with no coarsest level),
+// or that many iterations of the two graphs and the host's eigensolver between
+// them, and the chunk's words read.
 status launch(solver_state& s, std::int64_t count, std::vector<std::int64_t>& words) {
     device_resources& run = *s.run;
     flow_view& f = s.f;
@@ -1614,7 +1618,7 @@ status launch(solver_state& s, std::int64_t count, std::vector<std::int64_t>& wo
     if (st.ok()) {
         st = run.upload_words({f.words, words.size()}, words);
     }
-    if (!s.option) {
+    if (!s.split) {
         if (st.ok()) {
             st = record_chunk(s);
         }
@@ -1625,7 +1629,7 @@ status launch(solver_state& s, std::int64_t count, std::vector<std::int64_t>& wo
         return st;
     }
     if (st.ok()) {
-        st = record_option(s);
+        st = record_split(s);
     }
     if (st.ok()) {
         fi::entry_kernel<<<1, 1, 0, run.stream()>>>(f, false);
@@ -1982,7 +1986,7 @@ void solver::set_chunk_capacity(std::size_t count) {
 }
 std::size_t solver::chunk_capacity_of() const { return state_->capacity; }
 std::int64_t solver::recordings() const {
-    return state_->run->recordings(state_->option ? state_->slot_front : state_->slot);
+    return state_->run->recordings(state_->split ? state_->slot_front : state_->slot);
 }
 std::int64_t solver::nodes_outside() const { return state_->nodes_outside; }
 std::int64_t solver::nodes_per_iteration() const { return state_->nodes_body; }

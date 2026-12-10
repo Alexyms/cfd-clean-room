@@ -3,7 +3,10 @@
 ruff~=0.16.8
 
 pytest>=8.0
-pytest-cov>=5.0
+# 7.0 leaves child processes to coverage's own patch (pyproject.toml,
+# [tool.coverage.run]), which needs coverage 7.10.
+pytest-cov>=7.0
+coverage>=7.10
 # The compiled core's build (ADR-017 A and B), pinned to the minor: core/ is
 # installed with pip install --no-build-isolation ./core, so these versions build it.
 scikit-build-core~=1.1.2

@@ -8,10 +8,9 @@
 // it, the couplings and the diagonal, zero in SOLID cells), the right-hand side
 // (less its mean on a closed domain), the multigrid's hierarchy built for each
 // system (the finest level's dominance test, each level's smoother, the 2x2
-// aggregation's Galerkin sums, the coarsest level's dense matrix and its
-// pseudo-inverse by the CPU core's own one-sided Jacobi eigensolver with NumPy's
-// cutoff), the V-cycle (weighted Jacobi, restriction, prolongation, the coarsest
-// level's product with its pseudo-inverse in `reduce`'s order), or the Jacobi
+// aggregation's Galerkin sums and the coarsest level's dense matrix), the
+// V-cycle (weighted Jacobi, restriction, prolongation, the coarsest level's
+// product with its pseudo-inverse in `reduce`'s order), or the Jacobi
 // preconditioner, the conjugate gradients with every dot product in
 // `reduce::blocked_dot`'s fixed order (a block per row of cells, the rows'
 // sums added in order) and the stop confirmed on the true residual, the closed
@@ -21,14 +20,23 @@
 // is formed in the CPU core's order, so every value is the CPU core's bit for
 // bit, and every count and status with it.
 //
-// A correction is one CUDA graph: the arguments' copy from pinned buffers, the
-// equation, the hierarchy, the conjugate gradients as a while node whose body is
-// one iteration (its stop, its cap and its refusals read on the device by the
-// iteration's kernels), the correction, and the corrected fields' copy back. The
-// host waits once. The coarse levels of the V-cycle, too small to fill the
-// device, run inside one kernel of one block, from the first level of at most
-// `shape::block_cells` cells down to the coarsest and back; the pseudo-inverse
-// is formed inside one kernel of one block.
+// What runs on the host: the coarsest level's pseudo-inverse, by the CPU core's
+// own one-sided Jacobi eigensolver (dense::semidefinite) with NumPy's cutoff,
+// the dense matrix crossing to the host and its pseudo-inverse back (Alex,
+// 2026-12-04, ADR-018 F; the device's one-block form was removed at the phase
+// gate, prompt 108: the same bits, and slower).
+//
+// A correction with the multigrid is two CUDA graphs with the eigensolver
+// between them: the arguments' copy from pinned buffers, the equation and the
+// hierarchy to its coarsest dense matrix, which crosses to the host with the
+// solve's words; then the pseudo-inverse and the build's status in, the
+// conjugate gradients as a while node whose body is one iteration (its stop,
+// its cap and its refusals read on the device by the iteration's kernels), the
+// correction, and the corrected fields' copy back. The host waits twice. With
+// the Jacobi preconditioner there is no coarsest level and a correction is one
+// graph. The coarse levels of the V-cycle, too small to fill the device, run
+// inside one kernel of one block, from the first level of at most
+// `shape::block_cells` cells down to the coarsest and back.
 //
 // Errors follow CLAUDE.md's convention. What the CPU core throws
 // std::invalid_argument for (an array of another length, keys outside their
@@ -60,19 +68,12 @@ namespace host = cfdcore::pressure;
 
 // The correction's shape. Every shape gives the same bits.
 //
-// block_cells:      the levels of at most this many cells, from the first such
-//                   level down to the coarsest and back, run inside one kernel of
-//                   one block; the finer levels run a kernel a pass. 0 leaves the
-//                   coarsest level's solve alone in that kernel.
-// coarsest_on_host: the corrector's option (prompt 103's measurement): the
-//                   coarsest level's pseudo-inverse formed by the CPU core's own
-//                   eigensolver (dense::semidefinite) between two launches, the
-//                   dense matrix crossing to the host and its pseudo-inverse back,
-//                   instead of by the one-block kernel; the planted solver's
-//                   calls do not read it.
+// block_cells: the levels of at most this many cells, from the first such level
+//              down to the coarsest and back, run inside one kernel of one
+//              block; the finer levels run a kernel a pass. 0 leaves the
+//              coarsest level's solve alone in that kernel.
 struct shape {
     std::size_t block_cells = 600;
-    bool coarsest_on_host = false;
 };
 
 // The device's time of one V-cycle's passes on each level, s, measured by CUDA
@@ -114,7 +115,8 @@ public:
     // A x (`multigrid::apply_operator`) of the loaded system.
     status apply_operator(std::span<const double> x, std::span<double> out);
 
-    // The hierarchy's build for the loaded system (`hierarchy::build`), and its
+    // The hierarchy's build for the loaded system (`hierarchy::build`), the
+    // coarsest pseudo-inverse by the CPU core's eigensolver on the host, and its
     // levels and coarsest matrices read back. Throws std::invalid_argument
     // without the multigrid.
     status build(multigrid::build_status& built);
@@ -135,7 +137,8 @@ public:
 
     // `solver::solve` of the CPU core on the loaded system: from zero, the
     // result's numbers as it returns them. Where the status is not ok, x holds
-    // nothing of use.
+    // nothing of use. With the multigrid two graphs, the CPU core's eigensolver
+    // between them.
     status solve(std::span<const double> f, const host::solve_keys& k, bool project,
                  std::span<double> x, host::solve_result& result);
 
@@ -155,31 +158,24 @@ private:
     std::unique_ptr<state> state_;
 };
 
-// The pseudo-inverse of a symmetric positive semi-definite n by n matrix on the
-// device (`dense::semidefinite::pseudo_inverse`) by the one-block kernel the
-// hierarchy forms its coarsest level's with, for the parity tests' planted
-// matrices. `eigen` is the CPU core's eigen_status; `out` is not written after
-// not_converged. Throws std::invalid_argument for arrays that are not n by n.
-status pseudo_inverse(std::span<const double> matrix, std::size_t n, double rcond,
-                      std::span<double> out, dense::eigen_status& eigen);
-
 // The correction's parts by the device's clock, s, for the probe: the
-// arguments' copy, the equation and the right-hand side, the hierarchy (of it,
-// the pseudo-inverse), the conjugate gradients and the correction, the fields'
-// copy back. Each is timed alone by CUDA events, outside the graph.
+// arguments' copy, the equation and the right-hand side, the hierarchy to its
+// coarsest dense matrix, the conjugate gradients and the correction, the
+// fields' copy back. Each is timed alone by CUDA events, outside the graph; the
+// host's eigensolver is not among them.
 struct correction_times {
     double upload = 0.0;
     double equation = 0.0;
     double build = 0.0;
-    double pseudo_inverse = 0.0;
     double solve = 0.0;
     double apply = 0.0;
     double download = 0.0;
 };
 
 // The whole pressure correction on the device (`pressure::corrector<2>`), the
-// correction its `correct` makes run as one graph. Built from what the CPU
-// core's corrector is built from; its refusals are the CPU core's.
+// correction its `correct` makes run as one graph, or with the multigrid as two
+// with the CPU core's eigensolver between them. Built from what the CPU core's
+// corrector is built from; its refusals are the CPU core's.
 class corrector final : public host::correction<2> {
 public:
     // A corrector on `g` (which must outlive it). Returns null with `out` set
@@ -226,25 +222,28 @@ public:
     // The correction's parts timed apart (correction_times), on the arguments of
     // the last `correct`.
     status time_parts(correction_times& out);
-    // The device seconds of one replay of the correction's graph, the crossings
-    // inside it, on the arguments of the last `correct`.
+    // The device seconds of one correction's graph, the crossings inside it, on
+    // the arguments of the last `correct`; with the multigrid both graphs and the
+    // host's eigensolver between them.
     status time_graph(double& seconds);
 
     // The graph's shape for the corrections that follow (recorded again). Throws
-    // std::invalid_argument for the option without the multigrid, and for a
-    // shape other than the current one once a flow solve shares the corrector's
-    // stream (`share_stream`): the flow solve's graph holds the form it was
-    // built with (review 105 S8).
+    // std::invalid_argument for a shape other than the current one once a flow
+    // solve shares the corrector's stream (`share_stream`): the flow solve's
+    // graph holds the shape it was built with (review 105 S8).
     void set_shape(shape form);
     shape current_shape() const;
+    // Whether the correction has a coarsest level (the multigrid), whose
+    // pseudo-inverse the CPU core forms between two launches.
+    bool has_coarsest() const;
     // The correction graph's nodes: outside the iteration's while node (it
     // counted), and in its body.
     std::int64_t nodes_outside() const;
     std::int64_t nodes_per_iteration() const;
     std::int64_t recordings() const;
-    // For the tests: forgets the option's second graph, the state a second
-    // recording that failed leaves (the first graph recorded, the second not).
-    // The next correction records both again.
+    // For the tests: forgets the second graph of a correction with a coarsest
+    // level, the state a second recording that failed leaves (the first graph
+    // recorded, the second not). The next correction records both again.
     void forget_second_recording();
 
     // The device's flow solve's hooks (prompt 105). `share_stream` makes the
@@ -253,16 +252,17 @@ public:
     // (faces, m/s), the diagonals (faces) and p (cells, Pa), its outputs u, v
     // and the updated p, and the solve's words, read at `result_index`'s
     // indices. `add_resident` adds the correction's work to `graph`, a graph
-    // the caller builds on the shared stream whose root is `root`: `part` 0 the
-    // whole correction (the equation, the solve, the correction); under the
-    // option, 1 its first part (the equation and the hierarchy to the coarsest
-    // dense matrix, which crosses to the host with the solve's words) and 2 its
-    // second (the pseudo-inverse and the status back, the solve, the
-    // correction). `host_pseudo_inverse` is the CPU core's eigensolver between
-    // the two, after the first part has finished; with `go` false it forms
-    // nothing (the iteration failed before its correction). Throws
-    // std::invalid_argument for a part that is not 0, 1 or 2, or for 1 or 2
-    // without the option.
+    // the caller builds on the shared stream whose root is `root`: without a
+    // coarsest level, `part` 0, the whole correction (the equation, the solve,
+    // the correction); with one, 1 its first part (the equation and the
+    // hierarchy to the coarsest dense matrix, which crosses to the host with the
+    // solve's words) and 2 its second (the pseudo-inverse and the status back,
+    // the solve, the correction). `host_pseudo_inverse` is the CPU core's
+    // eigensolver between the two, after the first part has finished; with `go`
+    // false it forms nothing (the iteration failed before its correction).
+    // Throws std::invalid_argument for a part that is not 0, 1 or 2, for 0 with
+    // a coarsest level or 1 or 2 without one, and `host_pseudo_inverse` without
+    // one.
     struct resident_arrays {
         device_span star[2];
         device_span diagonal[2];

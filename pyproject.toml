@@ -39,6 +39,20 @@ known-first-party = ["src", "validation"]
 [tool.ruff.format]
 quote-style = "double"
 
+[tool.coverage.run]
+source = ["src"]
+branch = true
+# The scenario runner runs a cuda run in a child, and the device lock's tests
+# wait in processes of their own: without the patch, coverage counts the lines
+# those processes run as not run (review 108 B1). Each process writes a data
+# file of its own; pytest-cov combines them at the end of the session.
+patch = ["subprocess"]
+
+[tool.coverage.paths]
+# The Windows suite's data and WSL2's name the same files by two roots; a
+# combine of the two maps both onto the checkout's src/.
+source = ["src/", "*/cfd_clean_room/src/", "*\\cfd_clean_room\\src\\"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 strict_markers = true

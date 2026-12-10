@@ -582,6 +582,22 @@ from then on the corrector refuses another (round 1 of prompt 105). No work goes
 device's speed on small grids: 80x30 solves quickly on either backend, and no backend is chosen
 by grid size.
 
+*As built (prompt 108, 2026-12-07): the device form removed.* The one-block eigensolver
+(`eigen_kernel`), its planted entry (`cuda::pressure::pseudo_inverse`, `_cfdcore.device_pseudo_inverse`)
+and the switch (`shape::coarsest_on_host`, `core_backend.COARSEST_ON_HOST`) are gone. Wherever
+there is a coarsest level (the multigrid) its pseudo-inverse is formed by the CPU core's
+eigensolver between two launches: in the corrector, in the planted solver's build, preconditioner
+and solve (now two graphs), and in the flow solve's outer iteration under the multigrid
+(`record_split`, two launches an iteration). The host step is written once in the solver's state
+and the corrector uses it; the corrector's form follows its preconditioner (`has_coarsest`). Every
+result's bits are unchanged: the twenty-three run files of prompt 107's set equal origin/main's
+(`docs/reports/phase6_gate_report.md`). Under the Jacobi preconditioner, which has no coarsest
+level, a correction stays one graph and the flow solve's chunk one graph, its conjugate gradients'
+while node nested in the outer iteration's while node: the nesting that draws the driver's events
+on a shared device remains there (the harness's `staggered-cg` rows use it), which Alex's reason
+for the removal ("the one place the flow solve nests a while node in a while node") did not
+count.
+
 Carried to Phase 8's design pass: the coarsening stops at 64 cells or when a side has one cell,
 so a thin 3D room (320x120x8 stops at 600 cells, the coarsest dense matrix the host form solves)
 needs the coarsening to continue along the long directions.
@@ -795,8 +811,8 @@ corrector, turbulence model and walls from the CPU core's modules, and `flow_sol
 are the orchestration's own, unchanged. The time integration keeps each interval's device flow
 solve and hands it to the march (A). The run file's stage list and the restart hash carry
 `["march", "flow"]`, so a `cuda` run continues no file of an earlier list. The module-level
-switch `core_backend.COARSEST_ON_HOST` selects the corrector's form of the coarsest
-pseudo-inverse (F); it is not a configuration key, since both forms give the same bits.
+switch `core_backend.COARSEST_ON_HOST` selected the corrector's form of the coarsest
+pseudo-inverse (F) until prompt 108 removed the device form and the switch with it.
 
 *As built (prompt 107, 2026-12-05): the host's work per step, and the shared device's safeguards
 (`docs/reports/phase6_host_work.md`; "T" numbers are `docs/reports/probe107/tables107.md`'s).* The
@@ -832,6 +848,26 @@ exit status 3, and no other error is resumed. Each resume is written to the log 
 `device_resumes` (ADR-017 E), which `scripts/compare_runs.py`'s byte-for-byte comparison allows
 beside the stage list. A run resumed after an injected 719 is the uninterrupted run but for that
 record (T6).
+
+*As built (prompt 108, 2026-12-07): the runner's interrupt (Alex, 2026-12-06; test 107 S5).* The
+runner starts its child in a session of its own, so that a terminal's interrupt reaches the runner
+alone, and passes the interrupt on: the child ends at the end of its current core call, as the one
+process did before prompt 107, leaving a run file that `--restart` continues bit for bit; a child
+still running after `GRACE_SECONDS` (30), or at a second interrupt, is killed. On Linux the child
+asks the kernel to end it when the runner dies (`prctl(PR_SET_PDEATHSIG, SIGKILL)`) and ends at
+once where the runner died before it asked, so that a runner killed outright leaves no child
+holding the device's lock (`tests/test_run_scenario_interrupt.py`).
+
+*Round 1 (prompt 108b, 2026-12-09).* A second interrupt inside a quarter second of the first
+waited out the grace period (`Popen.wait` waits that long after a KeyboardInterrupt, and the
+second was taken for the first; review 108 S1). The runner now counts its interrupts in a SIGINT
+handler of its own while the child runs and polls the child (`Interrupts`, `wait_for`), so a
+second interrupt at any time after the first kills the child. The child's session is pinned by a
+test. Two limits are recorded, not changed: the device's flow solve is one core call, so an
+interrupt in it waits for the whole solve (up to 20.5 s on 320x120 against the 30 s grace, test
+108 S7) and a longer solve is killed, not ended, carried to Phase 8 as an interrupt read between
+chunks of the flow solve; and Ctrl-Z stops the runner and not the child, which runs on and holds
+the device's lock until the runner is resumed or ended.
 
 ## K. The step's prompts, in order
 
@@ -871,6 +907,15 @@ record (T6).
    own while the device runs the next call (J, as built), every run file unchanged; the host's
    own work in the 320x120 dust release under `cuda` cut by less than half over the whole report (0.602, the reading the prompt names; prediction (b) fails) and by more than half in the device's process from its first CUDA call to its last (0.439, a window chosen after the runs), and the run's end to end time cut by less than the 15 per cent predicted (prediction (c) fails)
    (the report's predictions (b) and (c)); the device's lock and the resume after its error 719.
+   As built (prompt 108, 2026-12-07, `docs/reports/phase6_gate_report.md`, tables
+   `docs/reports/probe108/tables108.md`): the runner's interrupt passed to its child with a
+   grace period and the child ended with its runner (J, as built); the device form of the
+   coarsest pseudo-inverse removed (F, as built), every run file of prompt 107's set
+   origin/main's bit for bit; the benchmark in FP64, the only precision used: on the probe's
+   runs and the five 320x120 scenarios every `cuda` file is its `core` file's bytes but for
+   the stage list, the stored configuration and its hashes, every pair against the reference
+   passes in the band's first tier and the placement is the reference's; the sixteen
+   validation rows under `cuda` keep the reference's verdicts; the 320x120 dust release end to end 46.4 times faster under `cuda` than under the reference (the median of three sessions; prediction (d) asked 30) and 6.5 times faster than under `core`, and 27 and 13 times faster than the reference on 160x60 and 80x30.
 
 ## Consequences
 

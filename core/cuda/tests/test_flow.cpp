@@ -1,11 +1,13 @@
 // The steady solve's outer iteration on the device (flow.hpp; prompt 105, CTest
 // label `cuda`) against the CPU core's `flow::solver<2>` on a lid-driven box:
 // laminar and under a fixed eddy viscosity, by the velocity step and by the error
-// estimate, the multigrid and the Jacobi preconditioner, each form of the coarsest
-// pseudo-inverse, chunks of one and of many iterations, a capped correction, a
-// restored window and a solve begun again; every record, the chunk's result and
-// the fields bit for bit. The coupled solve, the planted failures and the scenario
-// rooms are the parity module's (tests/test_core_cuda_flow.py).
+// estimate, the multigrid (an outer iteration in two launches, the CPU core's
+// eigensolver forming the coarsest pseudo-inverse between them) and the Jacobi
+// preconditioner (a chunk in one graph), chunks of one and of many iterations,
+// a capped correction, a restored window and a solve begun again; every record,
+// the chunk's result and the fields bit for bit. The coupled solve, the planted
+// failures and the scenario rooms are the parity module's
+// (tests/test_core_cuda_flow.py).
 
 #include <gtest/gtest.h>
 
@@ -174,13 +176,11 @@ void expect_records(const std::vector<host::iteration_record>& a,
 // The same solve by the CPU core and by the device, in chunks of `chunk`, to the
 // stop or `total` iterations; every record, result and field compared.
 struct pair_of_solves {
-    pair_of_solves(box& b, host::flow_input<2> in, bool on_host) {
+    pair_of_solves(box& b, host::flow_input<2> in) {
         status s;
         predictor = cfdcore::cuda::momentum::predictor::create(*b.g, b.predictor_input, s);
         EXPECT_TRUE(s.ok()) << s.message;
-        cfdcore::cuda::pressure::shape form;
-        form.coarsest_on_host = on_host;
-        corrector = cfdcore::cuda::pressure::corrector::create(*b.g, b.corrector_input, s, form);
+        corrector = cfdcore::cuda::pressure::corrector::create(*b.g, b.corrector_input, s);
         EXPECT_TRUE(s.ok()) << s.message;
         cpu = std::make_unique<host::solver<2>>(
             *b.g,
@@ -247,17 +247,19 @@ struct pair_of_solves {
     bool stopped = false;
 };
 
-class DeviceFlow : public ::testing::TestWithParam<std::tuple<bool, bool, bool>> {
+class DeviceFlow : public ::testing::TestWithParam<std::tuple<bool, bool>> {
 protected:
     void SetUp() override { REQUIRE_DEVICE(); }
 };
 
 TEST_P(DeviceFlow, ASolveEqualsTheCpuCoresChunkByChunk) {
-    const auto [multigrid, estimate, on_host] = GetParam();
+    const auto [multigrid, estimate] = GetParam();
     box b(multigrid);
     pair_of_solves s(b, b.input(estimate ? host::stop_rule::error_estimate
-                                         : host::stop_rule::velocity_step),
-                     on_host);
+                                         : host::stop_rule::velocity_step));
+    // The multigrid's corrector has a coarsest level: its outer iterations are
+    // two launches with the host's eigensolver between them.
+    EXPECT_EQ(s.corrector->has_coarsest(), multigrid);
     s.start();
     s.run(7, 1);
     s.run(800, 97);
@@ -267,15 +269,10 @@ TEST_P(DeviceFlow, ASolveEqualsTheCpuCoresChunkByChunk) {
     s.run(300, 300);
 }
 
-// (multigrid, error estimate, the coarsest pseudo-inverse on the host): the
-// option has no coarsest level without the multigrid.
-INSTANTIATE_TEST_SUITE_P(PreconditionerRuleForm, DeviceFlow,
-                         ::testing::Values(std::tuple{true, false, false},
-                                           std::tuple{true, true, false},
-                                           std::tuple{true, false, true},
-                                           std::tuple{true, true, true},
-                                           std::tuple{false, false, false},
-                                           std::tuple{false, true, false}));
+// (multigrid, error estimate).
+INSTANTIATE_TEST_SUITE_P(PreconditionerRule, DeviceFlow,
+                         ::testing::Values(std::tuple{true, false}, std::tuple{true, true},
+                                           std::tuple{false, false}, std::tuple{false, true}));
 
 TEST(DeviceFlowSolve, UnderAFixedViscosityEqualsTheCpuCores) {
     REQUIRE_DEVICE();
@@ -287,7 +284,7 @@ TEST(DeviceFlowSolve, UnderAFixedViscosityEqualsTheCpuCores) {
     }
     in.mode = host::viscosity_mode::fixed;
     in.mu_eff = mu_eff;
-    pair_of_solves s(b, in, false);
+    pair_of_solves s(b, in);
     s.start();
     s.run(600, 64);
 }
@@ -297,7 +294,7 @@ TEST(DeviceFlowSolve, ACappedCorrectionDoesNotStopTheVelocityStep) {
     box b(false, 2);
     host::flow_input<2> in = b.input(host::stop_rule::velocity_step);
     in.convergence_tol = 1e3;
-    pair_of_solves s(b, in, false);
+    pair_of_solves s(b, in);
     s.start();
     EXPECT_EQ(s.run(20, 20), 20);
     EXPECT_FALSE(s.stopped);
@@ -306,7 +303,7 @@ TEST(DeviceFlowSolve, ACappedCorrectionDoesNotStopTheVelocityStep) {
 TEST(DeviceFlowSolve, ARestoredWindowContinuesAsTheCpuCores) {
     REQUIRE_DEVICE();
     box b(true);
-    pair_of_solves s(b, b.input(host::stop_rule::error_estimate), false);
+    pair_of_solves s(b, b.input(host::stop_rule::error_estimate));
     s.start();
     const std::vector<double> window{1e-3, 6e-4, 3e-4, 1.5e-4, 8e-5};
     EXPECT_EQ(s.cpu->restore(window, {}), cfdcore::stopping::restore_status::ok);

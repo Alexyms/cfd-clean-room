@@ -12,7 +12,6 @@ real child, where one is found.
 """
 
 import json
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -31,7 +30,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import run_scenario  # noqa: E402 -- scripts/ is not a package; path set above
 
-REAL_RUN = subprocess.run
 # The resume record's message of a death, as the child writes it.
 MESSAGE = "device_error: march returned 719 (unspecified launch failure)"
 
@@ -76,10 +74,9 @@ class _Children:
         self.calls: list[_Call] = []
 
     def __call__(
-        self, command: list[str], **kwargs: object
-    ) -> subprocess.CompletedProcess:
-        if "--child" not in command:
-            return REAL_RUN(command, **kwargs)  # type: ignore[call-overload]
+        self, command: list[str], env: dict[str, str], fd: int, grace: float
+    ) -> int:
+        assert "--child" in command
         if len(self.calls) == len(self.deeds):
             pytest.fail(
                 f"the runner started child {len(self.calls) + 1}; the script ends "
@@ -87,9 +84,7 @@ class _Children:
             )
         call = _Call(command)
         self.calls.append(call)
-        return subprocess.CompletedProcess(
-            command, self.deeds[len(self.calls) - 1](call)
-        )
+        return self.deeds[len(self.calls) - 1](call)
 
 
 def _holds_config(path: Path) -> bool:
@@ -192,7 +187,7 @@ def runner(
         *deeds: Deed, flows_from: Path | None = None, restart: bool = False
     ) -> tuple[int, _Children, str]:
         children = _Children(*deeds)
-        monkeypatch.setattr(run_scenario.subprocess, "run", children)
+        monkeypatch.setattr(run_scenario, "run_child", children)
         arguments = [str(_cuda_scenario(tmp_path)), "--quiet"]
         arguments += ["--restart" if restart else "--out", str(tmp_path / "run.h5")]
         if flows_from is not None:

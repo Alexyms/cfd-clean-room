@@ -4520,15 +4520,13 @@ void device_corrector_init(DeviceCorrector2* self, const Grid2& g, const Vector&
                            const Vector& dy_cell, nb::handle outlets, nb::handle fluid,
                            nb::handle rho, nb::handle alpha, nb::handle rtol, nb::handle floor,
                            nb::handle max_iter, nb::handle method, nb::handle levels,
-                           std::int64_t block_cells, bool coarsest_on_host) {
+                           std::int64_t block_cells) {
     std::array<BoolVector, 4> flags;
     const cfdcore::pressure::corrector_input<2> input =
         read_corrector_input("DevicePressureCorrector2", g, dx_cell, dy_cell, outlets, fluid, rho,
                              alpha, rtol, floor, max_iter, method, levels, flags);
     cfdcore::cuda::status st;
-    device_pressure::shape form = read_shape(block_cells);
-    form.coarsest_on_host = coarsest_on_host;
-    auto corrector = device_pressure::corrector::create(g, input, st, form);
+    auto corrector = device_pressure::corrector::create(g, input, st, read_shape(block_cells));
     check_device(st);
     new (self) DeviceCorrector2{&g, std::move(corrector)};
 }
@@ -4632,7 +4630,6 @@ nb::dict device_corrector_time_parts(DeviceCorrector2& c) {
     out["upload"] = t.upload;
     out["equation"] = t.equation;
     out["build"] = t.build;
-    out["pseudo_inverse"] = t.pseudo_inverse;
     out["solve"] = t.solve;
     out["apply"] = t.apply;
     out["download"] = t.download;
@@ -4704,18 +4701,6 @@ NewArray device_five_point_precondition(const Array& a_p, const Array& a_e, cons
     check_device(s.solver->precondition(k, project, residual, out_span(z), prepared));
     require_solved(prepared, 0);
     return z;
-}
-
-NewArray device_pseudo_inverse(const Matrix& matrix, nb::handle rcond) {
-    const std::size_t n = read_square(matrix, "device_pseudo_inverse");
-    NewArray out = new_matrix({n, n});
-    cfdcore::dense::eigen_status eigen{};
-    check_device(device_pressure::pseudo_inverse(span_of(matrix), n, read_number(rcond, "rcond"),
-                                                 out_span(out), eigen));
-    if (eigen != cfdcore::dense::eigen_status::ok) {
-        throw pressure_breakdown("not_converged", 0);
-    }
-    return out;
 }
 
 // The hierarchy of a five-point system on the device (Multigrid2's mirror).
@@ -5862,17 +5847,16 @@ NB_MODULE(_cfdcore, m) {
         m, "DevicePressureCorrector2",
         "The pressure correction on the device (prompt 103), bit for bit the CPU core's\n"
         "PressureCorrector2.\n\n"
-        "DevicePressureCorrector2(grid, ..., levels, block_cells=600, coarsest_on_host=False):\n"
+        "DevicePressureCorrector2(grid, ..., levels, block_cells=600):\n"
         "PressureCorrector2's arguments and refusals; block_cells the V-cycle's shape, the\n"
-        "levels of at most so many cells run in one kernel of one block; coarsest_on_host the\n"
-        "option of the coarsest pseudo-inverse by the CPU core between two launches. A CUDA\n"
-        "error raises _cfdcore.DeviceError.")
+        "levels of at most so many cells run in one kernel of one block. With the multigrid\n"
+        "the coarsest pseudo-inverse is the CPU core's eigensolver's, between two launches.\n"
+        "A CUDA error raises _cfdcore.DeviceError.")
         .def("__init__", &device_corrector_init, nb::arg("grid"), nb::arg("dx_cell").noconvert(),
              nb::arg("dy_cell").noconvert(), nb::arg("outlets"), nb::arg("fluid"), nb::arg("rho"),
              nb::arg("alpha"), nb::arg("rtol").none(), nb::arg("floor").none(),
              nb::arg("max_iter").none(), nb::arg("preconditioner").none(), nb::arg("levels"),
-             nb::arg("block_cells") = 600, nb::arg("coarsest_on_host") = false,
-             nb::keep_alive<1, 2>())
+             nb::arg("block_cells") = 600, nb::keep_alive<1, 2>())
         .def_prop_ro("needs_pin",
                      [](const DeviceCorrector2& c) { return c.corrector->needs_pin(); })
         .def_prop_ro("pin_cell",
@@ -5892,8 +5876,9 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("v_star").noconvert(), nb::arg("a_p_u").noconvert(),
              nb::arg("a_p_v").noconvert(), nb::arg("p").noconvert(),
              nb::arg("with_p_prime") = true,
-             "PressureCorrector2.correct on the device, one graph launch: p_prime is None\n"
-             "where with_p_prime is false, so that it does not cross back.")
+             "PressureCorrector2.correct on the device, one graph launch (two with the\n"
+             "multigrid, the CPU core's eigensolver between them): p_prime is None where\n"
+             "with_p_prime is false, so that it does not cross back.")
         .def("apply", &device_corrector_apply, nb::arg("u_star").noconvert(),
              nb::arg("v_star").noconvert(), nb::arg("a_p_u").noconvert(),
              nb::arg("a_p_v").noconvert(), nb::arg("p").noconvert(),
@@ -5906,23 +5891,19 @@ NB_MODULE(_cfdcore, m) {
                 form.block_cells = read_shape(cells).block_cells;
                 c.corrector->set_shape(form);
             },
-            "The V-cycle's shape; a change records the graph again.")
-        .def_prop_rw(
-            "coarsest_on_host",
-            [](const DeviceCorrector2& c) { return c.corrector->current_shape().coarsest_on_host; },
-            [](DeviceCorrector2& c, bool on_host) {
-                device_pressure::shape form = c.corrector->current_shape();
-                form.coarsest_on_host = on_host;
-                c.corrector->set_shape(form);
-            },
-            "The option: the coarsest pseudo-inverse by the CPU core's eigensolver between two\n"
-            "launches; a change records the graphs again. Refused (ValueError) once a\n"
-            "DeviceFlow2 is built on the corrector, whose graph holds the form.")
+            "The V-cycle's shape; a change records the graph again. Refused (ValueError)\n"
+            "for another shape once a DeviceFlow2 is built on the corrector.")
+        .def_prop_ro(
+            "has_coarsest", [](const DeviceCorrector2& c) { return c.corrector->has_coarsest(); },
+            "Whether the correction has a coarsest level (the multigrid), whose pseudo-inverse\n"
+            "the CPU core forms between two launches.")
         .def("time_parts", &device_corrector_time_parts,
              "The last correction's parts by the device's clock, s, each alone outside the\n"
-             "graph: upload, equation, build, pseudo_inverse, solve, apply, download.")
+             "graph: upload, equation, build (to the coarsest dense matrix), solve, apply,\n"
+             "download. The host's eigensolver is not among them.")
         .def("time_graph", &device_corrector_time_graph,
-             "The device seconds of one replay of the correction's graph, its crossings in it.")
+             "The device seconds of one correction, its crossings in it; with the multigrid\n"
+             "both graphs and the host's eigensolver between them.")
         .def(
             "nodes",
             [](const DeviceCorrector2& c) {
@@ -5985,8 +5966,6 @@ NB_MODULE(_cfdcore, m) {
           nb::arg("a_n").noconvert(), nb::arg("a_s").noconvert(), nb::arg("r").noconvert(),
           nb::arg("preconditioner"), nb::arg("project"), nb::arg("levels"),
           nb::arg("block_cells") = 600, "pressure_precondition on the device.");
-    m.def("device_pseudo_inverse", &device_pseudo_inverse, nb::arg("matrix").noconvert(),
-          nb::arg("rcond"), "pseudo_inverse on the device, by the one-block kernel.");
 
     nb::class_<DeviceMomentum2>(
         m, "DeviceMomentumPredictor2",
