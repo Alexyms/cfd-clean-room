@@ -1,8 +1,8 @@
 # Phase 6 Completion Report: The Compiled Core and CUDA
 
 **Date:** 2026-12-07 (the predictions), 2026-12-08 (the runs' end and this report), 2026-12-09 (round 1's fixes; the machine's local date)
-**Phase Gate Verdict:** for Alex (the phase goes to GATE REVIEW). The builder proposes PASS, restated in round 1 from CONDITIONAL PASS once criterion 4 was measured whole (The proposed verdict, at the end).
-**Branches Merged:** 24 pull requests, #115 to #138 (Scope, Delivered), and this branch, `phase6/gate`, to be opened
+**Phase Gate Verdict:** PASS (Alex, 2026-12-09), the builder's proposal, restated in round 1 from CONDITIONAL PASS once criterion 4 was measured whole (The proposed verdict and The decision, at the end).
+**Branches Merged:** 24 pull requests, #115 to #138 (Scope, Delivered), and this branch, `phase6/gate`, PR 139
 **Prompt:** 108 (`docs/prompts/cc-prompt-108-gate.md`) and round 1's fixes, 108b (`docs/prompts/cc-prompt-108b-round1-fixes.md`, after `docs/prompts/review-108.md` and `test-108.md`), branch `phase6/gate`
 **Status:** complete, with round 1's fixes. The predictions were committed alone before any run (e12da5b); the rest follows the runs. Round 1 measured coverage again with every process followed and both platforms combined, sorted what it left, pinned the runner's second interrupt, its child's session and the host step's cutoff, and ran every suite, section 1's runs and every plant again at its head (0b0fb9e).
 
@@ -612,3 +612,7 @@ solve waits for the whole solve, so a solve longer than the 30 s grace is killed
    threads were set for after the CUDA step or Phase 8's opening (2026-11-29).
 4. **The interrupt in the flow solve.** Read between chunks of the device's flow solve, so that
    an interrupt there ends the child at a chunk's end (carried to Phase 8 above).
+
+## The decision
+
+Alex, 2026-12-09: PASS. What is carried stays carried as the section of that name records it; none of it is a condition. Phase 7 is next.
