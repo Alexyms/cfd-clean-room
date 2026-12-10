@@ -1,9 +1,12 @@
-"""Tests of the Phase 7 renderer's data side and drawing (prompt 109).
+"""Tests of the Phase 7 renderer's data side and drawing (prompts 109 and 109b).
 
 Small run files on 80x30 are written in ``tmp_path`` with the product room
 as their base, so each test controls the fields, the arrival map and the
 flow states it reads. Each test names the planted defect it was shown to
-catch (``results/builder109/plants/``).
+catch (``results/builder109/plants/``). A test that a picture shows the
+right thing reads its pixels or the artists the axes hold, not a flag
+(prompt 109b: the arrowheads of both flow states were drawn on every frame
+while the flags said one).
 """
 
 from __future__ import annotations
@@ -82,6 +85,8 @@ DOOR = {
     },
 }
 DIRTY = {"name": "dirty", "start": 0.0, "initial": {"threshold_factor": 100.0}}
+# The k-th distinct flow state of a test run is uniform at k times this, m/s.
+BASE_FLOW = (0.1, -0.05)
 FieldsAt = Callable[[float, np.ndarray], dict[int, np.ndarray]]
 
 
@@ -96,16 +101,17 @@ def write_run(
     events: list,
     frame_times: tuple[float, ...],
     fields_at: FieldsAt = zero_fields,
-    first_above: float | None = None,
+    first_above: float | np.ndarray | None = None,
     counting: str = CUMULATIVE,
     t_end: float = 3.0,
 ) -> Path:
     """A run file of EVENTS on 80x30 at FRAME_TIMES with its flow states and maps.
 
-    Each flow state is uniform: the k-th distinct state, in the intervals'
-    order, flows at 0.1 (k + 1) m/s along x, so the states differ. The
-    arrival map holds FIRST_ABOVE at every live cell and channel (inf when
-    None), NaN at SOLID cells.
+    Each flow state is uniform, through the equipment too: the k-th
+    distinct state, in the intervals' order, is k times ``BASE_FLOW``, so
+    the states differ. The arrival map holds FIRST_ABOVE (a value, or an
+    [ny, nx] array) at every event and channel (inf when None), NaN at
+    SOLID cells.
     """
     mapping = {
         "scenario": {
@@ -128,10 +134,9 @@ def write_run(
         if interval.fingerprint in seen:
             continue
         seen.append(interval.fingerprint)
-        speed = 0.1 * len(seen)
         state = FlowState(
-            u=np.full((ny, nx + 1), speed),
-            v=np.zeros((ny + 1, nx)),
+            u=np.full((ny, nx + 1), BASE_FLOW[0] * len(seen)),
+            v=np.full((ny + 1, nx), BASE_FLOW[1] * len(seen)),
             p=np.zeros((ny, nx)),
             stop_reason=None,
             outer=0,
@@ -173,6 +178,13 @@ def settings_mapping(tmp_path: Path, names: tuple[str, ...]) -> dict:
         "channel": 0.5e-6,
         "colour": {"map": "magma_r", "low": 0.01, "high": 1000.0},
         "video": {"width": 1280, "height": 720, "fps": 30, "crf": 23, "lead": 0.5},
+        "motion": {
+            "life": 1.2,
+            "fade": 0.13,
+            "max_step": 0.02,
+            "seed": 7,
+            "white_above": 0.7,
+        },
         "searched_layout": {
             "source": "test",
             "sensors": [
@@ -189,6 +201,8 @@ def settings_mapping(tmp_path: Path, names: tuple[str, ...]) -> dict:
                 "title": f"The {name} test",
                 "speed": 2.0,
                 "still": 1.5,
+                "tracers": 300,
+                "trail": 0.3,
             }
             for name in names
         },
@@ -206,6 +220,32 @@ def load(tmp_path: Path, name: str) -> vf.ScenarioFrames:
     """The scenario NAME's derived frames under the test settings."""
     path = write_settings(tmp_path, settings_mapping(tmp_path, (name,)))
     return vf.load_scenario(vf.load_settings(path), name)
+
+
+MOTION = vf.MotionSettings(life=1.2, fade=0.13, max_step=0.02, seed=7, white_above=0.7)
+
+
+def tracers(
+    sc: vf.ScenarioFrames, start: float, speed: float = 1.0, fps: int = 30
+) -> vf.Tracers:
+    """300 tracers on SC from START under the test motion settings."""
+    return vf.Tracers(
+        sc, speed=speed, fps=fps, count=300, trail=0.3, motion=MOTION, start=start
+    )
+
+
+def in_air(sc: vf.ScenarioFrames, points: np.ndarray) -> np.ndarray:
+    """Whether each point is inside the room and in a non-SOLID cell.
+
+    Written apart from ``Tracers``, which the tests check against it.
+    """
+    x, y = points[:, 0], points[:, 1]
+    i = np.searchsorted(sc.x_faces, x, side="right") - 1
+    j = np.searchsorted(sc.y_faces, y, side="right") - 1
+    inside = (i >= 0) & (i < sc.live.shape[1]) & (j >= 0) & (j < sc.live.shape[0])
+    out = np.zeros(len(points), dtype=bool)
+    out[inside] = sc.live[j[inside], i[inside]]
+    return out
 
 
 @pytest.mark.unit
@@ -335,14 +375,30 @@ class TestFlow:
         assert base != door
         drawn = [vf.flow_at(sc.spans, t) for t in (0.0, 0.99, 1.0, 1.5, 2.0, 3.0)]
         assert drawn == [base, base, door, door, base, base]
-        assert sc.flows[base][0][sc.live] == pytest.approx(0.1)
-        assert sc.flows[door][0][sc.live] == pytest.approx(0.2)
-        assert np.isnan(sc.flows[door][:, ~sc.live]).all()
         with pytest.raises(ValueError, match="outside"):
             vf.flow_at(sc.spans, 3.5)
         (mark,) = sc.events
         assert (mark.start, mark.end, mark.kind) == (1.0, 2.0, "edge")
         assert (mark.x0, mark.x1, mark.y0, mark.y1) == (0.0, 0.0, 0.0, 1.0)
+
+    def test_the_stored_faces_are_kept(self, tmp_path: Path) -> None:
+        """The flow states are the stored faces, [ny, nx + 1] and [ny + 1, nx]."""
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 3.0))
+        sc = load(tmp_path, "door")
+        ny, nx = sc.live.shape
+        base, door = sc.faces[sc.spans[0][2]], sc.faces[sc.spans[1][2]]
+        assert base.u.shape == (ny, nx + 1) and base.v.shape == (ny + 1, nx)
+        assert np.all(base.u == BASE_FLOW[0]) and np.all(base.v == BASE_FLOW[1])
+        assert np.all(door.u == 2 * BASE_FLOW[0]) and np.all(door.v == 2 * BASE_FLOW[1])
+
+    def test_faces_of_two_grids_or_not_finite_are_refused(self) -> None:
+        """A FaceVelocity is the faces of one grid, every value finite."""
+        with pytest.raises(ValueError, match="one grid"):
+            vf.FaceVelocity(u=np.zeros((3, 5)), v=np.zeros((3, 4)))
+        u = np.zeros((3, 5))
+        u[1, 2] = np.nan
+        with pytest.raises(ValueError, match="not finite"):
+            vf.FaceVelocity(u=u, v=np.zeros((4, 4)))
 
 
 @pytest.mark.unit
@@ -395,6 +451,109 @@ class TestLatency:
         text = vf.table_text([sc], settings)
         assert "| clean | none printed | none printed | 2, 2, 2, 2 |" in text
         assert "configured sensors are on for 2, 2, 2 and 2 frames" in text
+
+
+@pytest.mark.unit
+class TestMotion:
+    def test_a_tracer_moves_at_the_air_speed_times_the_playback_speed(
+        self, tmp_path: Path
+    ) -> None:
+        """Uniform air, the playback clock: each tracer moves u speed / fps a frame.
+
+        Carried along a video's clock at 2 times real time and 30 frames per
+        second, the speed the renderer hands the tracers. Defect caught: the
+        speed left out (the air moving at real time on the screen while the
+        plume runs at twice it).
+        """
+        write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 2.0, 3.0))
+        sc = load(tmp_path, "dust")
+        speed, fps = 2.0, 30
+        clock = vf.playback_times(0.5, 3.0, speed, fps)
+        moving = tracers(sc, float(clock[0]), speed=speed, fps=fps)
+        expected = np.array(BASE_FLOW) * speed / fps
+        for t in clock[1:10]:
+            before = moving.positions.copy()
+            moving.advance(float(t))
+            kept = ~moving.reseeded
+            assert kept.sum() > 200
+            moved = moving.positions[kept] - before[kept]
+            assert np.abs(moved - expected).max() < 1e-12
+
+    def test_the_state_in_force_drives_the_tracers(self, tmp_path: Path) -> None:
+        """The door open from 1 to 2 s moves the air twice as fast, then not.
+
+        Read from the tracers' motion over half a second before, inside and
+        after the door's interval, and across its opening edge, where the
+        state changes at once (to within one step). Defect caught: always
+        the first state (the base state's motion while the door is open).
+        """
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 2.0, 3.0))
+        sc = load(tmp_path, "door")
+        base = np.array(BASE_FLOW)
+        windows = (
+            (0.3, 0.8, 0.5 * base),
+            (0.8, 1.2, 0.2 * base + 0.2 * 2 * base),
+            (1.3, 1.8, 0.5 * 2 * base),
+            (2.2, 2.7, 0.5 * base),
+        )
+        for t0, t1, expected in windows:
+            moving = tracers(sc, t0)
+            before = moving.positions.copy()
+            moving.advance(t1)
+            kept = ~moving.reseeded
+            assert kept.sum() > 50
+            moved = moving.positions[kept] - before[kept]
+            step_error = 2 * np.abs(base) * MOTION.max_step
+            assert np.all(np.abs(moved - expected) <= step_error + 1e-12)
+
+    def test_no_tracer_in_a_solid_or_outside_the_room(self, tmp_path: Path) -> None:
+        """300 frames of air blowing through the equipment and out of the room.
+
+        The test flow crosses the equipment's faces, as the room's stored
+        flow never does, so tracers reach solids and walls on every frame.
+        After each frame every tracer is in the room's air, and each either
+        moved with the air or was reseeded. Defects caught: the reseeding
+        left out (tracers enter the equipment and leave the room), and a
+        tracer that meets a solid held there instead of reseeded (it piles
+        up at the face).
+        """
+        write_run(tmp_path, "far", [DUST], (0.0, 20.0), t_end=20.0)
+        sc = load(tmp_path, "far")
+        speed, fps = 2.0, 30
+        moving = tracers(sc, 0.0, speed=speed, fps=fps)
+        expected = np.array(BASE_FLOW) * speed / fps
+        renewed = 0
+        for t in vf.playback_times(0.0, 20.0, speed, fps)[1:]:
+            before = moving.positions.copy()
+            moving.advance(float(t))
+            assert in_air(sc, moving.positions).all()
+            kept = ~moving.reseeded
+            assert np.abs(moving.positions[kept] - before[kept] - expected).max() < 1e-9
+            renewed += int(moving.reseeded.sum())
+        assert renewed > 1000
+
+    def test_the_trails_fade_and_follow_the_path(self, tmp_path: Path) -> None:
+        """A trail's segments run along the path, weighted toward the head."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 2.0, 3.0))
+        sc = load(tmp_path, "dust")
+        moving = tracers(sc, 1.0)
+        trails = moving.trails()
+        n = moving.positions.shape[0]
+        m = trails.segments.shape[0] // n
+        assert m == vf.TRAIL_SEGMENTS
+        assert trails.weight.min() >= 0.0 and trails.weight.max() <= 1.0
+        newest = trails.segments[(m - 1) * n :]
+        assert np.array_equal(newest[:, 1], moving.positions)
+        settled = ~moving.reseeded & (moving.ages > MOTION.fade)
+        weight = trails.weight.reshape(m, n)[:, settled]
+        assert np.all(np.diff(weight, axis=0) > 0.0)
+
+    def test_the_tracers_do_not_run_backward(self, tmp_path: Path) -> None:
+        """An instant before the tracers' time is refused."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 3.0))
+        moving = tracers(load(tmp_path, "dust"), 2.0)
+        with pytest.raises(ValueError, match="cannot go back"):
+            moving.advance(1.0)
 
 
 @pytest.mark.unit
@@ -452,6 +611,40 @@ REFUSALS = [
     ),
     ("text channel", lambda m: _put(m, "0.5 um", "channel"), TypeError, "number"),
     ("odd width", lambda m: _put(m, 1281, "video", "width"), ValueError, "even"),
+    ("missing motion", lambda m: _drop(m, "motion"), KeyError, "missing motion"),
+    (
+        "fade over half the life",
+        lambda m: _put(m, 0.7, "motion", "fade"),
+        ValueError,
+        "half",
+    ),
+    ("zero step", lambda m: _put(m, 0.0, "motion", "max_step"), ValueError, "max_step"),
+    ("bool seed", lambda m: _put(m, True, "motion", "seed"), TypeError, "seed"),
+    ("negative seed", lambda m: _put(m, -1, "motion", "seed"), ValueError, "seed"),
+    (
+        "white outside the range",
+        lambda m: _put(m, 5000.0, "motion", "white_above"),
+        ValueError,
+        "colour range",
+    ),
+    (
+        "no tracers",
+        lambda m: _put(m, 0, "scenarios", "s", "tracers"),
+        ValueError,
+        "tracers",
+    ),
+    (
+        "bool tracers",
+        lambda m: _put(m, True, "scenarios", "s", "tracers"),
+        TypeError,
+        "tracers",
+    ),
+    (
+        "zero trail",
+        lambda m: _put(m, 0.0, "scenarios", "s", "trail"),
+        ValueError,
+        "trail",
+    ),
     ("bool fps", lambda m: _put(m, True, "video", "fps"), TypeError, "int"),
     ("crf above 51", lambda m: _put(m, 52, "video", "crf"), ValueError, "crf"),
     ("negative lead", lambda m: _put(m, -1.0, "video", "lead"), ValueError, "lead"),
@@ -526,6 +719,9 @@ class TestSettings:
         ]
         assert settings.run_path("door").name == "door_320x120.h5"
         assert settings.scenario("clean").end is None
+        # Three quarters of prompt 109's speeds, at 60 frames per second.
+        assert [s.speed for s in settings.scenarios] == [3.0, 6.0, 6.0, 6.0, 12.0]
+        assert (settings.fps, settings.crf) == (60, 28)
         with pytest.raises(KeyError, match="no scenario"):
             settings.scenario("fire")
 

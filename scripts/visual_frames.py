@@ -4,9 +4,10 @@ Reads a scenario's run file and derives, apart from any drawing, what
 ``scripts/visualize.py`` draws: one counter channel over its limit, each
 sensor's state on each stored frame for the configured layout and the
 searched one, the layouts' first alarms from the step-resolved arrival maps,
-the uniform playback clock, the flow state in force at a time, where each
-event enters the room, and the share of each class deposited. A later
-interactive viewer reads the same derived frames.
+the uniform playback clock, the flow state in force at a time, the tracers
+that the stored face velocities carry, where each event enters the room, and
+the share of each class deposited. A later interactive viewer reads the same
+derived frames.
 
 Nothing here draws, and nothing here writes a run file. The settings
 (``configs/display/visualize.yaml``) are loaded and validated by
@@ -63,13 +64,22 @@ CLOCK_ATOL = 1.0e-9
 DIAMETER_RTOL = 1.0e-9
 # libx264's largest constant rate factor.
 MAX_CRF = 51
-_SCENARIO_KEYS = ("file", "title", "speed", "still")
+# A tracer's trail is drawn as this many segments, its points evenly spaced
+# along the stored path: enough for the fade along it to read as smooth, few
+# enough that a frame of a few hundred tracers draws a few thousand segments.
+TRAIL_SEGMENTS = 6
+# The weight of a trail's oldest segment; its newest is 1. Not zero, so the
+# tail stays faintly visible rather than ending in a gap.
+TAIL_WEIGHT = 0.05
+_SCENARIO_KEYS = ("file", "title", "speed", "still", "tracers", "trail")
+_MOTION_KEYS = ("life", "fade", "max_step", "seed", "white_above")
 _SETTINGS_KEYS = (
     "runs",
     "grid",
     "channel",
     "colour",
     "video",
+    "motion",
     "searched_layout",
     "deposition_sizes",
     "scenarios",
@@ -109,6 +119,10 @@ class ScenarioSettings:
         Playback speed, times real time, positive.
     still : float
         The simulated time of the scenario's still, seconds, non-negative.
+    tracers : int
+        How many tracers move with the air, positive.
+    trail : float
+        A tracer's trail, seconds of simulated time, positive.
     end : float or None
         The playback's last simulated time, seconds; None for the run's end.
     """
@@ -118,7 +132,36 @@ class ScenarioSettings:
     title: str
     speed: float
     still: float
+    tracers: int
+    trail: float
     end: float | None
+
+
+@dataclass(frozen=True)
+class MotionSettings:
+    """How the tracers that show the moving air live and are drawn.
+
+    Parameters
+    ----------
+    life : float
+        A tracer's life, seconds of video, after which it is reseeded.
+    fade : float
+        Its fade in after seeding and out before its end, seconds of video,
+        at most half the life.
+    max_step : float
+        The longest midpoint step, seconds of simulated time.
+    seed : int
+        The random generator's seed, non-negative, so a video is reproducible.
+    white_above : float
+        A tracer is drawn white where the channel is at or above this many
+        times the limit (inside the plume) and dark grey elsewhere.
+    """
+
+    life: float
+    fade: float
+    max_step: float
+    seed: int
+    white_above: float
 
 
 @dataclass(frozen=True)
@@ -146,6 +189,8 @@ class Settings:
         closer to the frames drawn.
     lead : float
         Seconds of simulated time shown before the first onset, non-negative.
+    motion : MotionSettings
+        The tracers' life, fade, step, seed and colour rule.
     searched : tuple[SensorPosition, ...]
         The searched layout.
     searched_source : str
@@ -167,6 +212,7 @@ class Settings:
     fps: int
     crf: int
     lead: float
+    motion: MotionSettings
     searched: tuple[SensorPosition, ...]
     searched_source: str
     deposition_sizes: tuple[float, ...]
@@ -258,11 +304,12 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
     TypeError
         If a value has the wrong type (a bool is not a number).
     ValueError
-        If a value is out of range: a non-positive speed or size, a colour
-        range not around the limit, an odd video size, a negative still or
-        lead, a crf above 51, an end not after the still, a grid not of the form NxM, a
-        repeated scenario or sensor name, or a colour map matplotlib does
-        not know.
+        If a value is out of range: a non-positive speed, size, count, step
+        or trail, a colour range not around the limit, an odd video size, a
+        negative still, lead or seed, a crf above 51, an end not after the
+        still, a fade longer than half the life, a white threshold outside
+        the colour range, a grid not of the form NxM, a repeated scenario or
+        sensor name, or a colour map matplotlib does not know.
     """
     if not path.exists():
         raise FileNotFoundError(f"no settings file at {path}")
@@ -304,6 +351,34 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
     lead = _number(video["lead"], "video.lead")
     if lead < 0.0:
         raise ValueError(f"video.lead must be non-negative, got {lead}")
+
+    motion_raw = _mapping(raw["motion"], "motion")
+    _keys(motion_raw, _MOTION_KEYS, "motion")
+    life = _positive(motion_raw["life"], "motion.life")
+    fade = _positive(motion_raw["fade"], "motion.fade")
+    if 2.0 * fade > life:
+        raise ValueError(
+            f"motion.fade {fade} must be at most half of motion.life {life}, "
+            "so a tracer can fade in and out"
+        )
+    seed = motion_raw["seed"]
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise TypeError(f"motion.seed must be an int, got {type(seed).__name__}")
+    if seed < 0:
+        raise ValueError(f"motion.seed must be non-negative, got {seed}")
+    white_above = _positive(motion_raw["white_above"], "motion.white_above")
+    if not low < white_above < high:
+        raise ValueError(
+            f"motion.white_above {white_above} must lie inside the colour range "
+            f"{low} to {high}"
+        )
+    motion = MotionSettings(
+        life=life,
+        fade=fade,
+        max_step=_positive(motion_raw["max_step"], "motion.max_step"),
+        seed=seed,
+        white_above=white_above,
+    )
 
     layout = _mapping(raw["searched_layout"], "searched_layout")
     _keys(layout, ("source", "sensors"), "searched_layout")
@@ -355,6 +430,8 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
                 title=_text(entry["title"], f"{where}.title"),
                 speed=_positive(entry["speed"], f"{where}.speed"),
                 still=still,
+                tracers=_count(entry["tracers"], f"{where}.tracers"),
+                trail=_positive(entry["trail"], f"{where}.trail"),
                 end=end,
             )
         )
@@ -372,6 +449,7 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         fps=fps,
         crf=crf,
         lead=lead,
+        motion=motion,
         searched=tuple(sensors),
         searched_source=_text(layout["source"], "searched_layout.source"),
         deposition_sizes=sizes,
@@ -496,6 +574,9 @@ class ScenarioFrames:
     flows : dict[str, np.ndarray]
         Fingerprint to the state's [2, ny, nx] cell-centre velocities, m/s,
         NaN at SOLID cells (``cell_velocities``).
+    faces : dict[str, FaceVelocity]
+        Fingerprint to the state's stored face velocities, the ones that
+        carried the particles.
     share_above : np.ndarray
         [n], the share of the room's air (non-SOLID area) at or above the
         limit on each frame.
@@ -524,6 +605,7 @@ class ScenarioFrames:
     events: tuple[EventMark, ...]
     spans: tuple[tuple[float, float, str], ...]
     flows: dict[str, np.ndarray]
+    faces: dict[str, FaceVelocity]
     share_above: np.ndarray
     deposited: np.ndarray
 
@@ -674,6 +756,278 @@ def flow_at(spans: Sequence[tuple[float, float, str]], t: float) -> str:
     if spans and t == spans[-1][1]:
         return spans[-1][2]
     raise ValueError(f"t = {t} s lies outside the scenario's intervals")
+
+
+@dataclass(frozen=True)
+class FaceVelocity:
+    """A flow state's stored face velocities (REQ-S13), the ones that carried the particles.
+
+    Parameters
+    ----------
+    u : np.ndarray
+        [ny, nx + 1], m/s, normal to the faces of constant x.
+    v : np.ndarray
+        [ny + 1, nx], m/s, normal to the faces of constant y.
+
+    Raises
+    ------
+    ValueError
+        If the shapes do not belong to one grid, or a face is not finite.
+    """
+
+    u: np.ndarray
+    v: np.ndarray
+
+    def __post_init__(self) -> None:
+        """Refuse shapes of two grids and non-finite faces."""
+        if self.u.ndim != 2 or self.v.shape != (
+            self.u.shape[0] + 1,
+            self.u.shape[1] - 1,
+        ):
+            raise ValueError(
+                f"u {self.u.shape} and v {self.v.shape} are not the faces of one grid"
+            )
+        if not (np.isfinite(self.u).all() and np.isfinite(self.v).all()):
+            raise ValueError("a stored face velocity is not finite")
+
+
+def _locate(faces: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The cell along one axis holding each X, and X's fraction across it.
+
+    A coordinate outside the axis is clipped to its end cell and fraction,
+    so the midpoint of a step that leaves the room still reads a velocity.
+    """
+    i = np.clip(np.searchsorted(faces, x, side="right") - 1, 0, faces.size - 2)
+    a = np.clip((x - faces[i]) / (faces[i + 1] - faces[i]), 0.0, 1.0)
+    return i, a
+
+
+def velocity_at(
+    flow: FaceVelocity, x_faces: np.ndarray, y_faces: np.ndarray, points: np.ndarray
+) -> np.ndarray:
+    """The air's velocity at POINTS, linear between a cell's two faces.
+
+    Each component is interpolated along its own direction between the two
+    faces of the cell holding the point, the stored values the transport
+    step read, so the velocity through an equipment face is that face's
+    stored zero.
+
+    Parameters
+    ----------
+    flow : FaceVelocity
+        The flow state in force.
+    x_faces, y_faces : np.ndarray
+        The mesh's face coordinates, metres, [nx + 1] and [ny + 1].
+    points : np.ndarray
+        [n, 2], (x, y) in metres.
+
+    Returns
+    -------
+    np.ndarray
+        [n, 2], (u, v) in m/s.
+    """
+    i, a = _locate(x_faces, points[:, 0])
+    j, b = _locate(y_faces, points[:, 1])
+    u = flow.u[j, i] * (1.0 - a) + flow.u[j, i + 1] * a
+    v = flow.v[j, i] * (1.0 - b) + flow.v[j + 1, i] * b
+    return np.stack([u, v], axis=1)
+
+
+@dataclass(frozen=True)
+class Trails:
+    """The tracers' trails as segments to draw, with their weights.
+
+    Parameters
+    ----------
+    segments : np.ndarray
+        [m * n, 2, 2], each segment's two (x, y) points, metres, the
+        oldest segment of every tracer first.
+    weight : np.ndarray
+        [m * n], 0 to 1: the fade toward the trail's tail times the fade in
+        and out of the tracer's life.
+    tracer : np.ndarray
+        [m * n] int, the tracer each segment belongs to.
+    """
+
+    segments: np.ndarray
+    weight: np.ndarray
+    tracer: np.ndarray
+
+
+class Tracers:
+    """Tracers carried by the stored flow, which show the air moving.
+
+    Each moves at the local air velocity in the flow state in force at its
+    simulated time (``flow_at``), by midpoint steps of at most
+    ``motion.max_step`` simulated seconds, so on the playback clock it moves
+    at the air's speed times the playback speed, as the plume does. Seeded
+    uniformly by area over the room's air, each lives ``motion.life``
+    seconds of video and is then reseeded, as is one that leaves the room
+    or meets a SOLID cell. The generator's seed is ``motion.seed``.
+
+    Parameters
+    ----------
+    scenario : ScenarioFrames
+        Supplies the mesh, the air (``live``), the flow states and the
+        intervals.
+    speed : float
+        Playback speed, simulated seconds per second of video.
+    fps : int
+        Video frames per second: a frame is ``speed / fps`` simulated seconds.
+    count : int
+        How many tracers.
+    trail : float
+        The trail's length, seconds of simulated time.
+    motion : MotionSettings
+        Life, fade, step and seed.
+    start : float
+        The simulated time to start at, seconds. The tracers are seeded one
+        life earlier and carried to it, so their trails and ages are already
+        spread at the first frame; a time before the run's start takes the
+        first interval's state.
+
+    Attributes
+    ----------
+    time : float
+        The simulated time the tracers are at, seconds.
+    positions : np.ndarray
+        [count, 2], (x, y) in metres.
+    ages : np.ndarray
+        [count], seconds of video since each was seeded.
+    reseeded : np.ndarray
+        [count] bool, True for a tracer reseeded during the last ``advance``.
+    """
+
+    def __init__(
+        self,
+        scenario: ScenarioFrames,
+        *,
+        speed: float,
+        fps: int,
+        count: int,
+        trail: float,
+        motion: MotionSettings,
+        start: float,
+    ) -> None:
+        self._x_faces: np.ndarray = scenario.x_faces
+        self._y_faces: np.ndarray = scenario.y_faces
+        self._live: np.ndarray = scenario.live
+        self._faces: dict[str, FaceVelocity] = scenario.faces
+        self._spans: tuple[tuple[float, float, str], ...] = scenario.spans
+        self._speed: float = speed
+        self._motion: MotionSettings = motion
+        frame = speed / fps
+        substeps = math.ceil(frame / motion.max_step * (1.0 - 1.0e-9))
+        self._step: float = frame / substeps
+        keep = max(round(trail / self._step), 1) + 1
+        self._points: np.ndarray = np.unique(
+            np.round(np.linspace(0, keep - 1, TRAIL_SEGMENTS + 1)).astype(int)
+        )
+        self._rng: np.random.Generator = np.random.default_rng(motion.seed)
+        jj, ii = np.nonzero(scenario.live)
+        area = np.diff(scenario.y_faces)[jj] * np.diff(scenario.x_faces)[ii]
+        self._cells: tuple[np.ndarray, np.ndarray] = (jj, ii)
+        self._weights: np.ndarray = area / area.sum()
+        self.time: float = start - motion.life * speed
+        self.positions: np.ndarray = self._seed(count)
+        self.ages: np.ndarray = self._rng.uniform(0.0, motion.life, count)
+        self._history: np.ndarray = np.repeat(self.positions[None], keep, axis=0)
+        self.reseeded: np.ndarray = np.zeros(count, dtype=bool)
+        self.advance(start)
+
+    def _seed(self, count: int) -> np.ndarray:
+        """COUNT points uniform by area over the room's air, [count, 2]."""
+        pick = self._rng.choice(self._weights.size, size=count, p=self._weights)
+        j, i = self._cells[0][pick], self._cells[1][pick]
+        x = self._x_faces[i] + self._rng.random(count) * np.diff(self._x_faces)[i]
+        y = self._y_faces[j] + self._rng.random(count) * np.diff(self._y_faces)[j]
+        return np.stack([x, y], axis=1)
+
+    def _in_air(self, points: np.ndarray) -> np.ndarray:
+        """Whether each point is inside the room and in a non-SOLID cell."""
+        x, y = points[:, 0], points[:, 1]
+        inside = (
+            (x >= self._x_faces[0])
+            & (x < self._x_faces[-1])
+            & (y >= self._y_faces[0])
+            & (y < self._y_faces[-1])
+        )
+        i, _ = _locate(self._x_faces, x)
+        j, _ = _locate(self._y_faces, y)
+        return inside & self._live[j, i]
+
+    def _substep(self, flow: FaceVelocity, h: float) -> None:
+        """One midpoint step of H simulated seconds in FLOW, then the reseeding."""
+        k1 = velocity_at(flow, self._x_faces, self._y_faces, self.positions)
+        middle = self.positions + 0.5 * h * k1
+        k2 = velocity_at(flow, self._x_faces, self._y_faces, middle)
+        moved = self.positions + h * k2
+        dead = ~self._in_air(moved)
+        self.positions = np.where(dead[:, None], self.positions, moved)
+        self.ages = self.ages + h / self._speed
+        self._history = np.roll(self._history, -1, axis=0)
+        self._history[-1] = self.positions
+        renew = dead | (self.ages >= self._motion.life)
+        if renew.any():
+            self.positions[renew] = self._seed(int(renew.sum()))
+            self._history[:, renew] = self.positions[renew]
+            self.ages[renew] = 0.0
+            self.reseeded |= renew
+
+    def advance(self, t: float) -> None:
+        """Carry the tracers to the simulated time T.
+
+        Parameters
+        ----------
+        t : float
+            Seconds, not before ``time`` (within ``CLOCK_ATOL``).
+
+        Raises
+        ------
+        ValueError
+            If T is before ``time``: the tracers do not run backward.
+        """
+        if t < self.time - CLOCK_ATOL:
+            raise ValueError(
+                f"the tracers are at {self.time} s and cannot go back to {t} s"
+            )
+        self.reseeded = np.zeros(self.ages.size, dtype=bool)
+        span = t - self.time
+        count = math.ceil(span / self._step * (1.0 - 1.0e-9)) if span > 0.0 else 0
+        first, last = self._spans[0][0], self._spans[-1][1]
+        for s in range(count):
+            when = min(max(self.time + s * span / count, first), last)
+            self._substep(self._faces[flow_at(self._spans, when)], span / count)
+        self.time = max(self.time, t)
+
+    def head_cells(self) -> tuple[np.ndarray, np.ndarray]:
+        """The (j, i) of the cell holding each tracer, [count] each."""
+        i, _ = _locate(self._x_faces, self.positions[:, 0])
+        j, _ = _locate(self._y_faces, self.positions[:, 1])
+        return j, i
+
+    def trails(self) -> Trails:
+        """The trails as segments, each weighted by its fades.
+
+        Returns
+        -------
+        Trails
+            ``TRAIL_SEGMENTS`` segments per tracer at most, along its last
+            ``trail`` simulated seconds; a tracer just reseeded has segments
+            of zero length until it moves.
+        """
+        points = self._history[self._points]
+        segments = np.stack([points[:-1], points[1:]], axis=2)
+        m, n = segments.shape[:2]
+        life = self._motion.life
+        fades = np.minimum(self.ages, life - self.ages) / self._motion.fade
+        tail = np.linspace(TAIL_WEIGHT, 1.0, m)
+        weight = tail[:, None] * np.clip(fades, 0.0, 1.0)[None, :]
+        return Trails(
+            segments=segments.reshape(m * n, 2, 2),
+            weight=weight.reshape(m * n),
+            tracer=np.tile(np.arange(n), m),
+        )
 
 
 def cell_velocities(u: np.ndarray, v: np.ndarray, live: np.ndarray) -> np.ndarray:
@@ -893,10 +1247,15 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
     if missing:
         raise KeyError(f"{path} holds no flow state {sorted(missing)[0]}")
     flows = {}
+    faces = {}
     for _, _, fingerprint in spans:
-        if fingerprint not in flows:
+        if fingerprint not in faces:
             state = run.read_flow_state(fingerprint).state
             flows[fingerprint] = cell_velocities(state.u, state.v, live)
+            faces[fingerprint] = FaceVelocity(
+                u=np.asarray(state.u, dtype=np.float64),
+                v=np.asarray(state.v, dtype=np.float64),
+            )
 
     area = np.outer(mesh.dy_cell, mesh.dx_cell)
     above = (channel >= limit) & live
@@ -923,6 +1282,7 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
         events=event_marks(config, manager),
         spans=spans,
         flows=flows,
+        faces=faces,
         share_above=share,
         deposited=deposited,
     )
