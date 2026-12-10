@@ -1,0 +1,117 @@
+# Settings of scripts/visualize.py, the Phase 7 renderer (prompt 109).
+#
+# Display settings, not a simulation configuration: this file is not a
+# SimConfig, which is why it sits under configs/display/ (tests/test_config.py
+# loads every configs/*.yaml as one). scripts/visual_frames.py's load_settings
+# validates it. The channel's classes and its limit are not here: they are the
+# run's own (SimConfig.channel_classes and class_thresholds).
+
+# The run files: <runs>/<file>_<grid>.h5, read under WSL2 (their scenario.base
+# is a /mnt/c/... path, which SimConfig.from_dict refuses on Windows).
+runs: results/builder108/runs/cuda
+grid: 320x120
+
+# The channel shown, by its lower size edge (m): the counter channel of every
+# class at or above 0.5 um, the one ISO 14644-1 Class 5 is usually quoted by.
+# The 0.1 and 5 um fields scaled by what was released correlate above 0.999
+# at every time sampled in all five scenarios (prompt 109, fact 1), so one
+# channel in the air stands for all of them.
+channel: 0.5e-6
+
+# One logarithmic scale for all five scenarios, in multiples of the limit:
+# the peaks are about 620 in the dust release and 125 in the others. Below
+# `low` the air is drawn as background.
+colour:
+  map: magma_r
+  low: 0.01
+  high: 1000.0
+
+# The video's frame. 1280x720 and no other size: scripts/visualize.py places
+# its panels in pixels of that frame, so load_settings refuses any other.
+# At 60 frames per second the median tracer moves 0.11, 0.21 and 0.39 of the
+# spacing between tracers per frame at 3, 6 and 12 times real time; at 30 each
+# is double, and at 12 times the eye no longer follows one (prompt 109b).
+# `crf` is libx264's constant rate factor, 1 to 51 (lower is larger and
+# sharper), chosen so each video stays under 5 MB. `lead` is the simulated
+# time shown before the first onset, seconds.
+video:
+  width: 1280
+  height: 720
+  fps: 60
+  crf: 28
+  lead: 2.0
+
+# The moving air (Alex, 2026-12-10): tracers carried by the stored face
+# velocities at the air's speed times the playback speed, the plume's clock.
+# `life` and `fade` are seconds of video: a tracer is reseeded after its life,
+# fading in and out, so the density stays even and the dead zones are not
+# emptied. `max_step` is the longest midpoint step, seconds of simulated time.
+# `seed` fixes the generator, so a video is reproducible. A tracer is drawn
+# white where the channel is at or above `white_above` times the limit
+# (inside the plume) and dark grey elsewhere.
+motion:
+  life: 1.2
+  fade: 0.13
+  max_step: 0.02
+  seed: 109
+  white_above: 0.7
+
+# The searched layout: the product layout of docs/reports/cumulative_build.md,
+# table L1 (searched on the cumulative step maps under the worst-case rule over
+# the four release events' twenty units; worst first alarm 2.5616 s), cell
+# centres on 320x120.
+searched_layout:
+  source: "docs/reports/cumulative_build.md, table L1, the product layout"
+  sensors:
+    - {name: door_low, x: 0.138, y: 0.113}
+    - {name: door_high, x: 0.062, y: 0.562}
+    - {name: litho_west, x: 3.188, y: 2.038}
+    - {name: litho_east, x: 3.738, y: 2.038}
+
+# The two classes compared by their deposited share (REQ-V02): the smallest
+# and the largest, metres.
+deposition_sizes: [0.1e-6, 5.0e-6]
+
+# Per scenario: the run file's stem, the frame's title, the playback speed
+# (times real time), the time of the still (s), the number of tracers, their
+# trail (s of simulated time) and, optionally, the last simulated time played
+# (s; the run's end when absent). The speeds are three quarters of prompt
+# 109's (Alex, 2026-12-10): the whole video slows, not the tracers alone, so
+# the air never runs slower than the plume it carries. The counts are about
+# 30% more than the first prototype's (Alex, 2026-12-10).
+scenarios:
+  door:
+    file: door
+    title: A door left open
+    speed: 3.0
+    still: 13.0
+    tracers: 390
+    trail: 0.45
+  dust:
+    file: dust
+    title: Dust released from the lithography tool
+    speed: 6.0
+    still: 25.0
+    tracers: 390
+    trail: 0.6
+  breach:
+    file: breach
+    title: A breached supply filter panel
+    speed: 6.0
+    still: 30.0
+    tracers: 390
+    trail: 0.6
+  seal:
+    file: seal
+    title: A leaking door seal
+    speed: 6.0
+    still: 25.0
+    tracers: 390
+    trail: 0.6
+  clean:
+    file: clean
+    title: "Clean-out: the room starts at 100 times the limit"
+    speed: 12.0
+    still: 130.0
+    tracers: 340
+    trail: 0.9
