@@ -1,4 +1,4 @@
-"""Draw the Phase 7 scenario frames as stills and videos.
+"""Draw the Phase 7 scenario frames as stills and videos, and the deposition figure.
 
 The drawing side of the renderer. What a frame shows comes from
 ``scripts/visual_frames.py``, which reads the run files and derives it; this
@@ -15,6 +15,7 @@ Run under WSL2 (the run files' ``scenario.base`` is a ``/mnt/c/...`` path):
     python scripts/visualize.py stills                    # all five
     python scripts/visualize.py stills --scenario door --at 12.5
     python scripts/visualize.py videos                    # results/builder109/videos/
+    python scripts/visualize.py deposition                # docs/reports/phase7_deposition.png
     python scripts/visualize.py table                     # the control table
     python scripts/visualize.py table --check docs/reports/phase7_visualize.md
 """
@@ -23,7 +24,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -57,6 +58,12 @@ FLOW_COLOUR = "#5a5a5a"
 EVENT_COLOUR = "#1a1a1a"
 SHADE = "#e6e6e6"
 MARKERS = {vf.CONFIGURED: "o", vf.SEARCHED: "s"}
+# The deposition figure's two classes: categorical slots 1 and 2 of the
+# dataviz reference palette, checked for colour-blind separation (protan
+# Delta E 26.6); the orange's contrast on white is 2.88, so each pair carries a
+# text label and the report a table.
+DEPOSITION_COLOURS = ("#257de0", "#f47230")
+DEPOSITION_PATH = vf.REPO_ROOT / "docs" / "reports" / "phase7_deposition.png"
 # Text sizes in points at 100 dpi; the smallest is about 10 pixels high when
 # the 1280-pixel frame is shown 640 wide.
 TITLE_PT = 22
@@ -696,6 +703,58 @@ def _without_fields(scenario: vf.ScenarioFrames) -> vf.ScenarioFrames:
     return replace(scenario, ratio=np.empty((0, 0, 0)))
 
 
+def draw_deposition(
+    scenarios: Sequence[vf.ScenarioFrames], settings: vf.Settings, path: Path
+) -> Path:
+    """The share of the supplied particles deposited, smallest and largest class.
+
+    One pair of bars per scenario on a logarithmic axis, from the last
+    frame's budgets (``ScenarioFrames.deposited``), each pair labelled with
+    the larger class's share over the smaller's.
+    """
+    config = scenarios[0].config
+    classes = [vf.class_of(config, d) for d in settings.deposition_sizes]
+    labels = [f"{config.particle_sizes[k] * 1e6:g} um" for k in classes]
+    colours = (DEPOSITION_COLOURS[0], DEPOSITION_COLOURS[1])
+    fig, ax = plt.subplots(figsize=(8.0, 4.5), dpi=150)
+    x = np.arange(len(scenarios))
+    width = 0.36
+    for n, (k, label, colour) in enumerate(zip(classes, labels, colours, strict=True)):
+        shares = [sc.deposited[k] for sc in scenarios]
+        ax.bar(x + (n - 0.5) * width, shares, width * 0.92, color=colour, label=label)
+    for i, sc in enumerate(scenarios):
+        small, large = (sc.deposited[k] for k in classes)
+        ax.text(
+            i,
+            large * 1.6,
+            f"{large / small:.0f}x",
+            ha="center",
+            va="bottom",
+            fontsize=10,
+            color="#191919",
+        )
+    ax.set_yscale("log")
+    ax.set_ylim(1e-6, 1.0)
+    ax.set_xticks(x, [sc.name for sc in scenarios])
+    ax.set_ylabel("share of supplied particles deposited")
+    ax.set_title(
+        f"Share deposited by the run's end; above each pair, {labels[1]} over {labels[0]}",
+        loc="left",
+        fontsize=12,
+    )
+    ax.legend(frameon=False, loc="upper right", ncols=2)
+    ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors="#666666")
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def table_block(text: str) -> str:
     """The table between its report markers."""
     return f"{TABLE_BEGIN}\n{text}{TABLE_END}"
@@ -722,6 +781,8 @@ def main(argv: list[str] | None = None) -> int:
     videos = sub.add_parser("videos", help="one MP4 per scenario")
     videos.add_argument("--scenario", action="append", help="default: all")
     videos.add_argument("--out", type=Path, default=OUT_DIR / "videos")
+    deposition = sub.add_parser("deposition", help="the deposited-share figure")
+    deposition.add_argument("--out", type=Path, default=DEPOSITION_PATH)
     table = sub.add_parser("table", help="the control table")
     table.add_argument("--check", type=Path, help="a report holding the table")
     parser.add_argument("--settings", type=Path, default=vf.SETTINGS_PATH)
@@ -740,6 +801,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     scenarios = [_without_fields(vf.load_scenario(settings, name)) for name in names]
+    if args.command == "deposition":
+        print(draw_deposition(scenarios, settings, args.out))
+        return 0
     text = vf.table_text(scenarios, settings)
     if args.check is None:
         print(text, end="")

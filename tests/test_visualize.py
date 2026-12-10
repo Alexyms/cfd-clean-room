@@ -708,3 +708,16 @@ class TestVideo:
         meta = next(reader)
         assert meta["size"] == (1280, 720)
         assert sum(1 for _ in reader) == 46
+
+
+@pytest.mark.unit
+class TestDeposition:
+    def test_the_command_line_draws_the_figure(self, tmp_path: Path) -> None:
+        """``deposition`` writes the figure from the runs' last budgets."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 3.0), first_above=1.5)
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 3.0), first_above=1.5)
+        path = write_settings(tmp_path, settings_mapping(tmp_path, ("dust", "door")))
+        figure = tmp_path / "deposition.png"
+        argv = ["--settings", str(path), "deposition", "--out", str(figure)]
+        assert visualize.main(argv) == 0
+        assert figure.stat().st_size > 0
