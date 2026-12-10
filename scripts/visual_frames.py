@@ -571,9 +571,6 @@ class ScenarioFrames:
         enters the room.
     spans : tuple[tuple[float, float, str], ...]
         The scenario's intervals: (t_start, t_end, flow fingerprint).
-    flows : dict[str, np.ndarray]
-        Fingerprint to the state's [2, ny, nx] cell-centre velocities, m/s,
-        NaN at SOLID cells (``cell_velocities``).
     faces : dict[str, FaceVelocity]
         Fingerprint to the state's stored face velocities, the ones that
         carried the particles.
@@ -604,7 +601,6 @@ class ScenarioFrames:
     t_final: float
     events: tuple[EventMark, ...]
     spans: tuple[tuple[float, float, str], ...]
-    flows: dict[str, np.ndarray]
     faces: dict[str, FaceVelocity]
     share_above: np.ndarray
     deposited: np.ndarray
@@ -1030,30 +1026,6 @@ class Tracers:
         )
 
 
-def cell_velocities(u: np.ndarray, v: np.ndarray, live: np.ndarray) -> np.ndarray:
-    """The face velocities averaged to the cell centres, NaN at SOLID cells.
-
-    Parameters
-    ----------
-    u : np.ndarray
-        [ny, nx + 1], m/s.
-    v : np.ndarray
-        [ny + 1, nx], m/s.
-    live : np.ndarray
-        [ny, nx] bool.
-
-    Returns
-    -------
-    np.ndarray
-        [2, ny, nx]: u and v at the centres.
-    """
-    uc = 0.5 * (u[:, :-1] + u[:, 1:])
-    vc = 0.5 * (v[:-1, :] + v[1:, :])
-    out = np.stack([uc, vc])
-    out[:, ~live] = np.nan
-    return out
-
-
 def deposited_share(budget: MassBudget) -> float:
     """The share of a class's supplied particles deposited on every surface.
 
@@ -1246,12 +1218,10 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
     missing = {fp for _, _, fp in spans} - set(run.flow_fingerprints())
     if missing:
         raise KeyError(f"{path} holds no flow state {sorted(missing)[0]}")
-    flows = {}
     faces = {}
     for _, _, fingerprint in spans:
         if fingerprint not in faces:
             state = run.read_flow_state(fingerprint).state
-            flows[fingerprint] = cell_velocities(state.u, state.v, live)
             faces[fingerprint] = FaceVelocity(
                 u=np.asarray(state.u, dtype=np.float64),
                 v=np.asarray(state.v, dtype=np.float64),
@@ -1281,7 +1251,6 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
         t_final=float(arrival.t_final),
         events=event_marks(config, manager),
         spans=spans,
-        flows=flows,
         faces=faces,
         share_above=share,
         deposited=deposited,

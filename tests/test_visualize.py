@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
+from matplotlib.collections import LineCollection
+from matplotlib.patches import FancyArrowPatch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -763,33 +766,78 @@ class TestSettings:
 
 @pytest.mark.unit
 class TestDrawing:
-    def test_the_renderer_shows_the_state_in_force(self, tmp_path: Path) -> None:
-        """The visible streamlines and event mark are those of the frame's time.
+    def test_the_room_holds_trails_and_no_streamline(self, tmp_path: Path) -> None:
+        """The room's axes hold the trails and no arrowhead or streamline.
 
-        Defect caught: the flow state drawn always the first (the base state
-        shown while the door is open).
+        Read from the artists the figure holds, not a visibility flag: a
+        streamplot's arrowheads are patches of their own, which hiding its
+        arrows collection does not reach (prompt 109b, the defect). The event
+        mark shows while the door is open. Defect caught: the static
+        streamlines of every flow state put back.
         """
         write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 1.5, 2.0, 3.0))
         sc = load(tmp_path, "door")
         settings = vf.load_settings(tmp_path / "visualize.yaml")
         renderer = visualize.FrameRenderer(sc, settings)
         try:
-            for t, flow, open_door in (
-                (0.5, sc.spans[0][2], False),
-                (1.6, sc.spans[1][2], True),
-                (2.5, sc.spans[2][2], False),
-            ):
+            for t, open_door in ((0.5, False), (1.6, True), (2.5, False)):
                 assert renderer.draw(t) == vf.frame_index(sc.times, t)
-                visible = [
-                    fp for fp, s in renderer.streams.items() if s.lines.get_visible()
+                assert renderer.fig.findobj(FancyArrowPatch) == []
+                lines = [
+                    c
+                    for c in renderer.room.collections
+                    if isinstance(c, LineCollection)
                 ]
-                assert visible == [flow]
+                assert lines == [renderer.trails]
+                assert len(renderer.trails.get_segments()) > 0
                 _, artist, label = renderer.event_artists[0]
                 assert artist.get_visible() == open_door == label.get_visible()
             renderer.save(tmp_path / "still.png")
         finally:
             renderer.close()
         assert (tmp_path / "still.png").stat().st_size > 0
+
+    def test_the_picture_differs_between_two_flow_states(self, tmp_path: Path) -> None:
+        """One instant, one seed, two flow states in force: two pictures.
+
+        The door's state at 1.5 s against the same run with the base state
+        in force throughout; only the air's motion differs, so the trails
+        and so the pixels do.
+        """
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 1.5, 2.0, 3.0))
+        sc = load(tmp_path, "door")
+        base_only = replace(sc, spans=((0.0, 3.0, sc.spans[0][2]),))
+        settings = vf.load_settings(tmp_path / "visualize.yaml")
+        pictures = []
+        for scenario in (sc, base_only):
+            renderer = visualize.FrameRenderer(scenario, settings)
+            try:
+                renderer.draw(1.6)
+                pictures.append(renderer.rgb())
+            finally:
+                renderer.close()
+        differ = np.any(pictures[0] != pictures[1], axis=2)
+        assert differ.sum() > 100
+
+    def test_two_renders_with_one_seed_are_equal(self, tmp_path: Path) -> None:
+        """The same still twice is equal to the pixel; another seed is not.
+
+        Defect caught: the generator left unseeded.
+        """
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 1.5, 2.0, 3.0))
+        sc = load(tmp_path, "door")
+        settings = vf.load_settings(tmp_path / "visualize.yaml")
+        reseeded = replace(settings, motion=replace(settings.motion, seed=8))
+        pictures = []
+        for each in (settings, settings, reseeded):
+            renderer = visualize.FrameRenderer(sc, each)
+            try:
+                renderer.draw(1.6)
+                pictures.append(renderer.rgb())
+            finally:
+                renderer.close()
+        assert np.array_equal(pictures[0], pictures[1])
+        assert not np.array_equal(pictures[0], pictures[2])
 
     def test_the_status_texts(self, tmp_path: Path) -> None:
         """No alarm, no alarm yet, the alarm, and a dirty room's all-off time."""

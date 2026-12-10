@@ -4,11 +4,12 @@ The drawing side of the renderer. What a frame shows comes from
 ``scripts/visual_frames.py``, which reads the run files and derives it; this
 script only draws. A frame is the room at its true 8 by 3 proportion with
 the 0.5 um channel over its ISO 14644-1 Class 5 limit on one logarithmic
-scale for every scenario, the limit's line, faint streamlines of the flow
-state in force, the two sensor layouts (configured circles, searched
-squares; on filled, off hollow) and, under the room, a strip with a row per
-layout: its first alarm and its sensors' states up to now, the event's span
-shaded.
+scale for every scenario, the limit's line, the moving air as short fading
+trails of tracers carried by the flow state in force at the air's speed
+times the playback speed, the two sensor layouts (configured circles,
+searched squares; on filled, off hollow) and, under the room, a strip with a
+row per layout: its first alarm and its sensors' states up to now, the
+event's span shaded.
 
 Run under WSL2 (the run files' ``scenario.base`` is a ``/mnt/c/...`` path):
 
@@ -23,6 +24,7 @@ Run under WSL2 (the run files' ``scenario.base`` is a ``/mnt/c/...`` path):
 from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -34,6 +36,7 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
+from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -54,7 +57,15 @@ ON_COLOUR = "#0072B2"
 OFF_FILL = "white"
 EDGE = "#1a1a1a"
 SOLID_COLOUR = "#8c8c8c"
-FLOW_COLOUR = "#5a5a5a"
+# The tracers: dark grey on clear air, white inside the plume, where grey
+# would vanish into the dark end of the map. White is drawn a little stronger
+# because it crosses the map's darkest colours, where a faint line is lost.
+TRACER_DARK = (0.28, 0.33, 0.38)
+TRACER_LIGHT = (1.0, 1.0, 1.0)
+TRACER_DARK_ALPHA = 0.5
+TRACER_LIGHT_ALPHA = 0.65
+# Butt caps: round caps bead where a trail's segments overlap.
+TRAIL_WIDTH = 1.3
 EVENT_COLOUR = "#1a1a1a"
 SHADE = "#e6e6e6"
 MARKERS = {vf.CONFIGURED: "o", vf.SEARCHED: "s"}
@@ -128,6 +139,7 @@ class FrameRenderer:
         )
         self.fig.patch.set_facecolor("white")
         self._contour = None
+        self.tracers: vf.Tracers | None = None
         self._dynamic: list = []
         self._draw_room()
         self._draw_colourbar()
@@ -138,7 +150,7 @@ class FrameRenderer:
     # -- fixed parts ---------------------------------------------------
 
     def _draw_room(self) -> None:
-        """The room: field image, equipment, boundaries, streamlines, sensors."""
+        """The room: field image, equipment, boundaries, the trails, sensors."""
         sc = self.scenario
         ax = _axes(self.fig, ROOM_PX, self.size)
         self.room = ax
@@ -191,25 +203,11 @@ class FrameRenderer:
         xc = 0.5 * (sc.x_faces[:-1] + sc.x_faces[1:])
         yc = 0.5 * (sc.y_faces[:-1] + sc.y_faces[1:])
         self.xc, self.yc = xc, yc
-        self.streams = {}
-        for fingerprint, velocity in sc.flows.items():
-            u = np.ma.masked_invalid(velocity[0])
-            v = np.ma.masked_invalid(velocity[1])
-            stream = ax.streamplot(
-                xc,
-                yc,
-                u,
-                v,
-                density=(1.7, 0.65),
-                color=FLOW_COLOUR,
-                linewidth=0.5,
-                arrowsize=0.6,
-                broken_streamlines=True,
-                zorder=2,
-            )
-            stream.lines.set_alpha(0.4)
-            stream.arrows.set_alpha(0.4)
-            self.streams[fingerprint] = stream
+        # Over the field, under the limit's line (3), the labels and sensors.
+        self.trails = LineCollection(
+            [], linewidths=TRAIL_WIDTH, capstyle="butt", zorder=2.5
+        )
+        ax.add_collection(self.trails, autolim=False)
 
         self.sensors = {}
         for layout in sc.layouts:
@@ -359,7 +357,16 @@ class FrameRenderer:
                     linewidths=1.6,
                 )
         ax.plot([0.0, 0.26], [1.4, 1.4], color="black", linewidth=1.3)
-        ax.plot([0.0, 0.26], [0.4, 0.4], color=FLOW_COLOUR, linewidth=0.8, alpha=0.6)
+        # A trail as the room draws one: faint at its tail, strong at its head.
+        edges = np.linspace(0.0, 0.26, vf.TRAIL_SEGMENTS + 1)
+        weight = np.linspace(vf.TAIL_WEIGHT, 1.0, vf.TRAIL_SEGMENTS)
+        key = LineCollection(
+            [[(a, 0.4), (b, 0.4)] for a, b in itertools.pairwise(edges)],
+            colors=[(*TRACER_DARK, TRACER_DARK_ALPHA * w) for w in weight],
+            linewidths=TRAIL_WIDTH * 1.5,
+            capstyle="butt",
+        )
+        ax.add_collection(key)
 
     def _draw_header(self) -> None:
         """The title, the searched layout's note and the clock's text."""
@@ -511,6 +518,38 @@ class FrameRenderer:
             return f"alarm {_seconds(first)} after onset"
         return "no alarm yet"
 
+    def _move_air(self, t: float, index: int) -> None:
+        """Carry the tracers to T and draw their trails over frame INDEX.
+
+        The first call, or a call earlier than the tracers' time, seeds them
+        afresh at T (a still, or a video's first frame); a later call carries
+        them on, so a video's tracers move continuously on its clock.
+        """
+        entry, motion = self.entry, self.settings.motion
+        if self.tracers is None or t < self.tracers.time - vf.CLOCK_ATOL:
+            self.tracers = vf.Tracers(
+                self.scenario,
+                speed=entry.speed,
+                fps=self.settings.fps,
+                count=entry.tracers,
+                trail=entry.trail,
+                motion=motion,
+                start=t,
+            )
+        else:
+            self.tracers.advance(t)
+        trails = self.tracers.trails()
+        j, i = self.tracers.head_cells()
+        ratio = np.nan_to_num(self.scenario.ratio[index][j, i])
+        light = (ratio >= motion.white_above)[trails.tracer]
+        colours = np.empty((trails.weight.size, 4))
+        colours[:, :3] = np.where(light[:, None], TRACER_LIGHT, TRACER_DARK)
+        colours[:, 3] = trails.weight * np.where(
+            light, TRACER_LIGHT_ALPHA, TRACER_DARK_ALPHA
+        )
+        self.trails.set_segments(trails.segments)
+        self.trails.set_color(colours)
+
     def draw(self, t: float) -> int:
         """Update the figure to the playback instant T; return the frame shown."""
         sc = self.scenario
@@ -535,10 +574,7 @@ class FrameRenderer:
         else:
             self._contour = None
 
-        flow = vf.flow_at(sc.spans, t_frame)
-        for fingerprint, stream in self.streams.items():
-            stream.lines.set_visible(fingerprint == flow)
-            stream.arrows.set_visible(fingerprint == flow)
+        self._move_air(t, index)
 
         for name, artist in self.sensors.items():
             on = sc.states[name][index]
