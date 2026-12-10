@@ -1,0 +1,563 @@
+"""Tests of the Phase 7 renderer's data side (prompt 109).
+
+Small run files on 80x30 are written in ``tmp_path`` with the product room
+as their base, so each test controls the fields, the arrival map and the
+flow states it reads. Each test names the planted defect it was shown to
+catch (``results/builder109/plants/``).
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import visual_frames as vf  # noqa: E402 -- scripts/ is not a package; path set above
+
+from src.config import SimConfig  # noqa: E402 -- follows the scripts path
+from src.io_manager import CUMULATIVE, PER_CLASS, ArrivalRecord, RunFile  # noqa: E402
+from src.mesh import SOLID, Mesh  # noqa: E402 -- follows the scripts path
+from src.monitor import contaminating_events  # noqa: E402 -- follows the scripts path
+from src.scenarios import ScenarioManager  # noqa: E402 -- follows the scripts path
+from src.solver_staggered import FlowState  # noqa: E402 -- follows the scripts path
+from src.solver_transport import MassBudget  # noqa: E402 -- follows the scripts path
+
+CONFIGS = ROOT / "configs"
+GRID = (80, 30)
+PROVENANCE = {
+    "commit": "test",
+    "started": "2026-12-10T00:00:00",
+    "machine": "test-machine",
+    "concurrent": 0,
+}
+# The 0.5 um channel's limit in the product file, particles per cubic metre.
+LIMIT = 3520.0
+DUST = {
+    "name": "dust",
+    "start": 1.0,
+    "duration": 1.0,
+    "source": {
+        "x_start": 3.8,
+        "x_end": 3.9,
+        "y_start": 2.0,
+        "y_end": 2.1,
+        "emission": [1.0e4] * 5,
+    },
+}
+DOOR = {
+    "name": "door_open",
+    "start": 1.0,
+    "duration": 1.0,
+    "replace": {
+        "segment": "door",
+        "with": [
+            {
+                "name": "door_in",
+                "type": "velocity_inlet",
+                "location": "left",
+                "y_start": 0.0,
+                "y_end": 1.0,
+                "velocity": 0.25,
+                "turbulence_intensity": 0.05,
+                "dissipation_length": 0.1,
+                "concentration": [1.0e7, 1.0e6, 3.5e5, 8.0e4, 3.0e3],
+            },
+            {
+                "name": "door_out",
+                "type": "fixed_flow_outlet",
+                "location": "left",
+                "y_start": 1.0,
+                "y_end": 2.1,
+                "velocity": 0.25,
+            },
+        ],
+    },
+}
+DIRTY = {"name": "dirty", "start": 0.0, "initial": {"threshold_factor": 100.0}}
+FieldsAt = Callable[[float, np.ndarray], dict[int, np.ndarray]]
+
+
+def zero_fields(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+    """Every class zero at every frame."""
+    return {k: np.zeros(live.shape) for k in range(5)}
+
+
+def write_run(
+    tmp_path: Path,
+    name: str,
+    events: list,
+    frame_times: tuple[float, ...],
+    fields_at: FieldsAt = zero_fields,
+    first_above: float | None = None,
+    counting: str = CUMULATIVE,
+    t_end: float = 3.0,
+) -> Path:
+    """A run file of EVENTS on 80x30 at FRAME_TIMES with its flow states and maps.
+
+    Each flow state is uniform: the k-th distinct state, in the intervals'
+    order, flows at 0.1 (k + 1) m/s along x, so the states differ. The
+    arrival map holds FIRST_ABOVE at every live cell and channel (inf when
+    None), NaN at SOLID cells.
+    """
+    mapping = {
+        "scenario": {
+            "base": str(CONFIGS / "clean_room_default.yaml"),
+            "events": events,
+        },
+        "domain": {"nx": GRID[0], "ny": GRID[1]},
+        "solver": {"t_end": t_end, "output_interval": 100},
+        "transport": {"cfl_number": 0.4},
+    }
+    config = SimConfig.from_dict(mapping)
+    mesh = Mesh(config)
+    live = mesh.cell_type != SOLID
+    ny, nx = live.shape
+    path = tmp_path / f"{name}_{GRID[0]}x{GRID[1]}.h5"
+    run = RunFile(path)
+    run.write_config(mapping, **PROVENANCE)
+    seen: list[str] = []
+    for interval in ScenarioManager(config, mesh).intervals():
+        if interval.fingerprint in seen:
+            continue
+        seen.append(interval.fingerprint)
+        speed = 0.1 * len(seen)
+        state = FlowState(
+            u=np.full((ny, nx + 1), speed),
+            v=np.zeros((ny + 1, nx)),
+            p=np.zeros((ny, nx)),
+            stop_reason=None,
+            outer=0,
+        )
+        run.write_flow_state(
+            interval.fingerprint,
+            state,
+            wall_seconds=0.0,
+            stage_seconds={},
+            rule_readings={},
+        )
+    budget = MassBudget(initial=1.0, inflow=3.0)
+    budget.deposited["floor"] = 0.25
+    for step, t in enumerate(frame_times):
+        run.write_frame(step, t, fields_at(t, live), [budget] * 5)
+    events_on = contaminating_events(config.scenario)
+    maps = np.full((len(events_on), 5, ny, nx), np.inf)
+    if first_above is not None:
+        maps[:] = first_above
+    maps[:, :, ~live] = np.nan
+    run.write_arrival(
+        ArrivalRecord(
+            thresholds=np.array(config.class_thresholds()),
+            event_names=tuple(e for e, _ in events_on),
+            onsets=np.array([t for _, t in events_on]),
+            first_above=maps,
+            t_final=float(frame_times[-1]),
+            counting=counting,
+        )
+    )
+    return path
+
+
+def settings_mapping(tmp_path: Path, names: tuple[str, ...]) -> dict:
+    """A valid settings mapping reading the run files in TMP_PATH."""
+    return {
+        "runs": str(tmp_path),
+        "grid": f"{GRID[0]}x{GRID[1]}",
+        "channel": 0.5e-6,
+        "colour": {"map": "magma_r", "low": 0.01, "high": 1000.0},
+        "video": {"width": 1280, "height": 720, "fps": 30, "lead": 0.5},
+        "searched_layout": {
+            "source": "test",
+            "sensors": [
+                {"name": "door_low", "x": 0.138, "y": 0.113},
+                {"name": "door_high", "x": 0.062, "y": 0.562},
+                {"name": "litho_west", "x": 3.188, "y": 2.038},
+                {"name": "litho_east", "x": 3.738, "y": 2.038},
+            ],
+        },
+        "deposition_sizes": [0.1e-6, 5.0e-6],
+        "scenarios": {
+            name: {
+                "file": name,
+                "title": f"The {name} test",
+                "speed": 2.0,
+                "still": 1.5,
+            }
+            for name in names
+        },
+    }
+
+
+def write_settings(tmp_path: Path, mapping: dict) -> Path:
+    """MAPPING as a settings file in TMP_PATH."""
+    path = tmp_path / "visualize.yaml"
+    path.write_text(yaml.safe_dump(mapping), encoding="utf-8")
+    return path
+
+
+def load(tmp_path: Path, name: str) -> vf.ScenarioFrames:
+    """The scenario NAME's derived frames under the test settings."""
+    path = write_settings(tmp_path, settings_mapping(tmp_path, (name,)))
+    return vf.load_scenario(vf.load_settings(path), name)
+
+
+@pytest.mark.unit
+class TestChannel:
+    def test_field_and_state_read_the_channel_not_the_class(
+        self, tmp_path: Path
+    ) -> None:
+        """Classes 0.5 and 1 um at half the limit each: the channel is at it.
+
+        Neither class alone reaches the 0.5 um channel's limit; their sum
+        does, so every live cell's ratio is 1 and every sensor is on. Defect
+        caught: the channel's own class alone read for the field and the
+        state (ratio 0.5, every sensor off).
+        """
+
+        def halves(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            fields[2] = np.where(live, 0.5 * LIMIT, 0.0)
+            fields[3] = np.where(live, 0.5 * LIMIT, 0.0)
+            return fields
+
+        write_run(tmp_path, "sum", [DUST], (0.0, 1.0, 2.0, 3.0), halves)
+        sc = load(tmp_path, "sum")
+        assert sc.members == (4, 3, 2)
+        assert sc.limit == LIMIT
+        assert np.all(sc.ratio[:, sc.live] == 1.0)
+        assert np.all(np.isnan(sc.ratio[:, ~sc.live]))
+        for name in (vf.CONFIGURED, vf.SEARCHED):
+            assert sc.states[name].all()
+
+    def test_a_reading_exactly_at_the_limit_is_on(self, tmp_path: Path) -> None:
+        """The 0.5 um class at exactly the limit from 2 s on: on from that frame.
+
+        Defect caught: on only above the limit (every sensor off at every
+        frame).
+        """
+
+        def at_limit(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            if t >= 2.0:
+                fields[2] = np.where(live, LIMIT, 0.0)
+            return fields
+
+        write_run(tmp_path, "edge", [DUST], (0.0, 1.0, 2.0, 3.0), at_limit)
+        sc = load(tmp_path, "edge")
+        for name in (vf.CONFIGURED, vf.SEARCHED):
+            assert sc.states[name].tolist() == [[False] * 4] * 2 + [[True] * 4] * 2
+        assert sc.share_above == pytest.approx([0.0, 0.0, 1.0, 1.0], rel=1e-12)
+
+    def test_sensor_states_on_a_planted_reading(self) -> None:
+        """One cell just below, at and above the limit; another cell never read."""
+        channel = np.zeros((3, 2, 2))
+        channel[:, 0, 1] = [LIMIT * (1 - 1e-12), LIMIT, LIMIT * 2]
+        channel[:, 1, 0] = 10 * LIMIT
+        states = vf.sensor_states(channel, [(0, 1)], LIMIT)
+        assert states.tolist() == [[False], [True], [True]]
+
+    def test_a_per_class_arrival_map_is_refused(self, tmp_path: Path) -> None:
+        """An /arrival/ of the per-class counting is not the channel shown."""
+        write_run(tmp_path, "old", [DUST], (0.0, 3.0), counting=PER_CLASS)
+        with pytest.raises(ValueError, match="per_class"):
+            load(tmp_path, "old")
+
+    def test_a_missing_run_file_is_named(self, tmp_path: Path) -> None:
+        """No run file: a FileNotFoundError naming the path it looked for."""
+        path = write_settings(tmp_path, settings_mapping(tmp_path, ("absent",)))
+        with pytest.raises(FileNotFoundError, match=r"absent_80x30.h5"):
+            vf.load_scenario(vf.load_settings(path), "absent")
+
+
+@pytest.mark.unit
+class TestClock:
+    TIMES = np.array([0.0, 0.3, 0.37, 1.0, 1.07])
+
+    def test_the_latest_stored_frame_at_or_before_each_instant(self) -> None:
+        """Unevenly spaced frames: never the next frame, even when it is nearer.
+
+        Defect caught: the nearest frame (0.35 s shows 0.37, 0.9 s shows 1.0,
+        both in the future).
+        """
+        instants = [0.0, 0.29, 0.3, 0.35, 0.37, 0.9, 1.0, 1.06, 2.0]
+        shown = [vf.frame_index(self.TIMES, t) for t in instants]
+        assert shown == [0, 0, 1, 1, 2, 2, 3, 3, 4]
+        for t, index in zip(instants, shown, strict=True):
+            assert self.TIMES[index] <= t
+
+    def test_an_instant_before_the_first_frame_is_refused(self) -> None:
+        """Nothing was stored before the first frame."""
+        with pytest.raises(ValueError, match="before the first stored frame"):
+            vf.frame_index(self.TIMES + 1.0, 0.5)
+
+    def test_the_playback_clock_is_uniform_and_ends_at_the_end(self) -> None:
+        """2 s at 4 times real time and 10 fps: steps of 0.4 s, the end kept."""
+        times = vf.playback_times(8.0, 10.0, 4.0, 10)
+        assert times == pytest.approx([8.0, 8.4, 8.8, 9.2, 9.6, 10.0])
+        odd = vf.playback_times(8.0, 9.9, 4.0, 10)
+        assert odd[-1] == 9.9
+        assert np.diff(odd[:-1]) == pytest.approx([0.4] * 4)
+        with pytest.raises(ValueError, match="after the start"):
+            vf.playback_times(2.0, 2.0, 1.0, 30)
+
+    def test_a_run_files_uneven_frames_play_on_the_clock(self, tmp_path: Path) -> None:
+        """The frames of a run file, unevenly spaced, shown by the uniform clock."""
+        times = (0.0, 0.36, 0.43, 1.0, 1.07, 1.43, 2.0, 3.0)
+        write_run(tmp_path, "uneven", [DUST], times)
+        sc = load(tmp_path, "uneven")
+        clock = vf.playback_times(0.0, 3.0, 1.0, 10)
+        shown = np.array([vf.frame_index(sc.times, t) for t in clock])
+        assert np.all(sc.times[shown] <= clock + vf.CLOCK_ATOL)
+        assert np.all(np.diff(shown) >= 0)
+        assert shown[4] == 1  # 0.4 s shows 0.36 s's frame, never 0.43 s's
+
+
+@pytest.mark.unit
+class TestFlow:
+    def test_the_flow_state_drawn_changes_at_the_events_edges(
+        self, tmp_path: Path
+    ) -> None:
+        """The door open from 1 to 2 s: its state over [1, 2), the base around it.
+
+        Defect caught: always the first state (the base state drawn while the
+        door is open).
+        """
+        write_run(tmp_path, "door", [DOOR], (0.0, 1.0, 1.5, 2.0, 3.0))
+        sc = load(tmp_path, "door")
+        base, door = sc.spans[0][2], sc.spans[1][2]
+        assert base != door
+        drawn = [vf.flow_at(sc.spans, t) for t in (0.0, 0.99, 1.0, 1.5, 2.0, 3.0)]
+        assert drawn == [base, base, door, door, base, base]
+        assert sc.flows[base][0][sc.live] == pytest.approx(0.1)
+        assert sc.flows[door][0][sc.live] == pytest.approx(0.2)
+        assert np.isnan(sc.flows[door][:, ~sc.live]).all()
+        with pytest.raises(ValueError, match="outside"):
+            vf.flow_at(sc.spans, 3.5)
+        (mark,) = sc.events
+        assert (mark.start, mark.end, mark.kind) == (1.0, 2.0, "edge")
+        assert (mark.x0, mark.x1, mark.y0, mark.y1) == (0.0, 0.0, 0.0, 1.0)
+
+
+@pytest.mark.unit
+class TestLatency:
+    def test_the_latency_comes_from_the_arrival_map(self, tmp_path: Path) -> None:
+        """The map's crossing at 1.32 s, the first lit frame at 1.49 s: 0.32 s.
+
+        Defect caught: the first lit frame's time less the onset (0.49 s).
+        """
+
+        def from_149(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            if t >= 1.49:
+                fields[4] = np.where(live, 2 * LIMIT, 0.0)
+            return fields
+
+        frames = (0.0, 1.0, 1.49, 2.0, 3.0)
+        write_run(tmp_path, "lat", [DUST], frames, from_149, first_above=1.32)
+        sc = load(tmp_path, "lat")
+        assert sc.onsets == (("dust", 1.0),)
+        assert not sc.starts_dirty
+        expected = 1.32 - 1.0
+        for name in (vf.CONFIGURED, vf.SEARCHED):
+            assert sc.latencies[name].tolist() == [[expected] * 4]
+            assert sc.first_alarm(name) == expected
+            assert sc.first_alarms[name].tolist() == [[expected] * 5]
+
+    def test_a_layout_never_reached_has_no_alarm(self, tmp_path: Path) -> None:
+        """An arrival map of inf at every cell: no alarm, printed as never."""
+        write_run(tmp_path, "none", [DUST], (0.0, 3.0))
+        sc = load(tmp_path, "none")
+        assert np.isinf(sc.first_alarm(vf.SEARCHED))
+        text = vf.table_text([sc], vf.load_settings(tmp_path / "visualize.yaml"))
+        assert "| none | never | never | 0, 0, 0, 0 |" in text
+
+    def test_a_room_that_starts_dirty_prints_no_latency(self, tmp_path: Path) -> None:
+        """An initial condition: contamination at t = 0, so no first alarm."""
+
+        def dirty(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            if t < 2.0:
+                fields[4] = np.where(live, 2 * LIMIT, 0.0)
+            return fields
+
+        write_run(tmp_path, "clean", [DIRTY], (0.0, 1.0, 2.0, 3.0), dirty, 0.0)
+        sc = load(tmp_path, "clean")
+        assert sc.starts_dirty
+        assert sc.events == ()
+        settings = vf.load_settings(tmp_path / "visualize.yaml")
+        text = vf.table_text([sc], settings)
+        assert "| clean | none printed | none printed | 2, 2, 2, 2 |" in text
+        assert "configured sensors are on for 2, 2, 2 and 2 frames" in text
+
+
+@pytest.mark.unit
+class TestTable:
+    def test_the_table_rows(self, tmp_path: Path) -> None:
+        """The dust test run's row and its deposited share."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 3.0), first_above=1.5)
+        settings_path = write_settings(tmp_path, settings_mapping(tmp_path, ("dust",)))
+        settings = vf.load_settings(settings_path)
+        sc = vf.load_scenario(settings, "dust")
+        assert sc.deposited.tolist() == [0.25 / 4.0] * 5
+        text = vf.table_text([sc], settings)
+        assert "| dust | 0.500 | 0.500 | 0, 0, 0, 0 | 6.250e-2 | 6.250e-2 |" in text
+        assert "worst first alarm is 0.5000 s" in text
+
+    def test_a_share_with_nothing_supplied_is_nan(self) -> None:
+        """No particles supplied: no share."""
+        assert np.isnan(vf.deposited_share(MassBudget(initial=0.0)))
+
+
+def _drop(mapping: dict, *path: str) -> None:
+    """Remove the key at PATH."""
+    for key in path[:-1]:
+        mapping = mapping[key]
+    del mapping[path[-1]]
+
+
+def _put(mapping: dict, value: object, *path: str) -> None:
+    """Set the key at PATH to VALUE."""
+    for key in path[:-1]:
+        mapping = mapping[key]
+    mapping[path[-1]] = value
+
+
+REFUSALS = [
+    ("missing section", lambda m: _drop(m, "colour"), KeyError, "missing colour"),
+    ("unknown key", lambda m: _put(m, 1, "speed"), KeyError, "unknown keys speed"),
+    (
+        "end outside a scenario",
+        lambda m: _put(m, 5.0, "video", "end"),
+        KeyError,
+        "unknown keys end",
+    ),
+    (
+        "bool speed",
+        lambda m: _put(m, True, "scenarios", "s", "speed"),
+        TypeError,
+        "number",
+    ),
+    (
+        "zero speed",
+        lambda m: _put(m, 0.0, "scenarios", "s", "speed"),
+        ValueError,
+        "positive",
+    ),
+    ("text channel", lambda m: _put(m, "0.5 um", "channel"), TypeError, "number"),
+    ("odd width", lambda m: _put(m, 1281, "video", "width"), ValueError, "even"),
+    ("bool fps", lambda m: _put(m, True, "video", "fps"), TypeError, "int"),
+    ("negative lead", lambda m: _put(m, -1.0, "video", "lead"), ValueError, "lead"),
+    ("range above 1", lambda m: _put(m, 2.0, "colour", "low"), ValueError, "bracket"),
+    (
+        "unknown map",
+        lambda m: _put(m, "rainbowish", "colour", "map"),
+        ValueError,
+        "map",
+    ),
+    ("bad grid", lambda m: _put(m, "320 by 120", "grid"), ValueError, "320x120"),
+    (
+        "repeated sensor",
+        lambda m: _put(
+            m,
+            m["searched_layout"]["sensors"][0]["name"],
+            "searched_layout",
+            "sensors",
+            1,
+            "name",
+        ),
+        ValueError,
+        "repeats",
+    ),
+    (
+        "no sensors",
+        lambda m: _put(m, [], "searched_layout", "sensors"),
+        ValueError,
+        "non-empty",
+    ),
+    ("one size", lambda m: _put(m, [0.1e-6], "deposition_sizes"), ValueError, "two"),
+    (
+        "end before the still",
+        lambda m: _put(m, 1.0, "scenarios", "s", "end"),
+        ValueError,
+        "after the still",
+    ),
+    (
+        "negative still",
+        lambda m: _put(m, -1.0, "scenarios", "s", "still"),
+        ValueError,
+        "still",
+    ),
+    (
+        "empty title",
+        lambda m: _put(m, " ", "scenarios", "s", "title"),
+        TypeError,
+        "title",
+    ),
+    ("no scenarios", lambda m: _put(m, {}, "scenarios"), ValueError, "at least one"),
+    ("not a mapping", lambda m: _put(m, [1], "video"), TypeError, "video"),
+]
+
+
+@pytest.mark.unit
+class TestSettings:
+    def test_the_projects_settings_file_loads(self) -> None:
+        """configs/display/visualize.yaml: the five scenarios and table L1's layout."""
+        settings = vf.load_settings()
+        assert [s.name for s in settings.scenarios] == [
+            "door",
+            "dust",
+            "breach",
+            "seal",
+            "clean",
+        ]
+        assert [(s.x, s.y) for s in settings.searched] == [
+            (0.138, 0.113),
+            (0.062, 0.562),
+            (3.188, 2.038),
+            (3.738, 2.038),
+        ]
+        assert settings.run_path("door").name == "door_320x120.h5"
+        assert settings.scenario("clean").end is None
+        with pytest.raises(KeyError, match="no scenario"):
+            settings.scenario("fire")
+
+    def test_a_valid_mapping_loads(self, tmp_path: Path) -> None:
+        """The test mapping with an end: it loads, the end kept."""
+        mapping = settings_mapping(tmp_path, ("s",))
+        mapping["scenarios"]["s"]["end"] = 2.5
+        settings = vf.load_settings(write_settings(tmp_path, mapping))
+        assert settings.scenario("s").end == 2.5
+        assert settings.runs == tmp_path
+
+    @pytest.mark.parametrize(
+        ("change", "error", "match"),
+        [refusal[1:] for refusal in REFUSALS],
+        ids=[refusal[0] for refusal in REFUSALS],
+    )
+    def test_the_settings_refusals(
+        self,
+        tmp_path: Path,
+        change: Callable[[dict], None],
+        error: type[Exception],
+        match: str,
+    ) -> None:
+        """Each malformed settings file is refused at load, naming what is wrong."""
+        mapping = settings_mapping(tmp_path, ("s",))
+        change(mapping)
+        with pytest.raises(error, match=match):
+            vf.load_settings(write_settings(tmp_path, mapping))
+
+    def test_a_missing_file_and_a_class_not_configured(self, tmp_path: Path) -> None:
+        """No settings file; a channel of a diameter the run has no class of."""
+        with pytest.raises(FileNotFoundError, match="no settings file"):
+            vf.load_settings(tmp_path / "absent.yaml")
+        config = SimConfig(CONFIGS / "clean_room_default.yaml")
+        assert vf.class_of(config, 0.5e-6) == 2
+        with pytest.raises(ValueError, match="no particle class"):
+            vf.class_of(config, 0.7e-6)
