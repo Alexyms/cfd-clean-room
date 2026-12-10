@@ -21,6 +21,7 @@ This document tracks development progress by phase. Code review reads this docum
 | 6 | The Compiled Core and CUDA (renamed 2026-11-15, ADR-017; the 3D model moved to Phase 8, Alex 2026-11-16) | COMPLETE (PASS, Alex, 2026-12-09; prompts 108 and 108b, PR 139: ADR-018 K's ninth item and the gate report; before it, steps 0 to 6 done; step 7, CUDA, its first pass done 2026-11-28 by prompt 98, ADR-018 Accepted 2026-11-29; its second pass, the sweep counts and the `cuda` key, built 2026-11-29 by prompt 99; its third pass, the device's run object, built 2026-11-29 by prompt 100; its fourth pass, the class step on the device, built 2026-11-30 by prompt 101; its fifth pass, the march on the device, built 2026-12-01 by prompt 102; the passes after it, prompts 103 to 107, in the steps table) | PASS (Alex, 2026-12-09) | phase6_gate_report.md |
 | 7 | Visualization & Portfolio | IN PROGRESS (step 1, the animated visualizations, prompt 109, 2026-12-10) | -- | -- |
 | 8 | The 3D Model (added 2026-11-16, Alex; opened by an ECR after Phase 7) | NOT STARTED | -- | -- |
+| 9 | People in the Room (added 2026-12-10, Alex; opened by an ECR after Phase 8) | NOT STARTED | -- | -- |
 
 Status values: NOT STARTED, IN PROGRESS, GATE REVIEW, COMPLETE
 
@@ -449,7 +450,8 @@ then CUDA. Phase 6's gate follows step 7.
 |-------------|--------|-------|
 | scripts/visualize.py | DONE (prompt 109, 2026-12-10; round 1, prompt 109b, the same day) | Matplotlib frames: the 0.5 um channel over its limit on one log scale, the limit's line, the moving air as fading trails of tracers carried by the stored face velocities of the flow state in force at the air's speed times the playback speed (109b; they replace 109's streamlines, whose arrowheads of both flow states were drawn on every frame), the configured and searched layouts, a strip of the sensors' states; stills, MP4s (H.264 by the pinned imageio-ffmpeg) and the deposition figure. Its data side, `scripts/visual_frames.py`, derives the frames apart from drawing, for a later interactive viewer; its settings are `configs/display/visualize.yaml`. Distinct from scripts/view_field.py, the Phase 2 development instrument. |
 | Animated output per scenario | BUILT (prompt 109, 2026-12-10; not yet published) | One MP4 per scenario showing one channel in the air, not every size class (REQ-V02 amended 2026-12-10): the sizes' fields in the air are nearly alike, and size shows in what deposits (`docs/reports/phase7_deposition.png`). Made into `results/builder109/videos/`; they go to the website's repository in a later step |
-| Portfolio website page | NOT STARTED | Hosted on alexyms.github.io |
+| Portfolio website series | NOT STARTED | Alex, 2026-12-03 and 2026-12-10: one card on alexyms.github.io's index opens a hub page (`projects/cfd-clean-room/index.html`) in the pattern of the stock transformer's, with a card per part. Part 1, the 2D tool, is published in Phase 7, written for director-level readers as a tool that drives decisions: the outcomes and the decisions open first, the technical detail second. Parts 2 (the SysML v2 model and the architecture) and 3 (3D and the equipment arrangement) are listed on the hub as in development until written. |
+| The decision tools in 2D | NOT STARTED | Alex, 2026-12-10, the questions the tool answers: where sensors go (coverage of the room's air, not a list of events), where a release came from given which sensors alarm and which stay quiet (source backtracking), and how long until the room is clean after an event (clearing time). The first two rest on one calculation, each sensor's backward map (where a release could come from to reach it, and how long it takes), prototyped by the orchestrator on the stored flow of the room (`results/orchestrator/phase7_survey/fp.c`, `fp.py`, 2026-12-10). Prompt 110 tests the searched layout and the maps on releases neither was made from; the build follows it. |
 | README.md (final version) | NOT STARTED | Project overview, setup instructions, results summary |
 | docs/reports/ (all phase reports) | NOT STARTED | Completion reports for phases 1-6 |
 | Interactive web visualization | STRETCH | JavaScript renderer with time scrubbing |
@@ -484,6 +486,32 @@ opened after Phase 7.
 | Deliverable | Status | Notes |
 |-------------|--------|-------|
 | The 3D ECR and its design record | NOT STARTED | The scope change; the third dimension of the room, its grids and their cost on the GPU; the 3D validation rows, VAL-021's measurement among them; the exploration runs deferred to after the port that are better asked in 3D ; the pressure multigrid's coarsening, which stops at 64 cells or when a side has one cell, so that a thin 3D room (320x120x8 stops at 600 cells, the coarsest dense matrix the host solves) needs it to continue along the long directions (carried by Alex, 2026-12-04, ADR-018 F) |
+| The decision tools in 3D | NOT STARTED | Alex, 2026-12-10: coverage, backtracking and clearing time again on the real geometry, where they matter more than in a slice. |
+| Equipment arrangement (the generative part) | NOT STARTED | Alex, 2026-12-10: given the room's supply, returns and ducts, the tool proposes where equipment stands and scores each arrangement on several metrics, stated per metric (the Phase 3 gate's lesson: one combined score ranked a deliberately poor layout best). Each arrangement is its own flow solve, and some may not reach a steady flow. The website's Part 3 |
+
+### Gate Criteria
+
+Set by its ECR.
+
+---
+
+## Phase 9: People in the Room
+
+**Goal:** Aisles with people in them, as blocks, standing and walking, and what they do to
+contamination: the wake of a person walking past a tool, the particles people shed, and dust
+lifted from the floor as they walk past a pile. Added 2026-12-10 by Alex as its own phase after
+Phase 8.
+
+**Branch prefix:** `phase9/`
+
+**Depends on:** Phase 8 complete. It needs 3D: in a 2D slice a person is a wall across the
+room's whole depth, which no air can pass around.
+
+### Deliverables
+
+| Deliverable | Status | Notes |
+|-------------|--------|-------|
+| The ECR and its design record | NOT STARTED | Candidates to weigh there, none decided (orchestrator, 2026-12-10): a moving solid block on the fixed grid, the cells a body holds pushed at its speed, before any adaptive mesh, which a room of boxes may not need; the flow solved in time while people move, on the transient solver validated in 2D (VAL-022, VAL-023); resuspension from a pile taken from published measurements, whose scatter makes it comparative, not absolute. The order proposed: people standing (a steady flow), then walking (the wake), then shedding, then the pile; then the equipment arrangement asked again with people in the room |
 
 ### Gate Criteria
 
@@ -629,3 +657,4 @@ Phase 3 completion is the minimum viable portfolio artifact. A working, validate
 | 2026-12-09 | Phase 6's gate: PASS (Alex), on the gate report (`docs/reports/phase6_gate_report.md`, prompts 108 and 108b, PR 139). Phase 6 COMPLETE; Phase 7 next. No code changed in this commit. |
 | 2026-12-10 | Phase 7 IN PROGRESS. Step 1, the animated visualizations (prompt 109, branch phase7/visualize, `docs/reports/phase7_visualize.md`): `scripts/visualize.py` and its data side `scripts/visual_frames.py`, the settings `configs/display/visualize.yaml`, `tests/test_visualize.py`; the five stills accepted by Alex; five MP4s and `docs/reports/phase7_deposition.png`. REQ-V02 and REQ-V03 reworded (Alex): one channel in the air, size compared by deposition, both layouts overlaid. `imageio-ffmpeg` pinned in `requirements-dev.txt`. No module under `src/` changed. |
 | 2026-12-10 | Prompt 109b, round 1 of step 1 (branch phase7/visualize): the moving air (Alex): tracers carried by the stored face velocities at true speed replace the streamlines, whose arrowheads of both flow states were drawn on every frame; the videos at three quarters of 109's speeds and 60 frames per second; review 109's suggestions 1, 2, 4 (first bullet), 5 (dead code) and 6. No module under `src/` changed. |
+| 2026-12-10 | Alex's decisions of the day on the tool's purpose and the roadmap, recorded by the orchestrator: the questions the 2D tool answers (sensor coverage, source backtracking, clearing time) as a Phase 7 deliverable; the website series (one hub, a card per part; Part 1 the 2D tool, written for director-level readers as a decision tool); equipment arrangement and the decision tools in 3D under Phase 8; Phase 9, people in the room, added. No code changed. |
