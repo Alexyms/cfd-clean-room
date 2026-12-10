@@ -41,6 +41,7 @@ Thumbs.db
 
 # Coverage
 .coverage
+.coverage.*
 htmlcov/
 
 # Working prompts for agent sessions (local only)
