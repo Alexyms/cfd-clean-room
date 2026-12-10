@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import math
 import sys
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -140,7 +141,6 @@ class FrameRenderer:
         self.fig.patch.set_facecolor("white")
         self._contour = None
         self.tracers: vf.Tracers | None = None
-        self._dynamic: list = []
         self._draw_room()
         self._draw_colourbar()
         self._draw_strip_frame()
@@ -316,16 +316,22 @@ class FrameRenderer:
         """The scale, in multiples of the limit, with the limit's line."""
         cax = _axes(self.fig, COLOURBAR_PX, self.size)
         bar = self.fig.colorbar(self.image, cax=cax, extend="min")
-        ticks = [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+        low, high = self.settings.colour_low, self.settings.colour_high
+        # The decades inside the range; the limit, 1, is always one of them.
+        decades = range(
+            math.ceil(math.log10(low) - 1.0e-9),
+            math.floor(math.log10(high) + 1.0e-9) + 1,
+        )
+        ticks = [10.0**k for k in decades]
         bar.set_ticks(ticks)
-        bar.set_ticklabels(["0.01", "0.1", "limit", "10", "100", "1000"])
+        bar.set_ticklabels(["limit" if k == 0 else f"{10.0**k:g}" for k in decades])
         bar.ax.tick_params(labelsize=SMALL_PT)
         bar.ax.axhline(1.0, color="black", linewidth=2.0)
         bar.ax.minorticks_off()
         self.fig.text(
             (COLOURBAR_PX[0] + COLOURBAR_PX[2] / 2) / self.size[0],
             (COLOURBAR_PX[1] + COLOURBAR_PX[3] + 14) / self.size[1],
-            "0.5 um and larger,\ntimes the limit",
+            f"{self.settings.channel * 1.0e6:g} um and larger,\ntimes the limit",
             ha="center",
             va="bottom",
             fontsize=SMALL_PT,
@@ -415,7 +421,6 @@ class FrameRenderer:
         sc = self.scenario
         ax = _axes(self.fig, STRIP_PX, self.size)
         self.strip = ax
-        n = len(sc.layouts[0].sensors)
         self.lanes = {}
         top = 0.0
         for layout in sc.layouts:
@@ -454,7 +459,6 @@ class FrameRenderer:
                 va="top",
                 color="#444444",
             )
-        del n
 
         lab = _axes(self.fig, LABELS_PX, self.size)
         lab.set_xlim(0, 1)

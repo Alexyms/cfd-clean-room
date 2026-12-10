@@ -26,7 +26,8 @@ colour:
   low: 0.01
   high: 1000.0
 
-# The video's frame. Even sizes, as yuv420p needs.
+# The video's frame. 1280x720 and no other size: scripts/visualize.py places
+# its panels in pixels of that frame, so load_settings refuses any other.
 # At 60 frames per second the median tracer moves 0.11, 0.21 and 0.39 of the
 # spacing between tracers per frame at 3, 6 and 12 times real time; at 30 each
 # is double, and at 12 times the eye no longer follows one (prompt 109b).

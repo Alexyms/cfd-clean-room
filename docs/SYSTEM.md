@@ -2357,7 +2357,7 @@ both solvers handed their callback, is defined in `src/stopping.py`.
 - Four contamination scenarios: door seal leak, HEPA filter breach, equipment dust release, and the clean-out (recovery), added 2026-10-16 (Alex's decision 3 of that date, ADR-014; recorded under the scope change process with PROJECT_PLAN's Phase 4 rows)
 - Alert monitoring with configurable sensors and ISO 14644 thresholds
 - Sensor placement comparison across scenarios
-- Animated visualizations per size class
+- Animated visualizations, one size channel in the air and the sizes compared by deposition (REQ-V02)
 - Hybrid Python/C++ (and CUDA) implementation (NumPy reference solver for validation, a compiled core for production; ADR-017)
 - Centralized YAML configuration
 - Phase-gated development with validation tests before code

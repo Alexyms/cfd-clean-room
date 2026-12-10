@@ -88,8 +88,22 @@ DOOR = {
     },
 }
 DIRTY = {"name": "dirty", "start": 0.0, "initial": {"threshold_factor": 100.0}}
+# A supply panel that carries particles for a second: an event of the kind Set.
+LEAK = {
+    "name": "panel_leak",
+    "start": 1.0,
+    "duration": 1.0,
+    "set": {
+        "segment": "hepa_supply",
+        "keys": {"hepa_filtered": False, "concentration": [1.0e3] * 5},
+    },
+}
 # The k-th distinct flow state of a test run is uniform at k times this, m/s.
 BASE_FLOW = (0.1, -0.05)
+# The budget every frame of a test run carries: a source and two surfaces, so
+# a share that drops the source or reads one surface is wrong.
+SUPPLIED = 1.0 + 3.0 + 4.0
+DEPOSITED = 0.25 + 0.5
 FieldsAt = Callable[[float, np.ndarray], dict[int, np.ndarray]]
 
 
@@ -114,7 +128,8 @@ def write_run(
     distinct state, in the intervals' order, is k times ``BASE_FLOW``, so
     the states differ. The arrival map holds FIRST_ABOVE (a value, or an
     [ny, nx] array) at every event and channel (inf when None), NaN at
-    SOLID cells.
+    SOLID cells. Every frame's budget supplies ``SUPPLIED`` and deposits
+    ``DEPOSITED`` on two surfaces.
     """
     mapping = {
         "scenario": {
@@ -151,8 +166,9 @@ def write_run(
             stage_seconds={},
             rule_readings={},
         )
-    budget = MassBudget(initial=1.0, inflow=3.0)
+    budget = MassBudget(initial=1.0, inflow=3.0, source=4.0)
     budget.deposited["floor"] = 0.25
+    budget.deposited["obstacle"] = 0.5
     for step, t in enumerate(frame_times):
         run.write_frame(step, t, fields_at(t, live), [budget] * 5)
     events_on = contaminating_events(config.scenario)
@@ -298,6 +314,42 @@ class TestChannel:
             assert sc.states[name].tolist() == [[False] * 4] * 2 + [[True] * 4] * 2
         assert sc.share_above == pytest.approx([0.0, 0.0, 1.0, 1.0], rel=1e-12)
 
+    def test_each_layout_reads_its_own_cells_in_order(self, tmp_path: Path) -> None:
+        """A different value at each of the eight sensors' cells, in each layout's.
+
+        Over eight frames the configured sensors are on for 1, 2, 3 and 4
+        frames and the searched for 5, 6, 7 and 0; the arrival map crosses
+        at a different time at each cell. Defect caught: the configured
+        cells read for both layouts (the searched counts 1, 2, 3, 4), and
+        any reordering of a layout's sensors.
+        """
+        write_run(tmp_path, "probe", [DUST], (0.0, 3.0))
+        probe = load(tmp_path, "probe")
+        configured = probe.layout(vf.CONFIGURED).cells
+        searched = probe.layout(vf.SEARCHED).cells
+        assert len(set(configured) | set(searched)) == 8
+        on_for = dict(zip(configured + searched, (1, 2, 3, 4, 5, 6, 7, 0), strict=True))
+        crossing = np.full(probe.live.shape, np.inf)
+        for n, (j, i) in enumerate(configured + searched):
+            crossing[j, i] = 1.0 + 0.1 * (n + 1)
+
+        def per_cell(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            for (j, i), count in on_for.items():
+                fields[2][j, i] = 2 * LIMIT if t < count else 0.5 * LIMIT
+            return fields
+
+        frames = tuple(float(n) for n in range(8))
+        write_run(tmp_path, "cells", [DUST], frames, per_cell, first_above=crossing)
+        sc = load(tmp_path, "cells")
+        assert sc.states[vf.CONFIGURED].sum(axis=0).tolist() == [1, 2, 3, 4]
+        assert sc.states[vf.SEARCHED].sum(axis=0).tolist() == [5, 6, 7, 0]
+        assert sc.latencies[vf.CONFIGURED][0] == pytest.approx([0.1, 0.2, 0.3, 0.4])
+        assert sc.latencies[vf.SEARCHED][0] == pytest.approx([0.5, 0.6, 0.7, 0.8])
+        settings = vf.load_settings(tmp_path / "visualize.yaml")
+        text = vf.table_text([sc], settings)
+        assert "| cells | 0.100 | 0.500 | 5, 6, 7, 0 |" in text
+
     def test_sensor_states_on_a_planted_reading(self) -> None:
         """One cell just below, at and above the limit; another cell never read."""
         channel = np.zeros((3, 2, 2))
@@ -380,9 +432,6 @@ class TestFlow:
         assert drawn == [base, base, door, door, base, base]
         with pytest.raises(ValueError, match="outside"):
             vf.flow_at(sc.spans, 3.5)
-        (mark,) = sc.events
-        assert (mark.start, mark.end, mark.kind) == (1.0, 2.0, "edge")
-        assert (mark.x0, mark.x1, mark.y0, mark.y1) == (0.0, 0.0, 0.0, 1.0)
 
     def test_the_stored_faces_are_kept(self, tmp_path: Path) -> None:
         """The flow states are the stored faces, [ny, nx + 1] and [ny + 1, nx]."""
@@ -402,6 +451,26 @@ class TestFlow:
         u[1, 2] = np.nan
         with pytest.raises(ValueError, match="not finite"):
             vf.FaceVelocity(u=u, v=np.zeros((4, 4)))
+
+    def test_where_each_kind_of_event_enters(self, tmp_path: Path) -> None:
+        """A replaced segment, a source's box and a set segment, each placed.
+
+        The door's inflowing piece on the left wall from 0 to 1 m; the
+        dust's box; the supply panel along the ceiling from 0.5 to 7.5 m.
+        """
+        cases = (
+            ("door", DOOR, ("edge", 0.0, 0.0, 0.0, 1.0)),
+            ("dust", DUST, ("box", 3.8, 3.9, 2.0, 2.1)),
+            ("leak", LEAK, ("edge", 0.5, 7.5, 3.0, 3.0)),
+        )
+        for name, event, (kind, x0, x1, y0, y1) in cases:
+            write_run(tmp_path, name, [event], (0.0, 1.0, 3.0))
+            (mark,) = load(tmp_path, name).events
+            assert mark.name == event["name"]
+            assert (mark.start, mark.end, mark.kind) == (1.0, 2.0, kind)
+            assert (mark.x0, mark.x1, mark.y0, mark.y1) == pytest.approx(
+                (x0, x1, y0, y1)
+            )
 
 
 @pytest.mark.unit
@@ -562,14 +631,19 @@ class TestMotion:
 @pytest.mark.unit
 class TestTable:
     def test_the_table_rows(self, tmp_path: Path) -> None:
-        """The dust test run's row and its deposited share."""
+        """The dust test run's row and its deposited share.
+
+        Both surfaces over initial, inflow and source: 0.75 / 8. Defects
+        caught: the source left out of the supply (0.75 / 4), and one
+        surface summed (0.25 / 8).
+        """
         write_run(tmp_path, "dust", [DUST], (0.0, 1.0, 3.0), first_above=1.5)
         settings_path = write_settings(tmp_path, settings_mapping(tmp_path, ("dust",)))
         settings = vf.load_settings(settings_path)
         sc = vf.load_scenario(settings, "dust")
-        assert sc.deposited.tolist() == [0.25 / 4.0] * 5
+        assert sc.deposited.tolist() == [DEPOSITED / SUPPLIED] * 5
         text = vf.table_text([sc], settings)
-        assert "| dust | 0.500 | 0.500 | 0, 0, 0, 0 | 6.250e-2 | 6.250e-2 |" in text
+        assert "| dust | 0.500 | 0.500 | 0, 0, 0, 0 | 9.375e-2 | 9.375e-2 |" in text
         assert "worst first alarm is 0.5000 s" in text
 
     def test_a_share_with_nothing_supplied_is_nan(self) -> None:
@@ -614,6 +688,13 @@ REFUSALS = [
     ),
     ("text channel", lambda m: _put(m, "0.5 um", "channel"), TypeError, "number"),
     ("odd width", lambda m: _put(m, 1281, "video", "width"), ValueError, "even"),
+    (
+        "another frame size",
+        lambda m: _put(m, 1920, "video", "width"),
+        ValueError,
+        "1280x720",
+    ),
+    ("crf zero", lambda m: _put(m, 0, "video", "crf"), ValueError, "positive"),
     ("missing motion", lambda m: _drop(m, "motion"), KeyError, "missing motion"),
     (
         "fade over half the life",
@@ -818,6 +899,26 @@ class TestDrawing:
                 renderer.close()
         differ = np.any(pictures[0] != pictures[1], axis=2)
         assert differ.sum() > 100
+
+    def test_the_scale_and_its_label_follow_the_settings(self, tmp_path: Path) -> None:
+        """Another colour range and channel: the ticks and the label follow.
+
+        Defect caught: the ticks or the channel's label written as literals.
+        """
+        write_run(tmp_path, "dust", [DUST], (0.0, 3.0))
+        mapping = settings_mapping(tmp_path, ("dust",))
+        mapping["colour"].update(low=0.001, high=100.0)
+        mapping["channel"] = 1.0e-6
+        settings = vf.load_settings(write_settings(tmp_path, mapping))
+        renderer = visualize.FrameRenderer(vf.load_scenario(settings, "dust"), settings)
+        try:
+            bar = renderer.image.colorbar
+            labels = [tick.get_text() for tick in bar.ax.get_yticklabels()]
+            texts = [text.get_text() for text in renderer.fig.texts]
+        finally:
+            renderer.close()
+        assert labels == ["0.001", "0.01", "0.1", "limit", "10", "100"]
+        assert "1 um and larger,\ntimes the limit" in texts
 
     def test_two_renders_with_one_seed_are_equal(self, tmp_path: Path) -> None:
         """The same still twice is equal to the pixel; another seed is not.

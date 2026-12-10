@@ -64,6 +64,9 @@ CLOCK_ATOL = 1.0e-9
 DIAMETER_RTOL = 1.0e-9
 # libx264's largest constant rate factor.
 MAX_CRF = 51
+# The frame size scripts/visualize.py's layout is drawn for: its panels are
+# placed in pixels of this frame, so another size would put them in a corner.
+FRAME_SIZE = (1280, 720)
 # A tracer's trail is drawn as this many segments, its points evenly spaced
 # along the stored path: enough for the fade along it to read as smooth, few
 # enough that a frame of a few hundred tracers draws a few thousand segments.
@@ -185,7 +188,7 @@ class Settings:
     fps : int
         Video frames per second.
     crf : int
-        libx264's constant rate factor, 0 to 51: lower is larger and
+        libx264's constant rate factor, 1 to 51: lower is larger and
         closer to the frames drawn.
     lead : float
         Seconds of simulated time shown before the first onset, non-negative.
@@ -219,7 +222,22 @@ class Settings:
     scenarios: tuple[ScenarioSettings, ...]
 
     def scenario(self, name: str) -> ScenarioSettings:
-        """The settings of the scenario NAME; KeyError if there is none."""
+        """The settings of one scenario.
+
+        Parameters
+        ----------
+        name : str
+            The scenario's key.
+
+        Returns
+        -------
+        ScenarioSettings
+
+        Raises
+        ------
+        KeyError
+            If the settings hold no scenario of that name.
+        """
         for entry in self.scenarios:
             if entry.name == name:
                 return entry
@@ -227,7 +245,18 @@ class Settings:
         raise KeyError(f"no scenario {name!r} in the settings; they hold {known}")
 
     def run_path(self, name: str) -> Path:
-        """The run file of the scenario NAME."""
+        """The run file of one scenario.
+
+        Parameters
+        ----------
+        name : str
+            The scenario's key.
+
+        Returns
+        -------
+        Path
+            ``<runs>/<file>_<grid>.h5``; whether it exists is not checked.
+        """
         return self.runs / f"{self.scenario(name).file}_{self.grid}.h5"
 
 
@@ -305,11 +334,12 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         If a value has the wrong type (a bool is not a number).
     ValueError
         If a value is out of range: a non-positive speed, size, count, step
-        or trail, a colour range not around the limit, an odd video size, a
-        negative still, lead or seed, a crf above 51, an end not after the
-        still, a fade longer than half the life, a white threshold outside
-        the colour range, a grid not of the form NxM, a repeated scenario or
-        sensor name, or a colour map matplotlib does not know.
+        or trail, a colour range not around the limit, an odd video size or
+        one other than ``FRAME_SIZE``, a negative still, lead or seed, a crf
+        above 51, an end not after the still, a fade longer than half the
+        life, a white threshold outside the colour range, a grid not of the
+        form NxM, a repeated sensor name, or a colour map matplotlib does
+        not know. A repeated scenario key is not refused: YAML keeps the last.
     """
     if not path.exists():
         raise FileNotFoundError(f"no settings file at {path}")
@@ -343,6 +373,11 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         raise ValueError(
             f"video.width and video.height must be even for yuv420p, got "
             f"{width}x{height}"
+        )
+    if (width, height) != FRAME_SIZE:
+        raise ValueError(
+            f"video.width and video.height must be {FRAME_SIZE[0]}x{FRAME_SIZE[1]}, "
+            f"the size scripts/visualize.py's layout is drawn for; got {width}x{height}"
         )
     fps = _count(video["fps"], "video.fps")
     crf = _count(video["crf"], "video.crf")
