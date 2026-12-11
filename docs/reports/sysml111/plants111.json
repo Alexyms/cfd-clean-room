@@ -1,0 +1,116 @@
+[
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the whole sysml job removed",
+  "result": "caught",
+  "failing": "test_the_sysml_job_installs_the_environment_from_the_lock, test_the_sysml_job_validates_then_checks_against_this_runs_tests, test_the_sysml_job_runs_the_tools_tests_with_the_kernel_required"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the setup action pinned by a tag, not a commit",
+  "result": "caught",
+  "failing": "test_the_sysml_job_installs_the_environment_from_the_lock"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "another micromamba version than the setup script's",
+  "result": "caught",
+  "failing": "test_the_sysml_job_installs_the_environment_from_the_lock"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the environment made from another file",
+  "result": "caught",
+  "failing": "test_the_sysml_job_installs_the_environment_from_the_lock"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the validation step removed",
+  "result": "caught",
+  "failing": "test_the_sysml_job_validates_then_checks_against_this_runs_tests"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the check run without the test job's JUnit file",
+  "result": "caught",
+  "failing": "test_the_sysml_job_validates_then_checks_against_this_runs_tests"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the job no longer waiting for the test job",
+  "result": "caught",
+  "failing": "test_the_sysml_job_validates_then_checks_against_this_runs_tests"
+ },
+ {
+  "file": "tests/test_ci_workflow.py",
+  "plant": "the kernel tests run without the environment required",
+  "result": "caught",
+  "failing": "test_the_sysml_job_runs_the_tools_tests_with_the_kernel_required"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "a docstring destination renamed to a method that does not exist",
+  "result": "caught (AssertionError)",
+  "failing": "test_every_docstring_the_ledger_names_exists"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "a docstring destination in a function that has no docstring",
+  "result": "caught (AssertionError)",
+  "failing": "test_every_docstring_the_ledger_names_exists"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "every row of one obligation removed",
+  "result": "caught (AssertionError)",
+  "failing": "test_every_obligation_has_a_row_of_the_ledger"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "the row of one requirement removed",
+  "result": "caught (AssertionError)",
+  "failing": "test_every_obligation_has_a_row_of_the_ledger"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "one word of a model file changed, the views not regenerated",
+  "result": "caught (AssertionError)",
+  "failing": "test_the_views_and_diagrams_were_generated_from_the_committed_model"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "one diagram replaced by one drawn from another model",
+  "result": "caught (AssertionError)",
+  "failing": "test_the_views_and_diagrams_were_generated_from_the_committed_model"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "a URL written into a model file",
+  "result": "caught (ToolError)",
+  "failing": "test_the_model_passes_the_local_only_scan"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "a named test renamed in a verification case",
+  "result": "caught (AssertionError)",
+  "failing": "test_every_test_a_case_names_exists"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "one word of a requirement changed in the generated register",
+  "result": "caught (AssertionError)",
+  "failing": "test_the_generated_register_equals_system_mds_rows"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "a requirement's row dropped from the generated register",
+  "result": "caught (AssertionError)",
+  "failing": "test_the_generated_register_equals_system_mds_rows"
+ },
+ {
+  "file": "tests/test_sysml_tool.py",
+  "plant": "a failed check written into the generated reconciliation",
+  "result": "caught (AssertionError)",
+  "failing": "test_the_reconciliation_view_reports_every_check_passed"
+ }
+]
