@@ -1,0 +1,197 @@
+{
+ "command": [
+  "unshare",
+  "-r",
+  "-n",
+  "bash",
+  "-c",
+  "ip link set lo up && exec \"$@\"",
+  "netwatch",
+  "curl",
+  "--silent",
+  "--show-error",
+  "--max-time",
+  "10",
+  "https://conda.anaconda.org/"
+ ],
+ "exit_code": 6,
+ "wall_s": 0.109,
+ "period_s": 0.05,
+ "samples": 3,
+ "longest_interval_s": 0.0502,
+ "intervals_over_100ms": 0,
+ "baseline": [
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "127.0.0.54:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "127.0.0.53%lo:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "10.255.255.254:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "127.0.0.1:323",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "[::1]:323",
+   "peer": "[::]:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "tcp",
+   "state": "LISTEN",
+   "local": "127.0.0.54:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "tcp",
+   "state": "LISTEN",
+   "local": "10.255.255.254:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  },
+  {
+   "netid": "tcp",
+   "state": "LISTEN",
+   "local": "127.0.0.53%lo:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": ""
+  }
+ ],
+ "sockets": [
+  {
+   "netid": "tcp",
+   "state": "LISTEN",
+   "local": "10.255.255.254:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "tcp",
+   "state": "LISTEN",
+   "local": "127.0.0.53%lo:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "tcp",
+   "state": "LISTEN",
+   "local": "127.0.0.54:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "10.255.255.254:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "127.0.0.1:323",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "127.0.0.53%lo:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "127.0.0.54:53",
+   "peer": "0.0.0.0:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  },
+  {
+   "netid": "udp",
+   "state": "UNCONN",
+   "local": "[::1]:323",
+   "peer": "[::]:*",
+   "peer_class": "none",
+   "process": "",
+   "of_the_command": false,
+   "in_baseline": true,
+   "first_seen_s": 0.008,
+   "samples": 3,
+   "last_seen_s": 0.109
+  }
+ ],
+ "other_peers": [],
+ "no_network_namespace": true
+}
