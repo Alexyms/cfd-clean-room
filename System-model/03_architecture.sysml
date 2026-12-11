@@ -1,0 +1,302 @@
+package CFD_Architecture {
+    doc /*
+     * The parts of the system and how they are connected (ADR-019 B). Each
+     * part is one module under src/. A connection is an interface, a data
+     * contract between a provider's port and a consumer's, or, where one
+     * module uses another and no item of this slice flows between them, a
+     * dependency that says what the use is and which slice will give it a
+     * contract.
+     *
+     * The pilot slice (ADR-019 F): the transport solver, the scalar scheme,
+     * the concentration boundary, the particle physics, the march, the alert
+     * monitor and the run file. No behaviour is modelled.
+     */
+
+    private import ScalarValues::*;
+    private import CFD_Types::*;
+    private import CFD_Interfaces::*;
+
+    /* --- The pilot slice --- */
+
+    part def ParticlePhysics {
+        doc /*
+         * Computes each size class's transport properties from the configured
+         * sizes and fluid properties: the Cunningham correction, the settling
+         * velocity, the Brownian diffusion coefficient, the deposition velocity
+         * by surface and the HEPA collection efficiency.
+         */
+        @ModuleAllocation {
+            module = "src/particles.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port propertiesOut : ParticlePropertiesPort;
+    }
+
+    part def ConcentrationBoundary {
+        doc /*
+         * Derives each class's scalar condition on every staggered face from
+         * the configured boundary segments and the particle properties, as
+         * read-only data for the transport solver. It reads no concentration
+         * field and writes none.
+         */
+        @ModuleAllocation {
+            module = "src/boundary_concentration.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port propertiesIn : ~ParticlePropertiesPort;
+        port conditionsOut : ConcentrationConditionsPort;
+    }
+
+    part def ScalarScheme {
+        doc /*
+         * The cell-centred scalar scheme the transport solver and the
+         * turbulence model share: QUICK's face value bounded by the UMIST
+         * limiter, the advective flux along one axis, and the backward Euler
+         * solve of diffusion with a non-negative sink.
+         */
+        @ModuleAllocation {
+            module = "src/scalar_scheme.py";
+            role = ModuleRole::modelled;
+        }
+        port gridIn : ~GridPort;
+        port scheme : ScalarSchemePort;
+    }
+
+    part def TransportSolver {
+        doc /*
+         * Advances one particle class one explicit step on the staggered face
+         * velocities: bounded advection under forward Euler, implicit
+         * diffusion and deposition, settling on the faces marked for it,
+         * sources added and booked, and one budget per class.
+         */
+        @ModuleAllocation {
+            module = "src/solver_transport.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port propertiesIn : ~ParticlePropertiesPort;
+        port conditionsIn : ~ConcentrationConditionsPort;
+        port schemeClient : ~ScalarSchemePort;
+        port step : TransportStepPort;
+        port budgetOut : BudgetPort;
+    }
+
+    part def March {
+        doc /*
+         * The transport march of a scenario's run (tier 1 of
+         * src/time_integration.py): every class at one step through the
+         * intervals, the fields and budgets carried across each switch, and
+         * the frames, readings and checkpoints written through the run file.
+         * It discretises nothing. The module's flow solves and its tier 2 are
+         * the scenarios slice's.
+         */
+        @ModuleAllocation {
+            module = "src/time_integration.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port flowIn : ~FlowStatePort;
+        port planIn : ~IntervalPlanPort;
+        port stepClient : ~TransportStepPort;
+        port fieldsOut : ObservedFieldsPort;
+        port sensorIn : ~SensorRecordPort;
+        port recordsOut : TransportRecordsPort;
+    }
+
+    part def AlertMonitor {
+        doc /*
+         * Reads each sensor's cell of every class field after every step and
+         * keeps the alerts and the arrival maps. It reads the fields and never
+         * writes them (REQ-A06). Its alert and latency rules are the alert
+         * monitor and placement slice's.
+         */
+        @ModuleAllocation {
+            module = "src/monitor.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port fieldsIn : ~ObservedFieldsPort;
+        port recordOut : SensorRecordPort;
+        port arrivalOut : ArrivalRecordPort;
+    }
+
+    part def RunFile {
+        doc /*
+         * Writes a run's HDF5 run file by appending and its checkpoint file by
+         * atomic replacement, and reads each back bit for bit. The pilot holds
+         * its transport datasets; the flow-state and transient groups are the
+         * flow solver's and the scenarios' slices.
+         */
+        @ModuleAllocation {
+            module = "src/io_manager.py";
+            role = ModuleRole::modelled;
+        }
+        port recordsIn : ~TransportRecordsPort;
+        port budgetIn : ~BudgetPort;
+        port arrivalIn : ~ArrivalRecordPort;
+    }
+
+    /* --- Parts outside the slice: named, tied to their modules, not modelled inside --- */
+
+    part def ConfigurationLoader {
+        doc /*
+         * Loads the YAML configuration into typed records and refuses a
+         * missing key, a wrong type or a value out of range at load time
+         * (REQ-C01, REQ-C02).
+         */
+        @ModuleAllocation {
+            module = "src/config.py";
+            role = ModuleRole::external;
+        }
+        port configOut : ConfigurationPort;
+    }
+
+    part def MeshBuilder {
+        doc /* Builds the structured grid and classifies each cell as FLUID, SOLID or BOUNDARY (REQ-S11). */
+        @ModuleAllocation {
+            module = "src/mesh.py";
+            role = ModuleRole::external;
+        }
+        port gridOut : GridPort;
+    }
+
+    part def FlowSolver {
+        doc /*
+         * Solves each steady flow state and exposes its faces on their
+         * staggered storage locations (REQ-S13), with the eddy viscosity when
+         * the turbulence model is on.
+         */
+        @ModuleAllocation {
+            module = "src/solver_staggered.py";
+            role = ModuleRole::external;
+        }
+        port flowOut : FlowStatePort;
+    }
+
+    part def ScenarioManager {
+        doc /*
+         * Turns a scenario's events into intervals between event boundaries,
+         * and gives each interval's source rates, its concentration boundary
+         * and the initial fields; it solves and marches nothing (ADR-014 A).
+         */
+        @ModuleAllocation {
+            module = "src/scenarios.py";
+            role = ModuleRole::external;
+        }
+        port planOut : IntervalPlanPort;
+    }
+
+    part def CleanRoomSimulation {
+        doc /*
+         * The system, as far as the model holds it: the transport march's
+         * seven parts and the four outside it that they meet.
+         */
+
+        part particles : ParticlePhysics;
+        part boundary_concentration : ConcentrationBoundary;
+        part scalar_scheme : ScalarScheme;
+        part solver_transport : TransportSolver;
+        part time_integration : March;
+        part monitor : AlertMonitor;
+        part io_manager : RunFile;
+
+        part config : ConfigurationLoader;
+        part mesh : MeshBuilder;
+        part solver_staggered : FlowSolver;
+        part scenarios : ScenarioManager;
+
+        /* The configuration (REQ-C01) */
+        interface configToParticles : ConfigurationContract
+            connect config.configOut to particles.configIn;
+        interface configToBoundary : ConfigurationContract
+            connect config.configOut to boundary_concentration.configIn;
+        interface configToTransport : ConfigurationContract
+            connect config.configOut to solver_transport.configIn;
+        interface configToMarch : ConfigurationContract
+            connect config.configOut to time_integration.configIn;
+        interface configToMonitor : ConfigurationContract
+            connect config.configOut to monitor.configIn;
+
+        /* The mesh */
+        interface gridToBoundary : GridContract
+            connect mesh.gridOut to boundary_concentration.gridIn;
+        interface gridToScheme : GridContract
+            connect mesh.gridOut to scalar_scheme.gridIn;
+        interface gridToTransport : GridContract
+            connect mesh.gridOut to solver_transport.gridIn;
+        interface gridToMarch : GridContract
+            connect mesh.gridOut to time_integration.gridIn;
+        interface gridToMonitor : GridContract
+            connect mesh.gridOut to monitor.gridIn;
+
+        /* What the march is given */
+        interface flowToMarch : FlowStateContract
+            connect solver_staggered.flowOut to time_integration.flowIn;
+        interface planToMarch : IntervalPlanContract
+            connect scenarios.planOut to time_integration.planIn;
+
+        /* The step */
+        interface propertiesToBoundary : ParticlePropertiesContract
+            connect particles.propertiesOut to boundary_concentration.propertiesIn;
+        interface propertiesToTransport : ParticlePropertiesContract
+            connect particles.propertiesOut to solver_transport.propertiesIn;
+        interface conditionsToTransport : ConcentrationConditionsContract
+            connect boundary_concentration.conditionsOut to solver_transport.conditionsIn;
+        interface schemeToTransport : ScalarSchemeContract
+            connect scalar_scheme.scheme to solver_transport.schemeClient;
+        interface transportToMarch : TransportStepContract
+            connect solver_transport.step to time_integration.stepClient;
+
+        /* What is observed and what is kept */
+        interface fieldsToMonitor : ObservedFieldsContract
+            connect time_integration.fieldsOut to monitor.fieldsIn;
+        interface monitorToMarch : SensorRecordContract
+            connect monitor.recordOut to time_integration.sensorIn;
+        interface marchToRunFile : TransportRecordsContract
+            connect time_integration.recordsOut to io_manager.recordsIn;
+        interface budgetToRunFile : BudgetContract
+            connect solver_transport.budgetOut to io_manager.budgetIn;
+        interface arrivalToRunFile : ArrivalRecordContract
+            connect monitor.arrivalOut to io_manager.arrivalIn;
+
+        /* Uses with no item of this slice between the two parts */
+        dependency marchBuildsParticlePhysics from time_integration to particles {
+            doc /*
+             * The march builds the particle physics from the configuration and
+             * hands it to the concentration boundary and the transport solver.
+             * It reads nothing of it.
+             */
+        }
+        dependency runFileStoresFlowStates from io_manager to solver_staggered {
+            doc /*
+             * The run file stores and reads back the flow states and the
+             * steady and transient checkpoints, whose records the flow solver
+             * defines. Their contract is the flow solver slice's.
+             */
+        }
+        dependency scenariosBuildConcentrationBoundary from scenarios to boundary_concentration {
+            doc /*
+             * The scenario manager builds the concentration boundary of each
+             * interval from the interval's boundary segments. Its contract is
+             * the scenarios slice's.
+             */
+        }
+        dependency scenariosReadParticlePhysics from scenarios to particles {
+            doc /*
+             * The scenario manager is handed the particle physics, which it
+             * passes to each interval's concentration boundary. Its contract
+             * is the scenarios slice's.
+             */
+        }
+    }
+
+    part sim : CleanRoomSimulation {
+        doc /* The system instance the satisfy links and the verification cases point at. */
+    }
+}

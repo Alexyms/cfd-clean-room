@@ -1,0 +1,113 @@
+package CFD_Types {
+    doc /*
+     * Enumerations and metadata definitions the rest of the system model uses
+     * (ADR-019). The model is the authority for the system's structure, its
+     * interfaces, its requirements and what verifies them; why a thing was
+     * decided stays in the ADRs and ECRs, and how the code does its work stays
+     * in the code.
+     */
+
+    private import ScalarValues::*;
+
+    enum def DType {
+        doc /* The NumPy element types the arrays that cross a boundary are stored in. */
+        enum float64;
+        enum int32;
+        enum int64;
+        enum bool8;
+    }
+
+    enum def Layout {
+        doc /* How an array's elements are laid out in memory. One value: SYSTEM.md 3.3 allows no other. */
+        enum rowMajorContiguous;
+    }
+
+    enum def RequirementStatus {
+        doc /*
+         * Where a requirement stands. A requirement keeps the status it had in
+         * docs/SYSTEM.md when it is carried into the model (ADR-019 H.3).
+         */
+        enum accepted;
+        enum proposed;
+        enum retired;
+    }
+
+    enum def VerificationMethod {
+        doc /* How a verification case settles its requirement. */
+        enum Test;
+        enum Inspection;
+        enum Analysis;
+        enum Demonstration;
+    }
+
+    enum def RunsOn {
+        doc /*
+         * Where a case's tests run. A case that runs in CI is settled by the
+         * test run's own JUnit XML. A case run on the machine of record names
+         * the report that holds its result, and the check confirms only that
+         * its tests exist and are collected (ADR-019 D.3). A case settled at
+         * review is an inspection, and names the rule the reviewer applies.
+         */
+        enum ci;
+        enum machineOfRecord;
+        enum review;
+    }
+
+    enum def ModuleRole {
+        doc /*
+         * Whether a part is modelled in a slice that has landed, or is named
+         * only because a modelled part's items come from it or go to it.
+         */
+        enum modelled;
+        enum external;
+    }
+
+    metadata def ModuleAllocation {
+        doc /* Ties a part definition to the Python module that implements it. */
+        attribute module : String;
+        attribute role : ModuleRole;
+    }
+
+    metadata def PendingModules {
+        doc /*
+         * The modules under src/ that no part is allocated to yet, slice by
+         * slice until the list is empty (ADR-019 G). A module that is neither
+         * here nor allocated fails the structure check.
+         */
+        attribute modules : String[0..*];
+    }
+
+    metadata def ReqMeta {
+        doc /* The status of a requirement of the register. */
+        attribute status : RequirementStatus;
+    }
+
+    metadata def ObligationMeta {
+        doc /*
+         * Where an obligation was stated in docs/SYSTEM.md, and what it comes
+         * from when that is not a requirement the model holds. A parent the
+         * model holds is linked by a derivation connection, not named here.
+         * pendingParent names a requirement docs/SYSTEM.md's register still
+         * holds and the model does not yet. decision names the decision
+         * record an obligation rests on when no requirement of the register
+         * states it.
+         */
+        attribute source : String;
+        attribute pendingParent : String[0..*];
+        attribute decision : String[0..*];
+    }
+
+    metadata def VerifyMeta {
+        doc /*
+         * What a verification case names: its tests, as tests/file.py,
+         * tests/file.py::Class or tests/file.py::Class::test, and for a case
+         * not settled by a CI test the records that hold its result (a report
+         * under docs/, or a harness row as benchmarks/results.jsonl#case).
+         * Whether a test passed is never written here.
+         */
+        attribute method : VerificationMethod;
+        attribute runsOn : RunsOn;
+        attribute tests : String[0..*];
+        attribute records : String[0..*];
+    }
+}
