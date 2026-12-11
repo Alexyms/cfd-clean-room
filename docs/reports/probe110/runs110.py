@@ -52,10 +52,14 @@ RERUNS = 2
 # How a death of the device's context reads in a log (prompt 105b, prompt 107).
 DEVICE_DEATH = ("719", "unspecified launch failure")
 # The control's items that may differ from the file of record: the stored
-# scenario file and its hashes (the event's name), the event's name in the
+# scenario file and its two hashes (the event's name), the event's name in the
 # arrival record, and what a run measures (counted apart by file_differences).
 CONTROL_DATASETS_ALLOWED = ("config/yaml",)
-CONTROL_ATTRIBUTES_ALLOWED = ("arrival@event_names",)
+CONTROL_ATTRIBUTES_ALLOWED = (
+    "arrival@event_names",
+    "config@sha256",
+    "config@restart_sha256",
+)
 
 
 def run_path(name: str) -> Path:
