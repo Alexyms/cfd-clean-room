@@ -39,6 +39,9 @@ Thumbs.db
 *.bak
 *.swp
 
+# The system model's export, remade by scripts/sysml_tool.py validate (ADR-019 C)
+System-model/.cache/
+
 # Coverage
 .coverage
 .coverage.*
