@@ -59,7 +59,8 @@ layer reads:
   the discharge's faces and the fraction the discharge passes for the class
   (one less the HEPA efficiency when ``hepa_filtered``, else one); the
   solver forms the intake's flux-weighted concentration each step, from the
-  field the step starts from.
+  field the step starts from. The recirculating discharge's own faces carry
+  zero in ``inflow_u`` and ``inflow_v``, whatever concentration key it has.
 
 The surface codes, the edge defaults and the dataclasses are this module's;
 the surface names come from src/config.py, which validates the segment key.
@@ -114,6 +115,8 @@ EDGE_SURFACES: dict[str, str] = {
 class Recirculation:
     """A discharge that returns what its intake draws, for one class (ADR-014 J).
 
+    Frozen, and compared and hashed by identity, not by its arrays' values.
+
     Parameters
     ----------
     intake_u, intake_v : np.ndarray
@@ -139,7 +142,8 @@ class ConcentrationFaces:
 
     Every array is read-only and shaped like the face it describes:
     ``[ny, nx+1]`` for the ``_u`` arrays (vertical faces) and ``[ny+1, nx]``
-    for the ``_v`` arrays (horizontal faces).
+    for the ``_v`` arrays (horizontal faces). The instance is frozen, and is
+    compared and hashed by identity, not by its arrays' values.
 
     Parameters
     ----------

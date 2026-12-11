@@ -1,0 +1,736 @@
+# scripts/setup_sysml.sh in a fresh directory, 2026-12-11
+# before: the fresh directory holds this log alone; the script's root under it does not exist
+# (curl's TLS detail lines dropped, the home directory written as ~, rule characters as -)
+fetching micromamba 2.10.0-0
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0* Host github.com:443 was resolved.
+* Connected to github.com (20.169.109.160) port 443
+*  CAfile: /etc/ssl/certs/ca-certificates.crt
+*  CApath: /etc/ssl/certs
+*  subject: CN=github.com
+*  start date: Oct 30 00:00:00 2026 GMT
+*  expire date: Jan 27 23:59:59 2027 GMT
+*  subjectAltName: host "github.com" matched cert's "github.com"
+*  issuer: C=GB; O=Sectigo Limited; CN=Sectigo Public Server Authentication CA DV E36
+*  SSL certificate verify ok.
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+* Connected to release-assets.githubusercontent.com (185.199.111.133) port 443
+*  CAfile: /etc/ssl/certs/ca-certificates.crt
+*  CApath: /etc/ssl/certs
+*  subject: CN=*.github.io
+*  start date: Nov 28 23:45:45 2026 GMT
+*  expire date: Feb 26 23:45:44 2027 GMT
+*  subjectAltName: host "release-assets.githubusercontent.com" matched cert's "*.githubusercontent.com"
+*  issuer: C=US; O=Let's Encrypt; CN=YR2
+*  SSL certificate verify ok.
+100 18.1M  100 18.1M    0     0  21.4M      0 --:--:-- --:--:-- --:--:-- 21.4M
+Transaction
+
+  Prefix: ~/cfd-sysml-fresh.ehxqy4/root/root/envs/cfd-sysml
+
+  Updating specs:
+
+   - libgomp==16.2.0=he0feb66_7
+   - _openmp_mutex==4.5=20_gnu
+   - libgcc==16.2.0=ha9f2e26_7
+   - bzip2==1.0.8=hda65f42_10
+   - ld_impl_linux-64==2.46.1=bootstrap_ha15bf96_3
+   - libexpat==2.11.0=hd2095e1_0
+   - libffi==3.7.0=h81df57d_1
+   - liblzma==5.8.5=h7cc23a3_0
+   - libmpdec==4.0.0=hb03c661_2
+   - libpython==3.14.10=hd51c5da_101_cp314
+   - libstdcxx==16.2.0=h934c35e_7
+   - icu==78.3=py310h44b86e0_2
+   - libzlib==1.3.2=hc0fcb76_4
+   - libsqlite==3.54.1=h13e7031_0
+   - libuuid==2.42.4=hcfc3c73_1
+   - ncurses==6.6=hdb14827_1
+   - ca-certificates==2026.11.20=hbd8a1cb_0
+   - openssl==3.6.5=h781a0a9_0
+   - python_abi==3.14=9_cp314
+   - readline==8.3=hd6e31c0_1
+   - tk==8.6.13=noxft_h1df4ec4_4
+   - tzdata==2026e=h5d301ff_0
+   - zstd==1.6.0=h5c3369b_0
+   - python==3.14.10=heae1dce_101_cp314
+   - cpython==3.14.11=py314hd8ed1ab_100
+   - python-gil==3.14.11=h4df99d1_100
+   - _python_abi3_support==1.0=hd8ed1ab_3
+   - hicolor-icon-theme==0.17=hfc2019e_4
+   - libpng==1.6.59=h922cc85_0
+   - libfreetype6==2.15.0=h5e6c136_0
+   - libfreetype==2.15.0=ha770c72_0
+   - fontconfig==2.18.4=h4db4eae_0
+   - font-ttf-dejavu-sans-mono==2.37=hab24e00_0
+   - font-ttf-inconsolata==3.0=h77eed37_0
+   - font-ttf-source-code-pro==2.38=h77eed37_0
+   - font-ttf-ubuntu==0.83=h77eed37_4
+   - fonts-conda-forge==1=hc364b38_1
+   - fonts-conda-ecosystem==1=0
+   - libiconv==1.18=h0cb94f2_3
+   - pcre2==10.49=h8b3dc9c_0
+   - libglib==2.90.2=hb382ddc_0
+   - pthread-stubs==0.4=h7cc23a3_1004
+   - xorg-libxau==1.0.12=h7cc23a3_2
+   - xorg-libxdmcp==1.1.5=h7cc23a3_2
+   - libxcb==1.17.0=hb83e432_3
+   - pixman==0.46.4=h54a6638_3
+   - xorg-libice==1.1.2=h280c20c_0
+   - xorg-libsm==1.2.6=h0d788c3_1
+   - xorg-libx11==1.8.14=hb83e432_0
+   - xorg-libxext==1.3.7=h7cc23a3_1
+   - xorg-libxrender==0.9.13=h7cc23a3_0
+   - cairo==1.18.6=h3c89d7e_0
+   - libjpeg-turbo==3.2.1=h7cc23a3_0
+   - lerc==4.3.0=he78707d_0
+   - libdeflate==1.27=h3e2fecd_0
+   - libwebp-base==1.6.0=hd42ef1d_1
+   - libtiff==4.7.2=h57b6509_4
+   - gdk-pixbuf==2.44.8=he37c42e_4
+   - graphite2==1.3.15=h54a6638_1
+   - libharfbuzz==15.0.0=h23af247_0
+   - libxml2-16==2.15.4=hf3af7cc_1
+   - freetype==2.15.0=ha770c72_0
+   - fribidi==1.0.18=h7cc23a3_0
+   - libharfbuzz-devel==15.0.0=h23af247_0
+   - libpango==1.58.2=hce4e988_3
+   - libpango-devel==1.58.2=h317d9d0_3
+   - pango==1.58.2=h2f58602_3
+   - librsvg==2.62.4=ha427ee3_0
+   - adwaita-icon-theme==51.0=unix_0
+   - alsa-lib==1.2.16.1=h7cc23a3_1
+   - idna==3.21=pyh5ded981_0
+   - typing_extensions==4.16.0=pyhcf101f3_0
+   - anyio==4.16.0=pyh5ded981_1
+   - pycparser==3.12=pyh5ded981_1
+   - cffi==2.1.1=py314h8d76f0c_4
+   - argon2-cffi-bindings==26.2.0=py314h89acca1_0
+   - typing-extensions==4.16.0=h69aa097_0
+   - argon2-cffi==25.1.0=pyhd8ed1ab_0
+   - python-tzdata==2026.6=pyh5ded981_0
+   - python-dateutil==4.0.0=pyh5ded981_0
+   - arrow==1.4.0=pyhcf101f3_0
+   - asttokens==3.0.2=pyhd8ed1ab_0
+   - async-lru==2.4.0=pyh5ded981_0
+   - dbus==1.16.2=he8c428d_2
+   - libgcc-ng==16.2.0=h69a702a_7
+   - xorg-libxfixes==6.0.2=h7cc23a3_1
+   - xorg-libxi==1.8.4=h7cc23a3_0
+   - xorg-libxtst==1.2.6=h7cc23a3_0
+   - at-spi2-core==2.40.3=h0630a04_0
+   - atk-1.0==2.38.0=hc5c8e38_5
+   - at-spi2-atk==2.38.0=h0630a04_3
+   - attrs==26.1.0=pyhcf101f3_0
+   - babel==2.19.0=pyh5ded981_0
+   - soupsieve==4.1.4=pyhd8ed1ab_0
+   - beautifulsoup4==4.15.0=pyha770c72_0
+   - webencodings==0.6.1=pyh5ded981_0
+   - bleach==6.4.0=pyhcf101f3_0
+   - tinycss2==1.4.0=pyhd8ed1ab_0
+   - bleach-with-css==6.4.0=hac0b51c_0
+   - certifi==2026.11.20=pyhd8ed1ab_0
+   - charset-normalizer==3.5.3=h1114479_0
+   - comm==0.2.3=pyhe01879c_0
+   - debugpy==1.8.22=py314hf3b331d_1
+   - defusedxml==0.7.1=pyhd8ed1ab_0
+   - libpciaccess==0.19=hb03c661_1
+   - libdrm==2.4.134=h7cc23a3_0
+   - libglvnd==1.7.0=ha4b6fd6_5
+   - libegl==1.7.0=ha4b6fd6_5
+   - libglx==1.7.0=ha4b6fd6_5
+   - libgl==1.7.0=ha4b6fd6_5
+   - xorg-xorgproto==2025.1=hebe6cf0_3
+   - libglx-devel==1.7.0=ha4b6fd6_5
+   - libgl-devel==1.7.0=ha4b6fd6_5
+   - libegl-devel==1.7.0=ha4b6fd6_5
+   - xorg-libxdamage==1.1.6=h7cc23a3_1
+   - xorg-libxxf86vm==1.1.7=h7cc23a3_1
+   - epoxy==1.5.10=hb03c661_2
+   - executing==2.3.0=pyhd8ed1ab_0
+   - fqdn==1.6.0=pyh5ded981_0
+   - giflib==6.1.3=hebe6cf0_2
+   - glib-tools==2.90.2=hd6da7f6_0
+   - harfbuzz==15.0.0=ha770c72_0
+   - keyutils==1.6.3=h7cc23a3_1
+   - libedit==3.1.20260512=pl5321h373387f_0
+   - krb5==1.22.3=hcdfc7bb_1
+   - libcups==2.3.3=h7a8fb5f_6
+   - libxml2==2.15.4=h7df9aa5_1
+   - xkeyboard-config==2.48=hebe6cf0_1
+   - libxkbcommon==1.13.3=h59c2f34_0
+   - wayland==1.26.0=hc1c935e_2
+   - xorg-libxcomposite==0.4.7=h7cc23a3_1
+   - xorg-libxcursor==1.2.3=h7cc23a3_1
+   - xorg-libxinerama==1.1.6=hd2095e1_1
+   - xorg-libxrandr==1.5.5=h7cc23a3_1
+   - gtk3==3.24.52=ha5ea40c_0
+   - gts==0.7.6=hc66887a_5
+   - libgd==2.3.3=h5fbf134_12
+   - graphviz==14.1.2=h8b86629_0
+   - h11==0.16.0=pyhcf101f3_1
+   - hpack==4.2.0=pyhd8ed1ab_0
+   - hyperframe==6.1.0=pyhd8ed1ab_0
+   - h2==4.4.1=pyhcf101f3_0
+   - sniffio==1.3.1=pyhd8ed1ab_2
+   - httpcore==1.0.9=pyh29332c3_0
+   - httpx==0.29.0=pyhd8ed1ab_0
+   - zipp==4.1.2=pyh5ded981_0
+   - importlib-metadata==10.0.0=pyh5ded981_0
+   - pygments==2.21.0=pyhcf101f3_0
+   - ipython_pygments_lexers==1.2.0=pyh5ded981_0
+   - parso==0.8.8=pyh5ded981_0
+   - jedi==0.20.2=pyh5ded981_0
+   - traitlets==5.16.1=pyhcf101f3_0
+   - matplotlib-inline==0.2.2=pyh5ded981_1
+   - ptyprocess==0.7.0=pyhd8ed1ab_1
+   - pexpect==4.9.0=pyhd8ed1ab_1
+   - python-abi3==3.14=hab9af60_3
+   - wcwidth==0.9.6=py311hd139983_0
+   - prompt-toolkit==3.0.53=pyha770c72_0
+   - psutil==7.2.2=py314hfe1a184_4
+   - pure_eval==0.2.4=pyhd8ed1ab_0
+   - stack_data==0.6.3=pyhd8ed1ab_1
+   - ipython==9.19.1=pyh53cf698_0
+   - platformdirs==4.14.10=pyh5ded981_0
+   - jupyter_core==5.9.1=pyhc90fa1f_0
+   - libsodium==1.0.22=hebe6cf0_3
+   - zeromq==4.3.5=h901266b_12
+   - pyzmq==27.3.0=py312h8a5ba0d_1
+   - tornado==6.6.2=py314hfe1a184_0
+   - jupyter_client==8.10.0=pyhcf101f3_0
+   - nest-asyncio2==1.7.4=pyh5ded981_0
+   - packaging==26.4=pyhc364b38_0
+   - ipykernel==7.4.0=pyh4a3486f_0
+   - isoduration==20.11.0=pyhd8ed1ab_1
+   - markupsafe==3.0.4=py314h93e9acf_5
+   - jinja2==3.1.6=pyhcf101f3_1
+   - json5==0.17.3=pyhd8ed1ab_0
+   - jsonpointer==3.12=pyh5ded981_0
+   - rpds-py==2026.9.1=py314h7e8cd81_1
+   - referencing==0.37.0=pyhcf101f3_0
+   - jsonschema-specifications==2025.9.1=pyhcf101f3_0
+   - jsonschema==4.26.0=pyhcf101f3_1
+   - six==1.17.0=pyhe01879c_1
+   - rfc3339-validator==0.1.4=pyhd8ed1ab_1
+   - rfc3986-validator==0.1.1=pyh9f0ad1d_0
+   - lark==1.3.1=pyhd8ed1ab_0
+   - rfc3987-syntax==1.1.0=pyhe01879c_1
+   - uri-template==1.3.0=pyhd8ed1ab_1
+   - webcolors==25.10.0=pyhd8ed1ab_0
+   - jsonschema-with-format-nongpl==4.26.0=hcf101f3_1
+   - jupyter-builder==1.3.1=pyh5ded981_0
+   - python-json-logger==4.2.0=pyhd8ed1ab_0
+   - yaml==0.2.7=hebe6cf0_0
+   - pyyaml==6.0.3=py314h93e9acf_4
+   - jupyter_events==0.12.1=pyhcf101f3_0
+   - terminado==0.19.0=pyh53cf698_0
+   - jupyter_server_terminals==0.5.4=pyhcf101f3_0
+   - jupyterlab_pygments==0.3.0=pyhd8ed1ab_2
+   - mistune==3.4.0=pyh5ded981_0
+   - python-fastjsonschema==2.22.3=pyh5ded981_0
+   - nbformat==5.11.1=pyhcf101f3_0
+   - nbclient==0.11.0=pyhcf101f3_1
+   - pandocfilters==1.5.1=pyh5ded981_0
+   - nbconvert-core==7.17.2=pyh5ded981_0
+   - typing_utils==0.1.0=pyhd8ed1ab_1
+   - overrides==7.7.0=pyhd8ed1ab_1
+   - prometheus_client==0.26.0=pyhd8ed1ab_0
+   - send2trash==2.2.0=pyh4a3486f_0
+   - websocket-client==1.9.2=pyh5ded981_1
+   - jupyter_server==2.21.2=pyh5ded981_0
+   - jupyter-lsp==2.3.1=pyhcf101f3_0
+   - lcms2==2.20=h9073bf1_0
+   - xorg-libxt==1.3.1=h7cc23a3_1
+   - openjdk==25.0.2=h1602c4f_26
+   - jupyter-sysml-kernel==0.64.0=pyhd8ed1ab_0
+   - urllib3==2.8.0=pyh5ded981_1
+   - requests==2.34.2=pyhcf101f3_0
+   - jupyterlab_server==2.29.0=pyh5ded981_0
+   - notebook-shim==0.2.4=pyhd8ed1ab_1
+   - jupyterlab==4.6.7=pyhd8ed1ab_0
+
+
+  Package                               Version  Build                 Channel         Size
+---------------------------------------------------------------------------------------------
+  Install:
+---------------------------------------------------------------------------------------------
+
+  + _openmp_mutex                           4.5  20_gnu                conda-forge         
+  + _python_abi3_support                    1.0  hd8ed1ab_3            conda-forge         
+  + adwaita-icon-theme                     51.0  unix_0                conda-forge         
+  + alsa-lib                           1.2.16.1  h7cc23a3_1            conda-forge         
+  + anyio                                4.16.0  pyh5ded981_1          conda-forge         
+  + argon2-cffi                          25.1.0  pyhd8ed1ab_0          conda-forge         
+  + argon2-cffi-bindings                 26.2.0  py314h89acca1_0       conda-forge         
+  + arrow                                 1.4.0  pyhcf101f3_0          conda-forge         
+  + asttokens                             3.0.2  pyhd8ed1ab_0          conda-forge         
+  + async-lru                             2.4.0  pyh5ded981_0          conda-forge         
+  + at-spi2-atk                          2.38.0  h0630a04_3            conda-forge         
+  + at-spi2-core                         2.40.3  h0630a04_0            conda-forge         
+  + atk-1.0                              2.38.0  hc5c8e38_5            conda-forge         
+  + attrs                                26.1.0  pyhcf101f3_0          conda-forge         
+  + babel                                2.19.0  pyh5ded981_0          conda-forge         
+  + beautifulsoup4                       4.15.0  pyha770c72_0          conda-forge         
+  + bleach                                6.4.0  pyhcf101f3_0          conda-forge         
+  + bleach-with-css                       6.4.0  hac0b51c_0            conda-forge         
+  + bzip2                                 1.0.8  hda65f42_10           conda-forge         
+  + ca-certificates                  2026.11.20  hbd8a1cb_0            conda-forge         
+  + cairo                                1.18.6  h3c89d7e_0            conda-forge         
+  + certifi                          2026.11.20  pyhd8ed1ab_0          conda-forge         
+  + cffi                                  2.1.1  py314h8d76f0c_4       conda-forge         
+  + charset-normalizer                    3.5.3  h1114479_0            conda-forge         
+  + comm                                  0.2.3  pyhe01879c_0          conda-forge         
+  + cpython                             3.14.11  py314hd8ed1ab_100     conda-forge         
+  + dbus                                 1.16.2  he8c428d_2            conda-forge         
+  + debugpy                              1.8.22  py314hf3b331d_1       conda-forge         
+  + defusedxml                            0.7.1  pyhd8ed1ab_0          conda-forge         
+  + epoxy                                1.5.10  hb03c661_2            conda-forge         
+  + executing                             2.3.0  pyhd8ed1ab_0          conda-forge         
+  + font-ttf-dejavu-sans-mono              2.37  hab24e00_0            conda-forge         
+  + font-ttf-inconsolata                  3.000  h77eed37_0            conda-forge         
+  + font-ttf-source-code-pro              2.038  h77eed37_0            conda-forge         
+  + font-ttf-ubuntu                        0.83  h77eed37_4            conda-forge         
+  + fontconfig                           2.18.4  h4db4eae_0            conda-forge         
+  + fonts-conda-ecosystem                     1  0                     conda-forge         
+  + fonts-conda-forge                         1  hc364b38_1            conda-forge         
+  + fqdn                                  1.6.0  pyh5ded981_0          conda-forge         
+  + freetype                             2.15.0  ha770c72_0            conda-forge         
+  + fribidi                              1.0.18  h7cc23a3_0            conda-forge         
+  + gdk-pixbuf                           2.44.8  he37c42e_4            conda-forge         
+  + giflib                                6.1.3  hebe6cf0_2            conda-forge         
+  + glib-tools                           2.90.2  hd6da7f6_0            conda-forge         
+  + graphite2                            1.3.15  h54a6638_1            conda-forge         
+  + graphviz                             14.1.2  h8b86629_0            conda-forge         
+  + gtk3                                3.24.52  ha5ea40c_0            conda-forge         
+  + gts                                   0.7.6  hc66887a_5            conda-forge         
+  + h11                                  0.16.0  pyhcf101f3_1          conda-forge         
+  + h2                                    4.4.1  pyhcf101f3_0          conda-forge         
+  + harfbuzz                             15.0.0  ha770c72_0            conda-forge         
+  + hicolor-icon-theme                     0.17  hfc2019e_4            conda-forge         
+  + hpack                                 4.2.0  pyhd8ed1ab_0          conda-forge         
+  + httpcore                              1.0.9  pyh29332c3_0          conda-forge         
+  + httpx                                0.29.0  pyhd8ed1ab_0          conda-forge         
+  + hyperframe                            6.1.0  pyhd8ed1ab_0          conda-forge         
+  + icu                                    78.3  py310h44b86e0_2       conda-forge         
+  + idna                                   3.21  pyh5ded981_0          conda-forge         
+  + importlib-metadata                   10.0.0  pyh5ded981_0          conda-forge         
+  + ipykernel                             7.4.0  pyh4a3486f_0          conda-forge         
+  + ipython                              9.19.1  pyh53cf698_0          conda-forge         
+  + ipython_pygments_lexers               1.2.0  pyh5ded981_0          conda-forge         
+  + isoduration                         20.11.0  pyhd8ed1ab_1          conda-forge         
+  + jedi                                 0.20.2  pyh5ded981_0          conda-forge         
+  + jinja2                                3.1.6  pyhcf101f3_1          conda-forge         
+  + json5                                0.17.3  pyhd8ed1ab_0          conda-forge         
+  + jsonpointer                            3.12  pyh5ded981_0          conda-forge         
+  + jsonschema                           4.26.0  pyhcf101f3_1          conda-forge         
+  + jsonschema-specifications          2025.9.1  pyhcf101f3_0          conda-forge         
+  + jsonschema-with-format-nongpl        4.26.0  hcf101f3_1            conda-forge         
+  + jupyter-builder                       1.3.1  pyh5ded981_0          conda-forge         
+  + jupyter-lsp                           2.3.1  pyhcf101f3_0          conda-forge         
+  + jupyter-sysml-kernel                 0.64.0  pyhd8ed1ab_0          conda-forge         
+  + jupyter_client                       8.10.0  pyhcf101f3_0          conda-forge         
+  + jupyter_core                          5.9.1  pyhc90fa1f_0          conda-forge         
+  + jupyter_events                       0.12.1  pyhcf101f3_0          conda-forge         
+  + jupyter_server                       2.21.2  pyh5ded981_0          conda-forge         
+  + jupyter_server_terminals              0.5.4  pyhcf101f3_0          conda-forge         
+  + jupyterlab                            4.6.7  pyhd8ed1ab_0          conda-forge         
+  + jupyterlab_pygments                   0.3.0  pyhd8ed1ab_2          conda-forge         
+  + jupyterlab_server                    2.29.0  pyh5ded981_0          conda-forge         
+  + keyutils                              1.6.3  h7cc23a3_1            conda-forge         
+  + krb5                                 1.22.3  hcdfc7bb_1            conda-forge         
+  + lark                                  1.3.1  pyhd8ed1ab_0          conda-forge         
+  + lcms2                                  2.20  h9073bf1_0            conda-forge         
+  + ld_impl_linux-64                     2.46.1  bootstrap_ha15bf96_3  conda-forge         
+  + lerc                                  4.3.0  he78707d_0            conda-forge         
+  + libcups                               2.3.3  h7a8fb5f_6            conda-forge         
+  + libdeflate                             1.27  h3e2fecd_0            conda-forge         
+  + libdrm                              2.4.134  h7cc23a3_0            conda-forge         
+  + libedit                        3.1.20260512  pl5321h373387f_0      conda-forge         
+  + libegl                                1.7.0  ha4b6fd6_5            conda-forge         
+  + libegl-devel                          1.7.0  ha4b6fd6_5            conda-forge         
+  + libexpat                             2.11.0  hd2095e1_0            conda-forge         
+  + libffi                                3.7.0  h81df57d_1            conda-forge         
+  + libfreetype                          2.15.0  ha770c72_0            conda-forge         
+  + libfreetype6                         2.15.0  h5e6c136_0            conda-forge         
+  + libgcc                               16.2.0  ha9f2e26_7            conda-forge         
+  + libgcc-ng                            16.2.0  h69a702a_7            conda-forge         
+  + libgd                                 2.3.3  h5fbf134_12           conda-forge         
+  + libgl                                 1.7.0  ha4b6fd6_5            conda-forge         
+  + libgl-devel                           1.7.0  ha4b6fd6_5            conda-forge         
+  + libglib                              2.90.2  hb382ddc_0            conda-forge         
+  + libglvnd                              1.7.0  ha4b6fd6_5            conda-forge         
+  + libglx                                1.7.0  ha4b6fd6_5            conda-forge         
+  + libglx-devel                          1.7.0  ha4b6fd6_5            conda-forge         
+  + libgomp                              16.2.0  he0feb66_7            conda-forge         
+  + libharfbuzz                          15.0.0  h23af247_0            conda-forge         
+  + libharfbuzz-devel                    15.0.0  h23af247_0            conda-forge         
+  + libiconv                               1.18  h0cb94f2_3            conda-forge         
+  + libjpeg-turbo                         3.2.1  h7cc23a3_0            conda-forge         
+  + liblzma                               5.8.5  h7cc23a3_0            conda-forge         
+  + libmpdec                              4.0.0  hb03c661_2            conda-forge         
+  + libpango                             1.58.2  hce4e988_3            conda-forge         
+  + libpango-devel                       1.58.2  h317d9d0_3            conda-forge         
+  + libpciaccess                           0.19  hb03c661_1            conda-forge         
+  + libpng                               1.6.59  h922cc85_0            conda-forge         
+  + libpython                           3.14.10  hd51c5da_101_cp314    conda-forge         
+  + librsvg                              2.62.4  ha427ee3_0            conda-forge         
+  + libsodium                            1.0.22  hebe6cf0_3            conda-forge         
+  + libsqlite                            3.54.1  h13e7031_0            conda-forge         
+  + libstdcxx                            16.2.0  h934c35e_7            conda-forge         
+  + libtiff                               4.7.2  h57b6509_4            conda-forge         
+  + libuuid                              2.42.4  hcfc3c73_1            conda-forge         
+  + libwebp-base                          1.6.0  hd42ef1d_1            conda-forge         
+  + libxcb                               1.17.0  hb83e432_3            conda-forge         
+  + libxkbcommon                         1.13.3  h59c2f34_0            conda-forge         
+  + libxml2                              2.15.4  h7df9aa5_1            conda-forge         
+  + libxml2-16                           2.15.4  hf3af7cc_1            conda-forge         
+  + libzlib                               1.3.2  hc0fcb76_4            conda-forge         
+  + markupsafe                            3.0.4  py314h93e9acf_5       conda-forge         
+  + matplotlib-inline                     0.2.2  pyh5ded981_1          conda-forge         
+  + mistune                               3.4.0  pyh5ded981_0          conda-forge         
+  + nbclient                             0.11.0  pyhcf101f3_1          conda-forge         
+  + nbconvert-core                       7.17.2  pyh5ded981_0          conda-forge         
+  + nbformat                             5.11.1  pyhcf101f3_0          conda-forge         
+  + ncurses                                 6.6  hdb14827_1            conda-forge         
+  + nest-asyncio2                         1.7.4  pyh5ded981_0          conda-forge         
+  + notebook-shim                         0.2.4  pyhd8ed1ab_1          conda-forge         
+  + openjdk                              25.0.2  h1602c4f_26           conda-forge         
+  + openssl                               3.6.5  h781a0a9_0            conda-forge         
+  + overrides                             7.7.0  pyhd8ed1ab_1          conda-forge         
+  + packaging                              26.4  pyhc364b38_0          conda-forge         
+  + pandocfilters                         1.5.1  pyh5ded981_0          conda-forge         
+  + pango                                1.58.2  h2f58602_3            conda-forge         
+  + parso                                 0.8.8  pyh5ded981_0          conda-forge         
+  + pcre2                                 10.49  h8b3dc9c_0            conda-forge         
+  + pexpect                               4.9.0  pyhd8ed1ab_1          conda-forge         
+  + pixman                               0.46.4  h54a6638_3            conda-forge         
+  + platformdirs                        4.14.10  pyh5ded981_0          conda-forge         
+  + prometheus_client                    0.26.0  pyhd8ed1ab_0          conda-forge         
+  + prompt-toolkit                       3.0.53  pyha770c72_0          conda-forge         
+  + psutil                                7.2.2  py314hfe1a184_4       conda-forge         
+  + pthread-stubs                           0.4  h7cc23a3_1004         conda-forge         
+  + ptyprocess                            0.7.0  pyhd8ed1ab_1          conda-forge         
+  + pure_eval                             0.2.4  pyhd8ed1ab_0          conda-forge         
+  + pycparser                              3.12  pyh5ded981_1          conda-forge         
+  + pygments                             2.21.0  pyhcf101f3_0          conda-forge         
+  + python                              3.14.10  heae1dce_101_cp314    conda-forge         
+  + python-abi3                            3.14  hab9af60_3            conda-forge         
+  + python-dateutil                       4.0.0  pyh5ded981_0          conda-forge         
+  + python-fastjsonschema                2.22.3  pyh5ded981_0          conda-forge         
+  + python-gil                          3.14.11  h4df99d1_100          conda-forge         
+  + python-json-logger                    4.2.0  pyhd8ed1ab_0          conda-forge         
+  + python-tzdata                        2026.6  pyh5ded981_0          conda-forge         
+  + python_abi                             3.14  9_cp314               conda-forge         
+  + pyyaml                                6.0.3  py314h93e9acf_4       conda-forge         
+  + pyzmq                                27.3.0  py312h8a5ba0d_1       conda-forge         
+  + readline                                8.3  hd6e31c0_1            conda-forge         
+  + referencing                          0.37.0  pyhcf101f3_0          conda-forge         
+  + requests                             2.34.2  pyhcf101f3_0          conda-forge         
+  + rfc3339-validator                     0.1.4  pyhd8ed1ab_1          conda-forge         
+  + rfc3986-validator                     0.1.1  pyh9f0ad1d_0          conda-forge         
+  + rfc3987-syntax                        1.1.0  pyhe01879c_1          conda-forge         
+  + rpds-py                            2026.9.1  py314h7e8cd81_1       conda-forge         
+  + send2trash                            2.2.0  pyh4a3486f_0          conda-forge         
+  + six                                  1.17.0  pyhe01879c_1          conda-forge         
+  + sniffio                               1.3.1  pyhd8ed1ab_2          conda-forge         
+  + soupsieve                             4.1.4  pyhd8ed1ab_0          conda-forge         
+  + stack_data                            0.6.3  pyhd8ed1ab_1          conda-forge         
+  + terminado                            0.19.0  pyh53cf698_0          conda-forge         
+  + tinycss2                              1.4.0  pyhd8ed1ab_0          conda-forge         
+  + tk                                   8.6.13  noxft_h1df4ec4_4      conda-forge         
+  + tornado                               6.6.2  py314hfe1a184_0       conda-forge         
+  + traitlets                            5.16.1  pyhcf101f3_0          conda-forge         
+  + typing-extensions                    4.16.0  h69aa097_0            conda-forge         
+  + typing_extensions                    4.16.0  pyhcf101f3_0          conda-forge         
+  + typing_utils                          0.1.0  pyhd8ed1ab_1          conda-forge         
+  + tzdata                                2026e  h5d301ff_0            conda-forge         
+  + uri-template                          1.3.0  pyhd8ed1ab_1          conda-forge         
+  + urllib3                               2.8.0  pyh5ded981_1          conda-forge         
+  + wayland                              1.26.0  hc1c935e_2            conda-forge         
+  + wcwidth                               0.9.6  py311hd139983_0       conda-forge         
+  + webcolors                           25.10.0  pyhd8ed1ab_0          conda-forge         
+  + webencodings                          0.6.1  pyh5ded981_0          conda-forge         
+  + websocket-client                      1.9.2  pyh5ded981_1          conda-forge         
+  + xkeyboard-config                       2.48  hebe6cf0_1            conda-forge         
+  + xorg-libice                           1.1.2  h280c20c_0            conda-forge         
+  + xorg-libsm                            1.2.6  h0d788c3_1            conda-forge         
+  + xorg-libx11                          1.8.14  hb83e432_0            conda-forge         
+  + xorg-libxau                          1.0.12  h7cc23a3_2            conda-forge         
+  + xorg-libxcomposite                    0.4.7  h7cc23a3_1            conda-forge         
+  + xorg-libxcursor                       1.2.3  h7cc23a3_1            conda-forge         
+  + xorg-libxdamage                       1.1.6  h7cc23a3_1            conda-forge         
+  + xorg-libxdmcp                         1.1.5  h7cc23a3_2            conda-forge         
+  + xorg-libxext                          1.3.7  h7cc23a3_1            conda-forge         
+  + xorg-libxfixes                        6.0.2  h7cc23a3_1            conda-forge         
+  + xorg-libxi                            1.8.4  h7cc23a3_0            conda-forge         
+  + xorg-libxinerama                      1.1.6  hd2095e1_1            conda-forge         
+  + xorg-libxrandr                        1.5.5  h7cc23a3_1            conda-forge         
+  + xorg-libxrender                      0.9.13  h7cc23a3_0            conda-forge         
+  + xorg-libxt                            1.3.1  h7cc23a3_1            conda-forge         
+  + xorg-libxtst                          1.2.6  h7cc23a3_0            conda-forge         
+  + xorg-libxxf86vm                       1.1.7  h7cc23a3_1            conda-forge         
+  + xorg-xorgproto                       2025.1  hebe6cf0_3            conda-forge         
+  + yaml                                  0.2.7  hebe6cf0_0            conda-forge         
+  + zeromq                                4.3.5  h901266b_12           conda-forge         
+  + zipp                                  4.1.2  pyh5ded981_0          conda-forge         
+  + zstd                                  1.6.0  h5c3369b_0            conda-forge         
+
+  Summary:
+
+  Install: 219 packages
+
+  Total download: 0 B
+
+---------------------------------------------------------------------------------------------
+
+
+warning  libmamba Security Warning: This transaction includes executing package scripts (pre/post-link/unlink) if present. These scripts can contain arbitrary code. Please ensure you trust the package sources.
+
+Transaction starting
+Linking libgomp-16.2.0-he0feb66_7
+Linking _openmp_mutex-4.5-20_gnu
+Linking libgcc-16.2.0-ha9f2e26_7
+Linking bzip2-1.0.8-hda65f42_10
+Linking ld_impl_linux-64-2.46.1-bootstrap_ha15bf96_3
+Linking libexpat-2.11.0-hd2095e1_0
+Linking libffi-3.7.0-h81df57d_1
+Linking liblzma-5.8.5-h7cc23a3_0
+Linking libmpdec-4.0.0-hb03c661_2
+Linking libpython-3.14.10-hd51c5da_101_cp314
+Linking libstdcxx-16.2.0-h934c35e_7
+Linking icu-78.3-py310h44b86e0_2
+Linking libzlib-1.3.2-hc0fcb76_4
+Linking libsqlite-3.54.1-h13e7031_0
+Linking libuuid-2.42.4-hcfc3c73_1
+Linking ncurses-6.6-hdb14827_1
+Linking ca-certificates-2026.11.20-hbd8a1cb_0
+Linking openssl-3.6.5-h781a0a9_0
+Linking python_abi-3.14-9_cp314
+Linking readline-8.3-hd6e31c0_1
+Linking tk-8.6.13-noxft_h1df4ec4_4
+Linking tzdata-2026e-h5d301ff_0
+Linking zstd-1.6.0-h5c3369b_0
+Linking python-3.14.10-heae1dce_101_cp314
+Linking cpython-3.14.11-py314hd8ed1ab_100
+Linking python-gil-3.14.11-h4df99d1_100
+Linking _python_abi3_support-1.0-hd8ed1ab_3
+Linking hicolor-icon-theme-0.17-hfc2019e_4
+Linking libpng-1.6.59-h922cc85_0
+Linking libfreetype6-2.15.0-h5e6c136_0
+Linking libfreetype-2.15.0-ha770c72_0
+Linking fontconfig-2.18.4-h4db4eae_0
+Linking font-ttf-dejavu-sans-mono-2.37-hab24e00_0
+Linking font-ttf-inconsolata-3.000-h77eed37_0
+Linking font-ttf-source-code-pro-2.038-h77eed37_0
+Linking font-ttf-ubuntu-0.83-h77eed37_4
+Linking fonts-conda-forge-1-hc364b38_1
+Linking fonts-conda-ecosystem-1-0
+Linking libiconv-1.18-h0cb94f2_3
+Linking pcre2-10.49-h8b3dc9c_0
+Linking libglib-2.90.2-hb382ddc_0
+Linking pthread-stubs-0.4-h7cc23a3_1004
+Linking xorg-libxau-1.0.12-h7cc23a3_2
+Linking xorg-libxdmcp-1.1.5-h7cc23a3_2
+Linking libxcb-1.17.0-hb83e432_3
+Linking pixman-0.46.4-h54a6638_3
+Linking xorg-libice-1.1.2-h280c20c_0
+Linking xorg-libsm-1.2.6-h0d788c3_1
+Linking xorg-libx11-1.8.14-hb83e432_0
+Linking xorg-libxext-1.3.7-h7cc23a3_1
+Linking xorg-libxrender-0.9.13-h7cc23a3_0
+Linking cairo-1.18.6-h3c89d7e_0
+Linking libjpeg-turbo-3.2.1-h7cc23a3_0
+Linking lerc-4.3.0-he78707d_0
+Linking libdeflate-1.27-h3e2fecd_0
+Linking libwebp-base-1.6.0-hd42ef1d_1
+Linking libtiff-4.7.2-h57b6509_4
+Linking gdk-pixbuf-2.44.8-he37c42e_4
+warning  libmamba Executing post-link script for package 'gdk-pixbuf'.
+
+Linking graphite2-1.3.15-h54a6638_1
+Linking libharfbuzz-15.0.0-h23af247_0
+Linking libxml2-16-2.15.4-hf3af7cc_1
+Linking freetype-2.15.0-ha770c72_0
+Linking fribidi-1.0.18-h7cc23a3_0
+Linking libharfbuzz-devel-15.0.0-h23af247_0
+Linking libpango-1.58.2-hce4e988_3
+Linking libpango-devel-1.58.2-h317d9d0_3
+Linking pango-1.58.2-h2f58602_3
+Linking librsvg-2.62.4-ha427ee3_0
+Linking adwaita-icon-theme-51.0-unix_0
+Linking alsa-lib-1.2.16.1-h7cc23a3_1
+Linking idna-3.21-pyh5ded981_0
+Linking typing_extensions-4.16.0-pyhcf101f3_0
+Linking anyio-4.16.0-pyh5ded981_1
+Linking pycparser-3.12-pyh5ded981_1
+Linking cffi-2.1.1-py314h8d76f0c_4
+Linking argon2-cffi-bindings-26.2.0-py314h89acca1_0
+Linking typing-extensions-4.16.0-h69aa097_0
+Linking argon2-cffi-25.1.0-pyhd8ed1ab_0
+Linking python-tzdata-2026.6-pyh5ded981_0
+Linking python-dateutil-4.0.0-pyh5ded981_0
+Linking arrow-1.4.0-pyhcf101f3_0
+Linking asttokens-3.0.2-pyhd8ed1ab_0
+Linking async-lru-2.4.0-pyh5ded981_0
+Linking dbus-1.16.2-he8c428d_2
+Linking libgcc-ng-16.2.0-h69a702a_7
+Linking xorg-libxfixes-6.0.2-h7cc23a3_1
+Linking xorg-libxi-1.8.4-h7cc23a3_0
+Linking xorg-libxtst-1.2.6-h7cc23a3_0
+Linking at-spi2-core-2.40.3-h0630a04_0
+Linking atk-1.0-2.38.0-hc5c8e38_5
+Linking at-spi2-atk-2.38.0-h0630a04_3
+Linking attrs-26.1.0-pyhcf101f3_0
+Linking babel-2.19.0-pyh5ded981_0
+Linking soupsieve-4.1.4-pyhd8ed1ab_0
+Linking beautifulsoup4-4.15.0-pyha770c72_0
+Linking webencodings-0.6.1-pyh5ded981_0
+Linking bleach-6.4.0-pyhcf101f3_0
+Linking tinycss2-1.4.0-pyhd8ed1ab_0
+Linking bleach-with-css-6.4.0-hac0b51c_0
+Linking certifi-2026.11.20-pyhd8ed1ab_0
+Linking charset-normalizer-3.5.3-h1114479_0
+Linking comm-0.2.3-pyhe01879c_0
+Linking debugpy-1.8.22-py314hf3b331d_1
+Linking defusedxml-0.7.1-pyhd8ed1ab_0
+Linking libpciaccess-0.19-hb03c661_1
+Linking libdrm-2.4.134-h7cc23a3_0
+Linking libglvnd-1.7.0-ha4b6fd6_5
+Linking libegl-1.7.0-ha4b6fd6_5
+Linking libglx-1.7.0-ha4b6fd6_5
+Linking libgl-1.7.0-ha4b6fd6_5
+Linking xorg-xorgproto-2025.1-hebe6cf0_3
+Linking libglx-devel-1.7.0-ha4b6fd6_5
+Linking libgl-devel-1.7.0-ha4b6fd6_5
+Linking libegl-devel-1.7.0-ha4b6fd6_5
+Linking xorg-libxdamage-1.1.6-h7cc23a3_1
+Linking xorg-libxxf86vm-1.1.7-h7cc23a3_1
+Linking epoxy-1.5.10-hb03c661_2
+Linking executing-2.3.0-pyhd8ed1ab_0
+Linking fqdn-1.6.0-pyh5ded981_0
+Linking giflib-6.1.3-hebe6cf0_2
+Linking glib-tools-2.90.2-hd6da7f6_0
+Linking harfbuzz-15.0.0-ha770c72_0
+Linking keyutils-1.6.3-h7cc23a3_1
+Linking libedit-3.1.20260512-pl5321h373387f_0
+Linking krb5-1.22.3-hcdfc7bb_1
+Linking libcups-2.3.3-h7a8fb5f_6
+Linking libxml2-2.15.4-h7df9aa5_1
+Linking xkeyboard-config-2.48-hebe6cf0_1
+Linking libxkbcommon-1.13.3-h59c2f34_0
+Linking wayland-1.26.0-hc1c935e_2
+Linking xorg-libxcomposite-0.4.7-h7cc23a3_1
+Linking xorg-libxcursor-1.2.3-h7cc23a3_1
+Linking xorg-libxinerama-1.1.6-hd2095e1_1
+Linking xorg-libxrandr-1.5.5-h7cc23a3_1
+Linking gtk3-3.24.52-ha5ea40c_0
+warning  libmamba Executing post-link script for package 'gtk3'.
+
+Linking gts-0.7.6-hc66887a_5
+Linking libgd-2.3.3-h5fbf134_12
+Linking graphviz-14.1.2-h8b86629_0
+warning  libmamba Executing post-link script for package 'graphviz'.
+
+Linking h11-0.16.0-pyhcf101f3_1
+Linking hpack-4.2.0-pyhd8ed1ab_0
+Linking hyperframe-6.1.0-pyhd8ed1ab_0
+Linking h2-4.4.1-pyhcf101f3_0
+Linking sniffio-1.3.1-pyhd8ed1ab_2
+Linking httpcore-1.0.9-pyh29332c3_0
+Linking httpx-0.29.0-pyhd8ed1ab_0
+Linking zipp-4.1.2-pyh5ded981_0
+Linking importlib-metadata-10.0.0-pyh5ded981_0
+Linking pygments-2.21.0-pyhcf101f3_0
+Linking ipython_pygments_lexers-1.2.0-pyh5ded981_0
+Linking parso-0.8.8-pyh5ded981_0
+Linking jedi-0.20.2-pyh5ded981_0
+Linking traitlets-5.16.1-pyhcf101f3_0
+Linking matplotlib-inline-0.2.2-pyh5ded981_1
+Linking ptyprocess-0.7.0-pyhd8ed1ab_1
+Linking pexpect-4.9.0-pyhd8ed1ab_1
+Linking python-abi3-3.14-hab9af60_3
+Linking wcwidth-0.9.6-py311hd139983_0
+Linking prompt-toolkit-3.0.53-pyha770c72_0
+Linking psutil-7.2.2-py314hfe1a184_4
+Linking pure_eval-0.2.4-pyhd8ed1ab_0
+Linking stack_data-0.6.3-pyhd8ed1ab_1
+Linking ipython-9.19.1-pyh53cf698_0
+Linking platformdirs-4.14.10-pyh5ded981_0
+Linking jupyter_core-5.9.1-pyhc90fa1f_0
+Linking libsodium-1.0.22-hebe6cf0_3
+Linking zeromq-4.3.5-h901266b_12
+Linking pyzmq-27.3.0-py312h8a5ba0d_1
+Linking tornado-6.6.2-py314hfe1a184_0
+Linking jupyter_client-8.10.0-pyhcf101f3_0
+Linking nest-asyncio2-1.7.4-pyh5ded981_0
+Linking packaging-26.4-pyhc364b38_0
+Linking ipykernel-7.4.0-pyh4a3486f_0
+Linking isoduration-20.11.0-pyhd8ed1ab_1
+Linking markupsafe-3.0.4-py314h93e9acf_5
+Linking jinja2-3.1.6-pyhcf101f3_1
+Linking json5-0.17.3-pyhd8ed1ab_0
+Linking jsonpointer-3.12-pyh5ded981_0
+Linking rpds-py-2026.9.1-py314h7e8cd81_1
+Linking referencing-0.37.0-pyhcf101f3_0
+Linking jsonschema-specifications-2025.9.1-pyhcf101f3_0
+Linking jsonschema-4.26.0-pyhcf101f3_1
+Linking six-1.17.0-pyhe01879c_1
+Linking rfc3339-validator-0.1.4-pyhd8ed1ab_1
+Linking rfc3986-validator-0.1.1-pyh9f0ad1d_0
+Linking lark-1.3.1-pyhd8ed1ab_0
+Linking rfc3987-syntax-1.1.0-pyhe01879c_1
+Linking uri-template-1.3.0-pyhd8ed1ab_1
+Linking webcolors-25.10.0-pyhd8ed1ab_0
+Linking jsonschema-with-format-nongpl-4.26.0-hcf101f3_1
+Linking jupyter-builder-1.3.1-pyh5ded981_0
+Linking python-json-logger-4.2.0-pyhd8ed1ab_0
+Linking yaml-0.2.7-hebe6cf0_0
+Linking pyyaml-6.0.3-py314h93e9acf_4
+Linking jupyter_events-0.12.1-pyhcf101f3_0
+Linking terminado-0.19.0-pyh53cf698_0
+Linking jupyter_server_terminals-0.5.4-pyhcf101f3_0
+Linking jupyterlab_pygments-0.3.0-pyhd8ed1ab_2
+Linking mistune-3.4.0-pyh5ded981_0
+Linking python-fastjsonschema-2.22.3-pyh5ded981_0
+Linking nbformat-5.11.1-pyhcf101f3_0
+Linking nbclient-0.11.0-pyhcf101f3_1
+Linking pandocfilters-1.5.1-pyh5ded981_0
+Linking nbconvert-core-7.17.2-pyh5ded981_0
+Linking typing_utils-0.1.0-pyhd8ed1ab_1
+Linking overrides-7.7.0-pyhd8ed1ab_1
+Linking prometheus_client-0.26.0-pyhd8ed1ab_0
+Linking send2trash-2.2.0-pyh4a3486f_0
+Linking websocket-client-1.9.2-pyh5ded981_1
+Linking jupyter_server-2.21.2-pyh5ded981_0
+Linking jupyter-lsp-2.3.1-pyhcf101f3_0
+Linking lcms2-2.20-h9073bf1_0
+Linking xorg-libxt-1.3.1-h7cc23a3_1
+Linking openjdk-25.0.2-h1602c4f_26
+Linking jupyter-sysml-kernel-0.64.0-pyhd8ed1ab_0
+Linking urllib3-2.8.0-pyh5ded981_1
+Linking requests-2.34.2-pyhcf101f3_0
+Linking jupyterlab_server-2.29.0-pyh5ded981_0
+Linking notebook-shim-0.2.4-pyhd8ed1ab_1
+Linking jupyterlab-4.6.7-pyhd8ed1ab_0
+
+Transaction finished
+
+
+To activate this environment, use:
+
+    micromamba activate cfd-sysml
+
+Or to execute a single command in this environment, use:
+
+    micromamba run -n cfd-sysml mycommand
+
+environment cfd-sysml made from the lock (219 packages).
+Python 3.14.10
+openjdk 25.0.2-internal 2026-01-20
+dot - graphviz version 14.1.2 (20260126.1125)
+  python3    ~/cfd-sysml-fresh.ehxqy4/root/root/envs/cfd-sysml/share/jupyter/kernels/python3
+  sysml      ~/cfd-sysml-fresh.ehxqy4/root/root/envs/cfd-sysml/share/jupyter/kernels/sysml
+netwatch: exit 0, 420 samples, longest interval 0.0585 s, 33 sockets, other peers: 10.255.255.254:53, 104.19.145.37:443, 185.199.111.133:443, 20.169.109.160:443
+# exit 0

@@ -1,0 +1,1213 @@
+package CFD_Verification {
+    doc /*
+     * The verification cases of the requirements and obligations the model holds. A case names its
+     * tests and nothing else of their outcome: whether they passed is read from the test run's own
+     * JUnit XML by scripts/sysml_tool.py, never typed here (ADR-019 D.3). A case run on the
+     * machine of record names the report or the harness row that holds its result, and a case
+     * settled at review names the rule the reviewer applies.
+     *
+     * The cases named VAL are the validation rows of docs/PROJECT_PLAN.md; the cases named VC
+     * settle a requirement of the register by its unit and integration tests, or one obligation,
+     * whose identifier the case's carries.
+     */
+
+    private import ScalarValues::*;
+    private import CFD_Types::*;
+    private import CFD_Architecture::*;
+    private import CFD_Requirements::*;
+
+    /* --- The register's requirements --- */
+
+    verification def <'VAL-003'> VAL003_PureDiffusion {
+        doc /*
+         * Pure diffusion of a Gaussian against the heat kernel: the relative L2 error below 1%.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_diffusion.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t01;
+            verify t04;
+            verify t07;
+        }
+    }
+
+    verification def <'VAL-004'> VAL004_PulseAdvection {
+        doc /*
+         * A pulse advected in an oblique channel and in a rotating flow: the peak, the shape and the
+         * centroid kept, and no cell below zero.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_advection.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t01;
+            verify t08;
+            verify t12;
+        }
+    }
+
+    verification def <'VAL-005'> VAL005_SettlingVelocity {
+        doc /*
+         * The Stokes settling velocity of every class within 0.1% of the analytical value.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_particles.py::TestSettlingVelocityValidation";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t03;
+        }
+    }
+
+    verification def <'VAL-006'> VAL006_DiffusionCoefficient {
+        doc /*
+         * The Brownian diffusion coefficient of every class within 0.1% of the analytical value.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_particles.py::TestDiffusionCoefficientValidation";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t04;
+        }
+    }
+
+    verification def <'VAL-007'> VAL007_MassConservation {
+        doc /*
+         * The solver's own budget closes on an arbitrary face field and on the VAL-001 faces, with and
+         * without an eddy viscosity field.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_conservation.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t05;
+            verify t13;
+        }
+    }
+
+    verification def <'VAL-009'> VAL009_AlertAtTheCrossingStep {
+        doc /*
+         * The alert's step is the crossing step, and the fields the monitor reads are not writeable
+         * and are unchanged across every update of a run.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_alert_latency.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify a06;
+        }
+    }
+
+    verification def <'VAL-010'> VAL010_DepositionVelocity {
+        doc /*
+         * The deposition velocity by surface within 0.1% of the analytical values.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_particles.py::TestDepositionVelocityValidation";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t09;
+        }
+    }
+
+    verification def <'VAL-011'> VAL011_HepaEfficiency {
+        doc /*
+         * The HEPA efficiency's interpolation within 0.1% of the algebraic reference.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_particles.py::TestHepaEfficiencyValidation";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t10;
+        }
+    }
+
+    verification def <'VAL-012'> VAL012_Constancy {
+        doc /*
+         * A uniform field stays uniform to the bound the stopping rule's imbalance sets, with and
+         * without an eddy viscosity field.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_constancy.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t11;
+            verify t13;
+        }
+    }
+
+    verification def <'VAL-013'> VAL013_SmithHutton {
+        doc /*
+         * The Smith and Hutton case stays within its inlet's bounds at every step, with and without an
+         * eddy viscosity field; the unlimited face value breaks them.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_smith_hutton.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t12;
+            verify t13;
+        }
+    }
+
+    verification def <'VAL-014'> VAL014_SealedBox {
+        doc /*
+         * A sealed box loses mass at the settling velocity over its height; the increment on the floor
+         * face breaks the line.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_sealed_box.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t03;
+            verify t12;
+        }
+    }
+
+    verification def <'VAL-024'> VAL024_LineSource {
+        doc /*
+         * A line source in decaying grid turbulence: the plume's width within 20% of the measured one
+         * at 20 and 50 mesh lengths on 280x50, with the readers, the allowances, the digitised data
+         * and the planted defects.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_line_source.py::TestVal024",
+                "tests/test_line_source.py::TestCriterion",
+                "tests/test_line_source.py::TestReaders",
+                "tests/test_line_source.py::TestReferenceData"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t14;
+        }
+    }
+
+    verification def <'VAL-024-R'> VAL024_HarnessRows {
+        doc /*
+         * The same comparison on the harness rows of 280x50 and 560x100, run on the machine of record
+         * and stored with the benchmarks.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_line_source.py::TestHarnessRow";
+            records = (
+                "benchmarks/results.jsonl#val024_280x50",
+                "benchmarks/results.jsonl#val024_560x100",
+                "docs/reports/phase5_alert_system_report.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t14;
+        }
+    }
+
+    verification def <'VC-T02'> VC_T02_FiveSizeClasses {
+        doc /*
+         * The configuration and the particle physics carry the five sizes 0.1, 0.3, 0.5, 1.0 and 5.0
+         * um.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_particles.py::TestParticlePhysicsUnit::test_n_classes",
+                "tests/test_config.py::TestSimConfigValid::test_particle_attributes"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t02;
+        }
+    }
+
+    verification def <'VC-T05'> VC_T05_LeftoverBookedSharedRefused {
+        doc /*
+         * The leftover's booking, each step's share and the refusal, on the scheme, the solver and a
+         * run's window spanning a release.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_conservation_budget.py",
+                "tests/test_time_integration.py::TestConservationBudget"
+            );
+            records = "docs/reports/conservation_budget.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t05;
+        }
+    }
+
+    verification def <'VC-T06'> VC_T06_ExternalDrift {
+        doc /*
+         * A drift field is accepted, applied on the interior faces and bounded in the stable step.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestVExt",
+                "tests/test_solver_transport.py::TestStableDt::test_v_ext_enters_the_bound",
+                "tests/test_solver_transport.py::TestAdvection::test_v_ext_drifts_a_pulse_at_its_velocity"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t06;
+        }
+    }
+
+    verification def <'VC-T06-I'> VC_T06_ExtensionPointKept {
+        doc /*
+         * Architecture review: the drift parameter stays in the solver's interface though v1 passes
+         * none.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t06;
+        }
+    }
+
+    verification def <'VC-T13'> VC_T13_TurbulentDiffusivity {
+        doc /*
+         * The face diffusivity with an eddy viscosity field: a dense solve with a piecewise
+         * diffusivity, the face rule by hand, the refusals, positivity, and the path without a field.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_scalar_scheme.py::TestPiecewiseDiffusivity",
+                "tests/test_solver_transport.py::TestEddyViscosityFaceRule",
+                "tests/test_solver_transport.py::TestEddyViscosityRefusals",
+                "tests/test_solver_transport.py::TestEddyViscosityPositivity",
+                "tests/test_solver_transport.py::TestEddyViscosityNoneAndZero",
+                "tests/test_solver_transport.py::TestEddyViscosityIsADiffusivity"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t13;
+            verify t01;
+        }
+    }
+
+    verification def <'VC-N01'> VC_N01_StableStep {
+        doc /*
+         * The stable step is cfl_number over the sum of the directional rates in the worst cell, and a
+         * step above it is refused.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestStableDt",
+                "tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify n01;
+        }
+    }
+
+    verification def <'VC-A06-I'> VC_A06_MonitorOnlyReads {
+        doc /*
+         * Architecture review: the monitor reads concentration fields and holds no reference it writes
+         * through.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify a06;
+        }
+    }
+
+    /* --- The obligations, one case each --- */
+
+    verification def <'VC-T01-1'> VC_T01_1 {
+        doc /*
+         * The tests that pin OBL-T01-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestArgumentChecks::test_the_input_field_is_not_modified_and_the_output_is_fresh",
+                "tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_solid_cells_are_zero_after_a_step_and_carry_no_flux"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT01_1;
+        }
+    }
+
+    verification def <'VC-T01-2'> VC_T01_2 {
+        doc /*
+         * The tests that pin OBL-T01-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestAdvection::test_a_domain_face_behind_an_edge_obstacle_carries_no_flux",
+                "tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_solid_cells_are_zero_after_a_step_and_carry_no_flux",
+                "tests/test_boundary_concentration.py::TestSolidEdgeCells"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT01_2;
+        }
+    }
+
+    verification def <'VC-T01-3'> VC_T01_3 {
+        doc /*
+         * The tests that pin OBL-T01-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestAdvection::test_an_inlet_carries_its_concentration_and_the_budget_books_it",
+                "tests/test_solver_transport.py::TestAdvection::test_an_outflow_face_carries_the_upwind_cell_and_the_budget_books_it",
+                "tests/test_solver_transport.py::TestAdvection::test_the_inlet_value_is_the_far_node_of_the_first_interior_face",
+                "tests/test_solver_transport.py::TestAdvection::test_a_far_node_inside_an_obstacle_reads_as_the_upstream_value"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT01_3;
+        }
+    }
+
+    verification def <'VC-T01-4'> VC_T01_4 {
+        doc /*
+         * The tests that pin OBL-T01-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_diffusion.py",
+                "tests/test_constancy.py"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT01_4;
+        }
+    }
+
+    verification def <'VC-T01-5'> VC_T01_5 {
+        doc /*
+         * The tests that pin OBL-T01-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestConstruction::test_conditions_of_the_wrong_shape_are_refused",
+                "tests/test_solver_transport.py::TestArgumentChecks::test_conditions_of_a_dtype_the_contract_does_not_name_are_refused",
+                "tests/test_solver_transport.py::TestArgumentChecks::test_conditions_with_a_nan_or_a_negative_deposition_are_refused",
+                "tests/test_boundary_concentration.py::TestSynthetic::test_every_array_has_the_documented_shape_dtype_and_is_read_only"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT01_5;
+        }
+    }
+
+    verification def <'VC-T03-1'> VC_T03_1 {
+        doc /*
+         * The tests that pin OBL-T03-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_solver_transport.py::TestSettlingAndDeposition";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT03_1;
+            verify t03;
+        }
+    }
+
+    verification def <'VC-T03-2'> VC_T03_2 {
+        doc /*
+         * The tests that pin OBL-T03-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_concentration.py::TestSynthetic::test_settling_mask_excludes_the_domain_top_and_bottom_and_the_obstacle",
+                "tests/test_boundary_concentration.py::TestProduct::test_floor_returns_carry_nothing_in_and_do_not_settle"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT03_2;
+        }
+    }
+
+    verification def <'VC-T05-1'> VC_T05_1 {
+        doc /*
+         * The tests that pin OBL-T05-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_conservation_budget.py::TestSolverBudget::test_each_step_books_its_leftover_and_the_budget_closes",
+                "tests/test_conservation_budget.py::TestMassBudgetLeftover",
+                "tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_the_budget_closes_with_everything_on_over_an_arbitrary_field"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_1;
+        }
+    }
+
+    verification def <'VC-T05-2'> VC_T05_2 {
+        doc /*
+         * The tests that pin OBL-T05-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_conservation_budget.py::TestSolverBudget::test_each_step_s_leftover_is_within_its_share",
+                "tests/test_conservation_budget.py::TestSolverBudget::test_the_share_made_the_solve_take_more_sweeps",
+                "tests/test_conservation_budget.py::TestSolverBudget::test_the_first_release_step_gets_a_share_with_its_own_source_in_the_supply",
+                "tests/test_time_integration.py::TestConservationBudget::test_every_steps_leftover_is_within_its_share_and_the_bound_holds"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_2;
+        }
+    }
+
+    verification def <'VC-T05-3'> VC_T05_3 {
+        doc /*
+         * The tests that pin OBL-T05-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_conservation_budget.py::TestSolverBudget::test_the_refusal_fires_when_the_accumulated_leftover_reaches_the_limit",
+                "tests/test_conservation_budget.py::TestSolverBudget::test_the_refusal_reads_the_supply_not_the_content",
+                "tests/test_time_integration.py::TestConservationBudget::test_a_breach_exits_1_and_leaves_the_checkpoint"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_3;
+        }
+    }
+
+    verification def <'VC-T05-4'> VC_T05_4 {
+        doc /*
+         * The tests that pin OBL-T05-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_conservation_budget.py::TestLeftover",
+                "tests/test_conservation_budget.py::TestWithoutTheBound"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_4;
+        }
+    }
+
+    verification def <'VC-T05-5'> VC_T05_5 {
+        doc /*
+         * The tests that pin OBL-T05-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestRestoreBudgets",
+                "tests/test_conservation_budget.py::TestMassBudgetLeftover::test_a_restore_with_an_unknown_leftover_is_refused",
+                "tests/test_time_integration.py::TestConservationBudget::test_a_restart_carries_the_accumulated_leftover",
+                "tests/test_time_integration.py::TestConservationBudget::test_an_older_run_file_reads_and_its_restart_is_refused"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_5;
+        }
+    }
+
+    verification def <'VC-T05-6'> VC_T05_6 {
+        doc /*
+         * The tests that pin OBL-T05-6.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestArgumentChecks::test_a_nan_face_velocity_is_refused_before_any_arithmetic",
+                "tests/test_solver_transport.py::TestEddyViscosityRefusals::test_a_bad_field_is_refused_and_the_budget_untouched"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_6;
+        }
+    }
+
+    verification def <'VC-T05-7'> VC_T05_7 {
+        doc /*
+         * The tests that pin OBL-T05-7.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_io_manager.py::TestFrames::test_what_is_written_is_what_is_read",
+                "tests/test_io_manager.py::TestFrames::test_an_unknown_leftover_is_stored_and_read_back_as_unknown"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT05_7;
+        }
+    }
+
+    verification def <'VC-T09-1'> VC_T09_1 {
+        doc /*
+         * The tests that pin OBL-T09-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_concentration.py::TestSynthetic::test_obstacle_and_edge_faces_take_the_surface_their_normal_gives",
+                "tests/test_boundary_concentration.py::TestSynthetic::test_deposition_surface_override_reaches_exactly_the_overridden_faces",
+                "tests/test_boundary_concentration.py::TestSynthetic::test_classes_differ_only_where_deposition_depends_on_the_class",
+                "tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_obstacle_faces_are_booked_as_obstacle_and_domain_faces_by_surface"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT09_1;
+        }
+    }
+
+    verification def <'VC-T09-2'> VC_T09_2 {
+        doc /*
+         * The tests that pin OBL-T09-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_particles.py::TestParticlePhysicsUnit::test_all_settling_positive",
+                "tests/test_particles.py::TestParticlePhysicsUnit::test_deposition_all_positive",
+                "tests/test_particles.py::TestParticlePhysicsUnit::test_deposition_floor_greater_than_wall",
+                "tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_floor_removes_once_and_the_floor_row_is_stationary"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT09_2;
+        }
+    }
+
+    verification def <'VC-T10-1'> VC_T10_1 {
+        doc /*
+         * The tests that pin OBL-T10-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_concentration.py::TestProduct::test_a_filtered_supply_carries_the_value_times_one_minus_its_efficiency",
+                "tests/test_boundary_concentration.py::TestProduct::test_clean_supply_carries_nothing_in",
+                "tests/test_boundary_concentration.py::TestSynthetic::test_inflow_is_zero_everywhere_with_no_concentration_key"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT10_1;
+        }
+    }
+
+    verification def <'VC-T12-1'> VC_T12_1 {
+        doc /*
+         * The tests that pin OBL-T12-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestLimiter",
+                "tests/test_scalar_scheme.py::TestUniformField"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT12_1;
+        }
+    }
+
+    verification def <'VC-T12-2'> VC_T12_2 {
+        doc /*
+         * The tests that pin OBL-T12-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_scalar_scheme.py::TestPositivity",
+                "tests/test_scalar_scheme.py::TestConjugateGradient::test_the_transport_solver_asks_for_jacobi",
+                "tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_deposition_sink_is_implicit_so_a_thin_cell_cannot_go_negative"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblT12_2;
+            verify t12;
+        }
+    }
+
+    verification def <'VC-N01-1'> VC_N01_1 {
+        doc /*
+         * The tests that pin OBL-N01-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestPlan",
+                "tests/test_time_integration.py::TestDoor::test_every_interval_is_divided_and_every_switch_is_a_step"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN01_1;
+        }
+    }
+
+    verification def <'VC-A06-1'> VC_A06_1 {
+        doc /*
+         * The tests that pin OBL-A06-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_alert_latency.py::TestScenarioRun::test_the_fields_are_read_only_and_unchanged_across_every_update",
+                "tests/test_alert_latency.py::TestPlantedSeries::test_a_writeable_field_is_left_bitwise_as_it_was",
+                "tests/test_monitor.py::TestArrivalTracker::test_update_leaves_a_writeable_field_bitwise_as_it_was"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA06_1;
+        }
+    }
+
+    verification def <'VC-S12.1-1'> VC_S12_1_1 {
+        doc /*
+         * The tests that pin OBL-S12.1-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets",
+                "tests/test_boundary_concentration.py::test_the_cavity_lid_is_a_ceiling_to_the_scalar_layer"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_1;
+        }
+    }
+
+    verification def <'VC-S15-1'> VC_S15_1 {
+        doc /*
+         * The tests that pin OBL-S15-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_scalar_scheme.py::TestHeldCells",
+                "tests/test_scalar_scheme.py::TestConjugateGradient::test_a_held_cell_keeps_its_value_exactly",
+                "tests/test_scalar_scheme.py::TestConjugateGradient::test_the_cap_is_honoured_and_falls_back",
+                "tests/test_scalar_scheme.py::TestConjugateGradient::test_a_negative_converged_cg_value_falls_back_to_jacobi_from_c_star",
+                "tests/test_scalar_scheme.py::TestConjugateGradient::test_a_zero_converged_cg_value_falls_back_too"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS15_1;
+        }
+    }
+
+    verification def <'VC-S16-1'> VC_S16_1 {
+        doc /*
+         * The tests that pin OBL-S16-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_solver_transport.py::TestEddyViscosityNoneAndZero";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS16_1;
+        }
+    }
+
+    verification def <'VC-A01-1'> VC_A01_1 {
+        doc /*
+         * The tests that pin OBL-A01-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_alert_latency.py::TestPlantedSeries",
+                "tests/test_monitor.py::TestUpdate"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA01_1;
+        }
+    }
+
+    verification def <'VC-A01-2'> VC_A01_2 {
+        doc /*
+         * The tests that pin OBL-A01-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_monitor.py::TestUpdateFromReadings",
+                "tests/test_monitor.py::TestUpdateFromChunk"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA01_2;
+        }
+    }
+
+    verification def <'VC-A02-1'> VC_A02_1 {
+        doc /*
+         * The tests that pin OBL-A02-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_on_a_face_reads_the_cell_below_and_left_of_it",
+                "tests/test_time_integration.py::TestSensorsAndInputs::test_a_face_that_rounds_below_its_sensor_is_still_the_sensors_face",
+                "tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_in_a_solid_cell_is_refused",
+                "tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA02_1;
+        }
+    }
+
+    verification def <'VC-A03-1'> VC_A03_1 {
+        doc /*
+         * The tests that pin OBL-A03-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_cumulative_counting.py::TestChannels",
+                "tests/test_cumulative_counting.py::TestMonitorOnTheSum",
+                "tests/test_cumulative_counting.py::TestMapsAndRecoveryOnTheSum"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA03_1;
+        }
+    }
+
+    verification def <'VC-A03-2'> VC_A03_2 {
+        doc /*
+         * The tests that pin OBL-A03-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_io_manager.py::TestCountingMarks",
+                "tests/test_cumulative_counting.py::TestRecords",
+                "tests/test_time_integration.py::TestArrivalMaps::test_a_per_class_checkpoint_refuses_the_restart"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA03_2;
+        }
+    }
+
+    verification def <'VC-A04-1'> VC_A04_1 {
+        doc /*
+         * The tests that pin OBL-A04-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_monitor.py::TestLatencies",
+                "tests/test_monitor.py::TestArrivalTracker::test_the_maps_and_the_monitor_agree_at_the_sensors_to_the_step",
+                "tests/test_time_integration.py::TestArrivalMaps::test_the_sensors_latencies_from_the_map_equal_the_monitors"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA04_1;
+        }
+    }
+
+    verification def <'VC-A04-2'> VC_A04_2 {
+        doc /*
+         * The tests that pin OBL-A04-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_monitor.py::TestContaminatingEvents";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA04_2;
+        }
+    }
+
+    verification def <'VC-A04-3'> VC_A04_3 {
+        doc /*
+         * The tests that pin OBL-A04-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestArrivalMaps::test_the_maps_are_the_rule_on_every_steps_fields",
+                "tests/test_time_integration.py::TestArrivalMaps::test_a_restart_across_a_partly_filled_map_is_the_uninterrupted_run",
+                "tests/test_time_integration.py::TestArrivalMaps::test_a_restart_rewrites_the_maps_from_its_checkpoint_at_once",
+                "tests/test_time_integration.py::TestArrivalMaps::test_every_run_has_maps_and_no_sensors_no_latencies",
+                "tests/test_monitor.py::TestArrivalTracker::test_a_restored_tracker_continues_bitwise"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblA04_3;
+        }
+    }
+
+    verification def <'VC-V01-1'> VC_V01_1 {
+        doc /*
+         * The tests that pin OBL-V01-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestFieldHistory",
+                "tests/test_io_manager.py::TestFrames::test_what_is_written_is_what_is_read"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblV01_1;
+        }
+    }
+
+    verification def <'VC-D14-1'> VC_D14_1 {
+        doc /*
+         * The tests that pin OBL-D14-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_transport.py::TestVents",
+                "tests/test_solver_transport.py::test_the_budget_books_every_vent_orientation_in_and_out",
+                "tests/test_solver_transport.py::TestVentConditionRefusals",
+                "tests/test_solver_transport.py::TestStretchedRecirculation",
+                "tests/test_boundary_concentration.py::TestVents",
+                "tests/test_scalar_scheme.py::test_a_vent_face_carries_the_inflow_in_and_the_room_cell_out"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_1;
+        }
+    }
+
+    verification def <'VC-D14-2'> VC_D14_2 {
+        doc /*
+         * The tests that pin OBL-D14-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestDoor::test_the_hand_over_carries_the_fields_and_budgets_unchanged",
+                "tests/test_time_integration.py::TestDoor::test_two_states_solved_the_second_warm_and_reused"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_2;
+        }
+    }
+
+    verification def <'VC-D14-3'> VC_D14_3 {
+        doc /*
+         * The tests that pin OBL-D14-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestTransportOnly::test_the_source_enters_the_source_slot_for_its_duration",
+                "tests/test_solver_transport.py::TestSources"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_3;
+        }
+    }
+
+    verification def <'VC-D14-4'> VC_D14_4 {
+        doc /*
+         * The tests that pin OBL-D14-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestCleanOut::test_frames_and_budgets",
+                "tests/test_time_integration.py::TestTransportOnly::test_end_to_end_on_the_kept_state",
+                "tests/test_time_integration.py::TestTransportOnly::test_a_run_without_sensors_writes_its_frames_and_no_readings",
+                "tests/test_alert_latency.py::TestScenarioRun::test_the_series_has_every_step_and_the_monitor_saw_each",
+                "tests/test_io_manager.py::TestFrames::test_sensor_readings_are_appended_and_read_back"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_4;
+        }
+    }
+
+    verification def <'VC-D14-5'> VC_D14_5 {
+        doc /*
+         * The tests that pin OBL-D14-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestRestart",
+                "tests/test_io_manager.py::TestMarchRestart",
+                "tests/test_io_manager.py::TestCheckpoints::test_the_march_checkpoint_is_what_was_written"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_5;
+        }
+    }
+
+    verification def <'VC-D14-6'> VC_D14_6 {
+        doc /*
+         * The tests that pin OBL-D14-6.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_io_manager.py::TestCrashSafety",
+                "tests/test_io_manager.py::TestCheckpoints::test_the_two_checkpoints_keep_each_other"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_6;
+        }
+    }
+
+    verification def <'VC-D14-7'> VC_D14_7 {
+        doc /*
+         * The tests that pin OBL-D14-7.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_io_manager.py::TestRestartRefusals",
+                "tests/test_io_manager.py::TestRestartHash"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_7;
+        }
+    }
+
+    verification def <'VC-D14-8'> VC_D14_8 {
+        doc /*
+         * The tests that pin OBL-D14-8.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers",
+                "tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings",
+                "tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts",
+                "tests/test_io_manager.py::TestAlerts::test_the_discards",
+                "tests/test_io_manager.py::TestArrival::test_the_discards",
+                "tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_8;
+        }
+    }
+
+    verification def <'VC-D14-9'> VC_D14_9 {
+        doc /*
+         * The tests that pin OBL-D14-9.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_time_integration.py::TestRecoveryTracker",
+                "tests/test_time_integration.py::TestCleanOut",
+                "tests/test_io_manager.py::TestRecovery"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD14_9;
+        }
+    }
+
+    verification def <'VC-D15-1'> VC_D15_1 {
+        doc /*
+         * The tests that pin OBL-D15-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values",
+                "tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies",
+                "tests/test_alert_latency.py::TestRestart",
+                "tests/test_monitor.py::TestState",
+                "tests/test_io_manager.py::TestAlerts"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD15_1;
+        }
+    }
+
+    verification def <'VC-D18-1'> VC_D18_1 {
+        doc /*
+         * The tests that pin OBL-D18-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_io_manager.py::TestSweepCounts",
+                "tests/test_time_integration.py::TestSweepCounts"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblD18_1;
+        }
+    }
+}

@@ -26,6 +26,10 @@ class ParticlePhysics:
     Cunningham slip correction, deposition velocity, and HEPA filter
     efficiency for each configured particle size class.
 
+    Every method that takes a size class refuses a bool (Python's or
+    numpy's) with a TypeError, since ``True`` would read as class 1, and an
+    index outside the configured classes with an IndexError.
+
     Parameters
     ----------
     config : SimConfig

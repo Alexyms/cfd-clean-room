@@ -79,7 +79,9 @@ The budget (ADR-011 F). ``MassBudget``, one per class, is written by the
 solver from the face fluxes it subtracts from the cells and the source array
 it adds, in the same step, and by nothing else; a restarted march hands back
 the totals its checkpoint carried with ``restore_budgets`` and steps on
-(ADR-014 D, step 3).
+(ADR-014 D, step 3). ``DEPOSIT_SURFACES`` names the budget's deposition
+slots in their order, which the run file's ``BUDGET_TERMS``
+(src/io_manager.py) and the compiled core's ``transport::slot_names`` copy.
 
 The conservation budget (ADR-016, REQ-T05). The implicit solve stops on its
 largest cell residual, and the field it returns is short of the backward
@@ -485,7 +487,8 @@ class TransportSolver:
         nothing else of it is read.
     boundary : ConcentrationBoundary or ScalarConditions
         Supplies ``faces_for(size_class)``, the scalar condition at every
-        face; nothing else of it is read.
+        face; nothing else of it is read. Both are read for every class at
+        construction.
 
     Attributes
     ----------
@@ -507,8 +510,9 @@ class TransportSolver:
     ------
     ValueError
         Without a transport section, or when a class's ConcentrationFaces
-        is not shaped for the mesh, not of the dtype the contract names, or
-        not finite.
+        is not shaped for the mesh, not of the dtype the contract names,
+        not finite, or holds a negative inflow concentration or deposition
+        velocity.
     """
 
     def __init__(
@@ -707,7 +711,9 @@ class TransportSolver:
             ``cfl_number`` over the largest, across non-SOLID cells, of
             ``max(|u_w|, |u_e|) / dx_cell + max(|v_s|, |v_n|) / dy_cell``,
             the advecting velocities carrying the class's settling increment
-            and ``v_ext``. The sum, not the larger, of the two directional
+            and ``v_ext``, and masked to zero on every face that carries no
+            flux, so a face of a SOLID cell does not set the bound. The sum,
+            not the larger, of the two directional
             rates: the unsplit update is a convex combination only when
             their sum is at most 1/2 (ADR-011 B). Infinite when nothing
             moves.
@@ -782,6 +788,17 @@ class TransportSolver:
         np.ndarray
             The new field, [ny, nx], float64, C-contiguous, zero in SOLID
             cells.
+
+        Notes
+        -----
+        The implicit solve is handed the bound ``leftover_share *
+        conservation_limit * S_n * dt / t_end``, evaluated left to right in
+        that order, with ``S_n = initial + inflow + source`` after this
+        step's inflow and source are booked and ``t_end`` the
+        configuration's. The refusal after the step is raised when the
+        accumulated leftover is not zero and its magnitude is at least
+        ``conservation_limit * S_n``, so a class supplied nothing, whose
+        leftover is zero, is not refused.
 
         Raises
         ------

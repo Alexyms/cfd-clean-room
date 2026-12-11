@@ -1,0 +1,25 @@
+{
+ "windows_before": {
+  "collected": 3586,
+  "passed": 3519,
+  "failed": 0,
+  "skipped": 67
+ },
+ "windows_after": {
+  "collected": 3706,
+  "passed": 3625,
+  "failed": 0,
+  "skipped": 81
+ },
+ "wsl_collected_before": 11536,
+ "wsl_collected_after": 11656,
+ "model_hash": "2ed4ab375728270d",
+ "tests_named": 156,
+ "named_absent_from_the_run": 0,
+ "named_results": {
+  "passed": 621,
+  "failed": 0,
+  "skipped": 0
+ },
+ "reconcile_findings_with_the_run": []
+}

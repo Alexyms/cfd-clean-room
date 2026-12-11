@@ -1,0 +1,10 @@
+# scripts/setup_sysml.sh run again on the same directory, 2026-12-11
+micromamba 2.10.0-0 present, sha256 as pinned.
+environment cfd-sysml matches the lock (219 packages); nothing to do.
+Python 3.14.10
+openjdk 25.0.2-internal 2026-01-20
+dot - graphviz version 14.1.2 (20260126.1125)
+  python3    ~/cfd-sysml-fresh.ehxqy4/root/root/envs/cfd-sysml/share/jupyter/kernels/python3
+  sysml      ~/cfd-sysml-fresh.ehxqy4/root/root/envs/cfd-sysml/share/jupyter/kernels/sysml
+netwatch: exit 0, 22 samples, longest interval 0.0503 s, 13 sockets, other peers: 104.19.145.37:443
+# exit 0

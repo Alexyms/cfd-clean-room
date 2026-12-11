@@ -1,0 +1,893 @@
+package CFD_Interfaces {
+    doc /*
+     * The data contracts of the transport march (ADR-019 B and F): the items
+     * that cross between its parts, the ports that carry them and the
+     * interfaces that pair a provider with a consumer.
+     *
+     * An item is a contract, not a signature. It carries what a consumer
+     * relies on: an array's shape in terms of the grid, its element type, its
+     * layout, its unit from the SI library, and the constraints on its values.
+     * What a function is called and what arguments it takes stay in the code.
+     * An item marked `constant` where it flows is read-only to its consumer:
+     * the consumer reads it and never writes it.
+     */
+
+    private import ScalarValues::*;
+    private import ISQ::*;
+    private import SI::*;
+    private import MeasurementReferences::*;
+    private import CFD_Types::*;
+
+    /* --- The grid, and the base every array specializes --- */
+
+    item def Grid {
+        doc /*
+         * The structured mesh a run is solved on (src/mesh.py): nx cells along
+         * x and ny along y, each cell FLUID, SOLID or BOUNDARY. A SOLID cell is
+         * an obstacle's; the BOUNDARY ring is the outermost cells, which hold
+         * air. The widths, centres and face positions a stencil reads are the
+         * mesh's own contract, in the flow solver's slice.
+         */
+        attribute nx : Natural;
+        attribute ny : Natural;
+        assert constraint atLeastOneCell {
+            doc /* nx and ny are both at least 1. */
+            nx >= 1 and ny >= 1
+        }
+    }
+
+    abstract item def FieldArray {
+        doc /*
+         * A NumPy array that crosses between two parts. The cross-cutting
+         * concerns of docs/SYSTEM.md section 3.3 are held here, so that every
+         * array item carries them: the layout is bound and no specialization
+         * can state another, and each concrete array states its shape, its
+         * element type and its unit.
+         */
+        ref item grid : Grid;
+        attribute dims : Natural[1..*] ordered nonunique;
+        attribute dtype : DType;
+        attribute layout : Layout = Layout::rowMajorContiguous;
+        attribute unit : MeasurementUnit;
+        assert constraint siUnits {
+            doc /*
+             * SI throughout: metres, seconds, kilograms, pascals. No CGS, no
+             * imperial unit and no implicit conversion; every value in the
+             * configuration is SI.
+             */
+        }
+        assert constraint coordinateSystem {
+            doc /*
+             * The origin is the bottom-left of the domain. x increases left to
+             * right with the last index i, y bottom to top with the index j
+             * before it, and gravity acts in -y. The same in the mesh, the
+             * boundaries, the solvers and the visualisation.
+             */
+        }
+    }
+
+    abstract item def CellField :> FieldArray {
+        doc /*
+         * A field with one value per cell: shape [ny, nx], row-major,
+         * contiguous, float64 (SYSTEM.md 3.3, array conventions). Every module
+         * that makes, passes or receives a field array follows it.
+         */
+        attribute :>> dims = (grid.ny, grid.nx);
+        attribute :>> dtype = DType::float64;
+    }
+
+    abstract item def UFaceArray :> FieldArray {
+        doc /* One value per vertical face, where u is stored: shape [ny, nx + 1]. */
+        attribute :>> dims = (grid.ny, grid.nx + 1);
+    }
+
+    abstract item def VFaceArray :> FieldArray {
+        doc /* One value per horizontal face, where v is stored: shape [ny + 1, nx]. */
+        attribute :>> dims = (grid.ny + 1, grid.nx);
+    }
+
+    /* --- The arrays, by where they sit and what quantity they hold --- */
+
+    item def UFaceSpeed :> UFaceArray {
+        doc /* A speed on each vertical face, positive in +x. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : SpeedUnit = SI::'m/s';
+    }
+
+    item def VFaceSpeed :> VFaceArray {
+        doc /* A speed on each horizontal face, positive in +y. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : SpeedUnit = SI::'m/s';
+    }
+
+    item def UFaceConcentration :> UFaceArray {
+        doc /* A number concentration on each vertical face, particles per cubic metre. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def VFaceConcentration :> VFaceArray {
+        doc /* A number concentration on each horizontal face, particles per cubic metre. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def UFaceCode :> UFaceArray {
+        doc /* A small integer code on each vertical face. */
+        attribute :>> dtype = DType::int32;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def VFaceCode :> VFaceArray {
+        doc /* A small integer code on each horizontal face. */
+        attribute :>> dtype = DType::int32;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def UFaceMask :> UFaceArray {
+        doc /* A true or false mark on each vertical face. */
+        attribute :>> dtype = DType::bool8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def VFaceMask :> VFaceArray {
+        doc /* A true or false mark on each horizontal face. */
+        attribute :>> dtype = DType::bool8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def UFaceVolumeRate :> UFaceArray {
+        doc /*
+         * A volume rate per metre of depth on each vertical face, square metres
+         * per second: a face's volume flux (its velocity times its length), or
+         * a diffusive conductance (a diffusivity times the face's length over
+         * the distance between the two cell centres).
+         */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = m^2/s;
+    }
+
+    item def VFaceVolumeRate :> VFaceArray {
+        doc /* The same on each horizontal face. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = m^2/s;
+    }
+
+    item def UFaceParticleRate :> UFaceArray {
+        doc /* Particles per second per metre of depth through each vertical face. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = m^-1/s;
+    }
+
+    item def VFaceParticleRate :> VFaceArray {
+        doc /* Particles per second per metre of depth through each horizontal face. */
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = m^-1/s;
+    }
+
+    item def CellVolumeRate :> CellField {
+        doc /* A volume rate per metre of depth in each cell, square metres per second. */
+        attribute :>> unit = m^2/s;
+    }
+
+    /* --- The items of the march --- */
+
+    item def FaceVelocities {
+        doc /*
+         * The face velocities of a flow state on their staggered storage
+         * locations (REQ-S13), which the transport solver advects with: the
+         * fluxes continuity was enforced on, not a reconstruction from the cell
+         * means.
+         */
+        item u : UFaceSpeed;
+        item v : VFaceSpeed;
+        assert constraint readOnlyCopies {
+            doc /*
+             * Both arrays are read-only, contiguous copies that own their data:
+             * a read-only view of an array its owner could still write is not
+             * one.
+             */
+        }
+        assert constraint finite {
+            doc /* Every value is finite. */
+        }
+        assert constraint imbalanceBounded {
+            doc /*
+             * When the flow solve stopped by its error-estimate rule, each
+             * cell's mass imbalance on these faces and the signed sum over the
+             * domain are within REQ-S04's tolerances, which is what bounds the
+             * drift of a uniform concentration (REQ-T11).
+             */
+        }
+    }
+
+    item def FaceDrift {
+        doc /*
+         * A per-class drift velocity from an external force (REQ-T06, ADR-007),
+         * shaped as the face velocities are. Absent in v1, which reads as zero.
+         */
+        item u : UFaceSpeed;
+        item v : VFaceSpeed;
+        assert constraint finite {
+            doc /* Every value is finite. */
+        }
+    }
+
+    item def ClassField :> CellField {
+        doc /*
+         * The number concentration of one particle size class at the cell
+         * centres, particles per cubic metre.
+         */
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+        assert constraint nonNegative {
+            doc /* No value is below zero, at any cell and any step (REQ-T12). */
+        }
+        assert constraint finite {
+            doc /* Every value is finite. */
+        }
+        assert constraint zeroInSolid {
+            doc /* A SOLID cell holds zero after every step. */
+        }
+    }
+
+    item def SourceRate :> CellField {
+        doc /*
+         * The rate at which a release adds particles of one class, particles
+         * per cubic metre per second, constant over an interval. A class with
+         * no active source has none, which is the step without the term.
+         */
+        attribute :>> unit = m^-3/s;
+        assert constraint nonNegative {
+            doc /* No value is below zero. */
+        }
+        assert constraint noneInSolid {
+            doc /* No SOLID cell holds a source. */
+        }
+        assert constraint finite {
+            doc /* Every value is finite. */
+        }
+    }
+
+    item def EddyViscosity :> CellField {
+        doc /*
+         * The kinematic eddy viscosity nu_t of a flow state at the cell
+         * centres, square metres per second. Absent for a laminar flow state,
+         * which is the laminar step bit for bit (REQ-S16).
+         */
+        attribute :>> unit = m^2/s;
+        assert constraint nonNegativeInAir {
+            doc /* Non-negative and finite in every cell that is not SOLID; a SOLID cell's value is not read. */
+        }
+    }
+
+    item def ParticleProperties {
+        doc /*
+         * The transport properties of each particle size class
+         * (src/particles.py), one value per class, from the configured sizes
+         * and fluid properties.
+         */
+        attribute classes : Natural;
+        attribute settlingVelocity : SpeedValue[1..*];
+        attribute diffusionCoefficient : DiffusionCoefficientValue[1..*];
+        attribute depositionVelocity : SpeedValue[1..*];
+        attribute hepaEfficiency : Real[1..*];
+        assert constraint settlingPositiveDownward {
+            doc /*
+             * A settling velocity is in metres per second, positive downward
+             * (Stokes drag with the Cunningham slip correction, REQ-T03).
+             */
+        }
+        assert constraint diffusionPositive {
+            doc /* A Brownian diffusion coefficient is positive, square metres per second (REQ-T04). */
+        }
+        assert constraint depositionNonNegative {
+            doc /*
+             * A deposition velocity is non-negative, by surface: floor, ceiling
+             * or wall. The floor's value includes settling, which the transport
+             * solver must not add again (ADR-011 D, REQ-T09).
+             */
+        }
+        assert constraint efficiencyIsAFraction {
+            doc /* A HEPA collection efficiency lies between 0 and 1 (REQ-T10). */
+        }
+    }
+
+    item def Recirculation {
+        doc /*
+         * One discharge vent that returns what its intake draws, for one
+         * class (ADR-014 J): the two vents' faces and the fraction passed.
+         */
+        item intake_u : UFaceMask;
+        item intake_v : VFaceMask;
+        item discharge_u : UFaceMask;
+        item discharge_v : VFaceMask;
+        attribute passed : Real;
+        assert constraint passedIsAFraction {
+            doc /* One less the class's HEPA efficiency when the discharge is filtered, else one. */
+            passed >= 0.0 and passed <= 1.0
+        }
+    }
+
+    item def ConcentrationFaces {
+        doc /*
+         * The scalar conditions of one particle class on every staggered face
+         * (src/boundary_concentration.py, ADR-011 E): data the transport solver
+         * applies. The boundary layer imposes nothing itself and reads no
+         * concentration field.
+         */
+        item inflow_u : UFaceConcentration;
+        item inflow_v : VFaceConcentration;
+        item deposition_u : UFaceSpeed;
+        item deposition_v : VFaceSpeed;
+        item surface_u : UFaceCode;
+        item surface_v : VFaceCode;
+        item settling_v : VFaceMask;
+        item vent_u : UFaceMask[0..1];
+        item vent_v : VFaceMask[0..1];
+        item recirculation : Recirculation[0..*];
+        assert constraint readOnly {
+            doc /* Every array is read-only. */
+        }
+        assert constraint inflowNonNegative {
+            doc /*
+             * An inflow value is the concentration an inward flux carries:
+             * finite, non-negative, and zero except at an inlet or a discharge
+             * vent with a configured concentration.
+             */
+        }
+        assert constraint depositionNonNegative {
+            doc /*
+             * A deposition velocity is finite and non-negative: the class's
+             * value for the face's surface at every wall face, domain and
+             * SOLID-adjacent, and zero elsewhere and on a surface named none.
+             */
+        }
+        assert constraint surfaceCodes {
+            doc /*
+             * A surface code is 0 (none), 1 (floor), 2 (ceiling) or 3 (wall):
+             * the surface a depositing face is booked to in the budget.
+             */
+        }
+        assert constraint settlingBetweenAirCells {
+            doc /*
+             * settling_v is true exactly on the horizontal faces between two
+             * cells that are not SOLID, so never on the domain's top or bottom
+             * faces. There is no settling_u: settling acts in -y.
+             */
+        }
+        assert constraint ventsDoNotDeposit {
+            doc /*
+             * A vent face bounds a SOLID cell and carries a flux; its surface
+             * code is 0. Absent vent masks mean no vent.
+             */
+        }
+    }
+
+    item def MassBudget {
+        doc /*
+         * The particle count of one class as the transport solver books it
+         * (ADR-011 F, ADR-016), every term in particles per metre of depth.
+         * The deposited terms are cumulative by surface; inflow and outflow
+         * count the domain faces and the vent faces.
+         */
+        attribute unit : MeasurementUnit = m^-1;
+        attribute initial : Real[0..1];
+        attribute inflow : Real;
+        attribute outflow : Real;
+        attribute source : Real;
+        attribute deposited_floor : Real;
+        attribute deposited_ceiling : Real;
+        attribute deposited_wall : Real;
+        attribute deposited_obstacle : Real;
+        attribute current : Real[0..1];
+        attribute leftover : Real[0..1];
+        assert constraint closesToRounding {
+            doc /*
+             * initial + inflow + source - outflow - deposited - leftover -
+             * current is zero to rounding once every term is booked.
+             */
+        }
+        assert constraint writtenByTheSolverOnly {
+            doc /*
+             * Only the transport solver writes the terms, in the step that
+             * moves the particles; a restart hands back the totals its
+             * checkpoint carried and the solver books onto them.
+             */
+        }
+        assert constraint leftoverWithinTheLimit {
+            doc /*
+             * The accumulated leftover of the implicit solve stays below
+             * transport.conservation_limit times the particles supplied
+             * (REQ-T05). An unknown leftover marks a budget read from a run
+             * file written before the term was booked.
+             */
+        }
+    }
+
+    item def StableStep {
+        doc /*
+         * The largest time step the explicit advection may take on a face
+         * field, in seconds (REQ-N01): transport.cfl_number over the largest,
+         * over the cells that are not SOLID, of the sum of the two directional
+         * rates, with the class's settling and any drift in the face
+         * velocities. Infinite when nothing moves.
+         */
+        attribute seconds : DurationValue;
+        assert constraint positive {
+            doc /* Above zero. */
+        }
+    }
+
+    item def TimeStep {
+        doc /* The step one call advances a class by, in seconds. */
+        attribute seconds : DurationValue;
+        assert constraint withinTheStableStep {
+            doc /* Finite, above zero and no larger than the stable step of the same faces (REQ-N01). */
+        }
+    }
+
+    item def ImplicitResult {
+        doc /*
+         * What the implicit solve of diffusion and the deposition sink returns
+         * (src/scalar_scheme.py): the field, how the solve ended and its
+         * leftover.
+         */
+        item field : ClassField;
+        attribute iterations : Natural;
+        attribute converged : Boolean;
+        attribute leftover : Real;
+        assert constraint keepsTheSign {
+            doc /*
+             * A non-negative starting field gives a non-negative field at any
+             * step, and at the sweep cap.
+             */
+        }
+        assert constraint leftoverIsTheResidualSum {
+            doc /*
+             * The leftover is the step times the sum over the cells of the
+             * returned field's residual, zero in SOLID cells: what the
+             * unfinished solve took from the total beyond the sink (ADR-016).
+             */
+        }
+        assert constraint convergedMeansTheWholeStop {
+            doc /*
+             * converged is true only when the largest residual met the
+             * tolerance and, where a bound was given, the leftover is within
+             * it.
+             */
+        }
+    }
+
+    item def AdvectiveFlux {
+        doc /*
+         * The particles each face carries per second per metre of depth: the
+         * face's volume flux times a face concentration, the limited QUICK
+         * value between two cells (REQ-T12).
+         */
+        item u : UFaceParticleRate;
+        item v : VFaceParticleRate;
+        assert constraint boundedFaceValue {
+            doc /*
+             * The face concentration lies between the values of the two cells
+             * the face separates, and equals the upstream cell's where the
+             * downstream difference is zero, so a uniform field takes its own
+             * value on every face.
+             */
+        }
+        assert constraint boundaryFaceValue {
+            doc /*
+             * At a domain face the value is the inflow concentration where the
+             * flux enters and the adjacent cell's where it leaves; a far node
+             * in a SOLID cell reads as the upstream value.
+             */
+        }
+    }
+
+    item def SchemeInputs {
+        doc /*
+         * What the transport solver forms and hands the shared scalar scheme
+         * for one class and one step: the face volume fluxes with the flux of
+         * every face that carries none set to zero, the face conductances of
+         * diffusion, and the deposition sink.
+         */
+        item flux_u : UFaceVolumeRate;
+        item flux_v : VFaceVolumeRate;
+        item conductance_u : UFaceVolumeRate;
+        item conductance_v : VFaceVolumeRate;
+        item sink : CellVolumeRate;
+        assert constraint conductanceNonNegative {
+            doc /* A conductance is non-negative, and zero on a face nothing diffuses across. */
+        }
+        assert constraint sinkNonNegative {
+            doc /* The sink is non-negative. */
+        }
+    }
+
+    /* --- The run file's transport datasets --- */
+
+    item def StepIndex :> FieldArray {
+        doc /* The step numbers of a series, one per row: int64, increasing. */
+        attribute rows : Natural;
+        attribute :>> dims = rows;
+        attribute :>> dtype = DType::int64;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def TimeAxis :> FieldArray {
+        doc /* The simulated times of a series, one per row, in seconds. */
+        attribute rows : Natural;
+        attribute :>> dims = rows;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : DurationUnit = s;
+    }
+
+    item def FrameStack :> FieldArray {
+        doc /* One class's stored fields, a frame per row: [frames, ny, nx], dataset C_k. */
+        attribute frames : Natural;
+        attribute :>> dims = (frames, grid.ny, grid.nx);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def BudgetRows :> FieldArray {
+        doc /*
+         * The budgets stored with the frames: [frames, classes, terms], the
+         * terms named by the dataset's attribute in the order initial, inflow,
+         * outflow, source, deposited_floor, deposited_ceiling, deposited_wall,
+         * deposited_obstacle, current, leftover. An unknown term is stored as
+         * NaN.
+         */
+        attribute frames : Natural;
+        attribute classes : Natural;
+        attribute terms : Natural = 10;
+        attribute :>> dims = (frames, classes, terms);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = m^-1;
+    }
+
+    item def SensorSeries :> FieldArray {
+        doc /* A reading per step, per class or channel, per sensor: [steps, series, sensors]. */
+        attribute steps : Natural;
+        attribute series : Natural;
+        attribute sensors : Natural;
+        attribute :>> dims = (steps, series, sensors);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def SweepSeries :> FieldArray {
+        doc /* Each class's Jacobi sweeps in its implicit solve, per step: [steps, classes], int32. */
+        attribute steps : Natural;
+        attribute classes : Natural;
+        attribute :>> dims = (steps, classes);
+        attribute :>> dtype = DType::int32;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def CappedSeries :> FieldArray {
+        doc /* Whether each class's implicit solve stopped at its sweep cap, per step: [steps, classes]. */
+        attribute steps : Natural;
+        attribute classes : Natural;
+        attribute :>> dims = (steps, classes);
+        attribute :>> dtype = DType::bool8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def ArrivalMaps :> FieldArray {
+        doc /*
+         * Per contaminating event, counter channel and cell, the first step
+         * time at or after the event's onset at which the cell's channel was at
+         * or above its threshold: [events, channels, ny, nx], seconds.
+         */
+        attribute events : Natural;
+        attribute channels : Natural;
+        attribute :>> dims = (events, channels, grid.ny, grid.nx);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : DurationUnit = s;
+    }
+
+    item def TransportFrames {
+        doc /*
+         * The run file's /transport/ group (ADR-014 D): the frames of every
+         * class with their steps and times, and the budgets beside them. It
+         * grows by appending and keeps the keys of the animation's history
+         * (steps, times, C_k).
+         */
+        item steps : StepIndex;
+        item times : TimeAxis;
+        item fields : FrameStack[1..*];
+        item budgets : BudgetRows;
+        assert constraint frameCadence {
+            doc /*
+             * A frame is stored at step 0, every solver.output_interval steps
+             * and at the last step.
+             */
+        }
+        assert constraint readBackBitwise {
+            doc /*
+             * Arrays are stored as little-endian float64 and read back bit for
+             * bit, so a run file written before a change still restarts after
+             * it.
+             */
+        }
+    }
+
+    item def SensorReadings {
+        doc /*
+         * The run file's /transport/sensors/ group: every sensor's reading at
+         * every step from step 0, each class's own concentration and beside it
+         * each counter channel's cumulative sum, with the sensor names.
+         */
+        item steps : StepIndex;
+        item times : TimeAxis;
+        item readings : SensorSeries;
+        item channels : SensorSeries[0..1];
+        assert constraint everyStep {
+            doc /*
+             * No step is missing: the readings are appended at each frame and
+             * before each checkpoint, so a restart leaves no gap.
+             */
+        }
+    }
+
+    item def SweepCounts {
+        doc /*
+         * The run file's /transport/sweeps/ group (ADR-018 I): each class's
+         * sweep count and cap flag at every step from step 1. A file written
+         * before the group reads as counts unknown.
+         */
+        item steps : StepIndex;
+        item sweeps : SweepSeries;
+        item capped : CappedSeries;
+    }
+
+    item def AlertTable {
+        doc /*
+         * The run file's /transport/alerts/ group (ADR-015 C): one row per
+         * alert, the sensor names and the counting as attributes, replaced
+         * whole at each write. Its columns and the rule that opens and closes
+         * an alert are the alert monitor's slice.
+         */
+        attribute alerts : Natural;
+    }
+
+    item def MarchCheckpoint {
+        doc /*
+         * The checkpoint file's /checkpoint/ group: the march's step and time,
+         * the class fields and budgets, the fingerprint of the flow state it
+         * was marching on, the start of the plan it stepped, and the named
+         * arrays the march carries besides (the alert monitor's, the arrival
+         * maps' and a clean-out's recovery tracker's).
+         */
+        attribute step : Natural;
+        attribute time : DurationValue;
+        item fields : ClassField[1..*];
+        item budgets : MassBudget[1..*];
+        assert constraint restartsBitwise {
+            doc /*
+             * A march continued from it is the uninterrupted march bit for
+             * bit: the fields, the budgets and every later frame.
+             */
+        }
+        assert constraint replacedWhole {
+            doc /*
+             * The checkpoint file is built whole under a temporary name and
+             * moved over the old one, never written in place, so a kill at any
+             * point leaves the previous checkpoint readable.
+             */
+        }
+    }
+
+    item def ArrivalRecord {
+        doc /*
+         * The run file's /arrival/ group (ADR-015 D): the class thresholds,
+         * the events' names and onsets, and the arrival maps, with how they
+         * were counted. Infinite where a cell that is not SOLID was not
+         * reached; NaN in a SOLID cell.
+         */
+        item first_above : ArrivalMaps;
+    }
+
+    item def Configuration {
+        doc /*
+         * The validated configuration of a run (src/config.py; REQ-C01,
+         * REQ-C02): every parameter a part reads comes from it, in SI units.
+         * Its contract is the configuration slice's.
+         */
+    }
+
+    item def IntervalPlan {
+        doc /*
+         * What the scenario manager gives the march for one interval between
+         * event boundaries (src/scenarios.py, ADR-014 A): the interval's start
+         * and end, the fingerprint of its flow state, each class's source rate
+         * at its start, and the initial fields of a run that has them.
+         */
+        item sources : SourceRate[0..*];
+        item initial : ClassField[0..*];
+        assert constraint constantOverTheInterval {
+            doc /*
+             * Every event starts and ends on an interval boundary, so the
+             * sources and the boundary conditions are constant over an
+             * interval.
+             */
+        }
+    }
+
+    /* --- Ports --- */
+
+    port def ConfigurationPort {
+        doc /* The configuration, to a part that reads its own keys of it. */
+        out constant item config : Configuration;
+    }
+
+    port def GridPort {
+        doc /* The mesh, to a part that shapes its arrays on it. */
+        out constant item grid : Grid;
+    }
+
+    port def FlowStatePort {
+        doc /* A converged flow state's faces and, with the turbulence model, its eddy viscosity. */
+        out constant item faces : FaceVelocities;
+        out constant item eddyViscosity : EddyViscosity[0..1];
+    }
+
+    port def IntervalPlanPort {
+        doc /* The intervals of a scenario, each with its sources. */
+        out constant item plan : IntervalPlan[1..*];
+    }
+
+    port def ParticlePropertiesPort {
+        doc /* The per-class transport properties. */
+        out constant item properties : ParticleProperties;
+    }
+
+    port def ConcentrationConditionsPort {
+        doc /* The per-class face conditions. */
+        out constant item faces : ConcentrationFaces[1..*];
+    }
+
+    port def ScalarSchemePort {
+        doc /*
+         * The shared scalar scheme as a service: the caller hands a field and
+         * what it formed for the step, and receives the advective flux and the
+         * implicit solve's result. Neither input is written.
+         */
+        in constant item field : ClassField;
+        in constant item inputs : SchemeInputs;
+        out item flux : AdvectiveFlux;
+        out item result : ImplicitResult;
+    }
+
+    port def TransportStepPort {
+        doc /*
+         * One explicit step of one particle class, as a service: the march
+         * hands the faces, the class's field and the step, with the sources,
+         * the eddy viscosity and a drift where there are any, and receives the
+         * new field, the class's budget and the stable step of the faces.
+         */
+        in constant item faces : FaceVelocities;
+        in constant item field : ClassField;
+        in item step : TimeStep;
+        in constant item sources : SourceRate[0..1];
+        in constant item eddyViscosity : EddyViscosity[0..1];
+        in constant item drift : FaceDrift[0..1];
+        out item advanced : ClassField;
+        out item budget : MassBudget;
+        out item stableStep : StableStep;
+    }
+
+    port def BudgetPort {
+        doc /* A class's budget, whose terms a record stores by name. */
+        out constant item budget : MassBudget;
+    }
+
+    port def ObservedFieldsPort {
+        doc /* The class fields after a step, for an observer that reads them. */
+        out constant item fields : ClassField[1..*];
+    }
+
+    port def SensorRecordPort {
+        doc /* What the alert monitor returns to the march: the sensors' readings and the alert table. */
+        out item readings : SensorReadings;
+        out item alerts : AlertTable;
+    }
+
+    port def ArrivalRecordPort {
+        doc /* The arrival maps of a run, as the record the run file stores. */
+        out item arrival : ArrivalRecord;
+    }
+
+    port def TransportRecordsPort {
+        doc /*
+         * What the march writes to the run file and its checkpoint file, and
+         * the checkpoint a restart reads back.
+         */
+        out item frames : TransportFrames;
+        out item sensors : SensorReadings[0..1];
+        out item sweeps : SweepCounts;
+        out item alerts : AlertTable[0..1];
+        out item checkpoint : MarchCheckpoint;
+        in item restored : MarchCheckpoint[0..1];
+    }
+
+    /* --- Interfaces --- */
+
+    interface def ConfigurationContract {
+        doc /* REQ-C01: a part takes its parameters from the configuration and defines none of its own. */
+        end provider : ConfigurationPort;
+        end consumer : ~ConfigurationPort;
+    }
+
+    interface def GridContract {
+        doc /* Every array a part makes or receives is shaped on the one mesh of the run. */
+        end provider : GridPort;
+        end consumer : ~GridPort;
+    }
+
+    interface def FlowStateContract {
+        doc /* REQ-S13: the transport is advected by the faces the flow solver enforced continuity on. */
+        end provider : FlowStatePort;
+        end consumer : ~FlowStatePort;
+    }
+
+    interface def IntervalPlanContract {
+        doc /* ADR-014 A: the event model is the scenario manager's; the march steps what it is given. */
+        end provider : IntervalPlanPort;
+        end consumer : ~IntervalPlanPort;
+    }
+
+    interface def ParticlePropertiesContract {
+        doc /* REQ-T03, REQ-T04, REQ-T09, REQ-T10: one source of each class's properties. */
+        end provider : ParticlePropertiesPort;
+        end consumer : ~ParticlePropertiesPort;
+    }
+
+    interface def ConcentrationConditionsContract {
+        doc /* ADR-011 E: the boundary layer hands data, and the transport solver forms the fluxes. */
+        end provider : ConcentrationConditionsPort;
+        end consumer : ~ConcentrationConditionsPort;
+    }
+
+    interface def ScalarSchemeContract {
+        doc /* The face value, the advective flux and the implicit solve, shared with the turbulence model. */
+        end scheme : ScalarSchemePort;
+        end caller : ~ScalarSchemePort;
+    }
+
+    interface def TransportStepContract {
+        doc /* ADR-011 C: one call advances one class one step; the march owns the loop. */
+        end solver : TransportStepPort;
+        end march : ~TransportStepPort;
+    }
+
+    interface def BudgetContract {
+        doc /* ADR-011 F: the budget's terms and their order, which the run file stores by name. */
+        end provider : BudgetPort;
+        end consumer : ~BudgetPort;
+    }
+
+    interface def ObservedFieldsContract {
+        doc /* REQ-A06: the monitor reads the fields the march hands it and never writes them. */
+        end provider : ObservedFieldsPort;
+        end observer : ~ObservedFieldsPort;
+    }
+
+    interface def SensorRecordContract {
+        doc /* ADR-015 C: the readings the monitor took are the ones the run file stores. */
+        end provider : SensorRecordPort;
+        end consumer : ~SensorRecordPort;
+    }
+
+    interface def ArrivalRecordContract {
+        doc /* ADR-015 D: the arrival maps are stored as the record the run file defines. */
+        end provider : ArrivalRecordPort;
+        end consumer : ~ArrivalRecordPort;
+    }
+
+    interface def TransportRecordsContract {
+        doc /* ADR-014 D: the run file and its checkpoint, from which a killed run continues. */
+        end writer : TransportRecordsPort;
+        end store : ~TransportRecordsPort;
+    }
+}

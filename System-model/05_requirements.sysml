@@ -1,0 +1,988 @@
+package CFD_Requirements {
+    doc /*
+     * The requirements of the slices that have landed, carried from docs/SYSTEM.md section 2 word
+     * for word (ADR-019 B and H.3): each requirement's statement is its documentation, its
+     * rationale with the dated history of its amendments is the documentation named rationale, and
+     * the register's own account of what verifies it is the documentation named verifiedBy. Each
+     * keeps its status. The suite compares the three with SYSTEM.md's row while SYSTEM.md still
+     * holds it.
+     *
+     * Below them are the obligations: what a part takes on at a boundary, stated in SYSTEM.md's
+     * interface contracts and cascade rules, each a requirement derived from its parent and each
+     * with a verification case (CFD_Verification). An obligation whose parent requirement the
+     * model does not hold yet names it as pending; one whose origin is a decision record and no
+     * requirement of the register names the record.
+     */
+
+    private import ScalarValues::*;
+    private import RequirementDerivation::*;
+    private import CFD_Types::*;
+    private import CFD_Architecture::*;
+
+    /* --- The register: REQ-T01 to REQ-T14, REQ-A06, REQ-N01 --- */
+
+    requirement def <'REQ-T01'> REQ_T01 {
+        doc /*
+         * The transport solver shall solve the advection-diffusion equation for particle concentration
+         * on the velocity field produced by the NS solver, with each class's diffusivity its Brownian
+         * coefficient plus, when the NS solver models turbulence, the turbulent particle diffusivity
+         * of REQ-T13.
+         */
+        doc rationale /*
+         * Core physics coupling. Particles are carried by airflow and spread by diffusion. Amended
+         * 2026-10-04 (ECR-002, accepted): the diffusivity becomes a per-face field (ADR-012 F); with
+         * no turbulence model it is the Brownian coefficient, as before. The turbulent term is built
+         * (ECR-002 step 2, prompt 40): the solver takes an eddy viscosity field and forms the face
+         * diffusivity from it.
+         */
+        doc verifiedBy /*
+         * VAL-003 (tests/test_diffusion.py), VAL-004 (tests/test_advection.py), unchanged;
+         * tests/test_solver_transport.py and tests/test_scalar_scheme.py for the per-face diffusivity
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T02'> REQ_T02 {
+        doc /*
+         * The transport solver shall support five discrete particle size classes: 0.1, 0.3, 0.5, 1.0,
+         * and 5.0 um.
+         */
+        doc rationale /*
+         * Spans the relevant physics regimes from diffusion-dominated to settling-dominated and maps
+         * to ISO 14644 classification sizes.
+         */
+        doc verifiedBy /*
+         * Unit test
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T03'> REQ_T03 {
+        doc /*
+         * Each size class shall have independent settling velocity computed via Stokes drag with
+         * Cunningham slip correction.
+         */
+        doc rationale /*
+         * Settling velocity varies by 1000x across the size range. Cunningham correction is
+         * significant below 1 um.
+         */
+        doc verifiedBy /*
+         * VAL-005; the increment's placement by tests/test_solver_transport.py and VAL-014
+         * (tests/test_sealed_box.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T04'> REQ_T04 {
+        doc /*
+         * Each size class shall have independent Brownian diffusion coefficient computed via
+         * Stokes-Einstein relation with Cunningham correction.
+         */
+        doc rationale /*
+         * Diffusion dominates transport for sub-micron particles.
+         */
+        doc verifiedBy /*
+         * VAL-006; the operator by VAL-003 (tests/test_diffusion.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T05'> REQ_T05 {
+        doc /*
+         * The transport solver shall conserve total particle mass to within 0.01% across all timesteps
+         * (mass in domain + mass out = mass in + mass from sources).
+         */
+        doc rationale /*
+         * Basis stated 2026-11-12 (Alex): a particle counter at the ISO 14644-1 Class 5 limit resolves
+         * concentrations to about 10% (the counting statistics of a one-minute sample and the
+         * counter's efficiency at its threshold size), so a bookkeeping error below 1% of that, 0.1%,
+         * cannot change a reading; 0.01% is ten times inside it, and ADR-011 G derives
+         * `mass_imbalance_tol` from it, so it is kept. The finite-volume advection conserves by
+         * construction; the implicit diffusion solve, stopped on its largest cell residual, does not
+         * (`docs/reports/budget_residual_mechanism.md`, Phase 4's condition 1, met 2026-11-12). Its
+         * leftover is to be booked as its own budget term, the solve to stop only when a step's
+         * leftover is within its share of this limit over the run, and a run whose accumulated
+         * leftover reaches the limit to be refused (prompt 78), so the accumulated error stays below
+         * the requirement by construction and the budget, every term booked, closes to rounding as the
+         * check on numerical bugs.
+         */
+        doc verifiedBy /*
+         * VAL-007 (tests/test_conservation.py, its criterion transport.conservation_limit); the
+         * leftover's booking, share and refusal (ADR-016, prompt 78):
+         * tests/test_conservation_budget.py (the leftover, its bound, the absent argument bit for bit
+         * for transport and for k and eps, MassBudget's term, the share and the refusal) and
+         * tests/test_time_integration.py::TestConservationBudget (an 80x30 window spanning a release
+         * closed to rounding at every step and class, every step within its share and the accumulated
+         * leftover within the bound, the runner's exit 1 on a breach with the checkpoint left, an
+         * older run file read and its restart refused); `docs/reports/conservation_budget.md`
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T06'> REQ_T06 {
+        doc /*
+         * The transport solver shall accept an external force field parameter (v_ext) for future
+         * extension to electrostatic precipitation modeling. The parameter shall be structurally
+         * present but set to zero in v1.
+         */
+        doc rationale /*
+         * Architectural extensibility per ADR-007. Avoids future refactoring of the solver interface.
+         * Note added 2026-10-03 (ADR-011 C; premise review 30 S9): the planned transport contract
+         * types v_ext as a per-class drift velocity on the staggered faces, FaceVelocities-shaped. In
+         * the Stokes regime a body force on a particle is a drift velocity through the class's
+         * mobility, which is how settling_velocity treats gravity, so a force field is converted once
+         * by its owner with ParticlePhysics and the solver adds faces. The text above is not amended.
+         */
+        doc verifiedBy /*
+         * Architecture review; tests/test_solver_transport.py (v_ext accepted, applied and bounded in
+         * stable_dt)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T07'> REQ_T07 {
+        doc /*
+         * Pure diffusion from a point source shall produce a Gaussian concentration profile with L2
+         * error < 1% vs the analytical solution.
+         */
+        doc rationale /*
+         * Validates the diffusion discretization independently of advection.
+         */
+        doc verifiedBy /*
+         * VAL-003 (tests/test_diffusion.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T08'> REQ_T08 {
+        doc /*
+         * Advection of a concentration pulse in a uniform flow shall preserve peak location to within
+         * 1 cell width and maintain pulse shape.
+         */
+        doc rationale /*
+         * Validates advection discretization. Excessive numerical diffusion indicates the scheme is
+         * too dissipative.
+         */
+        doc verifiedBy /*
+         * VAL-004 (tests/test_advection.py, both rows)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T09'> REQ_T09 {
+        doc /*
+         * The particles module shall compute gravitational and diffusional deposition velocity for
+         * each size class, parameterized by boundary layer thickness and surface orientation (floor,
+         * ceiling, wall).
+         */
+        doc rationale /*
+         * Deposition velocity is a boundary condition input for the transport solver. Floor deposition
+         * includes gravitational settling; ceiling and wall deposition are diffusion-only.
+         */
+        doc verifiedBy /*
+         * VAL-010
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T10'> REQ_T10 {
+        doc /*
+         * The particles module shall estimate HEPA filter collection efficiency for each size class
+         * via interpolation of reference efficiency data.
+         */
+        doc rationale /*
+         * HEPA efficiency determines the particle removal rate at supply vent boundaries. Efficiency
+         * varies by particle size with a minimum at the most-penetrating particle size (~0.3 um).
+         */
+        doc verifiedBy /*
+         * VAL-011
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T11'> REQ_T11 {
+        doc /*
+         * A spatially uniform concentration field advected by a face velocity field that meets
+         * REQ-S04's per-cell and domain-sum clauses at its stop, with every inlet carrying the same
+         * concentration and with diffusion, settling, deposition and sources switched off, shall stay
+         * uniform: after a simulated time T the largest over non-SOLID cells of a cell's relative
+         * departure from its initial value shall not exceed the largest over cells of |b_P| T / (rho
+         * V_P), where b_P is the cell's mass imbalance in that field and V_P its volume.
+         */
+        doc rationale /*
+         * Proposed by ADR-011 (PR 30), section G; reworded 2026-10-03 on premise review 30 B3, B4 and
+         * S13 (the inlet clause, the per-cell form, and the product configuration moved to a
+         * deliverable). A per-cell velocity imbalance is a source or sink of particle mass (ADR-010,
+         * Consequences, For Phase 3), and a conservative face-flux scheme that is exact on a uniform
+         * field turns the stopping rule's bound into a drift rate, b_P / (rho V_P) per second in cell
+         * P. Advection alone does not preserve a uniform field at an inlet carrying a different value,
+         * so every inlet carries the uniform value. VAL-007's budget closes by telescoping on any face
+         * field and cannot see this; the two instruments are kept apart. Measured on the saved VAL-001
+         * 80x40 histories at the stop: 7.05e-9 per second in the worst cell, 0.0025% per hour
+         * (results/builder30/constancy_drift.json; the derivation is ADR-011 G). The bound is stated
+         * for face fields produced under `error_estimate`; the product configuration runs under
+         * `velocity_step` today and moves to `error_estimate` with `mass_imbalance_tol <= 1e-4 rho
+         * V_min / t_end` when the product case is measured (Alex, 2026-10-03; ADR-011 decision 6).
+         */
+        doc verifiedBy /*
+         * VAL-012 (tests/test_constancy.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T12'> REQ_T12 {
+        doc /*
+         * Concentration shall be non-negative at every cell and every time step, and under pure
+         * advection shall never exceed the largest value present in the field and at its inlets.
+         */
+        doc rationale /*
+         * Added 2026-10-03 (Alex; ADR-011 decision 4, premise review 30 S1). A concentration below
+         * zero is physically meaningless, a negative value at a sensor is a reading the monitor cannot
+         * interpret, and Phase 5 scores these fields against ISO limits. No linear scheme above first
+         * order is monotone (Godunov), so the transport solver bounds QUICK's face value with a TVD
+         * limiter under forward Euler at Courant number at most 1/2, where each update is a convex
+         * combination of neighbouring values (ADR-011 B); clipping after the step was rejected because
+         * it creates mass. The bounds are exact up to rounding, and the tests allow 1e-14 of the peak.
+         */
+        doc verifiedBy /*
+         * VAL-013 (tests/test_smith_hutton.py); VAL-004's no-negative clause
+         * (tests/test_advection.py); VAL-014 on a step front (tests/test_sealed_box.py); the implicit
+         * sink by tests/test_solver_transport.py
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T13'> REQ_T13 {
+        doc /*
+         * With the turbulence model on, each class's diffusivity on every interior face shall be its
+         * Brownian coefficient plus `nu_t / Sc_t`, Sc_t configurable.
+         */
+        doc rationale /*
+         * The classes are tracers to the turbulence (ADR-012 F); Sc_t is configurable and 0.7 in the
+         * default configuration (ADR-012 decision 8). Added 2026-10-04 (ECR-002, accepted); built in
+         * ECR-002 step 2 (prompt 40, 2026-10-07): the face value of nu_t is the distance-weighted
+         * harmonic mean of the two cell values, zero when either is; Sc_t is the optional
+         * `transport.turbulent_schmidt`, with no default in code; a call without the field is bitwise
+         * the laminar path (REQ-S16).
+         */
+        doc verifiedBy /*
+         * tests/test_scalar_scheme.py::TestPiecewiseDiffusivity (a dense solve with a piecewise
+         * diffusivity, and its mean-diffusivity control);
+         * tests/test_solver_transport.py::TestEddyViscosityFaceRule, TestEddyViscosityRefusals,
+         * TestEddyViscosityPositivity, TestEddyViscosityNoneAndZero and
+         * TestEddyViscosityIsADiffusivity; VAL-007, VAL-012 and VAL-013 rerun with an eddy-viscosity
+         * field (the `with_an_eddy_viscosity_field` tests of tests/test_conservation.py,
+         * tests/test_constancy.py and tests/test_smith_hutton.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T14'> REQ_T14 {
+        doc /*
+         * With the turbulence model on, the transport solver's spreading of a passive scalar released
+         * from a line source in decaying grid turbulence shall match the measured plume width in the
+         * far field within a stated allowance, the near-field width reported beside it.
+         */
+        doc rationale /*
+         * VAL-024's width clause verifies no earlier requirement: REQ-T13 states the diffusivity's
+         * formula, which the solver meets by construction, and nothing required the formula to spread
+         * a scalar as a measurement does. Added 2026-10-30 (ADR-015 G, accepted by Alex). The
+         * allowance is Alex's decision of 2026-10-30 (ADR-015 A): the width within 20% of Warhaft's
+         * (1984) measured one at 20 and 50 mesh lengths downstream of the source, the stations inside
+         * the range that bears on the sensors; 5 and 10 are reported, not scored (the free fall), and
+         * 80 and 100 are reported and carried as a limit (the model's plume is about a fifth narrower
+         * than measured there).
+         */
+        doc verifiedBy /*
+         * tests/test_line_source.py::TestVal024 (VAL-024, prompt 71: the plume's width within 20% of
+         * Warhaft's (1984) measured one at 20 and 50 mesh lengths, on 280x50 in the suite; the harness
+         * rows `val024_280x50` and `val024_560x100` carry the same comparison), TestCriterion,
+         * TestReaders and TestReferenceData (the readers, the allowances and the digitised data, each
+         * against a constructed answer or the table T8 of docs/reports/probe70/digitised70c.md); the
+         * planted defects of ADR-015 A in the same file
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-A06'> REQ_A06 {
+        doc /*
+         * The alert monitor shall read concentration fields but never modify them.
+         */
+        doc rationale /*
+         * Separation of concerns. Monitoring is observation, not intervention.
+         */
+        doc verifiedBy /*
+         * Architecture review; VAL-009's tests (`tests/test_alert_latency.py`: the fields not
+         * writeable and bitwise unchanged across every update of a run)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-N01'> REQ_N01 {
+        doc /*
+         * The simulation shall enforce the CFL condition for numerical stability at every timestep.
+         */
+        doc rationale /*
+         * Explicit advection schemes are conditionally stable. Violating CFL produces divergent
+         * solutions.
+         */
+        doc verifiedBy /*
+         * Unit test (tests/test_solver_transport.py: stable_dt, and a step above it refused)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    /* --- Obligations --- */
+
+    requirement def <'OBL-T01-1'> OBL_T01_1 {
+        doc /*
+         * The transport solver shall leave the field it is handed unmodified and return a new field
+         * shaped on the mesh, float64 and contiguous, with every SOLID cell zero.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (solve_timestep); 3.2 solver_transport.py";
+        }
+    }
+
+    requirement def <'OBL-T01-2'> OBL_T01_2 {
+        doc /*
+         * A face between a SOLID cell and one that is not, and a domain face behind a SOLID edge cell,
+         * shall carry no advective flux whatever velocity it holds, and nothing shall diffuse across
+         * it.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (first paragraph)";
+        }
+    }
+
+    requirement def <'OBL-T01-3'> OBL_T01_3 {
+        doc /*
+         * At a domain face the advective flux shall carry the inlet's concentration where it enters,
+         * placed at the face, and the adjacent cell's value where it leaves; a far-upstream node in a
+         * SOLID cell shall read as the upstream value.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (first paragraph); 4 scalar_scheme.py (advective_flux); 3.2 scalar_scheme.py";
+        }
+    }
+
+    requirement def <'OBL-T01-4'> OBL_T01_4 {
+        doc /*
+         * The transport solver shall read the settling velocity and the diffusion coefficient of the
+         * particle properties and the face conditions of the boundary, and nothing else of either, so
+         * that a validation case may hand it objects that answer those calls alone.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (TransportSolver.__init__); 3.2 solver_transport.py";
+        }
+    }
+
+    requirement def <'OBL-T01-5'> OBL_T01_5 {
+        doc /*
+         * The transport solver shall refuse face conditions that are not shaped on the mesh, are not
+         * of the element types the boundary's contract names, or hold a value that is not finite or a
+         * negative inflow or deposition velocity.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (TransportSolver.__init__); 3.2 boundary_concentration.py";
+        }
+    }
+
+    requirement def <'OBL-T03-1'> OBL_T03_1 {
+        doc /*
+         * The class's settling velocity shall be subtracted from the vertical face velocity on the
+         * faces the settling mask marks and nowhere else; every other horizontal face shall remove
+         * through its deposition velocity once.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (first paragraph); 3.2 particles.py";
+        }
+    }
+
+    requirement def <'OBL-T03-2'> OBL_T03_2 {
+        doc /*
+         * The settling mask shall mark exactly the horizontal faces between two cells that are not
+         * SOLID: never the domain's top or bottom faces, and never a face of an obstacle.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_concentration.py (ConcentrationFaces); 3.2 boundary_concentration.py";
+        }
+    }
+
+    requirement def <'OBL-T05-1'> OBL_T05_1 {
+        doc /*
+         * Each step shall book the implicit solve's leftover as the budget's own term, so that with
+         * every term booked the budget closes to rounding.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (the conservation budget; MassBudget)";
+        }
+    }
+
+    requirement def <'OBL-T05-2'> OBL_T05_2 {
+        doc /*
+         * Each step's implicit solve shall stop only when its leftover is within leftover_share times
+         * conservation_limit times the class's particles supplied, with the step's inflow and source
+         * booked, times dt over t_end.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (the conservation budget; solve_timestep)";
+        }
+    }
+
+    requirement def <'OBL-T05-3'> OBL_T05_3 {
+        doc /*
+         * A step that takes a class's accumulated leftover to conservation_limit times its particles
+         * supplied shall be refused, and the run shall end with exit code 1 and its run file and
+         * checkpoint as the last writes left them.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (ConservationBreachError); 4 time_integration.py (FlowNotConvergedError's note); 3.2 solver_transport.py";
+        }
+    }
+
+    requirement def <'OBL-T05-4'> OBL_T05_4 {
+        doc /*
+         * The leftover the implicit solve reports shall be the step times the summed residual of the
+         * field it returns, formed once the largest-residual test holds; without a bound the stop
+         * shall be that test alone, bit for bit.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scalar_scheme.py (ImplicitResult; implicit_step); 3.2 scalar_scheme.py";
+        }
+    }
+
+    requirement def <'OBL-T05-5'> OBL_T05_5 {
+        doc /*
+         * Only the transport solver shall write a budget; a restart shall hand back whole the totals
+         * its checkpoint carried, and budgets written before the leftover was booked shall be refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (budget; restore_budgets); 3.2 solver_transport.py";
+        }
+    }
+
+    requirement def <'OBL-T05-6'> OBL_T05_6 {
+        doc /*
+         * Every check of a step's arguments shall run before any arithmetic, so that a refused call
+         * leaves the budget untouched.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (solve_timestep)";
+        }
+    }
+
+    requirement def <'OBL-T05-7'> OBL_T05_7 {
+        doc /*
+         * The run file shall store a budget's terms by name and read a file's rows by the terms the
+         * file names, so that a file written before the leftover's column reads with the leftover
+         * unknown.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 io_manager.py (write_frame; read_frames; BUDGET_TERMS); 3.2 io_manager.py";
+        }
+    }
+
+    requirement def <'OBL-T09-1'> OBL_T09_1 {
+        doc /*
+         * At every wall face, domain and SOLID-adjacent, the concentration boundary shall give the
+         * class's deposition velocity for the face's surface: the edge's own unless the wall segment
+         * names another, an obstacle's top a floor, its underside a ceiling and its sides walls, and
+         * zero on a surface named none.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_concentration.py (faces_for); 3.2 boundary_concentration.py";
+        }
+    }
+
+    requirement def <'OBL-T09-2'> OBL_T09_2 {
+        doc /*
+         * A settling velocity shall be positive downward and a deposition velocity non-negative, and
+         * the floor's deposition velocity shall include settling, which the transport solver does not
+         * add again.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 particles.py";
+        }
+    }
+
+    requirement def <'OBL-T10-1'> OBL_T10_1 {
+        doc /*
+         * An inlet's inward flux shall carry its configured concentration, times one minus the class's
+         * HEPA efficiency when the segment is filtered, and zero with no concentration key; an outlet
+         * shall carry nothing in.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_concentration.py (faces_for)";
+        }
+    }
+
+    requirement def <'OBL-T12-1'> OBL_T12_1 {
+        doc /*
+         * The face value shall lie between the values of the two cells the face separates, and shall
+         * be the upstream cell's where the downstream difference is zero, so that a uniform field
+         * takes its own value on every face.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scalar_scheme.py (limited_face_values); 3.2 scalar_scheme.py";
+        }
+    }
+
+    requirement def <'OBL-T12-2'> OBL_T12_2 {
+        doc /*
+         * The implicit solve shall return a non-negative field for a non-negative starting field at
+         * any step, uniform or per cell, and at its sweep cap; the transport solver shall ask for the
+         * Jacobi method, whose iterates keep the sign.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scalar_scheme.py (implicit_step); 3.2 scalar_scheme.py";
+        }
+    }
+
+    requirement def <'OBL-N01-1'> OBL_N01_1 {
+        doc /*
+         * The march shall take every class at one step, the smallest stable step over the classes on
+         * the interval's faces, and shall divide each interval into the fewest equal steps no larger,
+         * the last on the switch exactly.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run; plan_interval; IntervalPlan); 3.2 time_integration.py";
+        }
+    }
+
+    requirement def <'OBL-A06-1'> OBL_A06_1 {
+        doc /*
+         * The march shall hand the monitor fields already made read-only, the initial fields included,
+         * and the monitor and the arrival tracker shall leave a field they are handed bit for bit as
+         * it was.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, with sensors); 4 monitor.py (update)";
+        }
+    }
+
+    requirement def <'OBL-S12.1-1'> OBL_S12_1_1 {
+        doc /*
+         * The concentration boundary shall derive each face's condition from the velocity type the
+         * shared registry gives, so that the velocity layer and the concentration layer agree on which
+         * faces are inlets, outlets and walls.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_concentration.py (first paragraph); 3.2 boundary_concentration.py";
+            pendingParent = "REQ-S12.1";
+        }
+    }
+
+    requirement def <'OBL-S15-1'> OBL_S15_1 {
+        doc /*
+         * A cell held in the implicit solve shall keep its value exactly and its neighbours shall read
+         * it; a conjugate-gradient solve that reaches its cap, or leaves a value at or below zero in a
+         * cell it solves for, shall be discarded and solved by Jacobi from the same start.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scalar_scheme.py (implicit_step); 3.2 scalar_scheme.py";
+            pendingParent = "REQ-S15";
+        }
+    }
+
+    requirement def <'OBL-S16-1'> OBL_S16_1 {
+        doc /*
+         * A step called without an eddy viscosity field, or with a field of zeros, shall be the
+         * laminar step bit for bit.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (solve_timestep); 3.2 solver_transport.py";
+            pendingParent = "REQ-S16";
+        }
+    }
+
+    requirement def <'OBL-A01-1'> OBL_A01_1 {
+        doc /*
+         * An alert shall open at the first channel reading at or above its threshold and close at the
+         * first below; the alerts shall be listed closed then open, each by its opening step, class
+         * and the sensor's place.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 monitor.py (AlertMonitor.update; alerts); 3.2 monitor.py";
+            pendingParent = "REQ-A01";
+        }
+    }
+
+    requirement def <'OBL-A01-2'> OBL_A01_2 {
+        doc /*
+         * The update from a step's readings, and from a march call's rows at once, shall open and
+         * close the alerts the update from the fields would and leave the same state bit for bit, with
+         * the same refusals at the same row.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 monitor.py (update_from_readings; update_from_chunk); 3.2 monitor.py";
+            pendingParent = "REQ-A01";
+        }
+    }
+
+    requirement def <'OBL-A02-1'> OBL_A02_1 {
+        doc /*
+         * A sensor shall read the cell that contains it, the one below or to the left of it when it
+         * sits on a face, and a sensor in a SOLID cell shall be refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 monitor.py (sensor_cells); 4 time_integration.py (sensor_cells); 3.2 monitor.py";
+            pendingParent = "REQ-A02";
+        }
+    }
+
+    requirement def <'OBL-A03-1'> OBL_A03_1 {
+        doc /*
+         * A channel's reading shall be the sum of its class and every class of a larger diameter, and
+         * the monitor, the arrival maps and the recovery shall compare that sum with the threshold.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 monitor.py (update; channel_sums); 4 time_integration.py (prompt 81); 3.2 monitor.py";
+            pendingParent = "REQ-A03";
+        }
+    }
+
+    requirement def <'OBL-A03-2'> OBL_A03_2 {
+        doc /*
+         * A record that compares concentrations with the thresholds shall state how it was counted; a
+         * group written without the mark shall read as per class, and a checkpoint whose maps carry no
+         * counting mark shall be refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 io_manager.py (COUNTING_ATTR; read_alerts; read_arrival); 3.2 io_manager.py";
+            pendingParent = "REQ-A03";
+        }
+    }
+
+    requirement def <'OBL-A04-1'> OBL_A04_1 {
+        doc /*
+         * The monitor's latencies and the arrival maps shall keep one rule (the first reading at or
+         * after the onset at or above the threshold, an alert open at the onset counting as the onset,
+         * no cut at the next onset), so that they agree at the sensors to the step.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 monitor.py (latencies; ArrivalTracker; the closing paragraphs); 3.2 monitor.py";
+            pendingParent = "REQ-A04";
+        }
+    }
+
+    requirement def <'OBL-A04-2'> OBL_A04_2 {
+        doc /*
+         * One list shall say which events carry contamination and when each starts: an initial
+         * condition at 0, a source, a replacement with a concentration and a set that gives a segment
+         * one, each at the start of the first interval it is active over.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 monitor.py (carries_contamination; contaminating_events); 3.2 monitor.py";
+            pendingParent = "REQ-A04";
+        }
+    }
+
+    requirement def <'OBL-A04-3'> OBL_A04_3 {
+        doc /*
+         * Every run shall keep the arrival maps, updated at step 0 and after every step, carry them in
+         * its checkpoint, and write them to the run file at each checkpoint and at the end; a restart
+         * shall rewrite them from its checkpoint before it continues.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, every run); 4 monitor.py (ArrivalTracker)";
+            pendingParent = "REQ-A04";
+        }
+    }
+
+    requirement def <'OBL-V01-1'> OBL_V01_1 {
+        doc /*
+         * The run file's transport group shall keep the animation history's keys (steps, times and one
+         * stack of fields per class), so that the visualisation reads one format.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_transport.py (FieldHistory); 3.2 io_manager.py; 3.2 solver_transport.py";
+            pendingParent = "REQ-V01";
+        }
+    }
+
+    requirement def <'OBL-D14-1'> OBL_D14_1 {
+        doc /*
+         * A vent face shall carry its flux though it bounds a SOLID cell, book it in the budget's
+         * inflow or outflow and deposit nothing; a recirculating discharge shall carry the
+         * flux-weighted mean of what its intake draws from the field the step starts from, times the
+         * fraction it passes.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_concentration.py (vents); 4 scalar_scheme.py (advective_flux); 3.2 solver_transport.py";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-2'> OBL_D14_2 {
+        doc /*
+         * At a switch between intervals the class fields and the budgets shall be carried across
+         * unchanged, and the transport shall read the new interval's faces, eddy viscosity, conditions
+         * and sources.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, the march); 3.2 time_integration.py";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-3'> OBL_D14_3 {
+        doc /*
+         * An interval's sources shall be the scenario's at its start, handed to the step so that the
+         * budget books them in its source term, and a class with no active source shall be stepped
+         * without one.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, the march); 4 solver_transport.py (solve_timestep, sources)";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-4'> OBL_D14_4 {
+        doc /*
+         * The march shall store a frame at step 0, every output_interval steps and at the last step,
+         * with the budgets beside it, and every sensor's reading at every step, appended at each frame
+         * and before each checkpoint.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, the march); 3.2 time_integration.py";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-5'> OBL_D14_5 {
+        doc /*
+         * A march continued from its checkpoint shall be the uninterrupted march bit for bit, on the
+         * plan the checkpoint was written on; a restart under a t_end at or before the checkpoint's
+         * time shall be refused, and with no checkpoint the march shall run again from step 0.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, a restart); 4 io_manager.py (checkpoint; read_checkpoint); 3.2 time_integration.py; 3.2 io_manager.py";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-6'> OBL_D14_6 {
+        doc /*
+         * The checkpoint file shall be built whole under a temporary name and moved over the old one,
+         * never written in place, so that a kill at any point leaves the previous checkpoint file
+         * whole.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 io_manager.py (the checkpoint writes' note; first paragraph); 3.2 io_manager.py";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-7'> OBL_D14_7 {
+        doc /*
+         * A restart under a changed configuration shall be refused, naming the first key that differs,
+         * unless only the keys and sections a continuation may change differ.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 io_manager.py (check_restart; restart_hash; RESTART_EXCLUDED_KEYS and SECTIONS); 3.2 io_manager.py";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-8'> OBL_D14_8 {
+        doc /*
+         * After a restart the run file shall hold each frame, reading and sweep count once: the rows
+         * after the checkpoint's step are dropped before the march writes them again, and the alert
+         * table and the recovery outputs are left for the restart to replace.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 io_manager.py (discard_after; discard_march)";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D14-9'> OBL_D14_9 {
+        doc /*
+         * A clean-out's recovery outputs shall be updated every step from the same channel readings,
+         * carried in the checkpoint, and written at the end; with a hold time the run shall stop once
+         * the room has held within specification that long.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, a clean-out; RecoveryTracker); 4 io_manager.py (write_recovery)";
+            decision = "ADR-014";
+        }
+    }
+
+    requirement def <'OBL-D15-1'> OBL_D15_1 {
+        doc /*
+         * With sensors the monitor shall read every sensor at step 0 and after every step, its
+         * readings shall be the ones the run file stores, and its alert table shall be written whole
+         * with each append of them; its state shall ride in the checkpoint, so that a restart
+         * continues an open alert.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 time_integration.py (run, with sensors); 4 monitor.py (state; restore); 4 io_manager.py (write_alerts)";
+            decision = "ADR-015";
+        }
+    }
+
+    requirement def <'OBL-D18-1'> OBL_D18_1 {
+        doc /*
+         * The march shall store each class's sweep count and cap flag at every step from step 1, with
+         * each chunk of readings; a file written before the group shall read as counts unknown, and a
+         * restart of one shall not start the group.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 io_manager.py (write_sweep_counts; read_sweep_counts)";
+            decision = "ADR-018";
+        }
+    }
+
+    /* --- Which part satisfies what --- */
+
+    satisfy requirement t01 : REQ_T01 by sim.solver_transport;
+    satisfy requirement t01_by_scalar_scheme : REQ_T01 by sim.scalar_scheme;
+    satisfy requirement t02 : REQ_T02 by sim.solver_transport;
+    satisfy requirement t02_by_particles : REQ_T02 by sim.particles;
+    satisfy requirement t03 : REQ_T03 by sim.particles;
+    satisfy requirement t03_by_solver_transport : REQ_T03 by sim.solver_transport;
+    satisfy requirement t04 : REQ_T04 by sim.particles;
+    satisfy requirement t04_by_solver_transport : REQ_T04 by sim.solver_transport;
+    satisfy requirement t05 : REQ_T05 by sim.solver_transport;
+    satisfy requirement t05_by_scalar_scheme : REQ_T05 by sim.scalar_scheme;
+    satisfy requirement t05_by_time_integration : REQ_T05 by sim.time_integration;
+    satisfy requirement t06 : REQ_T06 by sim.solver_transport;
+    satisfy requirement t07 : REQ_T07 by sim.solver_transport;
+    satisfy requirement t07_by_scalar_scheme : REQ_T07 by sim.scalar_scheme;
+    satisfy requirement t08 : REQ_T08 by sim.solver_transport;
+    satisfy requirement t08_by_scalar_scheme : REQ_T08 by sim.scalar_scheme;
+    satisfy requirement t09 : REQ_T09 by sim.particles;
+    satisfy requirement t09_by_boundary_concentration : REQ_T09 by sim.boundary_concentration;
+    satisfy requirement t10 : REQ_T10 by sim.particles;
+    satisfy requirement t10_by_boundary_concentration : REQ_T10 by sim.boundary_concentration;
+    satisfy requirement t11 : REQ_T11 by sim.solver_transport;
+    satisfy requirement t12 : REQ_T12 by sim.solver_transport;
+    satisfy requirement t12_by_scalar_scheme : REQ_T12 by sim.scalar_scheme;
+    satisfy requirement t13 : REQ_T13 by sim.solver_transport;
+    satisfy requirement t14 : REQ_T14 by sim.solver_transport;
+    satisfy requirement a06 : REQ_A06 by sim.monitor;
+    satisfy requirement n01 : REQ_N01 by sim.solver_transport;
+    satisfy requirement n01_by_time_integration : REQ_N01 by sim.time_integration;
+
+    satisfy requirement oblT01_1 : OBL_T01_1 by sim.solver_transport;
+    satisfy requirement oblT01_2 : OBL_T01_2 by sim.solver_transport;
+    satisfy requirement oblT01_2_by_boundary_concentration : OBL_T01_2 by sim.boundary_concentration;
+    satisfy requirement oblT01_3 : OBL_T01_3 by sim.solver_transport;
+    satisfy requirement oblT01_3_by_scalar_scheme : OBL_T01_3 by sim.scalar_scheme;
+    satisfy requirement oblT01_4 : OBL_T01_4 by sim.solver_transport;
+    satisfy requirement oblT01_5 : OBL_T01_5 by sim.solver_transport;
+    satisfy requirement oblT01_5_by_boundary_concentration : OBL_T01_5 by sim.boundary_concentration;
+    satisfy requirement oblT03_1 : OBL_T03_1 by sim.solver_transport;
+    satisfy requirement oblT03_2 : OBL_T03_2 by sim.boundary_concentration;
+    satisfy requirement oblT05_1 : OBL_T05_1 by sim.solver_transport;
+    satisfy requirement oblT05_2 : OBL_T05_2 by sim.solver_transport;
+    satisfy requirement oblT05_3 : OBL_T05_3 by sim.solver_transport;
+    satisfy requirement oblT05_3_by_time_integration : OBL_T05_3 by sim.time_integration;
+    satisfy requirement oblT05_4 : OBL_T05_4 by sim.scalar_scheme;
+    satisfy requirement oblT05_5 : OBL_T05_5 by sim.solver_transport;
+    satisfy requirement oblT05_5_by_time_integration : OBL_T05_5 by sim.time_integration;
+    satisfy requirement oblT05_6 : OBL_T05_6 by sim.solver_transport;
+    satisfy requirement oblT05_7 : OBL_T05_7 by sim.io_manager;
+    satisfy requirement oblT09_1 : OBL_T09_1 by sim.boundary_concentration;
+    satisfy requirement oblT09_2 : OBL_T09_2 by sim.particles;
+    satisfy requirement oblT09_2_by_solver_transport : OBL_T09_2 by sim.solver_transport;
+    satisfy requirement oblT10_1 : OBL_T10_1 by sim.boundary_concentration;
+    satisfy requirement oblT12_1 : OBL_T12_1 by sim.scalar_scheme;
+    satisfy requirement oblT12_2 : OBL_T12_2 by sim.scalar_scheme;
+    satisfy requirement oblT12_2_by_solver_transport : OBL_T12_2 by sim.solver_transport;
+    satisfy requirement oblN01_1 : OBL_N01_1 by sim.time_integration;
+    satisfy requirement oblA06_1 : OBL_A06_1 by sim.time_integration;
+    satisfy requirement oblA06_1_by_monitor : OBL_A06_1 by sim.monitor;
+    satisfy requirement oblS12_1_1 : OBL_S12_1_1 by sim.boundary_concentration;
+    satisfy requirement oblS15_1 : OBL_S15_1 by sim.scalar_scheme;
+    satisfy requirement oblS16_1 : OBL_S16_1 by sim.solver_transport;
+    satisfy requirement oblA01_1 : OBL_A01_1 by sim.monitor;
+    satisfy requirement oblA01_2 : OBL_A01_2 by sim.monitor;
+    satisfy requirement oblA02_1 : OBL_A02_1 by sim.monitor;
+    satisfy requirement oblA03_1 : OBL_A03_1 by sim.monitor;
+    satisfy requirement oblA03_1_by_time_integration : OBL_A03_1 by sim.time_integration;
+    satisfy requirement oblA03_2 : OBL_A03_2 by sim.io_manager;
+    satisfy requirement oblA03_2_by_monitor : OBL_A03_2 by sim.monitor;
+    satisfy requirement oblA04_1 : OBL_A04_1 by sim.monitor;
+    satisfy requirement oblA04_2 : OBL_A04_2 by sim.monitor;
+    satisfy requirement oblA04_3 : OBL_A04_3 by sim.time_integration;
+    satisfy requirement oblA04_3_by_monitor : OBL_A04_3 by sim.monitor;
+    satisfy requirement oblV01_1 : OBL_V01_1 by sim.io_manager;
+    satisfy requirement oblV01_1_by_solver_transport : OBL_V01_1 by sim.solver_transport;
+    satisfy requirement oblD14_1 : OBL_D14_1 by sim.solver_transport;
+    satisfy requirement oblD14_1_by_boundary_concentration : OBL_D14_1 by sim.boundary_concentration;
+    satisfy requirement oblD14_1_by_scalar_scheme : OBL_D14_1 by sim.scalar_scheme;
+    satisfy requirement oblD14_2 : OBL_D14_2 by sim.time_integration;
+    satisfy requirement oblD14_3 : OBL_D14_3 by sim.time_integration;
+    satisfy requirement oblD14_3_by_solver_transport : OBL_D14_3 by sim.solver_transport;
+    satisfy requirement oblD14_4 : OBL_D14_4 by sim.time_integration;
+    satisfy requirement oblD14_4_by_io_manager : OBL_D14_4 by sim.io_manager;
+    satisfy requirement oblD14_5 : OBL_D14_5 by sim.time_integration;
+    satisfy requirement oblD14_5_by_io_manager : OBL_D14_5 by sim.io_manager;
+    satisfy requirement oblD14_6 : OBL_D14_6 by sim.io_manager;
+    satisfy requirement oblD14_7 : OBL_D14_7 by sim.io_manager;
+    satisfy requirement oblD14_8 : OBL_D14_8 by sim.io_manager;
+    satisfy requirement oblD14_9 : OBL_D14_9 by sim.time_integration;
+    satisfy requirement oblD14_9_by_io_manager : OBL_D14_9 by sim.io_manager;
+    satisfy requirement oblD15_1 : OBL_D15_1 by sim.time_integration;
+    satisfy requirement oblD15_1_by_monitor : OBL_D15_1 by sim.monitor;
+    satisfy requirement oblD15_1_by_io_manager : OBL_D15_1 by sim.io_manager;
+    satisfy requirement oblD18_1 : OBL_D18_1 by sim.time_integration;
+    satisfy requirement oblD18_1_by_io_manager : OBL_D18_1 by sim.io_manager;
+
+    /* --- Each obligation under its parent --- */
+
+    #derivation connection t01_obligations {
+        end #original ::> t01;
+        end #derive ::> oblT01_1;
+        end #derive ::> oblT01_2;
+        end #derive ::> oblT01_3;
+        end #derive ::> oblT01_4;
+        end #derive ::> oblT01_5;
+    }
+
+    #derivation connection t03_obligations {
+        end #original ::> t03;
+        end #derive ::> oblT03_1;
+        end #derive ::> oblT03_2;
+    }
+
+    #derivation connection t05_obligations {
+        end #original ::> t05;
+        end #derive ::> oblT05_1;
+        end #derive ::> oblT05_2;
+        end #derive ::> oblT05_3;
+        end #derive ::> oblT05_4;
+        end #derive ::> oblT05_5;
+        end #derive ::> oblT05_6;
+        end #derive ::> oblT05_7;
+    }
+
+    #derivation connection t09_obligations {
+        end #original ::> t09;
+        end #derive ::> oblT09_1;
+        end #derive ::> oblT09_2;
+    }
+
+    #derivation connection t10_obligations {
+        end #original ::> t10;
+        end #derive ::> oblT10_1;
+    }
+
+    #derivation connection t12_obligations {
+        end #original ::> t12;
+        end #derive ::> oblT12_1;
+        end #derive ::> oblT12_2;
+    }
+
+    #derivation connection n01_obligations {
+        end #original ::> n01;
+        end #derive ::> oblN01_1;
+    }
+
+    #derivation connection a06_obligations {
+        end #original ::> a06;
+        end #derive ::> oblA06_1;
+    }
+}

@@ -1,0 +1,1896 @@
+"""The system model's checks, each shown failing on a planted defect (ADR-019 D).
+
+``scripts/sysml_tool.py`` lifts the model's facts out of the kernel's export
+and runs every check on those plain records, so the checks are tested here on
+small models built as records, against source trees, test files, JUnit files
+and drawings written in ``tmp_path``: no kernel, on every platform. A check
+that passes on its small model is always paired with the plant that must make
+it fail, since a check that reads nothing passes too.
+
+The tests of the repository's own model read what is committed: the generated
+register against docs/SYSTEM.md's rows, the views' and diagrams' model hash
+against the model files, and every test the verification cases name against
+the test files.
+
+The last class drives the tool through the Pilot kernel as CI's job does: the
+slice validates with no error and no warning, ``views --check`` is clean, and
+the plants fail through the real pipeline. It needs the toolchain's
+environment (``scripts/setup_sysml.sh``), which lives under Linux; without it
+the class is skipped, and under ``CFD_REQUIRE_SYSML=1`` that skip is a failure.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools" / "sysml"))
+
+import netwatch  # noqa: E402 -- tools/sysml/ is not a package; path set above
+import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set above
+
+MODEL_DIR = ROOT / "System-model"
+LEDGER = ROOT / "docs" / "model_migration" / "ledger_transport.md"
+SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
+
+
+# ---------------------------------------------------------------------------
+# A small model, as the records the checks read
+# ---------------------------------------------------------------------------
+
+
+def part(
+    usage: str, role: str = st.ROLE_MODELLED, module: str | None = None
+) -> st.PartFact:
+    """A part allocated to ``src/<usage>.py`` unless another module is named."""
+    return st.PartFact(
+        usage=usage,
+        definition=usage.title(),
+        qualified_name=f"{st.SYSTEM_DEFINITION}::{usage}",
+        module=f"src/{usage}.py" if module is None else module,
+        role=role,
+        doc="",
+        ports=(),
+    )
+
+
+def interface(source: str, target: str) -> st.ConnectionFact:
+    """An interface from ``source`` (the provider) to ``target``."""
+    return st.ConnectionFact(
+        f"{source}To{target.title()}",
+        st.KIND_INTERFACE,
+        "Contract",
+        source,
+        "out",
+        target,
+        "in",
+        "",
+    )
+
+
+def dependency(client: str, supplier: str) -> st.ConnectionFact:
+    """A dependency of ``client`` on ``supplier``."""
+    return st.ConnectionFact(
+        f"{client}Uses{supplier.title()}",
+        st.KIND_DEPENDENCY,
+        "",
+        supplier,
+        "",
+        client,
+        "",
+        "",
+    )
+
+
+def requirement(identifier: str, **changes: object) -> st.RequirementFact:
+    """A requirement satisfied by ``solver`` and verified by the case ``VC-1``."""
+    base = st.RequirementFact(
+        id=identifier,
+        name=identifier.replace("-", "_"),
+        qualified_name=f"CFD_Requirements::{identifier.replace('-', '_')}",
+        statement="The solver shall conserve mass.",
+        status="accepted",
+        rationale="Conservation is the method's point. Amended 2026-01-02: reworded.",
+        verified_by_text="tests/test_solver.py",
+        source="",
+        pending_parents=(),
+        decisions=(),
+        derived_from=(),
+        satisfied_by=("solver",),
+        cases=("VC-1",),
+    )
+    return replace(base, **changes)
+
+
+def case(identifier: str = "VC-1", **changes: object) -> st.CaseFact:
+    """A CI test case naming one test of ``tests/test_solver.py``."""
+    base = st.CaseFact(
+        id=identifier,
+        name=identifier.replace("-", "_"),
+        qualified_name=f"CFD_Verification::{identifier.replace('-', '_')}",
+        doc="",
+        method=st.METHOD_TEST,
+        runs_on=st.RUNS_ON_CI,
+        tests=("tests/test_solver.py::TestBudget::test_it_closes",),
+        records=(),
+        verifies=("REQ-T05",),
+    )
+    return replace(base, **changes)
+
+
+def model(**changes: object) -> st.ModelFacts:
+    """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case."""
+    base = st.ModelFacts(
+        model_hash="0123456789abcdef",
+        files=("00_model.sysml",),
+        parts=(part("solver"), part("scheme")),
+        connections=(interface("scheme", "solver"),),
+        items=(),
+        port_definitions=(),
+        interface_definitions=(),
+        requirements=(requirement("REQ-T05"),),
+        cases=(case(),),
+        pending_modules=(),
+        qualified_names=frozenset(
+            {f"{st.SYSTEM_DEFINITION}::solver", f"{st.SYSTEM_DEFINITION}::scheme"}
+        ),
+        texts=("The solver shall conserve mass (REQ-T05).",),
+    )
+    return replace(base, **changes)
+
+
+def graph(
+    *edges: tuple[str, str], modules: tuple[str, ...] = ("solver", "scheme")
+) -> st.SourceGraph:
+    """A source graph of the named modules, ``(importer, imported)`` per edge."""
+    return st.SourceGraph(
+        modules=tuple(sorted(f"src/{m}.py" for m in modules)),
+        edges=frozenset((f"src/{a}.py", f"src/{b}.py") for a, b in edges),
+    )
+
+
+KNOWN = st.KnownIdentifiers(
+    register=frozenset({"REQ-T05", "REQ-S04"}),
+    validation=frozenset({"VAL-007"}),
+    decisions=frozenset({"ADR-014"}),
+)
+
+TEST_FILE = '''\
+"""A stand-in test file."""
+
+
+class TestBudget:
+    def test_it_closes(self):
+        assert True
+
+    def test_it_refuses(self):
+        assert True
+
+
+def test_at_module_level():
+    assert True
+'''
+
+
+def repo(tmp_path: Path, test_text: str = TEST_FILE) -> Path:
+    """A miniature checkout: one test file, a report and a harness row."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_solver.py").write_text(test_text, encoding="utf-8")
+    (tmp_path / "docs" / "reports").mkdir(parents=True)
+    (tmp_path / "docs" / "reports" / "budget.md").write_text(
+        "# Budget\n", encoding="utf-8"
+    )
+    (tmp_path / "benchmarks").mkdir()
+    (tmp_path / "benchmarks" / "results.jsonl").write_text(
+        json.dumps({"case": "val007_64x36"}) + "\n", encoding="utf-8"
+    )
+    return tmp_path
+
+
+def junit(path: Path, cases: list[tuple[str, str, str]]) -> Path:
+    """Write a pytest-shaped JUnit file: (classname, name, outcome) per case."""
+    body = []
+    for classname, name, outcome in cases:
+        child = {
+            "passed": "",
+            "failed": "<failure message='x'/>",
+            "errored": "<error message='failed on setup'/>",
+            "skipped": "<skipped/>",
+        }[outcome]
+        body.append(
+            f'<testcase classname="{classname}" name="{name}">{child}</testcase>'
+        )
+    path.write_text(
+        "<testsuites><testsuite name='pytest'>"
+        + "".join(body)
+        + "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return path
+
+
+def messages(findings: list[st.Finding], check: str) -> list[str]:
+    """The messages of one check, having asserted no other check spoke."""
+    assert {f.check for f in findings} <= {check}
+    return [f.message for f in findings]
+
+
+# ---------------------------------------------------------------------------
+# Local only
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestLocalOnly:
+    """Nothing of the model is sent anywhere: the scan stops a file that could."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "package P {}\n%publish P\n",
+            "package P {}\n%PUBLISH P\n",
+            "%load P\npackage Q {}\n",
+            "%repo somewhere\npackage P {}\n",
+            "%projects\npackage P {}\n",
+            "package P { doc /* see https://example.org/api */ }\n",
+            "package P { doc /* see HTTP://example.org */ }\n",
+        ],
+    )
+    def test_a_repository_magic_or_a_url_is_refused(
+        self, tmp_path: Path, text: str
+    ) -> None:
+        """Every repository magic of the kernel and any URL stops the scan."""
+        path = tmp_path / "bad.sysml"
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(st.ToolError, match="LOCAL-ONLY"):
+            st.scan_local_only([path])
+
+    def test_a_model_without_either_passes(self, tmp_path: Path) -> None:
+        """The control: the scan does not refuse everything."""
+        path = tmp_path / "good.sysml"
+        path.write_text(
+            "package P { doc /* %viz is local; no address here */ }\n", "utf-8"
+        )
+        st.scan_local_only([path])
+
+    def test_validation_refuses_before_any_kernel_starts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A model holding ``%publish`` never reaches ``start_kernel``."""
+        (tmp_path / "00.sysml").write_text(
+            "package P {}\n%publish P\n", encoding="utf-8"
+        )
+
+        def no_kernel() -> None:
+            raise AssertionError("the kernel was started")
+
+        monkeypatch.setattr(st, "start_kernel", no_kernel)
+        with pytest.raises(st.ToolError, match="LOCAL-ONLY"):
+            st.run_validate_and_export(st.Paths(repo_root=tmp_path, model_dir=tmp_path))
+
+    def test_the_kernels_repository_address_is_this_machines(self) -> None:
+        """The address the kernel is started with is a loopback one."""
+        host = st.LOCAL_API_BASE_PATH.split("//", 1)[1].split(":", 1)[0]
+        assert netwatch.classify_peer(f"{host}:9") == "local"
+
+
+class StandInKernel:
+    """A kernel manager that records what is done to it, with no kernel behind it.
+
+    The process "reads" the environment its spec held when it was started, as a
+    real kernel does, unless ``reported`` says what the process shows instead.
+    """
+
+    def __init__(self, reported: dict[str, str] | None, pid: int | None) -> None:
+        self.reported = reported
+        self.kernel_spec = type("Spec", (), {"env": {}})()
+        self.provisioner = type("Provisioner", (), {"pid": pid})()
+        self.environment: dict[str, str] = {}
+        self.events: list[str] = []
+
+    def start_kernel(self) -> None:
+        """Fix the process's environment at the spec's, as a start does."""
+        self.events.append("start")
+        self.environment = dict(self.kernel_spec.env)
+
+    def client(self) -> object:
+        """Hand out a client: the first step toward sending the kernel a file."""
+        self.events.append("client")
+        return type(
+            "Client",
+            (),
+            {
+                "start_channels": lambda _self: self.events.append("channels"),
+                "wait_for_ready": lambda _self, timeout: self.events.append("ready"),
+            },
+        )()
+
+    def shutdown_kernel(self, now: bool = False) -> None:
+        """Record that the kernel was shut down, and how."""
+        self.events.append(f"shutdown(now={now})")
+
+
+def stand_in_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+    reported: dict[str, str] | None = None,
+    pid: int | None = 4242,
+) -> StandInKernel:
+    """Make ``start_kernel`` build a stand-in manager; ``reported`` overrides its view."""
+    manager = StandInKernel(reported, pid)
+    module = type(sys)("jupyter_client")
+    module.KernelManager = lambda kernel_name: manager  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "jupyter_client", module)
+    monkeypatch.setattr(
+        st,
+        "kernel_environment",
+        lambda _pid: (
+            manager.reported if manager.reported is not None else manager.environment
+        ),
+    )
+    return manager
+
+
+@pytest.mark.unit
+class TestKernelAddressGuard:
+    """The kernel is started with this machine's address and refused if it shows another."""
+
+    def test_the_kernel_is_started_with_the_local_address(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The assignment: the spec holds the local address when the kernel starts.
+
+        With the assignment removed the stand-in kernel's environment holds no
+        address, so the guard refuses and this test fails on the refusal.
+        """
+        manager = stand_in_kernel(monkeypatch)
+        returned, client = st.start_kernel()
+        assert returned is manager
+        assert manager.environment[st.API_BASE_PATH_KEY] == st.LOCAL_API_BASE_PATH
+        assert manager.events == ["start", "client", "channels", "ready"]
+        assert client is not None
+
+    @pytest.mark.parametrize(
+        "reported",
+        [
+            {st.API_BASE_PATH_KEY: "https://example.org"},
+            {st.API_BASE_PATH_KEY: "http://127.0.0.1:8080"},
+            {st.API_BASE_PATH_KEY: "http://localhost:9"},
+            {st.API_BASE_PATH_KEY: ""},
+            {"PATH": "/usr/bin"},
+            {},
+        ],
+        ids=["public", "other_local_port", "other_name", "empty", "absent_key", "none"],
+    )
+    def test_a_kernel_showing_another_address_is_refused_before_any_file(
+        self, monkeypatch: pytest.MonkeyPatch, reported: dict[str, str]
+    ) -> None:
+        """The refusal: no client, no channels, and the kernel is shut down at once."""
+        manager = stand_in_kernel(monkeypatch, reported=reported)
+        with pytest.raises(st.ToolError, match="nothing was sent to it"):
+            st.start_kernel()
+        assert manager.events == ["start", "shutdown(now=True)"]
+
+    def test_a_kernel_whose_process_cannot_be_found_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No process id means no way to read the address, which is a refusal."""
+        manager = stand_in_kernel(monkeypatch, pid=None)
+        with pytest.raises(st.ToolError, match="nothing was sent to it"):
+            st.start_kernel()
+        assert manager.events == ["start", "shutdown(now=True)"]
+
+
+@pytest.mark.unit
+class TestModelHash:
+    """The hash names the model, not the checkout."""
+
+    def _write(
+        self, directory: Path, text: bytes, name: str = "00.sysml"
+    ) -> list[Path]:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / name).write_bytes(text)
+        return st.model_files(directory)
+
+    def test_crlf_and_lf_checkouts_hash_alike(self, tmp_path: Path) -> None:
+        """A Windows working tree and a Linux runner agree."""
+        unix = self._write(tmp_path / "a", b"package P {\n}\n")
+        windows = self._write(tmp_path / "b", b"package P {\r\n}\r\n")
+        assert st.compute_model_hash(unix, tmp_path / "a") == st.compute_model_hash(
+            windows, tmp_path / "b"
+        )
+
+    def test_a_changed_byte_and_a_renamed_file_change_it(self, tmp_path: Path) -> None:
+        """The control for the test above: the hash is not constant."""
+        base = st.compute_model_hash(
+            self._write(tmp_path / "a", b"package P {}\n"), tmp_path / "a"
+        )
+        edited = st.compute_model_hash(
+            self._write(tmp_path / "b", b"package Q {}\n"), tmp_path / "b"
+        )
+        renamed = st.compute_model_hash(
+            self._write(tmp_path / "c", b"package P {}\n", "01.sysml"), tmp_path / "c"
+        )
+        assert len({base, edited, renamed}) == 3
+
+    def test_a_stale_or_missing_export_stops_a_read_only_command(
+        self, tmp_path: Path
+    ) -> None:
+        """``views --check`` never starts the kernel to repair its own input."""
+        paths = st.Paths(repo_root=tmp_path, model_dir=tmp_path / "model")
+        self._write(paths.model_dir, b"package P {}\n")
+        with pytest.raises(st.ToolError, match="NO EXPORT"):
+            st.load_ast(paths, auto_validate=False)
+        paths.cache_ast.parent.mkdir()
+        paths.cache_ast.write_text(
+            json.dumps(
+                {"model_hash": "0" * 16, "packages": [], "files": [], "elements": {}}
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(st.ToolError, match="STALE EXPORT"):
+            st.load_ast(paths, auto_validate=False)
+
+    def test_a_current_export_is_returned_without_a_kernel(
+        self, tmp_path: Path
+    ) -> None:
+        """The control: with the model's own hash the cache is read."""
+        paths = st.Paths(repo_root=tmp_path, model_dir=tmp_path / "model")
+        files = self._write(paths.model_dir, b"package P {}\n")
+        payload = {
+            "model_hash": st.compute_model_hash(files, paths.model_dir),
+            "packages": ["P"],
+            "files": ["00.sysml"],
+            "elements": {},
+        }
+        paths.cache_ast.parent.mkdir()
+        paths.cache_ast.write_text(json.dumps(payload), encoding="utf-8")
+        assert st.load_ast(paths, auto_validate=False) == payload
+
+
+# ---------------------------------------------------------------------------
+# Check 1: structure
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestStructure:
+    """Parts against modules, and imports against connections."""
+
+    def test_a_connected_import_passes(self) -> None:
+        """The small model: the solver imports the scheme, and an interface joins them."""
+        assert st.check_structure(model(), graph(("solver", "scheme"))) == []
+
+    def test_an_import_the_model_does_not_connect_fails(self) -> None:
+        """The plant: the same import with the interface removed from the model."""
+        found = messages(
+            st.check_structure(model(connections=()), graph(("solver", "scheme"))),
+            st.CHECK_STRUCTURE,
+        )
+        assert found == [
+            "src/solver.py imports src/scheme.py, and the model connects solver and "
+            "scheme by no interface or dependency"
+        ]
+
+    def test_an_interface_connects_an_import_in_either_direction(self) -> None:
+        """A provider may import its consumer's record type: the pair is what counts."""
+        assert st.check_structure(model(), graph(("scheme", "solver"))) == []
+
+    def test_a_dependency_connects_only_its_client_to_its_supplier(self) -> None:
+        """A dependency says who uses whom, so the reverse import is not covered."""
+        uses = model(connections=(dependency("solver", "scheme"),))
+        assert st.check_structure(uses, graph(("solver", "scheme"))) == []
+        reverse = messages(
+            st.check_structure(uses, graph(("scheme", "solver"))), st.CHECK_STRUCTURE
+        )
+        assert len(reverse) == 1 and "src/scheme.py imports src/solver.py" in reverse[0]
+
+    def test_a_module_with_no_part_fails_unless_listed_as_pending(self) -> None:
+        """A new module cannot appear without the model saying what it is."""
+        modules = ("solver", "scheme", "newcomer")
+        found = messages(
+            st.check_structure(model(), graph(modules=modules)), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            "module src/newcomer.py has no part and is not listed as pending migration"
+        ]
+        listed = model(pending_modules=("src/newcomer.py",))
+        assert st.check_structure(listed, graph(modules=modules)) == []
+
+    def test_a_part_with_no_module_fails(self) -> None:
+        """A part allocated to nothing, and one allocated to a file that is not there."""
+        unallocated = model(parts=(part("solver"), part("scheme", module="")))
+        found = messages(
+            st.check_structure(unallocated, graph(modules=("solver",))),
+            st.CHECK_STRUCTURE,
+        )
+        assert found == ["part scheme is allocated to no module"]
+        gone = messages(
+            st.check_structure(model(), graph(modules=("solver",))), st.CHECK_STRUCTURE
+        )
+        assert gone == [
+            "part scheme names the module src/scheme.py, which is not under src/"
+        ]
+
+    def test_a_stale_pending_entry_fails(self) -> None:
+        """A module listed as pending that has a part, or that is not there."""
+        has_part = model(pending_modules=("src/scheme.py",))
+        assert messages(st.check_structure(has_part, graph()), st.CHECK_STRUCTURE) == [
+            "module src/scheme.py is listed as pending and has a part"
+        ]
+        gone = model(pending_modules=("src/ghost.py",))
+        assert messages(st.check_structure(gone, graph()), st.CHECK_STRUCTURE) == [
+            "pending module src/ghost.py is not under src/"
+        ]
+
+    def test_an_import_between_two_external_parts_is_outside_the_slice(self) -> None:
+        """Neither end is modelled, so the slice's model says nothing of it."""
+        outside = model(
+            parts=(part("solver", st.ROLE_EXTERNAL), part("scheme", st.ROLE_EXTERNAL)),
+            connections=(),
+        )
+        assert st.check_structure(outside, graph(("solver", "scheme"))) == []
+        one_inside = model(
+            parts=(part("solver"), part("scheme", st.ROLE_EXTERNAL)), connections=()
+        )
+        assert len(st.check_structure(one_inside, graph(("solver", "scheme")))) == 1
+
+    def test_an_import_of_a_pending_module_is_listed_and_not_failed(self) -> None:
+        """The edge of the model is visible in the dependency view."""
+        modules = ("solver", "scheme", "later")
+        facts = model(pending_modules=("src/later.py",))
+        source = graph(("solver", "scheme"), ("solver", "later"), modules=modules)
+        assert st.check_structure(facts, source) == []
+        assert st.unconnected_imports(facts, source) == [
+            ("src/solver.py", "src/later.py")
+        ]
+
+    def test_the_source_graph_is_gen_system_maps(self, tmp_path: Path) -> None:
+        """The import graph is read by the generator's own functions, from text."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
+        (tmp_path / "src" / "solver.py").write_text(
+            "from src.scheme import step\nraise RuntimeError('never imported')\n",
+            "utf-8",
+        )
+        (tmp_path / "src" / "scheme.py").write_text(
+            "def step():\n    return 1\n", "utf-8"
+        )
+        source = st.SourceGraph.read(tmp_path / "src", tmp_path)
+        assert source.modules == ("src/scheme.py", "src/solver.py")
+        assert source.edges == {("src/solver.py", "src/scheme.py")}
+
+
+# ---------------------------------------------------------------------------
+# Check 2: traceability
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestTraceability:
+    """Every requirement satisfied and verified, every identifier defined."""
+
+    def test_the_small_model_traces(self) -> None:
+        """One requirement, satisfied by a part, verified by a case naming its file."""
+        assert st.check_traceability(model(), KNOWN) == []
+
+    def test_a_requirement_with_no_satisfying_part_fails(self) -> None:
+        """The plant: the satisfy link removed."""
+        facts = model(requirements=(requirement("REQ-T05", satisfied_by=()),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is satisfied by no part"
+        ]
+
+    def test_a_requirement_satisfied_by_something_that_is_no_part_fails(self) -> None:
+        """A satisfy link to an element the architecture does not hold."""
+        facts = model(
+            requirements=(requirement("REQ-T05", satisfied_by=("sim.ghost",)),)
+        )
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is satisfied by sim.ghost, which is not a part"
+        ]
+
+    def test_a_requirement_with_no_verification_case_fails(self) -> None:
+        """The plant: no case verifies it, and the case then verifies nothing."""
+        facts = model(
+            requirements=(requirement("REQ-T05", cases=(), verified_by_text=""),),
+            cases=(case(verifies=()),),
+        )
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 has no verification case",
+            "case VC-1 verifies no requirement",
+        ]
+
+    def test_an_identifier_cited_and_not_defined_fails(self) -> None:
+        """One of each kind, cited in the model's text and defined nowhere."""
+        facts = model(
+            texts=(
+                "See REQ-T99, OBL-T05-9, VAL-999, ADR-099 and ECR-099; and REQ-S04.",
+            )
+        )
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "ADR-099 is cited and nothing defines it",
+            "ECR-099 is cited and nothing defines it",
+            "OBL-T05-9 is cited and nothing defines it",
+            "REQ-T99 is cited and nothing defines it",
+            "VAL-999 is cited and nothing defines it",
+        ]
+
+    def test_identifiers_the_records_define_may_be_cited(self) -> None:
+        """The control: the register's, the plan's and the decisions' identifiers pass."""
+        facts = model(texts=("REQ-S04 bounds it (ADR-014; VAL-007).",))
+        assert st.check_traceability(facts, KNOWN) == []
+
+    def test_an_obligation_needs_a_parent(self) -> None:
+        """Derived from a requirement of the model, a pending one, or a decision."""
+        orphan = requirement("OBL-T05-1", status="")
+        facts = model(requirements=(requirement("REQ-T05"), orphan))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-T05-1 is derived from no parent"
+        ]
+        for parent in (
+            {"derived_from": ("REQ-T05",)},
+            {"pending_parents": ("REQ-S04",)},
+            {"decisions": ("ADR-014",)},
+        ):
+            placed = model(
+                requirements=(requirement("REQ-T05"), replace(orphan, **parent))
+            )
+            assert st.check_traceability(placed, KNOWN) == []
+
+    def test_a_parent_that_nothing_defines_fails(self) -> None:
+        """A pending parent outside the register, and a decision with no record."""
+        pending = requirement("OBL-S99-1", status="", pending_parents=("REQ-S99",))
+        facts = model(requirements=(requirement("REQ-T05"), pending))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-S99-1 cites the parent REQ-S99, which nothing defines"
+        ]
+        decided = requirement("OBL-D99-1", status="", decisions=("ADR-099",))
+        facts = model(requirements=(requirement("REQ-T05"), decided))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-D99-1 rests on ADR-099, which nothing defines"
+        ]
+
+    def test_a_pending_parent_the_model_now_holds_fails(self) -> None:
+        """When a slice lands, an obligation waiting on its requirement must be linked."""
+        waiting = requirement("OBL-T05-1", status="", pending_parents=("REQ-T05",))
+        facts = model(requirements=(requirement("REQ-T05"), waiting))
+        found = messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY)
+        assert found == [
+            "OBL-T05-1 lists REQ-T05 as a pending parent, and the model defines it: "
+            "derive from it instead"
+        ]
+
+    def test_a_test_file_the_register_names_and_no_case_does_fails(self) -> None:
+        """The register's own account of what verifies a requirement binds the cases."""
+        facts = model(
+            requirements=(
+                requirement(
+                    "REQ-T05",
+                    verified_by_text="tests/test_solver.py; tests/test_other.py",
+                ),
+            )
+        )
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05's register text names tests/test_other.py, and none of its cases "
+            "names a test in it"
+        ]
+
+    def test_a_requirement_of_the_register_needs_a_status(self) -> None:
+        """A requirement keeps its status on migration (ADR-019 H.3)."""
+        facts = model(requirements=(requirement("REQ-T05", status=""),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 has no status"
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Check 3: verification
+# ---------------------------------------------------------------------------
+
+
+PASSING = [
+    ("tests.test_solver.TestBudget", "test_it_closes", "passed"),
+    ("tests.test_solver.TestBudget", "test_it_refuses", "passed"),
+    ("tests.test_solver", "test_at_module_level", "passed"),
+]
+
+
+@pytest.mark.unit
+class TestVerification:
+    """A case names tests; whether they passed is the test run's to say."""
+
+    def test_named_tests_that_exist_pass_without_a_test_run(
+        self, tmp_path: Path
+    ) -> None:
+        """Existence is all a generated view may depend on."""
+        assert st.check_verification(model(), repo(tmp_path), None) == []
+
+    def test_a_renamed_test_fails(self, tmp_path: Path) -> None:
+        """The plant: the test a case names is renamed in the test file."""
+        renamed = TEST_FILE.replace("def test_it_closes", "def test_it_balances")
+        found = messages(
+            st.check_verification(model(), repo(tmp_path, renamed), None),
+            st.CHECK_VERIFICATION,
+        )
+        assert found == [
+            "case VC-1: tests/test_solver.py defines no TestBudget::test_it_closes"
+        ]
+
+    @pytest.mark.parametrize(
+        ("node", "reason"),
+        [
+            ("tests/test_gone.py::test_x", "tests/test_gone.py does not exist"),
+            (
+                "tests/test_solver.py::TestGone",
+                "tests/test_solver.py defines no TestGone",
+            ),
+            (
+                "tests/test_solver.py::test_gone",
+                "tests/test_solver.py defines no test_gone",
+            ),
+            (
+                "scripts/tool.py::test_x",
+                "scripts/tool.py::test_x is not a test under tests/",
+            ),
+        ],
+    )
+    def test_a_test_that_does_not_exist_fails(
+        self, tmp_path: Path, node: str, reason: str
+    ) -> None:
+        """A missing file, class or function, and a path outside ``tests/``."""
+        facts = model(cases=(case(tests=(node,)),))
+        found = messages(
+            st.check_verification(facts, repo(tmp_path), None), st.CHECK_VERIFICATION
+        )
+        assert found == [f"case VC-1: {reason}"]
+
+    @pytest.mark.parametrize(
+        "node",
+        [
+            "tests/test_solver.py",
+            "tests/test_solver.py::TestBudget",
+            "tests/test_solver.py::TestBudget::test_it_refuses",
+            "tests/test_solver.py::test_at_module_level",
+        ],
+    )
+    def test_a_file_a_class_and_a_function_may_each_be_named(
+        self, tmp_path: Path, node: str
+    ) -> None:
+        """The control for the refusals above, with a passing test run."""
+        facts = model(cases=(case(tests=(node,)),))
+        results = st.read_junit(junit(tmp_path / "junit.xml", PASSING))
+        assert st.check_verification(facts, repo(tmp_path), results) == []
+
+    def test_a_junit_file_reporting_a_named_test_failed_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """The plant: the test run says the named test failed."""
+        cases = [
+            ("tests.test_solver.TestBudget", "test_it_closes", "failed"),
+            *PASSING[1:],
+        ]
+        results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert found == [
+            "case VC-1: 1 failed, the first tests/test_solver.py::TestBudget::test_it_closes"
+        ]
+
+    def test_a_junit_file_reporting_a_named_test_errored_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """The plant: pytest wrote ``<error>``, as for a fixture that failed in setup."""
+        cases = [
+            ("tests.test_solver.TestBudget", "test_it_closes", "errored"),
+            *PASSING[1:],
+        ]
+        results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        assert [r.outcome for r in results[:1]] == [st.FAILED]
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert found == [
+            "case VC-1: 1 failed, the first tests/test_solver.py::TestBudget::test_it_closes"
+        ]
+
+    def test_a_failure_of_a_test_no_case_names_is_not_the_models(
+        self, tmp_path: Path
+    ) -> None:
+        """The control: only the named tests are read."""
+        cases = [
+            PASSING[0],
+            ("tests.test_solver.TestBudget", "test_it_refuses", "failed"),
+        ]
+        results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        assert st.check_verification(model(), repo(tmp_path), results) == []
+
+    def test_one_failed_parameter_of_a_named_test_fails(self, tmp_path: Path) -> None:
+        """A parametrised test is its parameters: one failing is a failure."""
+        cases = [
+            ("tests.test_solver.TestBudget", "test_it_closes[coarse]", "passed"),
+            ("tests.test_solver.TestBudget", "test_it_closes[fine]", "failed"),
+        ]
+        results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        found = st.check_verification(model(), repo(tmp_path), results)
+        assert [f.message for f in found] == [
+            "case VC-1: 1 failed, the first "
+            "tests/test_solver.py::TestBudget::test_it_closes[fine]"
+        ]
+
+    def test_a_named_test_absent_from_the_run_fails(self, tmp_path: Path) -> None:
+        """Existing in the source is not being collected."""
+        results = st.read_junit(junit(tmp_path / "junit.xml", PASSING[1:]))
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert found == [
+            "case VC-1: tests/test_solver.py::TestBudget::test_it_closes is not in the "
+            "test run (not collected)"
+        ]
+
+    def test_a_skip_fails_a_ci_case_and_not_one_run_on_the_machine_of_record(
+        self, tmp_path: Path
+    ) -> None:
+        """A test that does not run in CI is marked so, with its report."""
+        cases = [("tests.test_solver.TestBudget", "test_it_closes", "skipped")]
+        results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert len(found) == 1 and "did not run in this test run" in found[0]
+        recorded = model(
+            cases=(
+                case(runs_on=st.RUNS_ON_RECORD, records=("docs/reports/budget.md",)),
+            )
+        )
+        assert st.check_verification(recorded, tmp_path, results) == []
+
+    def test_a_module_skipped_whole_counts_as_its_tests_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        """pytest reports a module skipped at import as one case named after it."""
+        (tmp_path / "junit.xml").write_text(
+            "<testsuites><testsuite><testcase classname='' name='tests.test_solver'>"
+            "<skipped/></testcase></testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        results = st.read_junit(tmp_path / "junit.xml")
+        assert results == [st.TestResult("tests/test_solver.py", st.SKIPPED)]
+        whole_file = model(cases=(case(tests=("tests/test_solver.py",)),))
+        found = st.check_verification(whole_file, repo(tmp_path), results)
+        assert len(found) == 1 and "did not run" in found[0].message
+
+    def test_a_case_run_on_the_machine_of_record_names_a_record_that_exists(
+        self, tmp_path: Path
+    ) -> None:
+        """No record, a report that is not there, and a harness row that is not."""
+        root = repo(tmp_path)
+        none = model(cases=(case(runs_on=st.RUNS_ON_RECORD),))
+        assert "names no record" in st.check_verification(none, root, None)[0].message
+        for record, phrase in (
+            ("docs/reports/gone.md", "which does not exist"),
+            ("benchmarks/results.jsonl#val007_gone", "does not hold"),
+        ):
+            facts = model(cases=(case(runs_on=st.RUNS_ON_RECORD, records=(record,)),))
+            found = st.check_verification(facts, root, None)
+            assert len(found) == 1 and phrase in found[0].message
+        good = model(
+            cases=(
+                case(
+                    runs_on=st.RUNS_ON_RECORD,
+                    records=(
+                        "docs/reports/budget.md",
+                        "benchmarks/results.jsonl#val007_64x36",
+                    ),
+                ),
+            )
+        )
+        assert st.check_verification(good, root, None) == []
+
+    def test_an_inspection_is_settled_at_review_and_a_test_is_not(
+        self, tmp_path: Path
+    ) -> None:
+        """The method and where it runs must agree, and a test case names a test."""
+        root = repo(tmp_path)
+        inspection = case(
+            method="Inspection",
+            runs_on=st.RUNS_ON_REVIEW,
+            tests=(),
+            records=("docs/reports/budget.md",),
+        )
+        assert st.check_verification(model(cases=(inspection,)), root, None) == []
+        wrong = replace(inspection, runs_on=st.RUNS_ON_CI)
+        assert "settled at review" in (
+            st.check_verification(model(cases=(wrong,)), root, None)[0].message
+        )
+        empty = case(tests=())
+        assert st.check_verification(model(cases=(empty,)), root, None)[0].message == (
+            "case VC-1 names no test"
+        )
+
+    def test_the_junit_reader_names_nodes_as_pytest_does(self, tmp_path: Path) -> None:
+        """Classes, nested classes, module-level tests and parameters."""
+        cases = [
+            ("tests.test_solver.TestBudget", "test_it_closes", "passed"),
+            ("tests.test_solver.TestBudget.TestInner", "test_deep[a-1]", "failed"),
+            ("tests.test_solver", "test_at_module_level", "skipped"),
+        ]
+        assert st.read_junit(junit(tmp_path / "junit.xml", cases)) == [
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes", st.PASSED
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::TestInner::test_deep[a-1]", st.FAILED
+            ),
+            st.TestResult("tests/test_solver.py::test_at_module_level", st.SKIPPED),
+        ]
+
+    def test_a_name_that_only_starts_like_the_named_test_is_not_it(self) -> None:
+        """``test_it_closes`` does not cover ``test_it_closes_again``."""
+        results = [
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes_again", st.FAILED
+            )
+        ]
+        assert (
+            st.results_for("tests/test_solver.py::TestBudget::test_it_closes", results)
+            == []
+        )
+
+    def test_the_test_names_are_read_from_text_and_never_imported(
+        self, tmp_path: Path
+    ) -> None:
+        """A test file that raises on import is still read."""
+        path = tmp_path / "test_x.py"
+        path.write_text(
+            "raise RuntimeError('never imported')\n\n\nclass TestA:\n"
+            "    class TestB:\n        def test_deep(self):\n            pass\n\n"
+            "    async def test_async(self):\n        pass\n\n    def helper(self):\n"
+            "        pass\n\n\ndef test_top():\n    pass\n",
+            encoding="utf-8",
+        )
+        assert st.test_names(path) == {
+            "TestA",
+            "TestA::TestB",
+            "TestA::TestB::test_deep",
+            "TestA::test_async",
+            "test_top",
+        }
+
+
+# ---------------------------------------------------------------------------
+# Check 4: the hand-drawn diagrams
+# ---------------------------------------------------------------------------
+
+
+def drawing(elements: Sequence[str], connections: list[list[str]]) -> str:
+    """A hand-drawn SVG carrying the list of what it shows."""
+    listed = json.dumps({"elements": list(elements), "connections": connections})
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80">'
+        f'<metadata id="{st.DRAWING_METADATA_ID}">{listed}</metadata>'
+        '<rect x="10" y="10" width="60" height="40"/><rect x="120" y="10" width="60" '
+        'height="40"/><line x1="70" y1="30" x2="120" y2="30" stroke="black"/></svg>'
+    )
+
+
+@pytest.mark.unit
+class TestDrawings:
+    """A stale drawing fails instead of being published."""
+
+    ELEMENTS = (f"{st.SYSTEM_DEFINITION}::solver", f"{st.SYSTEM_DEFINITION}::scheme")
+
+    def _drawings(self, tmp_path: Path, svg: str) -> Path:
+        directory = tmp_path / "drawings"
+        directory.mkdir()
+        (directory / "march.svg").write_text(svg, encoding="utf-8")
+        return directory
+
+    def test_a_drawing_of_what_the_model_holds_passes(self, tmp_path: Path) -> None:
+        """Both parts exist and the model connects them."""
+        directory = self._drawings(
+            tmp_path, drawing(self.ELEMENTS, [["scheme", "solver"]])
+        )
+        assert st.check_drawings(model(), directory) == []
+
+    def test_an_element_removed_from_under_a_drawing_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """The plant: the model loses a part the drawing still shows."""
+        directory = self._drawings(tmp_path, drawing(self.ELEMENTS, []))
+        without = model(qualified_names=frozenset({f"{st.SYSTEM_DEFINITION}::solver"}))
+        assert messages(st.check_drawings(without, directory), st.CHECK_DRAWINGS) == [
+            f"march.svg shows {st.SYSTEM_DEFINITION}::scheme, which the model does not hold"
+        ]
+
+    def test_a_connection_the_model_no_longer_has_fails(self, tmp_path: Path) -> None:
+        """The drawing joins two parts the model has stopped connecting."""
+        directory = self._drawings(
+            tmp_path, drawing(self.ELEMENTS, [["solver", "scheme"]])
+        )
+        assert messages(
+            st.check_drawings(model(connections=()), directory), st.CHECK_DRAWINGS
+        ) == [
+            "march.svg draws solver connected to scheme, and the model does not connect them"
+        ]
+
+    def test_a_drawing_with_no_list_fails(self, tmp_path: Path) -> None:
+        """A drawing that says nothing of what it shows cannot be checked, so it fails."""
+        directory = self._drawings(
+            tmp_path, '<svg xmlns="http://www.w3.org/2000/svg"/>'
+        )
+        assert messages(st.check_drawings(model(), directory), st.CHECK_DRAWINGS) == [
+            "march.svg carries no list of the elements it shows"
+        ]
+
+    def test_no_drawings_is_no_finding(self, tmp_path: Path) -> None:
+        """The repository holds no hand-drawn diagram until the website has one."""
+        assert st.check_drawings(model(), tmp_path / "absent") == []
+
+
+# ---------------------------------------------------------------------------
+# The register's text, and the model's own rules
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestRegisterText:
+    """A requirement's words in the model are its words in SYSTEM.md."""
+
+    DOCUMENT = (
+        "## 2. Requirements\n\n| ID | Requirement | Rationale | Verified By |\n|--|--|--|--|\n"
+        "| REQ-T05 | The solver shall   conserve mass. | Conservation is the method's "
+        "point. Amended 2026-01-02: reworded. | tests/test_solver.py |\n"
+        "| REQ-S04 | Another. | Because. | Unit test |\n\n## 3. Map\n"
+    )
+
+    def test_equal_text_passes_whatever_its_whitespace(self) -> None:
+        """Wrapping and runs of spaces are not differences."""
+        assert st.check_register_text(model(), self.DOCUMENT) == []
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"statement": "The solver shall conserve particles."},
+            {
+                "rationale": "Conservation is the method's point. Amended 2026-01-03: reworded."
+            },
+            {"verified_by_text": "tests/test_other.py"},
+        ],
+    )
+    def test_a_requirements_text_changed_in_the_model_only_fails(
+        self, change: dict[str, str]
+    ) -> None:
+        """The plant, in each of the three cells: a word, a date, a test's name."""
+        facts = model(requirements=(requirement("REQ-T05", **change),))
+        assert messages(
+            st.check_register_text(facts, self.DOCUMENT), st.CHECK_REGISTER
+        ) == [
+            "REQ-T05: the model's text differs from its row in docs/SYSTEM.md section 2"
+        ]
+
+    def test_a_requirement_the_document_no_longer_holds_is_not_compared(self) -> None:
+        """Once a slice's text has left SYSTEM.md the model is the only copy."""
+        facts = model(requirements=(requirement("REQ-T77", statement="Anything."),))
+        assert st.check_register_text(facts, self.DOCUMENT) == []
+        assert st.check_register_text(facts, None) == []
+
+    def test_an_obligation_is_not_a_row_of_the_register(self) -> None:
+        """Obligations are the model's own and have no row to equal."""
+        facts = model(requirements=(requirement("OBL-T05-1", statement="Anything."),))
+        assert st.check_register_text(facts, self.DOCUMENT) == []
+
+
+def array_item(name: str, **changes: object) -> st.ItemFact:
+    """A concrete array item with a shape, a dtype and an SI unit."""
+    base = st.ItemFact(
+        name=name,
+        qualified_name=f"CFD_Interfaces::{name}",
+        doc="",
+        specializes=("CellField",),
+        is_abstract=False,
+        dims="grid.ny, grid.nx",
+        dtype="float64",
+        layout="rowMajorContiguous",
+        unit="m/s",
+        unit_package="SI",
+        members=(),
+        constraints=(),
+    )
+    return replace(base, **changes)
+
+
+@pytest.mark.unit
+class TestModelRules:
+    """SYSTEM.md 3.3's concerns, where the kernel leaves them to the tool."""
+
+    def test_an_array_with_a_shape_a_dtype_and_an_si_unit_passes(self) -> None:
+        """The control."""
+        assert st.check_model_rules(model(items=(array_item("Speed"),))) == []
+
+    @pytest.mark.parametrize(
+        ("change", "phrase"),
+        [
+            ({"unit": "ft/s", "unit_package": "USCustomaryUnits"}, "SI throughout"),
+            ({"unit": "m/ft", "unit_package": "SI,USCustomaryUnits"}, "SI throughout"),
+            ({"unit": "", "unit_package": ""}, "states no unit"),
+            ({"dtype": ""}, "states no dtype"),
+            ({"dims": ""}, "states no shape"),
+        ],
+    )
+    def test_an_array_that_breaks_a_concern_fails(
+        self, change: dict[str, str], phrase: str
+    ) -> None:
+        """A unit outside SI, and a shape, dtype or unit left unstated."""
+        found = messages(
+            st.check_model_rules(model(items=(array_item("Speed", **change),))),
+            st.CHECK_RULES,
+        )
+        assert len(found) == 1 and phrase in found[0] and "Speed" in found[0]
+
+    def test_an_abstract_base_and_a_record_that_is_no_array_are_not_arrays(
+        self,
+    ) -> None:
+        """The base states no unit by design, and a record has no layout."""
+        base = array_item("FieldArray", is_abstract=True, dims="", dtype="", unit="")
+        record = array_item(
+            "Budget", layout="", dims="", dtype="", unit="lb", unit_package="US"
+        )
+        assert st.check_model_rules(model(items=(base, record))) == []
+
+
+# ---------------------------------------------------------------------------
+# The views
+# ---------------------------------------------------------------------------
+
+
+def workspace(tmp_path: Path) -> st.Paths:
+    """A checkout with the small model's two modules, its test file and a register."""
+    repo(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "src" / "solver.py").write_text("import src.scheme\n", encoding="utf-8")
+    (tmp_path / "src" / "scheme.py").write_text("STEP = 1\n", encoding="utf-8")
+    (tmp_path / "docs" / "SYSTEM.md").write_text(
+        TestRegisterText.DOCUMENT, encoding="utf-8"
+    )
+    paths = st.Paths(repo_root=tmp_path, model_dir=tmp_path / "System-model")
+    paths.diag_dir.mkdir(parents=True)
+    for filename, _ in st.VIZ_SPECS:
+        (paths.diag_dir / filename).write_text(
+            st.stamp_svg("<svg/>", model().model_hash), encoding="utf-8"
+        )
+    return paths
+
+
+@pytest.mark.unit
+class TestViews:
+    """Generated, never edited by hand, and checked."""
+
+    def test_written_views_pass_the_check(self, tmp_path: Path) -> None:
+        """Write, then check: current views and a passing reconciliation."""
+        paths = workspace(tmp_path)
+        assert st.write_views(model(), paths) is True
+        assert sorted(p.name for p in paths.gen_dir.glob("*.md")) == sorted(
+            st.VIEW_NAMES
+        )
+        assert st.write_views(model(), paths, check_only=True) is True
+
+    def test_the_check_writes_nothing(self, tmp_path: Path) -> None:
+        """``views --check`` is read-only, also when it fails."""
+        paths = workspace(tmp_path)
+        assert st.write_views(model(), paths, check_only=True) is False
+        assert list(paths.gen_dir.glob("*.md")) == []
+
+    def test_a_view_edited_by_hand_is_stale(self, tmp_path: Path) -> None:
+        """The plant: one character of one view."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        view = paths.gen_dir / "RTM.md"
+        view.write_text(view.read_text(encoding="utf-8") + "x", encoding="utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+
+    def test_a_model_change_makes_every_view_stale(self, tmp_path: Path) -> None:
+        """Each view carries the model's hash."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        moved = model(model_hash="f" * 16)
+        for filename, _ in st.VIZ_SPECS:
+            (paths.diag_dir / filename).write_text(
+                st.stamp_svg("<svg/>", "f" * 16), "utf-8"
+            )
+        assert st.write_views(moved, paths, check_only=True) is False
+        for name in st.VIEW_NAMES:
+            assert model().model_hash in (paths.gen_dir / name).read_text(
+                encoding="utf-8"
+            )
+
+    @pytest.mark.parametrize("fault", ["missing", "empty", "other model", "no stamp"])
+    def test_a_missing_empty_or_stale_diagram_fails(
+        self, tmp_path: Path, fault: str
+    ) -> None:
+        """A diagram drawn from another model is stale though it is there."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        target = paths.diag_dir / st.VIZ_SPECS[0][0]
+        if fault == "missing":
+            target.unlink()
+        elif fault == "empty":
+            target.write_text("", encoding="utf-8")
+        elif fault == "other model":
+            target.write_text(st.stamp_svg("<svg/>", "f" * 16), encoding="utf-8")
+        else:
+            target.write_text("<svg/>", encoding="utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+
+    def test_a_failed_reconciliation_fails_the_check_though_the_views_are_current(
+        self, tmp_path: Path
+    ) -> None:
+        """The views of a model that breaks a check are written, and the gate fails."""
+        paths = workspace(tmp_path)
+        broken = model(connections=())
+        assert st.write_views(broken, paths) is False
+        assert st.write_views(broken, paths, check_only=True) is False
+        report = (paths.gen_dir / "RECONCILIATION.md").read_text(encoding="utf-8")
+        assert "| 1 structure | **FAIL** | 1 |" in report
+        assert "src/solver.py imports src/scheme.py" in report
+
+    def test_a_failed_test_run_fails_the_check_and_changes_no_view(
+        self, tmp_path: Path
+    ) -> None:
+        """A result is read from the run and never reaches a committed view."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        before = {n: (paths.gen_dir / n).read_bytes() for n in st.VIEW_NAMES}
+        failed = [("tests.test_solver.TestBudget", "test_it_closes", "failed")]
+        results = st.read_junit(junit(tmp_path / "junit.xml", failed))
+        assert st.write_views(model(), paths, check_only=True, results=results) is False
+        assert st.write_views(model(), paths, results=results) is False
+        assert {n: (paths.gen_dir / n).read_bytes() for n in st.VIEW_NAMES} == before
+
+    def test_the_register_view_reproduces_the_documents_row(
+        self, tmp_path: Path
+    ) -> None:
+        """The generated row equals SYSTEM.md's, whitespace aside."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        generated = st.document_rows(
+            (paths.gen_dir / "REQUIREMENTS.md").read_text("utf-8")
+        )
+        document = st.document_rows(TestRegisterText.DOCUMENT)
+        assert st.squeeze(generated["REQ-T05"]) == st.squeeze(document["REQ-T05"])
+
+    def test_the_cascade_follows_each_items_direction(self) -> None:
+        """A service port puts each end in the other's row; a plain one does not."""
+        flows = (
+            st.ItemFlow("request", "in", "Inputs", True),
+            st.ItemFlow("answer", "out", "Result", False),
+        )
+        facts = model(
+            parts=(
+                replace(part("scheme"), ports=(st.PortFact("out", "Service", False),)),
+                replace(part("solver"), ports=(st.PortFact("in", "Service", True),)),
+            ),
+            port_definitions=(st.PortDefinitionFact("Service", "", flows),),
+        )
+        found = st.cascade(facts)
+        assert found["scheme"] == {"solver": {"Result"}}
+        assert found["solver"] == {"scheme": {"Inputs"}}
+
+
+@pytest.mark.unit
+class TestCommandLine:
+    """The exit codes a CI job reads."""
+
+    def test_a_missing_model_is_a_structural_fault(self, tmp_path: Path) -> None:
+        """Exit 3, as ``gen_system_map.py`` exits for a structural problem."""
+        assert st.main(["--repo-root", str(tmp_path), "views", "--check"]) == 3
+
+    def test_a_model_holding_a_url_stops_every_command(self, tmp_path: Path) -> None:
+        """The scan runs before the cache is read, not only before the kernel."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { doc /* http://x.example */ }\n", encoding="utf-8"
+        )
+        assert st.main(["--repo-root", str(tmp_path), "views", "--check"]) == 3
+        assert st.main(["--repo-root", str(tmp_path), "query", "parts"]) == 3
+
+
+# ---------------------------------------------------------------------------
+# The socket recorder of the offline measurement
+# ---------------------------------------------------------------------------
+
+
+SS_OUTPUT = """\
+udp UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*
+tcp LISTEN 0 50 [::ffff:127.0.0.1]:40001 *:* users:(("java",pid=31,fd=7))
+tcp ESTAB 0 0 [::ffff:127.0.0.1]:40001 [::ffff:127.0.0.1]:51002 users:(("java",pid=31,fd=9))
+tcp ESTAB 0 0 127.0.0.1:51002 127.0.0.1:40001 users:(("python",pid=30,fd=12))
+tcp ESTAB 0 0 [::1]:323 [::1]:40444
+tcp ESTAB 0 0 172.24.48.61:51658 104.19.144.37:443 users:(("micromamba",pid=42,fd=8),("x",pid=43,fd=3))
+udp ESTAB 0 0 10.255.255.254:48058 10.255.255.254:53 users:(("curl",pid=44,fd=7))
+udp ESTAB 0 0 127.0.0.1:40500 127.0.0.53:53 users:(("python",pid=30,fd=14))
+"""
+
+
+@pytest.mark.unit
+class TestSocketRecorder:
+    """What counts as leaving the machine is decided here, so it is pinned."""
+
+    def test_each_peer_is_classified(self) -> None:
+        """Wildcards have no peer; 127.0.0.1 and ::1 are local; all else is other."""
+        sockets = netwatch.parse_ss(SS_OUTPUT)
+        assert [netwatch.classify_peer(s.peer) for s in sockets] == [
+            "none",
+            "none",
+            "local",
+            "local",
+            "local",
+            "other",
+            "other",
+            "other",
+        ]
+
+    def test_a_resolver_stub_on_loopback_is_not_local(self) -> None:
+        """A query to 127.0.0.53 is a lookup that leaves the machine."""
+        assert netwatch.classify_peer("127.0.0.53:53") == "other"
+        assert netwatch.classify_peer("127.0.0.1:53") == "local"
+
+    def test_text_that_is_no_address_is_not_called_local(self) -> None:
+        """The recorder fails towards reporting."""
+        assert netwatch.classify_peer("garbage:1") == "other"
+
+    def test_the_processes_of_a_socket_are_read(self) -> None:
+        """Every pid of the process column, and none where ss gives no process."""
+        sockets = netwatch.parse_ss(SS_OUTPUT)
+        assert sockets[5].pids == (42, 43)
+        assert sockets[4].pids == ()
+        assert sockets[1].local == "[::ffff:127.0.0.1]:40001"
+
+    def test_an_endpoint_splits_at_its_last_colon(self) -> None:
+        """Brackets and an interface scope are dropped."""
+        assert netwatch.split_endpoint("127.0.0.53%lo:53") == ("127.0.0.53", "53")
+        assert netwatch.split_endpoint("[::ffff:127.0.0.1]:40001") == (
+            "::ffff:127.0.0.1",
+            "40001",
+        )
+        assert netwatch.split_endpoint("*:*") == ("*", "*")
+
+
+# ---------------------------------------------------------------------------
+# The repository's own model, as committed
+# ---------------------------------------------------------------------------
+
+
+def _view(name: str) -> str:
+    return (MODEL_DIR / "generated" / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+class TestTheCommittedModel:
+    """Read from what is committed: no kernel, so it runs in every test job."""
+
+    def test_the_generated_register_equals_system_mds_rows(self) -> None:
+        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside."""
+        generated = st.document_rows(_view("REQUIREMENTS.md"))
+        document = st.document_rows(
+            (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+        )
+        assert sorted(generated) == sorted(SLICE_REQUIREMENTS)
+        for identifier in SLICE_REQUIREMENTS:
+            assert st.squeeze(generated[identifier]) == st.squeeze(
+                document[identifier]
+            ), identifier
+
+    def test_the_comparison_can_fail(self) -> None:
+        """The control: one word of one generated row changed."""
+        generated = st.document_rows(_view("REQUIREMENTS.md"))
+        document = st.document_rows(
+            (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+        )
+        planted = generated["REQ-T05"].replace("0.01%", "0.1%", 1)
+        assert planted != generated["REQ-T05"]
+        assert st.squeeze(planted) != st.squeeze(document["REQ-T05"])
+
+    def test_the_views_and_diagrams_were_generated_from_the_committed_model(
+        self,
+    ) -> None:
+        """A model edited without regenerating fails here, before CI's kernel job."""
+        files = st.model_files(MODEL_DIR)
+        current = st.compute_model_hash(files, MODEL_DIR)
+        for name in st.VIEW_NAMES:
+            assert f"model hash {current}" in _view(name).splitlines()[0], name
+        for filename, _ in st.VIZ_SPECS:
+            assert (
+                st.svg_model_hash(MODEL_DIR / "generated" / "diagrams" / filename)
+                == current
+            )
+
+    def test_the_model_passes_the_local_only_scan(self) -> None:
+        """No repository magic and no URL in any model file."""
+        st.scan_local_only(st.model_files(MODEL_DIR))
+
+    def test_every_test_a_case_names_exists(self) -> None:
+        """ADR-019 F.4, first half: read from the model's text and the test files."""
+        text = (MODEL_DIR / "06_verification.sysml").read_text(encoding="utf-8")
+        named = sorted(set(re.findall(r'"(tests/[^"]+)"', text)))
+        assert len(named) > 100
+        assert [
+            reason for node in named if (reason := st.missing_test(node, ROOT))
+        ] == []
+
+    def test_the_reconciliation_view_reports_every_check_passed(self) -> None:
+        """The committed report is of a model that reconciles."""
+        report = _view("RECONCILIATION.md")
+        for check in st.ALL_CHECKS:
+            assert f"| {check} | PASS | 0 |" in report, check
+
+    def test_every_module_is_a_part_or_pending(self) -> None:
+        """Check 1's first half, from the committed views and the source tree."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        view = _view("ICD.md") + _view("DSM.md")
+        assert [m for m in source.modules if f"`{m}`" not in view] == []
+
+    def test_every_docstring_the_ledger_names_exists(self) -> None:
+        """ADR-019 G: a destination that is a docstring is one the source holds."""
+        named: set[tuple[str, str]] = set()
+        ledger = LEDGER.read_text(encoding="utf-8")
+        for module, symbols in re.findall(
+            r"docstring: `src/(\w+)\.py`, ([^<|]*)", ledger
+        ):
+            if "the module's" in symbols:
+                named.add((module, ""))
+            named.update(
+                (module, symbol)
+                for symbol in re.findall(r"`([A-Za-z_][\w.]*)`", symbols)
+            )
+        assert len(named) > 100
+        missing = []
+        for module, symbol in sorted(named):
+            source = (ROOT / "src" / f"{module}.py").read_text(encoding="utf-8")
+            node: ast.AST | None = ast.parse(source)
+            for name in filter(None, symbol.split(".")):
+                node = next(
+                    (
+                        child
+                        for child in getattr(node, "body", [])
+                        if isinstance(child, ast.ClassDef | ast.FunctionDef)
+                        and child.name == name
+                    ),
+                    None,
+                )
+                if node is None:
+                    break
+            if node is None or not ast.get_docstring(node):
+                missing.append(f"{module}.{symbol}")
+        assert missing == []
+
+    def test_every_obligation_has_a_row_of_the_ledger(self) -> None:
+        """Each obligation traces to the SYSTEM.md text it was stated in."""
+        model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
+        obligations = set(st.OBLIGATION_RE.findall(model_text))
+        assert len(obligations) > 40
+        ledger = LEDGER.read_text(encoding="utf-8")
+        assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
+        for identifier in SLICE_REQUIREMENTS:
+            assert f"{identifier} `CFD_Requirements::" in ledger, identifier
+
+    def test_the_lock_names_every_package_by_url_and_sha256(self) -> None:
+        """One host, one hash each, no package twice."""
+        lines = [
+            line
+            for line in (ROOT / "tools" / "sysml" / "environment.lock")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line and not line.startswith(("#", "@"))
+        ]
+        pattern = re.compile(
+            r"https://conda\.anaconda\.org/conda-forge/(linux-64|noarch)/"
+            r"[A-Za-z0-9_.+\-]+\.(conda|tar\.bz2)#sha256:[0-9a-f]{64}"
+        )
+        assert len(lines) > 100
+        assert [line for line in lines if not pattern.fullmatch(line)] == []
+        assert len({line.split("#")[0] for line in lines}) == len(lines)
+        assert any("/jupyter-sysml-kernel-" in line for line in lines)
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None,
+    reason="the script is run by bash on Linux (WSL2 and CI)",
+)
+class TestSetupScript:
+    """``scripts/setup_sysml.sh`` against stand-ins, with nothing fetched."""
+
+    def _run(
+        self, tmp_path: Path, uid: str, lock: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        (bin_dir / "id").write_text(
+            f"#!/usr/bin/env bash\necho {uid}\n", encoding="utf-8"
+        )
+        (bin_dir / "curl").write_text(
+            '#!/usr/bin/env bash\necho "curl $*" >> "$STUB_LOG"\nexit 22\n',
+            encoding="utf-8",
+        )
+        for stub in ("id", "curl"):
+            (bin_dir / stub).chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+        env["CFD_SYSML_ROOT"] = str(tmp_path / "root")
+        env["STUB_LOG"] = str(tmp_path / "stub.log")
+        if lock is not None:
+            env["CFD_SYSML_LOCK"] = str(lock)
+        return subprocess.run(
+            ["bash", str(ROOT / "scripts" / "setup_sysml.sh")],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_it_refuses_to_run_as_root(self, tmp_path: Path) -> None:
+        """Exit 2 before anything is made or fetched."""
+        result = self._run(tmp_path, "0")
+        assert result.returncode == 2
+        assert "refusing to run as root" in result.stderr
+        assert not (tmp_path / "root").exists()
+        assert not (tmp_path / "stub.log").exists()
+
+    def test_a_missing_lock_stops_it(self, tmp_path: Path) -> None:
+        """The control for the test above: as a user it gets further, and stops here."""
+        result = self._run(tmp_path, "1000", lock=tmp_path / "absent.lock")
+        assert result.returncode == 2
+        assert "lock file" in result.stderr
+        assert not (tmp_path / "stub.log").exists()
+
+    def test_a_failed_fetch_installs_nothing(self, tmp_path: Path) -> None:
+        """The pinned release is asked for, and a failed download leaves no binary."""
+        result = self._run(tmp_path, "1000")
+        assert result.returncode != 0
+        log = (tmp_path / "stub.log").read_text(encoding="utf-8")
+        assert (
+            "micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64" in log
+        )
+        assert not (tmp_path / "root" / "bin" / "micromamba").exists()
+
+
+# ---------------------------------------------------------------------------
+# Through the kernel
+# ---------------------------------------------------------------------------
+
+
+def _launcher() -> list[str] | None:
+    """The command that runs the tool under the toolchain's environment, or None."""
+    if sys.platform == "win32" or shutil.which("bash") is None:
+        return None
+    script = ROOT / "scripts" / "sysml_wsl.sh"
+    probe = subprocess.run(
+        ["bash", str(script), "--help"], capture_output=True, text=True, check=False
+    )
+    return ["bash", str(script)] if probe.returncode == 0 else None
+
+
+LAUNCHER = _launcher()
+REQUIRED = os.environ.get("CFD_REQUIRE_SYSML") == "1"
+
+
+def _tool(
+    repo_root: Path, model_dir: Path, *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    assert LAUNCHER is not None
+    return subprocess.run(
+        [
+            *LAUNCHER,
+            "--repo-root",
+            str(repo_root),
+            "--model-dir",
+            str(model_dir),
+            *arguments,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _copy_model(target: Path) -> Path:
+    """The committed model and its views in a scratch directory, with no cache."""
+    shutil.copytree(MODEL_DIR, target, ignore=shutil.ignore_patterns(".cache"))
+    return target
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, (path.name, old)
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+
+SMALL_MODEL = """\
+package Small {
+    private import ScalarValues::*;
+    private import ISQ::*;
+    private import SI::*;
+    private import MeasurementReferences::*;
+    enum def DType { enum float64; }
+    enum def Layout { enum rowMajorContiguous; enum columnMajor; }
+    abstract item def FieldArray {
+        attribute dims : Natural[1..*] ordered nonunique;
+        attribute dtype : DType;
+        attribute layout : Layout = Layout::rowMajorContiguous;
+        attribute unit : MeasurementUnit;
+    }
+    item def Speed :> FieldArray {
+        attribute nx : Natural;
+        attribute :>> dims = nx;
+        attribute :>> dtype = DType::float64;
+        PLANT
+    }
+}
+"""
+
+
+@pytest.mark.integration
+class TestThroughTheKernel:
+    """The tool as CI's job runs it, on the committed model and on plants."""
+
+    @pytest.fixture(autouse=True)
+    def _environment(self) -> None:
+        if LAUNCHER is None:
+            reason = (
+                "the SysML toolchain's environment is not here (bash scripts/setup_sysml.sh, "
+                "under Linux: WSL2 or CI)"
+            )
+            if REQUIRED:
+                pytest.fail(f"CFD_REQUIRE_SYSML=1 and {reason}")
+            pytest.skip(reason)
+
+    @pytest.fixture(scope="class")
+    def validated(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The committed model validated once in a scratch copy."""
+        if LAUNCHER is None:
+            pytest.skip("no environment")
+        model_dir = _copy_model(tmp_path_factory.mktemp("model") / "System-model")
+        result = _tool(ROOT, model_dir, "validate")
+        assert result.returncode == 0, result.stderr[-2000:]
+        assert "0 errors, 0 warnings" in result.stdout
+        return model_dir
+
+    def test_the_slice_validates_and_its_views_are_current(
+        self, validated: Path
+    ) -> None:
+        """ADR-019 F.1 and the read-only gate, on the model as committed."""
+        result = _tool(ROOT, validated, "views", "--check")
+        assert result.returncode == 0, result.stderr[-2000:]
+        assert (
+            "Views and diagrams are current and the reconciliation passes."
+            in result.stdout
+        )
+
+    def test_the_facts_are_the_models(self, validated: Path) -> None:
+        """What the export is read into: the slice's parts, requirements and links."""
+        paths = st.Paths(repo_root=ROOT, model_dir=validated)
+        facts = st.extract_facts(
+            json.loads(paths.cache_ast.read_text(encoding="utf-8"))
+        )
+        modelled = sorted(p.usage for p in facts.parts if p.role == st.ROLE_MODELLED)
+        assert modelled == [
+            "boundary_concentration",
+            "io_manager",
+            "monitor",
+            "particles",
+            "scalar_scheme",
+            "solver_transport",
+            "time_integration",
+        ]
+        register = [r.id for r in facts.requirements if not r.is_obligation]
+        assert sorted(register) == sorted(SLICE_REQUIREMENTS)
+        scheme = next(c for c in facts.connections if c.name == "schemeToTransport")
+        assert (scheme.source_part, scheme.target_part) == (
+            "scalar_scheme",
+            "solver_transport",
+        )
+        faces = next(i for i in facts.items if i.name == "UFaceSpeed")
+        assert (faces.dims, faces.dtype, faces.layout, faces.unit) == (
+            "grid.ny, grid.nx + 1",
+            "float64",
+            "rowMajorContiguous",
+            "m/s",
+        )
+        observed = next(
+            p for p in facts.port_definitions if p.name == "ObservedFieldsPort"
+        )
+        assert [(f.item, f.read_only) for f in observed.flows] == [("ClassField", True)]
+        t05 = facts.requirement("REQ-T05")
+        assert (
+            t05 is not None
+            and "0.01%" in t05.statement
+            and "2026-11-12" in t05.rationale
+        )
+
+    def test_every_model_element_the_ledger_names_exists(self, validated: Path) -> None:
+        """ADR-019 G: a destination that is a model element is one the model holds."""
+        paths = st.Paths(repo_root=ROOT, model_dir=validated)
+        facts = st.extract_facts(
+            json.loads(paths.cache_ast.read_text(encoding="utf-8"))
+        )
+        named = set(
+            re.findall(r"`(CFD_\w+::[\w:]+)`", LEDGER.read_text(encoding="utf-8"))
+        )
+        assert len(named) > 100
+        assert sorted(named - facts.qualified_names) == []
+        # The control: a name the model does not hold is told apart.
+        assert "CFD_Interfaces::Ionizer" not in facts.qualified_names
+
+    def test_a_failed_named_test_fails_the_gate(
+        self, validated: Path, tmp_path: Path
+    ) -> None:
+        """The plant of check 3, on the real model: its JUnit says a named test failed."""
+        named = "tests.test_solver_transport.TestStableDt"
+        passing = junit(
+            tmp_path / "pass.xml",
+            [
+                (
+                    named,
+                    "test_it_scales_with_cfl_number_and_is_infinite_at_rest",
+                    "passed",
+                )
+            ],
+        )
+        failing = junit(
+            tmp_path / "fail.xml",
+            [
+                (
+                    named,
+                    "test_it_scales_with_cfl_number_and_is_infinite_at_rest",
+                    "failed",
+                )
+            ],
+        )
+        result = _tool(ROOT, validated, "views", "--check", "--junit", str(failing))
+        assert result.returncode == 1
+        assert "case VC-N01: 1 failed" in result.stderr
+        # The control: the same file with the test passed fails only on the
+        # tests it leaves out, never on the one it reports.
+        result = _tool(ROOT, validated, "views", "--check", "--junit", str(passing))
+        assert "case VC-N01: 1 failed" not in result.stderr
+
+    def test_an_element_removed_from_under_a_drawing_fails_the_gate(
+        self, validated: Path
+    ) -> None:
+        """The plant of check 4, on the real model: a drawing of a part it never had."""
+        drawings = validated / "drawings"
+        drawings.mkdir()
+        shown = [
+            f"{st.SYSTEM_DEFINITION}::solver_transport",
+            f"{st.SYSTEM_DEFINITION}::ionizer",
+        ]
+        try:
+            (drawings / "march.svg").write_text(
+                drawing(shown[:1], []), encoding="utf-8"
+            )
+            assert _tool(ROOT, validated, "views", "--check").returncode == 0
+            (drawings / "march.svg").write_text(drawing(shown, []), encoding="utf-8")
+            result = _tool(ROOT, validated, "views", "--check")
+            assert result.returncode == 1
+            assert (
+                "march.svg shows CFD_Architecture::CleanRoomSimulation::ionizer"
+                in result.stderr
+            )
+        finally:
+            shutil.rmtree(drawings)
+
+    def test_three_plants_in_the_model_are_each_found(self, tmp_path: Path) -> None:
+        """Checks 1 and 3 and the register's text, each on a defect planted in the model.
+
+        One validation of one planted copy: an interface between two slice
+        modules removed, a named test renamed in a case, and one word of a
+        requirement's statement changed. The copy still validates in the
+        kernel, which is the point: only the reconciliation can see them.
+        """
+        model_dir = _copy_model(tmp_path / "System-model")
+        _edit(
+            model_dir / "03_architecture.sysml",
+            "        interface schemeToTransport : ScalarSchemeContract\n"
+            "            connect scalar_scheme.scheme to solver_transport.schemeClient;\n",
+            "",
+        )
+        _edit(
+            model_dir / "06_verification.sysml",
+            '"tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises"',
+            '"tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_is_fine"',
+        )
+        _edit(
+            model_dir / "05_requirements.sysml",
+            "The simulation shall enforce the CFL condition",
+            "The simulation should enforce the CFL condition",
+        )
+        result = _tool(ROOT, model_dir, "validate")
+        assert result.returncode == 0, result.stderr[-2000:]
+        result = _tool(ROOT, model_dir, "reconcile")
+        assert result.returncode == 1
+        report = result.stdout
+        assert (
+            "src/solver_transport.py imports src/scalar_scheme.py, and the model connects "
+            "solver_transport and scalar_scheme by no interface or dependency" in report
+        )
+        assert (
+            "case VC-N01: tests/test_solver_transport.py defines no "
+            "TestArgumentChecks::test_a_step_above_stable_dt_is_fine" in report
+        )
+        assert (
+            "REQ-N01: the model's text differs from its row in docs/SYSTEM.md" in report
+        )
+        assert "| 1 structure | **FAIL** | 1 |" in report
+        assert "| 3 verification | **FAIL** | 1 |" in report
+        assert "| register text | **FAIL** | 1 |" in report
+        assert "| 2 traceability | PASS | 0 |" in report
+
+    @pytest.mark.parametrize(
+        ("plant", "phrase"),
+        [
+            ("attribute :>> unit : SpeedUnit = SI::'m/s';", ""),
+            (
+                "attribute :>> unit : SpeedUnit = SI::kg;",
+                "Bound features should have conforming types",
+            ),
+            (
+                "attribute :>> unit : SpeedUnit = SI::'m/s';\n"
+                "        attribute :>> layout = Layout::columnMajor;",
+                "Cannot override a binding feature value",
+            ),
+            ("attribute :>> unit = USCustomaryUnits::ft;", "SI throughout"),
+            (
+                "attribute :>> unit : SpeedUnit = SI::'m/s';\n        attribute x : Missing;",
+                "ERROR",
+            ),
+        ],
+        ids=[
+            "clean",
+            "unit of another kind",
+            "layout overridden",
+            "unit outside SI",
+            "error",
+        ],
+    )
+    def test_a_field_item_that_breaks_a_cross_cutting_concern_fails_validation(
+        self, tmp_path: Path, plant: str, phrase: str
+    ) -> None:
+        """ADR-019 B: SYSTEM.md 3.3 as constraints a field item cannot break.
+
+        The kernel refuses an overridden layout and warns of a unit of the
+        wrong kind, and a warning stops the validation as an error does; a
+        unit outside SI is the tool's own rule. The first case is the control.
+        """
+        model_dir = tmp_path / "System-model"
+        model_dir.mkdir()
+        (model_dir / "00_small.sysml").write_text(
+            SMALL_MODEL.replace("PLANT", plant),
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = _tool(tmp_path, model_dir, "validate")
+        if not phrase:
+            assert result.returncode == 0, result.stderr[-2000:]
+            return
+        assert result.returncode == 3
+        assert "validation failed" in result.stderr and phrase in result.stderr
+        assert not (model_dir / ".cache" / "ast.json").exists()

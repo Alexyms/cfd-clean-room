@@ -132,7 +132,8 @@ class ImplicitResult:
         residual are not counted).
     converged : bool
         Whether the returned field's residual met the tolerance within the
-        cap: the fallback's when there was one.
+        cap: the fallback's when there was one. It means the whole stop
+        held: with a ``leftover_bound``, the leftover within it as well.
     fallbacks : int
         1 when a CG solve fell back to Jacobi from ``C*``, else 0.
     fallback_sweeps : int
@@ -325,7 +326,8 @@ def implicit_step(
         Cell volumes per metre of depth, [ny, nx].
     dt : float or np.ndarray
         The step: one number, or one per cell [ny, nx], positive and finite
-        in every non-SOLID cell.
+        in every non-SOLID cell. A per-cell step is not read in a SOLID
+        cell, where it may be infinite.
     g_u, g_v : np.ndarray
         Diffusive conductance ``Gamma_f A_f / d_f`` per face, [ny, nx+1] and
         [ny+1, nx], zero on every face nothing diffuses across.
@@ -361,7 +363,9 @@ def implicit_step(
     -------
     ImplicitResult
         The field, the method, its iterations, whether the stop held within
-        the cap, the fallback, if any, and the leftover.
+        the cap, the fallback, if any, and the leftover. With no conductance
+        and no sink there is nothing to solve: the field is ``c_star``
+        itself, in zero iterations, under either method.
 
     Raises
     ------
