@@ -28,7 +28,7 @@ in its source slot; a class with no active source is passed None, the step
 without one, bitwise.
 
 The records (ADR-014 D). The run file holds the merged mapping, every flow
-state, the frames every ``output_interval`` steps and at the last step, the
+state, the frames at step 0, every ``output_interval`` steps and at the last step, the
 budgets with them, and the sensor readings of every step, held and appended
 at each frame and before each checkpoint (prompt 64's decision 3), so a
 restart leaves no gap whatever the two intervals are.
@@ -1121,6 +1121,15 @@ class _Run:
         t: float,
     ) -> tuple[dict[int, np.ndarray], tuple[MassBudget, ...], int, float, bool]:
         """Step every class from (plan, step within it) to the end or the hold.
+
+        After each step, in this order: the new fields are made read-only;
+        the alert monitor reads them; the arrival tracker; then, in a
+        clean-out, the recovery tracker, whose hold may end the run; the
+        frame and the held readings are written when the step is an output
+        step or the last; the arrival maps and the checkpoint when it is a
+        checkpoint step or the last, after that step's frame; and
+        ``on_step`` is called last. The compiled core's march copies this
+        order (tests/test_core_march.py).
 
         Returns the fields, budgets, step count and time at the end, and
         whether the hold stopped it.
