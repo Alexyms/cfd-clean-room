@@ -206,6 +206,7 @@ def junit(path: Path, cases: list[tuple[str, str, str]]) -> Path:
         child = {
             "passed": "",
             "failed": "<failure message='x'/>",
+            "errored": "<error message='failed on setup'/>",
             "skipped": "<skipped/>",
         }[outcome]
         body.append(
@@ -283,6 +284,112 @@ class TestLocalOnly:
         """The address the kernel is started with is a loopback one."""
         host = st.LOCAL_API_BASE_PATH.split("//", 1)[1].split(":", 1)[0]
         assert netwatch.classify_peer(f"{host}:9") == "local"
+
+
+class StandInKernel:
+    """A kernel manager that records what is done to it, with no kernel behind it.
+
+    The process "reads" the environment its spec held when it was started, as a
+    real kernel does, unless ``reported`` says what the process shows instead.
+    """
+
+    def __init__(self, reported: dict[str, str] | None, pid: int | None) -> None:
+        self.reported = reported
+        self.kernel_spec = type("Spec", (), {"env": {}})()
+        self.provisioner = type("Provisioner", (), {"pid": pid})()
+        self.environment: dict[str, str] = {}
+        self.events: list[str] = []
+
+    def start_kernel(self) -> None:
+        """Fix the process's environment at the spec's, as a start does."""
+        self.events.append("start")
+        self.environment = dict(self.kernel_spec.env)
+
+    def client(self) -> object:
+        """Hand out a client: the first step toward sending the kernel a file."""
+        self.events.append("client")
+        return type(
+            "Client",
+            (),
+            {
+                "start_channels": lambda _self: self.events.append("channels"),
+                "wait_for_ready": lambda _self, timeout: self.events.append("ready"),
+            },
+        )()
+
+    def shutdown_kernel(self, now: bool = False) -> None:
+        """Record that the kernel was shut down, and how."""
+        self.events.append(f"shutdown(now={now})")
+
+
+def stand_in_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+    reported: dict[str, str] | None = None,
+    pid: int | None = 4242,
+) -> StandInKernel:
+    """Make ``start_kernel`` build a stand-in manager; ``reported`` overrides its view."""
+    manager = StandInKernel(reported, pid)
+    module = type(sys)("jupyter_client")
+    module.KernelManager = lambda kernel_name: manager  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "jupyter_client", module)
+    monkeypatch.setattr(
+        st,
+        "kernel_environment",
+        lambda _pid: (
+            manager.reported if manager.reported is not None else manager.environment
+        ),
+    )
+    return manager
+
+
+@pytest.mark.unit
+class TestKernelAddressGuard:
+    """The kernel is started with this machine's address and refused if it shows another."""
+
+    def test_the_kernel_is_started_with_the_local_address(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The assignment: the spec holds the local address when the kernel starts.
+
+        With the assignment removed the stand-in kernel's environment holds no
+        address, so the guard refuses and this test fails on the refusal.
+        """
+        manager = stand_in_kernel(monkeypatch)
+        returned, client = st.start_kernel()
+        assert returned is manager
+        assert manager.environment[st.API_BASE_PATH_KEY] == st.LOCAL_API_BASE_PATH
+        assert manager.events == ["start", "client", "channels", "ready"]
+        assert client is not None
+
+    @pytest.mark.parametrize(
+        "reported",
+        [
+            {st.API_BASE_PATH_KEY: "https://example.org"},
+            {st.API_BASE_PATH_KEY: "http://127.0.0.1:8080"},
+            {st.API_BASE_PATH_KEY: "http://localhost:9"},
+            {st.API_BASE_PATH_KEY: ""},
+            {"PATH": "/usr/bin"},
+            {},
+        ],
+        ids=["public", "other_local_port", "other_name", "empty", "absent_key", "none"],
+    )
+    def test_a_kernel_showing_another_address_is_refused_before_any_file(
+        self, monkeypatch: pytest.MonkeyPatch, reported: dict[str, str]
+    ) -> None:
+        """The refusal: no client, no channels, and the kernel is shut down at once."""
+        manager = stand_in_kernel(monkeypatch, reported=reported)
+        with pytest.raises(st.ToolError, match="nothing was sent to it"):
+            st.start_kernel()
+        assert manager.events == ["start", "shutdown(now=True)"]
+
+    def test_a_kernel_whose_process_cannot_be_found_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No process id means no way to read the address, which is a refusal."""
+        manager = stand_in_kernel(monkeypatch, pid=None)
+        with pytest.raises(st.ToolError, match="nothing was sent to it"):
+            st.start_kernel()
+        assert manager.events == ["start", "shutdown(now=True)"]
 
 
 @pytest.mark.unit
@@ -675,6 +782,24 @@ class TestVerification:
             *PASSING[1:],
         ]
         results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert found == [
+            "case VC-1: 1 failed, the first tests/test_solver.py::TestBudget::test_it_closes"
+        ]
+
+    def test_a_junit_file_reporting_a_named_test_errored_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """The plant: pytest wrote ``<error>``, as for a fixture that failed in setup."""
+        cases = [
+            ("tests.test_solver.TestBudget", "test_it_closes", "errored"),
+            *PASSING[1:],
+        ]
+        results = st.read_junit(junit(tmp_path / "junit.xml", cases))
+        assert [r.outcome for r in results[:1]] == [st.FAILED]
         found = messages(
             st.check_verification(model(), repo(tmp_path), results),
             st.CHECK_VERIFICATION,
