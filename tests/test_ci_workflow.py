@@ -3,6 +3,12 @@
 The parity modules skip where ``_cfdcore`` cannot be imported, so the main test
 job passes without them; only the core job runs them, and it names each one. A
 module marked ``parity`` that the job does not name would never run in CI.
+
+The system model's job (prompt 111) is pinned the same way: the environment
+comes from the lock through an action pinned by commit, the kernel validates
+the model, and the views and the reconciliation are checked against the test
+job's own JUnit XML. A step renamed or removed fails here, in the main test
+job, where the kernel's own job cannot report that it never ran.
 """
 
 import re
@@ -38,3 +44,80 @@ def test_the_core_job_names_every_parity_module() -> None:
     named = _core_job_modules()
     assert named == _parity_modules()
     assert "tests/test_core_backend.py" in named
+
+
+# ---------------------------------------------------------------------------
+# The system model's job (ADR-019 C and H.2, prompt 111)
+# ---------------------------------------------------------------------------
+
+SETUP_SCRIPT = ROOT / "scripts" / "setup_sysml.sh"
+LOCK = "tools/sysml/environment.lock"
+
+
+def _jobs() -> dict:
+    """The workflow's jobs."""
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+
+
+def _step(job: dict, name: str) -> dict:
+    """The one step of a job with that name."""
+    (step,) = [s for s in job["steps"] if s.get("name") == name]
+    return step
+
+
+@pytest.mark.unit
+def test_the_sysml_job_installs_the_environment_from_the_lock() -> None:
+    """The setup action is pinned by commit and micromamba by the script's version."""
+    job = _jobs()["sysml"]
+    step = _step(job, "Install the SysML environment from the lock")
+    assert re.fullmatch(r"mamba-org/setup-micromamba@[0-9a-f]{40}", step["uses"])
+    assert step["with"]["environment-file"] == LOCK
+    assert (ROOT / LOCK).is_file()
+    assert step["with"]["environment-name"] == "cfd-sysml"
+    pinned = re.search(
+        r"^MICROMAMBA_VERSION=(\S+)$",
+        SETUP_SCRIPT.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert pinned is not None
+    assert step["with"]["micromamba-version"] == pinned.group(1)
+
+
+@pytest.mark.unit
+def test_the_sysml_job_validates_then_checks_against_this_runs_tests() -> None:
+    """Validation, then the views and the reconciliation on the test job's JUnit XML."""
+    jobs = _jobs()
+    job = jobs["sysml"]
+    assert job["needs"] == "test"
+    names = [s.get("name") for s in job["steps"]]
+    validate = _step(job, "Validate the model in the Pilot kernel")
+    check = _step(
+        job, "Check the views and reconcile the model with the code and the test run"
+    )
+    assert validate["run"] == "bash scripts/sysml_wsl.sh validate"
+    assert names.index(validate["name"]) < names.index(check["name"])
+
+    # The file the check reads is the one the test job writes and uploads.
+    written = re.search(
+        r"--junitxml=(\S+)", _step(jobs["test"], "Run all tests with coverage")["run"]
+    )
+    upload = _step(jobs["test"], "Upload test reports")
+    download = _step(job, "Download the test job's reports")
+    assert written is not None
+    assert download["with"]["name"] == upload["with"]["name"]
+    assert upload["with"]["path"].rstrip("/") == download["with"]["path"] == "reports"
+    assert (
+        check["run"]
+        == f"bash scripts/sysml_wsl.sh views --check --junit {written.group(1)}"
+    )
+    assert names.index(download["name"]) < names.index(check["name"])
+
+
+@pytest.mark.unit
+def test_the_sysml_job_runs_the_tools_tests_with_the_kernel_required() -> None:
+    """The kernel class skips in the main test job, so this job requires it."""
+    step = _step(_jobs()["sysml"], "Run the model tool's tests through the kernel")
+    assert step["env"]["CFD_REQUIRE_SYSML"] == "1"
+    assert "tests/test_sysml_tool.py" in step["run"]
+    text = (ROOT / "tests" / "test_sysml_tool.py").read_text(encoding="utf-8")
+    assert 'os.environ.get("CFD_REQUIRE_SYSML") == "1"' in text
