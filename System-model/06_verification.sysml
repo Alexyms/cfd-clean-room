@@ -1210,4 +1210,139 @@ package CFD_Verification {
             verify t24;
         }
     }
+
+    /* --- The decision tools (prompt 112) --- */
+
+    verification def <'VC-D01'> VC_D01_ReleaseBatch {
+        doc /*
+         * The batch on 80x30: the zero background and its refusal, the lattice's exclusions,
+         * linearity at two release sizes, a spot equal to a direct run of the same release, the
+         * resume after a kill between and during spots, and the batch file against the release
+         * record's contract.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_release_batch.py::TestTheRoom",
+                "tests/test_release_batch.py::TestTheStop",
+                "tests/test_release_batch.py::TestTheRuns",
+                "tests/test_release_batch.py::TestTheRecordContract"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d01;
+        }
+    }
+
+    verification def <'VC-D01-I'> VC_D01_RecordContract {
+        doc /*
+         * The release record's contract in the model (CFD_Interfaces::ReleaseRecord), read by the
+         * reviewer in its generated form; prompt 113's page reads it.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = "System-model/generated/RECORDS.json";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d01;
+        }
+    }
+
+    verification def <'VC-D02'> VC_D02_Detection {
+        doc /*
+         * Detection at, just below and just above the floor; the default floor's arithmetic; the
+         * first time a level is reached against the frames scanned, and between levels against the
+         * stated interpolation.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestDetection";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d02;
+        }
+    }
+
+    verification def <'VC-D03'> VC_D03_Coverage {
+        doc /*
+         * Coverage with weights and a budget against an independent count on synthetic records.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestCoverage";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d03;
+        }
+    }
+
+    verification def <'VC-D04'> VC_D04_Placement {
+        doc /*
+         * The greedy against every addition scored by brute force, and its tie to the lowest index.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestPlacement";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d04;
+        }
+    }
+
+    verification def <'VC-D05'> VC_D05_Backtracking {
+        doc /*
+         * A known release recovered in the consistent set, the set against a search over release
+         * times, and the plant that ignores the silent sensors.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestBacktracking";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d05;
+        }
+    }
+
+    verification def <'VC-D06'> VC_D06_CleanTime {
+        doc /*
+         * The clean time against an independent scan of a stored room maximum series, with the hold.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestCleanTime";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d06;
+        }
+    }
+
+    verification def <'VC-D07'> VC_D07_Page {
+        doc /*
+         * The page's parity with the reference in Node on the shipped records, and no network
+         * reference in the page; built with the page in prompt 113.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            pendingOn = "prompt 113";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d07;
+        }
+    }
 }

@@ -47,7 +47,9 @@ SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
-MODEL_ONLY_REQUIREMENTS = RAISED_REQUIREMENTS
+# The decision tools' requirements (Alex, 2026-12-11; prompt 112): the model alone.
+DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 8)]
+MODEL_ONLY_REQUIREMENTS = RAISED_REQUIREMENTS + DECISION_REQUIREMENTS
 
 
 # ---------------------------------------------------------------------------
@@ -1497,6 +1499,127 @@ class TestIncompleteDiagrams:
         assert st.write_views(model(), paths, check_only=True) is False
 
 
+@pytest.mark.unit
+class TestPlannedAndPending:
+    """A part named before it is built, and a case whose tests come with it (prompt 112)."""
+
+    def _planned(self, **changes: object) -> st.PartFact:
+        base = replace(
+            part("page", role=st.ROLE_PLANNED, module=""), planned_in="prompt 113"
+        )
+        return replace(base, **changes)
+
+    def test_a_planned_part_with_no_module_passes(self) -> None:
+        """The control: named, no module yet, the prompt that builds it said."""
+        facts = model(parts=(part("solver"), part("scheme"), self._planned()))
+        assert st.check_structure(facts, graph(("solver", "scheme"))) == []
+
+    @pytest.mark.parametrize(
+        ("changes", "phrase"),
+        [
+            ({"planned_in": ""}, "names no prompt that builds it"),
+            (
+                {"module": "src/solver.py"},
+                "a part that is built is modelled or external",
+            ),
+        ],
+        ids=["no_prompt", "built"],
+    )
+    def test_a_planned_part_without_its_prompt_or_with_a_module_fails(
+        self, changes: dict, phrase: str
+    ) -> None:
+        facts = model(parts=(part("solver"), part("scheme"), self._planned(**changes)))
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert any(phrase in message for message in found), found
+
+    def test_a_pending_case_may_name_no_test(self, tmp_path: Path) -> None:
+        """The control: pending on the prompt that builds its tests."""
+        root = repo(tmp_path)
+        facts = model(cases=(case(tests=(), pending_on="prompt 113"),))
+        assert st.check_verification(facts, root, None) == []
+
+    def test_a_case_naming_no_test_and_not_pending_fails(self, tmp_path: Path) -> None:
+        root = repo(tmp_path)
+        facts = model(cases=(case(tests=()),))
+        assert messages(
+            st.check_verification(facts, root, None), st.CHECK_VERIFICATION
+        ) == ["case VC-1 names no test"]
+
+    def test_a_pending_case_that_names_tests_fails(self, tmp_path: Path) -> None:
+        """Once its tests exist the case is no longer pending: the mark must go."""
+        root = repo(tmp_path)
+        facts = model(cases=(case(pending_on="prompt 113"),))
+        found = messages(
+            st.check_verification(facts, root, None), st.CHECK_VERIFICATION
+        )
+        assert found == [
+            "case VC-1 is pending on prompt 113 and names tests: a case whose tests "
+            "exist is not pending"
+        ]
+
+
+@pytest.mark.unit
+class TestRecordsView:
+    """RECORDS.json: a record item's datasets, attributes and rules, from the model."""
+
+    def _record(self) -> tuple[st.ItemFact, ...]:
+        levels = array_item("LadderLevels", dims="levels", unit="m^-3")
+        times = array_item(
+            "ReachTimes", dims="spots, points, levels", dtype="float32", unit="s"
+        )
+        record = st.ItemFact(
+            name="ReleaseRecord",
+            qualified_name="CFD_Interfaces::ReleaseRecord",
+            doc="The batch file.",
+            specializes=(),
+            is_abstract=False,
+            dims="",
+            dtype="",
+            layout="",
+            unit="",
+            unit_package="",
+            members=(
+                st.MemberFact("format", "String", "attribute", "", ""),
+                st.MemberFact("size_range", "Real", "attribute", "", "", "[2]"),
+                st.MemberFact("levels", "LadderLevels", "item", "", ""),
+                st.MemberFact("first_reach", "ReachTimes", "item", "", ""),
+            ),
+            constraints=(st.ConstraintFact("levelsRise", "", "levels rise."),),
+        )
+        return (levels, times, record)
+
+    def test_the_contract_is_written_with_the_model_hash_first(self) -> None:
+        text = st.render_records(model(items=self._record()))
+        assert "model hash 0123456789abcdef" in text.splitlines()[0]
+        stated = json.loads(text)["ReleaseRecord"]
+        assert stated["datasets"] == [
+            {
+                "name": "levels",
+                "item": "LadderLevels",
+                "dims": ["levels"],
+                "dtype": "float64",
+                "unit": "m^-3",
+                "doc": "",
+            },
+            {
+                "name": "first_reach",
+                "item": "ReachTimes",
+                "dims": ["spots", "points", "levels"],
+                "dtype": "float32",
+                "unit": "s",
+                "doc": "",
+            },
+        ]
+        assert [a["name"] for a in stated["attributes"]] == ["format", "size_range"]
+        assert stated["attributes"][1]["multiplicity"] == "[2]"
+        assert stated["constraints"] == [{"name": "levelsRise", "doc": "levels rise."}]
+
+    def test_a_model_without_the_record_writes_none(self) -> None:
+        assert json.loads(st.render_records(model())).keys() == {"generated"}
+
+
 # ---------------------------------------------------------------------------
 # The views
 # ---------------------------------------------------------------------------
@@ -1529,7 +1652,7 @@ class TestViews:
         """Write, then check: current views and a passing reconciliation."""
         paths = workspace(tmp_path)
         assert st.write_views(model(), paths) is True
-        assert sorted(p.name for p in paths.gen_dir.glob("*.md")) == sorted(
+        assert sorted(p.name for p in paths.gen_dir.glob("*.*")) == sorted(
             st.VIEW_NAMES
         )
         assert st.write_views(model(), paths, check_only=True) is True

@@ -165,4 +165,38 @@ package CFD_Views {
 
         dependency runFileStoresFlowStates from io_manager to solver_staggered;
     }
+
+    part def DecisionView {
+        doc /*
+         * The decision tools (prompt 112): what the batch is given, the record
+         * it writes and the two that read it, the reference and the page of
+         * prompt 113, with what the batch reads of the other parts.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part release_batch {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+            port recordOut : ReleaseRecordPort;
+        }
+        part decision_reference { port recordIn : ~ReleaseRecordPort; }
+        part decision_page { port recordIn : ~ReleaseRecordPort; }
+        part monitor;
+        part scenarios;
+        part io_manager;
+
+        interface configToBatch : ConfigurationContract
+            connect config.configOut to release_batch.configIn;
+        interface gridToBatch : GridContract
+            connect mesh.gridOut to release_batch.gridIn;
+        interface recordToReference : ReleaseRecordContract
+            connect release_batch.recordOut to decision_reference.recordIn;
+        interface recordToPage : ReleaseRecordContract
+            connect release_batch.recordOut to decision_page.recordIn;
+
+        dependency batchReadsSensorCells from release_batch to monitor;
+        dependency batchReadsFlowFingerprint from release_batch to scenarios;
+        dependency batchReadsRunFiles from release_batch to io_manager;
+        dependency pageFollowsReference from decision_page to decision_reference;
+    }
 }

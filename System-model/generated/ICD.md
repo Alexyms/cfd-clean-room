@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 4ea5c688b9bf5c60). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a5ac062e94a4943d). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `4ea5c688b9bf5c60`
+- Model hash: `a5ac062e94a4943d`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -14,6 +14,8 @@
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `propertiesIn` | `~ParticlePropertiesPort` | in `ParticleProperties`, read-only |
 | `config` | `src/config.py` | external | `configOut` | `ConfigurationPort` | out `Configuration`, read-only |
+| `decision_page` | `` | planned | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
+| `decision_reference` | `src/decision_reference.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `arrivalIn` | `~ArrivalRecordPort` | in `ArrivalRecord` |
 | `io_manager` | `src/io_manager.py` | modelled | `budgetIn` | `~BudgetPort` | in `MassBudget`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `recordsIn` | `~TransportRecordsPort` | in `TransportFrames`; in `SensorReadings[0..1]`; in `SweepCounts`; in `AlertTable[0..1]`; in `MarchCheckpoint`; out `MarchCheckpoint[0..1]` |
@@ -25,6 +27,9 @@
 | `monitor` | `src/monitor.py` | modelled | `recordOut` | `SensorRecordPort` | out `SensorReadings`; out `AlertTable` |
 | `particles` | `src/particles.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `particles` | `src/particles.py` | modelled | `propertiesOut` | `ParticlePropertiesPort` | out `ParticleProperties`, read-only |
+| `release_batch` | `src/release_batch.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `release_batch` | `src/release_batch.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `release_batch` | `src/release_batch.py` | modelled | `recordOut` | `ReleaseRecordPort` | out `ReleaseRecord`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `scheme` | `ScalarSchemePort` | in `ClassField`, read-only; in `SchemeInputs`, read-only; out `AdvectiveFlux`; out `ImplicitResult` |
 | `scenarios` | `src/scenarios.py` | external | `planOut` | `IntervalPlanPort` | out `IntervalPlan[1..*]`, read-only |
@@ -70,14 +75,31 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `Grid` | - | - | - | - | - | `nx: Natural`<br>`ny: Natural` | **atLeastOneCell**: nx and ny are both at least 1. |
 | `ImplicitResult` | - | - | - | - | - | `field: ClassField`<br>`iterations: Natural`<br>`converged: Boolean`<br>`leftover: Real` | **keepsTheSign**: A non-negative starting field gives a non-negative field at any step, and at the sweep cap.<br>**leftoverIsTheResidualSum**: The leftover is the step times the sum over the cells of the returned field's residual, zero in SOLID cells: what the unfinished solve took from the total beyond the sink (ADR-016).<br>**convergedMeansTheWholeStop**: converged is true only when the largest residual met the tolerance and, where a bound was given, the leftover is within it. |
 | `IntervalPlan` | - | - | - | - | - | `sources: SourceRate[0..*]`<br>`initial: ClassField[0..*]` | **constantOverTheInterval**: Every event starts and ends on an interval boundary, so the sources and the boundary conditions are constant over an interval. |
+| `LadderLevels` | RecordArray | [levels] | float64 | rowMajorContiguous | m^-3 | - | - |
 | `MarchCheckpoint` | - | - | - | - | - | `step: Natural`<br>`time: DurationValue`<br>`fields: ClassField[1..*]`<br>`budgets: MassBudget[1..*]` | **restartsBitwise**: A march continued from it is the uninterrupted march bit for bit: the fields, the budgets and every later frame.<br>**replacedWhole**: The checkpoint file is built whole under a temporary name and moved over the old one, never written in place, so a kill at any point leaves the previous checkpoint readable. |
 | `MassBudget` | - | - | - | - | m^-1 | `initial: Real[0..1]`<br>`inflow: Real`<br>`outflow: Real`<br>`source: Real`<br>`deposited_floor: Real`<br>`deposited_ceiling: Real`<br>`deposited_wall: Real`<br>`deposited_obstacle: Real`<br>`current: Real[0..1]`<br>`leftover: Real[0..1]` | **closesToRounding**: initial + inflow + source - outflow - deposited - leftover - current is zero to rounding once every term is booked.<br>**writtenByTheSolverOnly**: Only the transport solver writes the terms, in the step that moves the particles; a restart hands back the totals its checkpoint carried and the solver books onto them.<br>**leftoverWithinTheLimit**: The accumulated leftover of the implicit solve stays below transport.conservation_limit times the particles supplied (REQ-T05). An unknown leftover marks a budget read from a run file written before the term was booked. |
 | `ParticleProperties` | - | - | - | - | - | `classes: Natural`<br>`settlingVelocity: SpeedValue[1..*]`<br>`diffusionCoefficient: DiffusionCoefficientValue[1..*]`<br>`depositionVelocity: SpeedValue[1..*]`<br>`hepaEfficiency: Real[1..*]` | **settlingPositiveDownward**: A settling velocity is in metres per second, positive downward (Stokes drag with the Cunningham slip correction, REQ-T03).<br>**diffusionPositive**: A Brownian diffusion coefficient is positive, square metres per second (REQ-T04).<br>**depositionNonNegative**: A deposition velocity is non-negative, by surface: floor, ceiling or wall. The floor's value includes settling, which the transport solver must not add again (ADR-011 D, REQ-T09).<br>**efficiencyIsAFraction**: A HEPA collection efficiency lies between 0 and 1 (REQ-T10). |
+| `PeakTimes` | RecordArray | [spots, points] | float32 | rowMajorContiguous | s | - | - |
+| `PointCells` | RecordArray | [points, 2] | int64 | rowMajorContiguous | one | - | - |
+| `PointFlags` | RecordArray | [points] | bool8 | rowMajorContiguous | one | - | - |
+| `PointNames` | RecordArray | [points] | utf8 | rowMajorContiguous | one | - | - |
+| `PointPeaks` | RecordArray | [spots, points] | float64 | rowMajorContiguous | m^-3 | - | - |
+| `PointPositions` | RecordArray | [points, 2] | float64 | rowMajorContiguous | m | - | - |
+| `ReachTimes` | RecordArray | [spots, points, levels] | float32 | rowMajorContiguous | s | - | - |
 | `Recirculation` | - | - | - | - | - | `intake_u: UFaceMask`<br>`intake_v: VFaceMask`<br>`discharge_u: UFaceMask`<br>`discharge_v: VFaceMask`<br>`passed: Real` | **passedIsAFraction**: One less the class's HEPA efficiency when the discharge is filtered, else one. |
+| `RecordArray` | FieldArray | - | - | rowMajorContiguous | - | `spots: Natural`<br>`points: Natural`<br>`levels: Natural` | - |
+| `ReleaseRecord` | - | - | - | - | - | `format: String`<br>`channel: Natural`<br>`channel_diameter: Real`<br>`channel_classes: Natural[1..*]`<br>`counting: String`<br>`class_limit: Real`<br>`release_onset: Real`<br>`release_duration: Real`<br>`release_emission: Real[1..*]`<br>`lowest_floor: Real`<br>`size_range: Real[2]`<br>`levels_per_decade: Natural`<br>`default_floor: Real`<br>`counter_flow_rate: Real`<br>`counter_sample_time: Real`<br>`counter_count: Real`<br>`tolerance: Real`<br>`hold: Real`<br>`cap: Real`<br>`spacing: Real`<br>`output_interval: Natural`<br>`grid: Natural[2]`<br>`batch_sha256: String`<br>`base_sha256: String`<br>`scenario_sha256: String`<br>`flow_fingerprint: String`<br>`commit: String`<br>`levels: LadderLevels`<br>`spot_box: SpotBoxes`<br>`spot_centre: SpotPositions`<br>`spot_name: SpotNames`<br>`spot_extra: SpotFlags`<br>`spot_run_end: SpotTimes`<br>`spot_capped: SpotFlags`<br>`spot_frame_interval: SpotTimes`<br>`point_cell: PointCells`<br>`point_centre: PointPositions`<br>`point_name: PointNames`<br>`point_configured: PointFlags`<br>`first_reach: ReachTimes`<br>`peak: PointPeaks`<br>`peak_time: PeakTimes`<br>`room_last_above: RoomTimes`<br>`room_peak: SpotLevels`<br>`room_peak_time: SpotTimes` | **levelsSpanTheLadder**: levels rise strictly, levels_per_decade to a decade, from lowest_floor over the largest size to at least class_limit over the smallest.<br>**spotsAreInTheAir**: Every spot's box holds at least one cell centre, and none of its cells is SOLID or within the standoff of an inlet or outlet face; its centre is the box's.<br>**pointsAreTheCandidatesThenTheSensors**: point_cell is placement.candidates over the placement section's mountable set, in row-major order, then the configured sensors' cells in the configuration's order; point_configured and point_name mark the second part.<br>**reachIsNeverOrWithinTheRun**: Each first_reach is +inf (never reached) or a time from 0 to the spot's spot_run_end, and it does not fall as the level rises.<br>**reachedExactlyUpToThePeak**: A level is reached at a point exactly when it is at or below the point's peak; peak_time is +inf where the peak is zero and otherwise no earlier than the reach of any level at or below the peak.<br>**roomIsNeverOrWithinTheRun**: Each room_last_above is -inf (no air cell ever at or above) or a time from 0 to spot_run_end; it does not rise as the level rises, and it is finite exactly when the level is at or below room_peak. room_peak_time is the last of the run's frames at room_peak.<br>**cappedRunsReachTheCap**: A spot flagged capped ran to the cap: its run ends within one frame of the cap less the release's start. A spot not flagged kept every air cell below class_limit over the largest size for at least hold before its run's end. |
+| `RoomTimes` | RecordArray | [spots, levels] | float64 | rowMajorContiguous | s | - | - |
 | `SchemeInputs` | - | - | - | - | - | `flux_u: UFaceVolumeRate`<br>`flux_v: VFaceVolumeRate`<br>`conductance_u: UFaceVolumeRate`<br>`conductance_v: VFaceVolumeRate`<br>`sink: CellVolumeRate` | **conductanceNonNegative**: A conductance is non-negative, and zero on a face nothing diffuses across.<br>**sinkNonNegative**: The sink is non-negative. |
 | `SensorReadings` | - | - | - | - | - | `steps: StepIndex`<br>`times: TimeAxis`<br>`readings: SensorSeries`<br>`channels: SensorSeries[0..1]` | **everyStep**: No step is missing: the readings are appended at each frame and before each checkpoint, so a restart leaves no gap. |
 | `SensorSeries` | FieldArray | [steps, series, sensors] | float64 | rowMajorContiguous | m^-3 | `steps: Natural`<br>`series: Natural`<br>`sensors: Natural` | - |
 | `SourceRate` | CellField | [grid.ny, grid.nx] | float64 | rowMajorContiguous | m^-3/s | - | **nonNegative**: No value is below zero.<br>**noneInSolid**: No SOLID cell holds a source.<br>**finite**: Every value is finite. |
+| `SpotBoxes` | RecordArray | [spots, 4] | float64 | rowMajorContiguous | m | - | - |
+| `SpotFlags` | RecordArray | [spots] | bool8 | rowMajorContiguous | one | - | - |
+| `SpotLevels` | RecordArray | [spots] | float64 | rowMajorContiguous | m^-3 | - | - |
+| `SpotNames` | RecordArray | [spots] | utf8 | rowMajorContiguous | one | - | - |
+| `SpotPositions` | RecordArray | [spots, 2] | float64 | rowMajorContiguous | m | - | - |
+| `SpotTimes` | RecordArray | [spots] | float64 | rowMajorContiguous | s | - | - |
 | `StableStep` | - | - | - | - | - | `seconds: DurationValue` | **positive**: Above zero. |
 | `StepIndex` | FieldArray | [rows] | int64 | rowMajorContiguous | one | `rows: Natural` | - |
 | `SweepCounts` | - | - | - | - | - | `steps: StepIndex`<br>`sweeps: SweepSeries`<br>`capped: CappedSeries` | - |
@@ -121,14 +143,31 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 - `Grid`: The structured mesh a run is solved on (src/mesh.py): nx cells along x and ny along y, each cell FLUID, SOLID or BOUNDARY. A SOLID cell is an obstacle's; the BOUNDARY ring is the outermost cells, which hold air. The widths, centres and face positions a stencil reads are the mesh's own contract, in the flow solver's slice.
 - `ImplicitResult`: What the implicit solve of diffusion and the deposition sink returns (src/scalar_scheme.py): the field, how the solve ended and its leftover.
 - `IntervalPlan`: What the scenario manager gives the march for one interval between event boundaries (src/scenarios.py, ADR-014 A): the interval's start and end, the fingerprint of its flow state, each class's source rate at its start, and the initial fields of a run that has them.
+- `LadderLevels`: The ladder's levels, ascending: particles per cubic metre per unit release.
 - `MarchCheckpoint`: The checkpoint file's /checkpoint/ group: the march's step and time, the class fields and budgets, the fingerprint of the flow state it was marching on, the start of the plan it stepped, and the named arrays the march carries besides (the alert monitor's, the arrival maps' and a clean-out's recovery tracker's).
 - `MassBudget`: The particle count of one class as the transport solver books it (ADR-011 F, ADR-016), every term in particles per metre of depth. The deposited terms are cumulative by surface; inflow and outflow count the domain faces and the vent faces.
 - `ParticleProperties`: The transport properties of each particle size class (src/particles.py), one value per class, from the configured sizes and fluid properties.
+- `PeakTimes`: The first time each point's peak was read, seconds; float32 as ReachTimes.
+- `PointCells`: Each point's cell, (j, i): its row and its column on the grid.
+- `PointFlags`: A true or false mark per point.
+- `PointNames`: A configured sensor's name, empty for a candidate, UTF-8.
+- `PointPeaks`: Each point's highest reading per unit release, particles per cubic metre.
+- `PointPositions`: Each point's cell centre, x and y, metres.
+- `ReachTimes`: The first time each point's reading per unit release reaches each level, seconds from the release's start; float32, to keep the record small (its resolution is the frame spacing).
 - `Recirculation`: One discharge vent that returns what its intake draws, for one class (ADR-014 J): the two vents' faces and the fraction passed.
+- `RecordArray`: A dataset of the release record: shaped on its release spots, its points and its levels, not on the grid. The record is one HDF5 file; each dataset sits at the file's root under its member's name in ReleaseRecord, and carries its unit as the attribute "unit".
+- `ReleaseRecord`: The release batch's file (REQ-D01; src/release_batch.py): for the normal operation flow state, a release of one unit (the equipment dust scenario's own: its emission per class for its duration) at each release spot, read at every point of the candidate set and at the configured sensors, on the cumulative channel the attribute channel names. Every reading is per unit release: a release of size s reads s times it, since transport is linear and the room's background is zero. Every time is in seconds from the release's start, read from the run's stored frames. Never reached is +inf for a point's time, and no air cell ever at or above is -inf for the room's. The page of prompt 113 reads this item and nothing else of the batch.
+- `RoomTimes`: At each level, the last time any air cell was at or above it, seconds.
 - `SchemeInputs`: What the transport solver forms and hands the shared scalar scheme for one class and one step: the face volume fluxes with the flux of every face that carries none set to zero, the face conductances of diffusion, and the deposition sink.
 - `SensorReadings`: The run file's /transport/sensors/ group: every sensor's reading at every step from step 0, each class's own concentration and beside it each counter channel's cumulative sum, with the sensor names.
 - `SensorSeries`: A reading per step, per class or channel, per sensor: [steps, series, sensors].
 - `SourceRate`: The rate at which a release adds particles of one class, particles per cubic metre per second, constant over an interval. A class with no active source has none, which is the step without the term.
+- `SpotBoxes`: Each spot's release box: x_start, x_end, y_start, y_end, metres.
+- `SpotFlags`: A true or false mark per spot.
+- `SpotLevels`: A reading per spot, particles per cubic metre per unit release.
+- `SpotNames`: Each spot's name, dust_x<cm>_y<cm> from its box's lower-left corner, UTF-8.
+- `SpotPositions`: Each spot's box centre, x and y, metres.
+- `SpotTimes`: A time per spot, seconds from the release's start.
 - `StableStep`: The largest time step the explicit advection may take on a face field, in seconds (REQ-N01): transport.cfl_number over the largest, over the cells that are not SOLID, of the sum of the two directional rates, with the class's settling and any drift in the face velocities. Infinite when nothing moves.
 - `StepIndex`: The step numbers of a series, one per row: int64, increasing.
 - `SweepCounts`: The run file's /transport/sweeps/ group (ADR-018 I): each class's sweep count and cap flag at every step from step 1. A file written before the group reads as counts unknown.
@@ -164,6 +203,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `IntervalPlanPort` | out `plan: IntervalPlan[1..*]` (read-only) | The intervals of a scenario, each with its sources. |
 | `ObservedFieldsPort` | out `fields: ClassField[1..*]` (read-only) | The class fields after a step, for an observer that reads them. |
 | `ParticlePropertiesPort` | out `properties: ParticleProperties` (read-only) | The per-class transport properties. |
+| `ReleaseRecordPort` | out `record: ReleaseRecord` (read-only) | The release batch's file, to a part that reads it. |
 | `ScalarSchemePort` | in `field: ClassField` (read-only)<br>in `inputs: SchemeInputs` (read-only)<br>out `flux: AdvectiveFlux`<br>out `result: ImplicitResult` | The shared scalar scheme as a service: the caller hands a field and what it formed for the step, and receives the advective flux and the implicit solve's result. Neither input is written. |
 | `SensorRecordPort` | out `readings: SensorReadings`<br>out `alerts: AlertTable` | What the alert monitor returns to the march: the sensors' readings and the alert table. |
 | `TransportRecordsPort` | out `frames: TransportFrames`<br>out `sensors: SensorReadings[0..1]`<br>out `sweeps: SweepCounts`<br>out `alerts: AlertTable[0..1]`<br>out `checkpoint: MarchCheckpoint`<br>in `restored: MarchCheckpoint[0..1]` | What the march writes to the run file and its checkpoint file, and the checkpoint a restart reads back. |
@@ -182,6 +222,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `IntervalPlanContract` | `provider: IntervalPlanPort`, `consumer: ~IntervalPlanPort` | ADR-014 A: the event model is the scenario manager's; the march steps what it is given. |
 | `ObservedFieldsContract` | `provider: ObservedFieldsPort`, `observer: ~ObservedFieldsPort` | REQ-A06: the monitor reads the fields the march hands it and never writes them. |
 | `ParticlePropertiesContract` | `provider: ParticlePropertiesPort`, `consumer: ~ParticlePropertiesPort` | REQ-T03, REQ-T04, REQ-T09, REQ-T10: one source of each class's properties. |
+| `ReleaseRecordContract` | `provider: ReleaseRecordPort`, `reader: ~ReleaseRecordPort` | REQ-D01 and REQ-D07: a reader of the release record reads what the item states, per unit release, and writes nothing of it. |
 | `ScalarSchemeContract` | `scheme: ScalarSchemePort`, `caller: ~ScalarSchemePort` | The face value, the advective flux and the implicit solve, shared with the turbulence model. |
 | `SensorRecordContract` | `provider: SensorRecordPort`, `consumer: ~SensorRecordPort` | ADR-015 C: the readings the monitor took are the ones the run file stores. |
 | `TransportRecordsContract` | `writer: TransportRecordsPort`, `store: ~TransportRecordsPort` | ADR-014 D: the run file and its checkpoint, from which a killed run continues. |

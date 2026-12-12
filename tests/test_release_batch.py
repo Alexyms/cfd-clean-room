@@ -13,12 +13,16 @@ on a plant:
   run of the same release, made here from the scenario file by hand.
 - A batch killed between spots, and during one, resumes to the records of an
   unbroken batch.
+- The batch file holds what the model's release record states
+  (``System-model/generated/RECORDS.json``): every dataset, its shape, dtype
+  and unit, and every constraint, each checked by code of its own here.
 
 The release is the equipment dust scenario's source, rescheduled to start at
 1 s and last 2 s so the runs are seconds long; the room is
 ``configs/clean_room_default.yaml`` on 80x30 under the reference backend.
 """
 
+import json
 import shutil
 from pathlib import Path
 
@@ -29,12 +33,13 @@ import yaml
 
 from src import release_batch as rb
 from src.config import SimConfig
-from src.mesh import Mesh
+from src.mesh import SOLID, Mesh
 from src.monitor import sensor_cells
 from src.placement import candidates
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = ROOT / "configs"
+RECORDS_JSON = ROOT / "System-model" / "generated" / "RECORDS.json"
 COARSE = {"nx": 80, "ny": 30}
 # ADR-011 G's imbalance tolerance on 80x30 at the base's t_end, as the other
 # 80x30 scenario tests state it.
@@ -383,3 +388,183 @@ class TestTheRuns:
         name = coarse["done"].spots.names[0]
         with pytest.raises(ValueError, match="another configuration"):
             rb.read_spot(coarse["space"].record(name), "0" * 64)
+
+
+# ---------------------------------------------------------------------------
+# The record against the model's contract
+# ---------------------------------------------------------------------------
+
+DTYPES = {"float64": "f8", "float32": "f4", "int64": "i8", "bool8": "b1", "utf8": "O"}
+
+
+def contract() -> dict:
+    """The model's release record, as the generated view states it."""
+    return json.loads(RECORDS_JSON.read_text(encoding="utf-8"))["ReleaseRecord"]
+
+
+def check_levels(batch: dict, done: rb.BatchSetup) -> None:
+    levels = batch["levels"]
+    spec = done.spec
+    assert (np.diff(levels) > 0.0).all()
+    assert levels[0] == pytest.approx(spec.lowest_floor / spec.size_range[1])
+    assert levels[-1] >= done.class_limit / spec.size_range[0]
+    steps = np.diff(np.log10(levels)) * spec.levels_per_decade
+    assert np.allclose(steps, 1.0)
+
+
+def check_spots(batch: dict, done: rb.BatchSetup) -> None:
+    mesh = done.mesh
+    for (x0, x1, y0, y1), (cx, cy) in zip(
+        batch["spot_box"], batch["spot_centre"], strict=True
+    ):
+        inside = np.outer(
+            (y0 <= mesh.yc) & (mesh.yc <= y1), (x0 <= mesh.xc) & (mesh.xc <= x1)
+        )
+        assert inside.any() and not (mesh.cell_type[inside] == SOLID).any()
+        assert (cx, cy) == ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+
+
+def check_points(batch: dict, done: rb.BatchSetup) -> None:
+    config = done.config
+    p = config.placement
+    found = candidates(
+        done.mesh, config, p.mount, p.standoff, stand_height=p.stand_height
+    )
+    sensors = np.array(sensor_cells(config, done.mesh))
+    assert np.array_equal(batch["point_cell"], np.concatenate([found, sensors]))
+    assert batch["point_configured"].sum() == len(sensors)
+    assert not batch["point_configured"][: len(found)].any()
+
+
+def check_reach(batch: dict, done: rb.BatchSetup) -> None:
+    reach = batch["first_reach"].astype(np.float64)
+    end = batch["spot_run_end"][:, None, None]
+    finite = np.isfinite(reach)
+    assert (np.isposinf(reach) | finite).all()
+    assert ((reach >= 0.0) & (reach <= end + 1e-3) | ~finite).all()
+    filled = np.where(finite, reach, np.inf)
+    assert (filled == np.maximum.accumulate(filled, axis=2)).all()
+
+
+def check_peak(batch: dict, done: rb.BatchSetup) -> None:
+    reach, levels = batch["first_reach"], batch["levels"]
+    peak, peak_time = batch["peak"], batch["peak_time"]
+    assert np.array_equal(np.isfinite(reach), levels[None, None, :] <= peak[..., None])
+    assert np.array_equal(np.isposinf(peak_time), peak == 0.0)
+    latest = np.where(np.isfinite(reach), reach, -np.inf).max(axis=2)
+    assert (peak_time >= latest).all()
+
+
+def check_room(batch: dict, done: rb.BatchSetup) -> None:
+    last, levels = batch["room_last_above"], batch["levels"]
+    finite = np.isfinite(last)
+    assert (np.isneginf(last) | finite).all()
+    assert np.array_equal(finite, levels[None, :] <= batch["room_peak"][:, None])
+    filled = np.where(finite, last, -np.inf)
+    assert (filled == np.minimum.accumulate(filled, axis=1)).all()
+    assert (
+        last[finite]
+        <= np.repeat(batch["spot_run_end"], levels.size).reshape(last.shape)[finite]
+    ).all()
+    assert (batch["room_peak_time"] <= batch["spot_run_end"]).all()
+
+
+def check_capped(batch: dict, done: rb.BatchSetup) -> None:
+    spec = done.spec
+    cap = spec.cap - done.onset
+    capped = batch["spot_capped"]
+    interval = batch["spot_frame_interval"]
+    assert (batch["spot_run_end"][capped] >= cap - interval[capped] - 1e-9).all()
+    level = done.class_limit / spec.size_range[1]
+    k = int(np.searchsorted(batch["levels"], level, side="right")) - 1
+    clean_since = batch["room_last_above"][~capped, k]
+    assert (batch["spot_run_end"][~capped] - clean_since >= spec.hold).all()
+
+
+CHECKERS = {
+    "levelsSpanTheLadder": check_levels,
+    "spotsAreInTheAir": check_spots,
+    "pointsAreTheCandidatesThenTheSensors": check_points,
+    "reachIsNeverOrWithinTheRun": check_reach,
+    "reachedExactlyUpToThePeak": check_peak,
+    "roomIsNeverOrWithinTheRun": check_room,
+    "cappedRunsReachTheCap": check_capped,
+}
+
+
+@pytest.mark.integration
+class TestTheRecordContract:
+    """The batch file against ``CFD_Interfaces::ReleaseRecord`` (DoD item 3)."""
+
+    def test_every_dataset_and_attribute_is_the_models(self, coarse: dict) -> None:
+        stated = contract()
+        with h5py.File(coarse["batch"], "r") as handle:
+            assert sorted(handle) == sorted(d["name"] for d in stated["datasets"])
+            assert sorted(handle.attrs) == sorted(
+                a["name"] for a in stated["attributes"]
+            )
+            sizes = {
+                "spots": handle["spot_name"].shape[0],
+                "points": handle["point_name"].shape[0],
+                "levels": handle["levels"].shape[0],
+            }
+            for dataset in stated["datasets"]:
+                data = handle[dataset["name"]]
+                shape = tuple(
+                    sizes[d] if d in sizes else int(d) for d in dataset["dims"]
+                )
+                assert data.shape == shape, dataset["name"]
+                kind = DTYPES[dataset["dtype"]]
+                if kind == "O":
+                    assert h5py.check_string_dtype(data.dtype) is not None
+                else:
+                    assert data.dtype == np.dtype(kind), dataset["name"]
+                assert data.attrs["unit"] == dataset["unit"], dataset["name"]
+
+    def test_every_constraint_holds_and_each_has_its_check(self, coarse: dict) -> None:
+        stated = {c["name"] for c in contract()["constraints"]}
+        assert stated == set(CHECKERS)
+        batch = datasets(coarse["batch"])
+        for name in sorted(stated):
+            CHECKERS[name](batch, coarse["done"])
+
+    @pytest.mark.parametrize(
+        ("dataset", "change", "constraint"),
+        [
+            ("levels", lambda v: v[::-1], "levelsSpanTheLadder"),
+            (
+                "first_reach",
+                lambda v: np.where(np.isinf(v), -1.0, v),
+                "reachIsNeverOrWithinTheRun",
+            ),
+            ("peak", lambda v: v * 0.5, "reachedExactlyUpToThePeak"),
+            (
+                "spot_box",
+                lambda v: np.vstack([[3.5, 3.6, 1.0, 1.1], v[1:]]),
+                "spotsAreInTheAir",
+            ),
+            ("spot_capped", lambda v: ~v, "cappedRunsReachTheCap"),
+            (
+                "room_last_above",
+                lambda v: v + 1000.0,
+                "roomIsNeverOrWithinTheRun",
+            ),
+            ("point_cell", lambda v: v[::-1], "pointsAreTheCandidatesThenTheSensors"),
+        ],
+        ids=[
+            "levels_reversed",
+            "never_as_minus_one",
+            "peak_halved",
+            "spot_in_a_tool",
+            "capped_flags_flipped",
+            "room_past_the_run",
+            "points_reversed",
+        ],
+    )
+    def test_each_check_fails_on_its_plant(
+        self, coarse: dict, dataset: str, change, constraint: str
+    ) -> None:
+        batch = datasets(coarse["batch"])
+        batch[dataset] = change(batch[dataset])
+        with pytest.raises(AssertionError):
+            CHECKERS[constraint](batch, coarse["done"])

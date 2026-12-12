@@ -528,6 +528,135 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; }
     }
 
+    /* --- Decision tools (Alex, 2026-12-11): REQ-D01 to REQ-D07 --- */
+
+    requirement def <'REQ-D01'> REQ_D01 {
+        doc /*
+         * For the normal operation flow state, the tool shall hold, for a release of the equipment
+         * dust scenario's source at each spot of a lattice over the air (spacing configurable), from
+         * forward runs of the product transport carrying all five particle classes: the configured
+         * channel's reading at every candidate sensor spot of the mountable set, sufficient to give
+         * the first time it reaches any level in a stated range; and the last time any air cell's
+         * channel reading was at or above each level in that range.
+         */
+        doc rationale /*
+         * One batch of forward runs answers coverage, backtracking and clean time. Transport is
+         * linear in the amount released and the clean supply carries no concentration, so a record
+         * per unit release serves every release size. Backward maps were good to a factor of 2 in
+         * prompt 110; forward runs are the product transport itself. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * test (linearity: a spot run at two release sizes gives readings in their ratio; a spot at a
+         * prompt 110 release position reproduces that run's stored readings at its sensors);
+         * inspection (the record's contract in the model).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D02'> REQ_D02 {
+        doc /*
+         * A sensor shall count as detecting a release when the channel's rise above the steady
+         * background at its spot reaches the noise floor. The floor, in particles per cubic metre,
+         * shall be configurable, its default the ISO 14644-1 (Annex A.4.4) count of 20 particles in
+         * one sample at the configured counter flow rate and sample time, 28.3 L/min and 60 s by
+         * default.
+         */
+        doc rationale /*
+         * The floor is set by counting statistics, so it is tied to the counter's sampled volume.
+         * Semiconductor users work well below the default and set their own. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * analysis (the default's arithmetic); test (detection at, just below and just above the
+         * floor).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D03'> REQ_D03 {
+        doc /*
+         * For any set of sensors from the mountable set, the tool shall report the weighted share of
+         * release spots whose release some sensor detects, and each detected spot's detection time,
+         * with the release size, the floor, the region weights and an optional time budget set by the
+         * user. Weights shall be uniform over the release spots unless the user weights regions.
+         */
+        doc rationale /*
+         * Prompt 110 showed a layout searched for one release detects few others; coverage is judged
+         * over the releases the user considers likely. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * test (against an independent count on a synthetic record and on the 80x30 batch).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D04'> REQ_D04 {
+        doc /*
+         * For a sensor count, the tool shall propose a layout from the mountable set chosen greedily
+         * for coverage, report its coverage at each added sensor, and report it beside any layout the
+         * user gives.
+         */
+        doc rationale /*
+         * Greedy is a stated heuristic, not an optimum; the page shows the user's own layout against
+         * it. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * test.
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D05'> REQ_D05 {
+        doc /*
+         * Given the sensors that detected a release and their detection times, the tool shall show
+         * every release spot consistent with them within a timing tolerance, for some release time
+         * and some release size in the user's range, such that the sensors that did not detect would
+         * not have detected by the last detection time.
+         */
+        doc rationale /*
+         * Release time and size are unknown to an operator; only differences of detection times and
+         * the silent sensors carry the position. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * test (a known release recovered in the consistent set; a plant that ignores the silent
+         * sensors fails).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D06'> REQ_D06 {
+        doc /*
+         * For a release at any spot of the lattice and a release size, the tool shall report the time
+         * from the release's start after which every air cell's channel stays below the class limit
+         * to the run's end, the run continuing at least the hold time past it; a spot not clean by
+         * then shall be reported as longer than the run allows.
+         */
+        doc rationale /*
+         * Clean means the whole room, not the sensors (Alex, 2026-12-11). The clean-out's own stop
+         * rule reads sensors (REQ-T23); this one reads every air cell. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * test (against an independent scan of a stored room maximum series).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D07'> REQ_D07 {
+        doc /*
+         * The page shall compute REQ-D03 to REQ-D06 in the browser from the release records, shall
+         * give the Python reference's answers on the same records within a stated float tolerance,
+         * and shall load nothing from the network.
+         */
+        doc rationale /*
+         * The user moves sensors, weights, size and floor and sees the answer change; the arithmetic
+         * is pinned to the tested reference. Nothing leaves the machine. Added 2026-12-11 (Alex).
+         */
+        doc verifiedBy /*
+         * test (parity in Node on the shipped records); inspection (no network reference in the
+         * page). Built in prompt 113.
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
     /* --- Obligations --- */
 
     requirement def <'OBL-T01-1'> OBL_T01_1 {
@@ -993,6 +1122,14 @@ package CFD_Requirements {
     satisfy requirement a08_by_io_manager : REQ_A08 by sim.io_manager;
     satisfy requirement t24 : REQ_T24 by sim.time_integration;
     satisfy requirement t24_by_io_manager : REQ_T24 by sim.io_manager;
+
+    satisfy requirement d01 : REQ_D01 by sim.release_batch;
+    satisfy requirement d02 : REQ_D02 by sim.decision_reference;
+    satisfy requirement d03 : REQ_D03 by sim.decision_reference;
+    satisfy requirement d04 : REQ_D04 by sim.decision_reference;
+    satisfy requirement d05 : REQ_D05 by sim.decision_reference;
+    satisfy requirement d06 : REQ_D06 by sim.decision_reference;
+    satisfy requirement d07 : REQ_D07 by sim.decision_page;
 
     /* --- Each obligation under its parent --- */
 

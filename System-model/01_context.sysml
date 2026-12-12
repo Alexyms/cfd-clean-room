@@ -27,7 +27,6 @@ package CFD_Context {
             "src/boundary_vents.py",
             "src/constants.py",
             "src/core_backend.py",
-            "src/decision_reference.py",
             "src/device_lock.py",
             "src/forces.py",
             "src/march_records.py",
@@ -35,7 +34,6 @@ package CFD_Context {
             "src/multigrid.py",
             "src/placement.py",
             "src/pressure.py",
-            "src/release_batch.py",
             "src/staggered.py",
             "src/stopping.py",
             "src/turbulence.py"

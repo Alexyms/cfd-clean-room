@@ -122,6 +122,7 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_march.svg", f"{VIEWS_PACKAGE}::MarchView"),
     ("view_step.svg", f"{VIEWS_PACKAGE}::StepView"),
     ("view_records.svg", f"{VIEWS_PACKAGE}::RecordsView"),
+    ("view_decision.svg", f"{VIEWS_PACKAGE}::DecisionView"),
 )
 VIZ_SPECS: tuple[tuple[str, str], ...] = tuple(
     (
@@ -137,6 +138,9 @@ INCOMPLETE_MARK = "EXCEEDS THE LIMIT"
 
 ROLE_MODELLED = "modelled"
 ROLE_EXTERNAL = "external"
+# A part named before it is built (prompt 112: the decision page of prompt 113):
+# it has no module yet, and names the prompt that builds it.
+ROLE_PLANNED = "planned"
 RUNS_ON_CI = "ci"
 RUNS_ON_RECORD = "machineOfRecord"
 RUNS_ON_REVIEW = "review"
@@ -741,6 +745,7 @@ class PartFact:
     role: str
     doc: str
     ports: tuple[PortFact, ...]
+    planned_in: str = ""
 
 
 @dataclass(frozen=True)
@@ -870,6 +875,7 @@ class CaseFact:
     tests: tuple[str, ...]
     records: tuple[str, ...]
     verifies: tuple[str, ...]
+    pending_on: str = ""
 
 
 @dataclass(frozen=True)
@@ -1148,6 +1154,7 @@ class SyntaxTree:
                     role="".join(allocation.get("role", [])),
                     doc=self.doc(definition),
                     ports=tuple(ports),
+                    planned_in="".join(allocation.get("plannedIn", [])),
                 )
             )
         return sorted(found, key=lambda p: p.usage)
@@ -1491,6 +1498,7 @@ class SyntaxTree:
                 "tests": tuple(meta.get("tests", [])),
                 "records": tuple(meta.get("records", [])),
                 "verifies": [],
+                "pending_on": "".join(meta.get("pendingOn", [])),
             }
 
         for membership in self.of_type("RequirementVerificationMembership"):
@@ -1842,6 +1850,25 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
     modules = set(source.modules)
     by_module: dict[str, PartFact] = {}
     for part in facts.parts:
+        if part.role == ROLE_PLANNED:
+            # Named before it is built: no module yet, and the prompt that
+            # builds it said. Once built it is modelled or external.
+            if not part.planned_in:
+                findings.append(
+                    Finding(
+                        CHECK_STRUCTURE,
+                        f"part {part.usage} is planned and names no prompt that builds it",
+                    )
+                )
+            if part.module:
+                findings.append(
+                    Finding(
+                        CHECK_STRUCTURE,
+                        f"part {part.usage} is planned and names the module "
+                        f"{part.module}: a part that is built is modelled or external",
+                    )
+                )
+            continue
         if not part.module:
             findings.append(
                 Finding(CHECK_STRUCTURE, f"part {part.usage} is allocated to no module")
@@ -2229,7 +2256,15 @@ def check_verification(
     findings: list[Finding] = []
     harness_rows: set[str] | None = None
     for case in facts.cases:
-        if case.method == METHOD_TEST and not case.tests:
+        if case.pending_on and case.tests:
+            findings.append(
+                Finding(
+                    CHECK_VERIFICATION,
+                    f"case {case.id} is pending on {case.pending_on} and names tests: "
+                    "a case whose tests exist is not pending",
+                )
+            )
+        if case.method == METHOD_TEST and not case.tests and not case.pending_on:
             findings.append(
                 Finding(CHECK_VERIFICATION, f"case {case.id} names no test")
             )
@@ -2856,7 +2891,72 @@ def render_verification(
     return "".join(lines)
 
 
-VIEW_NAMES = ("REQUIREMENTS.md", "RTM.md", "ICD.md", "DSM.md", "RECONCILIATION.md")
+VIEW_NAMES = (
+    "REQUIREMENTS.md",
+    "RTM.md",
+    "ICD.md",
+    "DSM.md",
+    "RECONCILIATION.md",
+    "RECORDS.json",
+)
+# The items that are files other programs read (prompt 112): each is written to
+# RECORDS.json as its datasets, attributes and constraints, so a reader (the
+# batch's tests, prompt 113's page) is checked against the model and not prose.
+RECORD_ITEMS = ("ReleaseRecord",)
+
+
+def render_records(facts: ModelFacts) -> str:
+    """The file records' contracts as JSON: each dataset's shape, dtype and unit.
+
+    A record item's member items are its datasets, each typed by an array
+    item whose shape names its dimensions (``dims``, split at commas); its
+    attributes are the file's attributes; its constraints are named rules a
+    reader checks. The first line carries the model hash, as every view's.
+    """
+    items = {item.name: item for item in facts.items}
+    body: dict[str, Any] = {}
+    for name in RECORD_ITEMS:
+        item = items.get(name)
+        if item is None:
+            continue
+        datasets = []
+        attributes = []
+        for member in item.members:
+            if member.kind == "item":
+                array = items.get(member.type)
+                datasets.append(
+                    {
+                        "name": member.name,
+                        "item": member.type,
+                        "dims": [d.strip() for d in array.dims.split(",")]
+                        if array
+                        else [],
+                        "dtype": array.dtype if array else "",
+                        "unit": array.unit if array else "",
+                        "doc": array.doc if array else "",
+                    }
+                )
+            else:
+                attributes.append(
+                    {
+                        "name": member.name,
+                        "type": member.type,
+                        "multiplicity": member.multiplicity,
+                    }
+                )
+        body[name] = {
+            "qualified_name": item.qualified_name,
+            "doc": item.doc,
+            "attributes": attributes,
+            "datasets": datasets,
+            "constraints": [{"name": c.name, "doc": c.doc} for c in item.constraints],
+        }
+    generated = (
+        f"GENERATED from System-model/*.sysml (model hash {facts.model_hash}). "
+        "Do not edit by hand."
+    )
+    lines = json.dumps({"generated": generated, **body}, indent=2).split("\n")
+    return "{" + lines[1].strip() + "\n" + "\n".join(lines[2:]) + "\n"
 
 
 def render_views(
@@ -2872,6 +2972,7 @@ def render_views(
             "ICD.md": render_interfaces(facts),
             "DSM.md": render_dependencies(facts, source),
             "RECONCILIATION.md": render_reconciliation(facts, findings),
+            "RECORDS.json": render_records(facts),
         },
         findings,
     )

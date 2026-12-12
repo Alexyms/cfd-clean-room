@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 4ea5c688b9bf5c60). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a5ac062e94a4943d). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `4ea5c688b9bf5c60`
+- Model hash: `a5ac062e94a4943d`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -12,6 +12,14 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-A06 | monitor | VAL-009 | Test | ci | `tests/test_alert_latency.py` | - |
 | REQ-A06 | monitor | VC-A06-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | REQ-A08 | io_manager, monitor, time_integration | VC-D15-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies`<br>`tests/test_alert_latency.py::TestRestart`<br>`tests/test_monitor.py::TestState`<br>`tests/test_io_manager.py::TestAlerts` | - |
+| REQ-D01 | release_batch | VC-D01 | Test | ci | `tests/test_release_batch.py::TestTheRoom`<br>`tests/test_release_batch.py::TestTheStop`<br>`tests/test_release_batch.py::TestTheRuns`<br>`tests/test_release_batch.py::TestTheRecordContract` | - |
+| REQ-D01 | release_batch | VC-D01-I | Inspection | review | - | `System-model/generated/RECORDS.json` |
+| REQ-D02 | decision_reference | VC-D02 | Test | ci | `tests/test_decision_reference.py::TestDetection` | - |
+| REQ-D03 | decision_reference | VC-D03 | Test | ci | `tests/test_decision_reference.py::TestCoverage` | - |
+| REQ-D04 | decision_reference | VC-D04 | Test | ci | `tests/test_decision_reference.py::TestPlacement` | - |
+| REQ-D05 | decision_reference | VC-D05 | Test | ci | `tests/test_decision_reference.py::TestBacktracking` | - |
+| REQ-D06 | decision_reference | VC-D06 | Test | ci | `tests/test_decision_reference.py::TestCleanTime` | - |
+| REQ-D07 | decision_page | VC-D07 | Test | ci | - | - |
 | REQ-N01 | solver_transport, time_integration | VC-N01 | Test | ci | `tests/test_solver_transport.py::TestStableDt`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises` | - |
 | REQ-T01 | scalar_scheme, solver_transport | VAL-003 | Test | ci | `tests/test_diffusion.py` | - |
 | REQ-T01 | scalar_scheme, solver_transport | VAL-004 | Test | ci | `tests/test_advection.py` | - |
@@ -112,6 +120,14 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-A04-3 | The tests that pin OBL-A04-3. | OBL-A04-3 |
 | VC-A06-1 | The tests that pin OBL-A06-1. | OBL-A06-1 |
 | VC-A06-I | Architecture review: the monitor reads concentration fields and holds no reference it writes through. | REQ-A06 |
+| VC-D01 | The batch on 80x30: the zero background and its refusal, the lattice's exclusions, linearity at two release sizes, a spot equal to a direct run of the same release, the resume after a kill between and during spots, and the batch file against the release record's contract. | REQ-D01 |
+| VC-D01-I | The release record's contract in the model (CFD_Interfaces::ReleaseRecord), read by the reviewer in its generated form; prompt 113's page reads it. | REQ-D01 |
+| VC-D02 | Detection at, just below and just above the floor; the default floor's arithmetic; the first time a level is reached against the frames scanned, and between levels against the stated interpolation. | REQ-D02 |
+| VC-D03 | Coverage with weights and a budget against an independent count on synthetic records. | REQ-D03 |
+| VC-D04 | The greedy against every addition scored by brute force, and its tie to the lowest index. | REQ-D04 |
+| VC-D05 | A known release recovered in the consistent set, the set against a search over release times, and the plant that ignores the silent sensors. | REQ-D05 |
+| VC-D06 | The clean time against an independent scan of a stored room maximum series, with the hold. | REQ-D06 |
+| VC-D07 | The page's parity with the reference in Node on the shipped records, and no network reference in the page; built with the page in prompt 113. | REQ-D07 |
 | VC-D14-1 | The tests that pin REQ-T15. | REQ-T15 |
 | VC-D14-2 | The tests that pin REQ-T16. | REQ-T16 |
 | VC-D14-3 | The tests that pin REQ-T17. | REQ-T17 |

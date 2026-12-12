@@ -12,9 +12,11 @@ package CFD_Types {
     enum def DType {
         doc /* The NumPy element types the arrays that cross a boundary are stored in. */
         enum float64;
+        enum float32;
         enum int32;
         enum int64;
         enum bool8;
+        enum utf8;
     }
 
     enum def Layout {
@@ -55,17 +57,24 @@ package CFD_Types {
 
     enum def ModuleRole {
         doc /*
-         * Whether a part is modelled in a slice that has landed, or is named
-         * only because a modelled part's items come from it or go to it.
+         * Whether a part is modelled in a slice that has landed, is named
+         * only because a modelled part's items come from it or go to it, or
+         * is planned: named before it is built, with no module yet and the
+         * prompt that builds it said (prompt 112: the decision page).
          */
         enum modelled;
         enum external;
+        enum planned;
     }
 
     metadata def ModuleAllocation {
-        doc /* Ties a part definition to the Python module that implements it. */
+        doc /*
+         * Ties a part definition to the Python module that implements it. A
+         * planned part has no module yet and names the prompt that builds it.
+         */
         attribute module : String;
         attribute role : ModuleRole;
+        attribute plannedIn : String[0..1];
     }
 
     metadata def PendingModules {
@@ -103,11 +112,14 @@ package CFD_Types {
          * tests/file.py::Class or tests/file.py::Class::test, and for a case
          * not settled by a CI test the records that hold its result (a report
          * under docs/, or a harness row as benchmarks/results.jsonl#case).
-         * Whether a test passed is never written here.
+         * Whether a test passed is never written here. A case whose tests are
+         * built by a later prompt names that prompt as pendingOn and no test
+         * yet; once its tests exist it names them and is no longer pending.
          */
         attribute method : VerificationMethod;
         attribute runsOn : RunsOn;
         attribute tests : String[0..*];
         attribute records : String[0..*];
+        attribute pendingOn : String[0..1];
     }
 }

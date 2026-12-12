@@ -714,6 +714,247 @@ package CFD_Interfaces {
         }
     }
 
+    /* --- The decision tools' release record (prompt 112; REQ-D01) --- */
+
+    abstract item def RecordArray :> FieldArray {
+        doc /*
+         * A dataset of the release record: shaped on its release spots, its
+         * points and its levels, not on the grid. The record is one HDF5 file;
+         * each dataset sits at the file's root under its member's name in
+         * ReleaseRecord, and carries its unit as the attribute "unit".
+         */
+        attribute spots : Natural;
+        attribute points : Natural;
+        attribute levels : Natural;
+    }
+
+    item def LadderLevels :> RecordArray {
+        doc /* The ladder's levels, ascending: particles per cubic metre per unit release. */
+        attribute :>> dims = levels;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def SpotBoxes :> RecordArray {
+        doc /* Each spot's release box: x_start, x_end, y_start, y_end, metres. */
+        attribute :>> dims = (spots, 4);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def SpotPositions :> RecordArray {
+        doc /* Each spot's box centre, x and y, metres. */
+        attribute :>> dims = (spots, 2);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def SpotNames :> RecordArray {
+        doc /* Each spot's name, dust_x<cm>_y<cm> from its box's lower-left corner, UTF-8. */
+        attribute :>> dims = spots;
+        attribute :>> dtype = DType::utf8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def SpotFlags :> RecordArray {
+        doc /* A true or false mark per spot. */
+        attribute :>> dims = spots;
+        attribute :>> dtype = DType::bool8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def SpotTimes :> RecordArray {
+        doc /* A time per spot, seconds from the release's start. */
+        attribute :>> dims = spots;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : DurationUnit = s;
+    }
+
+    item def SpotLevels :> RecordArray {
+        doc /* A reading per spot, particles per cubic metre per unit release. */
+        attribute :>> dims = spots;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def PointCells :> RecordArray {
+        doc /* Each point's cell, (j, i): its row and its column on the grid. */
+        attribute :>> dims = (points, 2);
+        attribute :>> dtype = DType::int64;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def PointPositions :> RecordArray {
+        doc /* Each point's cell centre, x and y, metres. */
+        attribute :>> dims = (points, 2);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def PointNames :> RecordArray {
+        doc /* A configured sensor's name, empty for a candidate, UTF-8. */
+        attribute :>> dims = points;
+        attribute :>> dtype = DType::utf8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def PointFlags :> RecordArray {
+        doc /* A true or false mark per point. */
+        attribute :>> dims = points;
+        attribute :>> dtype = DType::bool8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def ReachTimes :> RecordArray {
+        doc /*
+         * The first time each point's reading per unit release reaches each
+         * level, seconds from the release's start; float32, to keep the
+         * record small (its resolution is the frame spacing).
+         */
+        attribute :>> dims = (spots, points, levels);
+        attribute :>> dtype = DType::float32;
+        attribute :>> unit : DurationUnit = s;
+    }
+
+    item def PointPeaks :> RecordArray {
+        doc /* Each point's highest reading per unit release, particles per cubic metre. */
+        attribute :>> dims = (spots, points);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : ParticleConcentrationUnit = m^-3;
+    }
+
+    item def PeakTimes :> RecordArray {
+        doc /* The first time each point's peak was read, seconds; float32 as ReachTimes. */
+        attribute :>> dims = (spots, points);
+        attribute :>> dtype = DType::float32;
+        attribute :>> unit : DurationUnit = s;
+    }
+
+    item def RoomTimes :> RecordArray {
+        doc /* At each level, the last time any air cell was at or above it, seconds. */
+        attribute :>> dims = (spots, levels);
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : DurationUnit = s;
+    }
+
+    item def ReleaseRecord {
+        doc /*
+         * The release batch's file (REQ-D01; src/release_batch.py): for the
+         * normal operation flow state, a release of one unit (the equipment
+         * dust scenario's own: its emission per class for its duration) at
+         * each release spot, read at every point of the candidate set and at
+         * the configured sensors, on the cumulative channel the attribute
+         * channel names. Every reading is per unit release: a release of
+         * size s reads s times it, since transport is linear and the room's
+         * background is zero. Every time is in seconds from the release's
+         * start, read from the run's stored frames. Never reached is +inf
+         * for a point's time, and no air cell ever at or above is -inf for
+         * the room's. The page of prompt 113 reads this item and nothing
+         * else of the batch.
+         */
+        attribute format : String;
+        attribute channel : Natural;
+        attribute channel_diameter : Real;
+        attribute channel_classes : Natural[1..*];
+        attribute counting : String;
+        attribute class_limit : Real;
+        attribute release_onset : Real;
+        attribute release_duration : Real;
+        attribute release_emission : Real[1..*];
+        attribute lowest_floor : Real;
+        attribute size_range : Real[2];
+        attribute levels_per_decade : Natural;
+        attribute default_floor : Real;
+        attribute counter_flow_rate : Real;
+        attribute counter_sample_time : Real;
+        attribute counter_count : Real;
+        attribute tolerance : Real;
+        attribute hold : Real;
+        attribute cap : Real;
+        attribute spacing : Real;
+        attribute output_interval : Natural;
+        attribute grid : Natural[2];
+        attribute batch_sha256 : String;
+        attribute base_sha256 : String;
+        attribute scenario_sha256 : String;
+        attribute flow_fingerprint : String;
+        attribute commit : String;
+
+        item levels : LadderLevels;
+        item spot_box : SpotBoxes;
+        item spot_centre : SpotPositions;
+        item spot_name : SpotNames;
+        item spot_extra : SpotFlags;
+        item spot_run_end : SpotTimes;
+        item spot_capped : SpotFlags;
+        item spot_frame_interval : SpotTimes;
+        item point_cell : PointCells;
+        item point_centre : PointPositions;
+        item point_name : PointNames;
+        item point_configured : PointFlags;
+        item first_reach : ReachTimes;
+        item peak : PointPeaks;
+        item peak_time : PeakTimes;
+        item room_last_above : RoomTimes;
+        item room_peak : SpotLevels;
+        item room_peak_time : SpotTimes;
+
+        assert constraint levelsSpanTheLadder {
+            doc /*
+             * levels rise strictly, levels_per_decade to a decade, from
+             * lowest_floor over the largest size to at least class_limit over
+             * the smallest.
+             */
+        }
+        assert constraint spotsAreInTheAir {
+            doc /*
+             * Every spot's box holds at least one cell centre, and none of
+             * its cells is SOLID or within the standoff of an inlet or outlet
+             * face; its centre is the box's.
+             */
+        }
+        assert constraint pointsAreTheCandidatesThenTheSensors {
+            doc /*
+             * point_cell is placement.candidates over the placement section's
+             * mountable set, in row-major order, then the configured sensors'
+             * cells in the configuration's order; point_configured and
+             * point_name mark the second part.
+             */
+        }
+        assert constraint reachIsNeverOrWithinTheRun {
+            doc /*
+             * Each first_reach is +inf (never reached) or a time from 0 to
+             * the spot's spot_run_end, and it does not fall as the level
+             * rises.
+             */
+        }
+        assert constraint reachedExactlyUpToThePeak {
+            doc /*
+             * A level is reached at a point exactly when it is at or below
+             * the point's peak; peak_time is +inf where the peak is zero and
+             * otherwise no earlier than the reach of any level at or below
+             * the peak.
+             */
+        }
+        assert constraint roomIsNeverOrWithinTheRun {
+            doc /*
+             * Each room_last_above is -inf (no air cell ever at or above) or
+             * a time from 0 to spot_run_end; it does not rise as the level
+             * rises, and it is finite exactly when the level is at or below
+             * room_peak. room_peak_time is the last of the run's frames at
+             * room_peak.
+             */
+        }
+        assert constraint cappedRunsReachTheCap {
+            doc /*
+             * A spot flagged capped ran to the cap: its run ends within one
+             * frame of the cap less the release's start. A spot not flagged
+             * kept every air cell below class_limit over the largest size
+             * for at least hold before its run's end.
+             */
+        }
+    }
+
     /* --- Ports --- */
 
     port def ConfigurationPort {
@@ -811,6 +1052,11 @@ package CFD_Interfaces {
         in item restored : MarchCheckpoint[0..1];
     }
 
+    port def ReleaseRecordPort {
+        doc /* The release batch's file, to a part that reads it. */
+        out constant item record : ReleaseRecord;
+    }
+
     /* --- Interfaces --- */
 
     interface def ConfigurationContract {
@@ -889,5 +1135,14 @@ package CFD_Interfaces {
         doc /* ADR-014 D: the run file and its checkpoint, from which a killed run continues. */
         end writer : TransportRecordsPort;
         end store : ~TransportRecordsPort;
+    }
+
+    interface def ReleaseRecordContract {
+        doc /*
+         * REQ-D01 and REQ-D07: a reader of the release record reads what the
+         * item states, per unit release, and writes nothing of it.
+         */
+        end provider : ReleaseRecordPort;
+        end reader : ~ReleaseRecordPort;
     }
 }
