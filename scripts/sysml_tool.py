@@ -105,8 +105,7 @@ API_BASE_PATH_KEY = "ISYSML_API_BASE_PATH"
 LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
 # The diagrams, one per view of one concern (prompt 112): the system's own
 # definition drawn whole passes the renderer's limit of a thousand model
-# elements, and the renderer then marks the drawing as incomplete
-# ("EXCEEDS THE LIMIT"). Each view is
+# elements, and the renderer then marks the drawing as incomplete. Each view is
 # a part definition of CFD_Views whose parts show only the ports its concern
 # uses; check_views holds each to the system's structure.
 VIEWS_PACKAGE = "CFD_Views"
@@ -123,6 +122,10 @@ VIZ_SPECS: tuple[tuple[str, str], ...] = tuple(
     )
     for filename, view in VIEWS
 )
+# The title the Pilot's PlantUML writer gives a drawing it stopped short of
+# (SysML2PlantUMLText, MAX_VISITS 1000): "EXCEEDS THE LIMIT!!! ... the
+# visualization result may be incomplete."
+INCOMPLETE_MARK = "EXCEEDS THE LIMIT"
 
 ROLE_MODELLED = "modelled"
 ROLE_EXTERNAL = "external"
@@ -365,6 +368,31 @@ def diagnostics(
     return errors, warnings
 
 
+def incomplete_diagram(filename: str, svg: str) -> str | None:
+    """Why a diagram is refused when the renderer marked it incomplete, else None.
+
+    Parameters
+    ----------
+    filename : str
+        The diagram's file, one of ``VIEWS``.
+    svg : str
+        Its text.
+
+    Returns
+    -------
+    str or None
+        A message naming the file and the view it draws, or None when the
+        drawing carries no mark of being cut short.
+    """
+    if INCOMPLETE_MARK not in svg:
+        return None
+    view = dict(VIEWS).get(filename, "an unlisted view")
+    return (
+        f"{filename} ({view}) is marked incomplete by the renderer "
+        f"('{INCOMPLETE_MARK}'): split the view so it draws whole"
+    )
+
+
 def stamp_svg(svg: str, model_hash: str) -> str:
     """Append the model hash to a diagram as a comment, so a stale one can be told."""
     return svg.rstrip() + f"\n<!-- model hash {model_hash} -->\n"
@@ -391,12 +419,14 @@ def render_diagrams(client: Any, model_hash: str) -> dict[str, str]:
     Returns
     -------
     dict[str, str]
-        File name to its stamped SVG, every view's.
+        File name to its stamped SVG, every view's, or nothing: a view the
+        renderer cut short stops the whole set before any file is written.
 
     Raises
     ------
     ToolError
-        When a view returns no SVG.
+        When a view returns no SVG, or one the renderer marks incomplete
+        (``incomplete_diagram``), naming the view.
     """
     diagrams: dict[str, str] = {}
     for filename, command in VIZ_SPECS:
@@ -407,6 +437,9 @@ def render_diagrams(client: Any, model_hash: str) -> dict[str, str]:
                 break
         if not svg:
             raise ToolError(f"{command} returned no SVG")
+        refusal = incomplete_diagram(filename, svg)
+        if refusal is not None:
+            raise ToolError(f"no diagram written: {refusal}")
         diagrams[filename] = stamp_svg(svg, model_hash)
     return diagrams
 
@@ -2741,6 +2774,8 @@ def write_views(
                 bad_diagrams.append(f"{filename} (missing)")
             elif svg_model_hash(path) != facts.model_hash:
                 bad_diagrams.append(f"{filename} (drawn from another model)")
+            elif incomplete_diagram(filename, path.read_text(encoding="utf-8")):
+                bad_diagrams.append(f"{filename} (marked incomplete by the renderer)")
         drawn = {filename for filename, _ in VIZ_SPECS}
         if paths.diag_dir.is_dir():
             for path in sorted(paths.diag_dir.glob("*.svg")):

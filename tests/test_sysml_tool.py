@@ -1301,6 +1301,75 @@ class TestViewRules:
         assert set(st.check_views(facts)) <= set(st.check_model_rules(facts))
 
 
+BANNER_SVG = (
+    "<svg><title>EXCEEDS THE LIMIT!!!\nSince it exceeds the maximum number of model "
+    "elements to be processed,\n the visualization result may be incomplete.</title></svg>"
+)
+
+
+@pytest.mark.unit
+class TestIncompleteDiagrams:
+    """A diagram the renderer cut short is refused, naming its view (prompt 112, preamble b)."""
+
+    def test_a_whole_drawing_passes(self) -> None:
+        """The control."""
+        assert (
+            st.incomplete_diagram(st.VIEWS[0][0], "<svg><text>x</text></svg>") is None
+        )
+
+    def test_the_banner_is_refused_naming_the_view(self) -> None:
+        """The message names the file and the view it draws."""
+        filename, view_name = st.VIEWS[1]
+        message = st.incomplete_diagram(filename, BANNER_SVG)
+        assert message is not None
+        assert filename in message and view_name in message
+
+    def _client(self, monkeypatch: pytest.MonkeyPatch, banner_on: str | None) -> None:
+        def cell(_client: object, code: str, timeout: int = 180) -> list:
+            del timeout
+            svg = BANNER_SVG if banner_on and code.endswith(banner_on) else "<svg/>"
+            return [("display", {"image/svg+xml": svg})]
+
+        monkeypatch.setattr(st, "exec_cell", cell)
+
+    def test_every_view_is_drawn_and_stamped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control of the render: one stamped diagram per view."""
+        self._client(monkeypatch, None)
+        diagrams = st.render_diagrams(object(), "0123456789abcdef")
+        assert sorted(diagrams) == sorted(f for f, _ in st.VIEWS)
+        assert all("model hash 0123456789abcdef" in svg for svg in diagrams.values())
+
+    def test_an_oversized_view_stops_the_render(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plant: the renderer marks one view incomplete; no diagram comes back."""
+        filename, view_name = st.VIEWS[-1]
+        self._client(monkeypatch, view_name)
+        with pytest.raises(st.ToolError, match=re.escape(filename)):
+            st.render_diagrams(object(), "0123456789abcdef")
+
+    def test_a_committed_diagram_with_the_banner_fails_the_check(
+        self, tmp_path: Path
+    ) -> None:
+        """``views --check`` reads the committed drawing, not only its stamp."""
+        paths = workspace(tmp_path)
+        assert st.write_views(model(), paths) is True
+        target = paths.diag_dir / st.VIEWS[0][0]
+        target.write_text(st.stamp_svg(BANNER_SVG, model().model_hash), "utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+
+    def test_a_diagram_no_view_draws_fails_the_check(self, tmp_path: Path) -> None:
+        """A drawing left from before the split (the whole system's) is stale."""
+        paths = workspace(tmp_path)
+        assert st.write_views(model(), paths) is True
+        (paths.diag_dir / "interconnection.svg").write_text(
+            st.stamp_svg("<svg/>", model().model_hash), "utf-8"
+        )
+        assert st.write_views(model(), paths, check_only=True) is False
+
+
 # ---------------------------------------------------------------------------
 # The views
 # ---------------------------------------------------------------------------
@@ -1829,6 +1898,29 @@ class TestThroughTheKernel:
             "Views and diagrams are current and the reconciliation passes."
             in result.stdout
         )
+
+    def test_an_oversized_view_is_refused_and_no_diagram_written(
+        self, tmp_path: Path
+    ) -> None:
+        """Preamble b's plant: a view's part typed by its definition draws every port.
+
+        The view still holds to the system (the rule allows a part typed by the
+        system part's own definition), so validation passes and the renderer
+        alone cuts the drawing short.
+        """
+        model_dir = _copy_model(tmp_path / "System-model")
+        _edit(
+            model_dir / "07_views.sysml",
+            "part solver_transport { port budgetOut : BudgetPort; }",
+            "part solver_transport : CFD_Architecture::TransportSolver;",
+        )
+        shutil.rmtree(model_dir / "generated" / "diagrams")
+        result = _tool(ROOT, model_dir, "viz")
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "view_records.svg (CFD_Views::RecordsView) is marked incomplete" in (
+            result.stderr
+        )
+        assert not (model_dir / "generated" / "diagrams").exists()
 
     def test_the_facts_are_the_models(self, validated: Path) -> None:
         """What the export is read into: the slice's parts, requirements and links."""
