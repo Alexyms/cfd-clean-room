@@ -57,3 +57,12 @@ A spot at the two spots' mean, 64.9 s; a spot run to the cap, 5 runs at the mean
 | 0.4 | 116 | 2.09 | 5.19 | 16 |
 
 Chosen: the finest spacing whose hours at the mean fit the budget, **0.2 m**.
+
+## T4. The suite
+
+| Check | Value |
+|---|---|
+| Collected on Windows, origin/main then this branch | 3702, 3804 |
+| Collected under WSL2, origin/main then this branch | 11665, 11767 |
+| Whole Windows suite at 57c0105 (JUnit results) | 3817: 3732 passed, 85 skipped, 0 failed, 0 errors |
+| The tool's kernel class at df75eab | 14 passed, 1 failed (TestThroughTheKernel::test_the_facts_are_the_models); fixed in 57c0105, 2 rerun and passed |

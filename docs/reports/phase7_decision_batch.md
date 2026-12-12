@@ -75,3 +75,200 @@ less, so its eddies trade more slowly with the main flow and could hold a releas
 which is why the range runs above the trial's share. Above 15% the slow zones are larger on the
 fine grid than the coarse one shows, and the cap, Alex's choice, would bind for a part of the
 room the clean-time answer then calls longer than the run allows.
+
+## What was built
+
+### The preamble (Alex, 2026-12-11)
+
+- **(a) Views under the limit.** The Pilot's renderer stops after a thousand model elements
+  (`MAX_VISITS` in its PlantUML writer) and titles the drawing "EXCEEDS THE LIMIT". A part
+  typed by its definition brings every port and every item behind them into the count, so
+  even four of the system's parts drawn together passed it. The views,
+  `System-model/07_views.sysml`, draw each part by the system's name with only the ports its
+  concern uses: the inputs (what the configuration and the mesh feed), the march, the class
+  step, what is recorded, and the decision tools. The march and the step are two views where
+  the prompt named one concern: drawn as one, they passed the limit. A model rule holds each
+  view to the system: every part, port and connection a view draws is the system's own, and
+  every connection of the system is drawn by some view. The whole-system diagrams are gone.
+- **(b) The banner refused.** `sysml_tool.py viz` and `all` write no diagram when any view
+  comes back marked incomplete, naming the view; `views --check` refuses a committed diagram
+  that carries the mark, and a diagram no view draws.
+- **(c) The kernel guard in the environment.** `scripts/setup_sysml.sh` runs the tool's new
+  `pin-address`, which writes the local discard address into the environment's own kernel
+  setting and reads it back; the tool refuses to start a kernel while that setting reads
+  anything else. Every command that starts a kernel now runs inside a loopback-only network
+  namespace (`unshare -r -n`, netwatch's method, no root), and the tool refuses a process or
+  a kernel that sees any interface but loopback.
+- **(d) The eleven obligations raised** to REQ-T15 to REQ-T24 and REQ-A08, verbatim from the
+  approved draft, with the ledger's destinations moved to them.
+- **(e) REQ-T02's test.** Its Verified By names the two tests of the pilot report's finding
+  3, in SYSTEM.md's row and in the model.
+
+### The decision tools in the model
+
+REQ-D01 to REQ-D07 verbatim, in a section "Decision tools". The batch
+(`src/release_batch.py`) and the reference (`src/decision_reference.py`) are parts of the
+system; the page is a planned part, a new role of a part named before it is built, with no
+module and the prompt that builds it named; REQ-D07's case is pending on prompt 113 and names
+no test yet. The release record is the item `CFD_Interfaces::ReleaseRecord`: eighteen
+datasets, each with its shape in terms of the record's spots, points and levels, its dtype and
+its unit, the file's attributes (the channel, the ladder's span, the release, the defaults the
+page needs, the provenance), and seven named rules. The tool writes it as
+`System-model/generated/RECORDS.json`, which `views --check` keeps current, and the batch's
+file is tested against it.
+
+### The batch (REQ-D01)
+
+`scripts/run_release_batch.py` with `configs/decision/release_batch.yaml`. For each spot,
+`scripts/run_scenario.py` runs the equipment dust scenario with its source moved to the spot,
+on the flow state of a stored run file, to 120 s; then, while the room's highest reading per
+unit release times the largest size has not stayed below the class limit for the hold, it is
+continued (`--restart`) 120 s at a time up to the 600 s cap. The record is read from the run's
+stored frames: at every candidate point and the four configured sensors, the first time the
+0.5 um channel per unit release reaches each of 62 levels; for the room, the last time any air
+cell was at or above each; and the peaks that close the top of each interpolation. Each spot's
+record is written whole under a temporary name and moved into place; a killed batch resumes
+from the records it holds, and a spot it was running starts again from its beginning.
+
+### The reference (REQ-D02 to REQ-D06)
+
+`src/decision_reference.py`, functions of the records and the user's choices only, numpy and
+h5py: `detection_times`, `coverage` with `region_weights` and a budget, `greedy`,
+`backtrack` and `clean_times`, each with its rule in its docstring, including the
+interpolation in the logarithm of the level between ladder levels.
+
+## Decisions made along the way
+
+Each is a detail under the charter's section 5, listed so the level above can see where
+judgment was used.
+
+1. **What the record is read from.** The march records every sensor at every step, but the
+   candidates number 8,286 on 320x120, and the room's highest reading is no sensor's: both
+   are read from the run's stored frames, so every time in the record is resolved to the frame
+   spacing (500 steps, about 1.8 s), not to the step. The four configured sensors are read the
+   same way, so every point of a layout is timed alike. Nothing under `core/` or in a solver
+   changed.
+2. **How a run's length follows the room.** The core's hold is a clean-out's alone, so a run is
+   continued in segments from its last-step checkpoint, each to a fixed end (120, 240, 360, 480,
+   600 s). A spot's runs are then the same whether or not the batch was interrupted, which is
+   what lets a killed spot start again and give the unbroken batch's record. A continued run
+   divides its remaining interval again from the checkpoint, so its steps after 120 s differ
+   from those of one run straight to the same end; the first 120 s are prompt 110's run.
+3. **The unit release** is the scenario's own (its emission for its duration), and a record
+   is the run's readings divided by the size the run released.
+4. **The ladder** runs from the lowest floor over the largest size (0.01 per cubic metre) to
+   the class limit over the smallest, eight levels a decade, 62 levels. **The hold** is 60 s,
+   one counting window.
+5. **The spots** are boxes of the source's size with their lower-left corners on the lattice;
+   their exclusion is the candidates' free set (no SOLID cell, nothing within the standoff of
+   an inlet or outlet face). **The points** are the candidates of the room's normal operation
+   with no release box excluded: a sensor in a release's box reads it, and the release may be
+   anywhere.
+6. **Never** is +inf for a first time, -inf for the room's last time, and a point whose
+   reading stayed at zero has its peak time at +inf. The interpolation's upper end is the
+   point's (or the room's) peak where no higher ladder level was reached.
+7. **Backtracking's sizes** are the ladder's, floor over level, so a size's detection times
+   are the record's own. Of the sizes consistent with a spot, the best fit is the smallest
+   spread, the smaller size on a tie; its release time centres the deviations.
+8. **The record's times are float32** (their resolution is the frame), gzip-compressed, to
+   keep the file a page can load.
+9. **CI and the namespace.** GitHub's hosted Ubuntu 24.04 runner restricts unprivileged user
+   namespaces through AppArmor (actions/runner-images issue 10443), so the CI job opts out of
+   the namespace by name (`CFD_SYSML_NETWORK_NAMESPACE=off`); it still pins the address and
+   the tool still refuses a kernel showing another. This could not be tested here: nothing is
+   pushed.
+10. **Commit order.** The batch and the reference were committed before their parts entered the
+    model, each listed as pending meanwhile, so every commit's `views --check` passes. The
+    record's contract tests entered with the model they read.
+
+## The gate
+
+Tables T1 to T3 of `docs/reports/probe112/tables112.md`, generated by `tables112.py` from the
+records `gate112.py` wrote in `docs/reports/probe112/records/`.
+
+- **T1, the two spots timed.** Alex confirmed the device free (2026-12-11). The releases at 3.8
+  and 5.1 m ran as the batch runs them, one after the other, the device held busy a second
+  before each. The process T1 lists before the second spot is the gate script itself, which
+  holds the device busy in its own process; nothing else was on the device.
+- **T2, reproduction.** Over prompt 110's 120 s, each spot's step numbers, times, readings
+  and channel readings at the four configured sensors equal prompt 110's run file bit for
+  bit, though the batch stores a frame every 500 steps where prompt 110 stored one every 100
+  and checkpoints at its last step: what the device computes does not depend on how the march
+  is cut into calls.
+- **T3, the projection.** The product batch at each spacing, at the two spots' mean and with
+  every spot run to the cap, and the record's size on disk. The finest spacing whose
+  projection at the mean fits ten hours is chosen; it is the configuration's spacing. The
+  projection at the mean is a prediction the overnight batch scores, committed before it
+  runs. Its risk is prediction (d): every spot that runs to the cap takes about two and a half
+  times a two-run spot, and the column "if every spot ran to the cap" is the bound.
+
+### Prediction (a), scored
+
+**Holds.** Both spots inside 60 to 95 s, each in two runs to 240 s, each run no slower than
+prompt 110's run of the same release (T1).
+
+(b) to (d) are scored when the overnight batch lands.
+
+## The definition of done
+
+| Item | Method | Where it is shown |
+|---|---|---|
+| 1. Preamble a to e, each with its plant failing | test | a: `tests/test_sysml_tool.py::TestViewRules` (five plants) and the three-plants kernel test with the view's copy removed too; b: `TestIncompleteDiagrams` and `TestThroughTheKernel::test_an_oversized_view_is_refused_and_no_diagram_written`; c: `TestKernelGuardInTheEnvironment` and the kernel class's three tests of the setting, the public address restored and the namespace dropped; d: `TestTheCommittedModel::test_the_raised_requirements_retire_their_obligations`; e: `TestTheCommittedModel::test_req_t02_names_its_two_tests` (the old text "Unit test" names none) |
+| 2. REQ-D01 to D07, T15 to T24, A08 verbatim; the drafts' hashes; traceability green with D07 pending | test | the drafts' sha256 checked before use, both as the prompt gives them; `System-model/generated/REQUIREMENTS.md` and `RECONCILIATION.md`; `TestPlannedAndPending`; `views --check` |
+| 3. The release record an item with its constraints; the batch's output checked against it | test | `CFD_Interfaces::ReleaseRecord`, `System-model/generated/RECORDS.json`; `tests/test_release_batch.py::TestTheRecordContract` (every dataset and attribute, each of the seven rules by code of its own, each failing on its plant) |
+| 4. Linearity on 80x30 | test | `TestTheRuns::test_linearity_two_sizes_give_one_record`: the record per unit release of a release twice the size equals the unit's, the sensors' readings in the ratio |
+| 5. Reproduction | demonstration, test | T2 (the two timed spots, bit for bit); `TestTheRuns::test_a_spot_equals_a_direct_run_of_the_same_release` (80x30) |
+| 6. The reference against brute force, failing on its plants | test | `tests/test_decision_reference.py`, a class per function, each with its plant |
+| 7. The resume | test | `TestTheRuns::test_a_batch_killed_between_spots_resumes_to_the_unbroken_records` and `..._during_a_spot_...`, with the comparison's own control |
+| 8. The gate's table | demonstration | T1 to T3 |
+| 9. Counts, ruff, the system map, the model, CI's workflow test | test | below |
+| 10. The batch command | | below |
+
+**Checks.** Table T4: the collected counts on both platforms before and after, the whole
+Windows suite and the tool's kernel class; the one kernel test that failed, the facts' list of
+parts, was fixed in its own commit and passed with the validation it reads. `ruff format
+--check .` and `ruff check .` are clean; `gen_system_map.py --check` reports SYSTEM.md
+current; `sysml_tool.py all` and `views --check` pass; `tests/test_ci_workflow.py` passes,
+with a test of its own for the step that pins the kernel's address. Nothing under
+`core/` changed, and no solver's behaviour.
+
+## For Alex
+
+1. **The prompt's twelve positions are nine.** Prompt 110 ran nine release positions; its
+   twelve events were those nine with the door, the breach and the seal, which are not
+   releases at a spot. The batch adds the nine.
+2. **CI and the network namespace** (decision 9). The CI job runs the kernel without the
+   namespace, by name, because GitHub's hosted runner forbids an unprivileged user namespace
+   as far as its issue tracker says; this could not be tried, since nothing is pushed. The
+   other way is a step that lifts the runner's AppArmor restriction with `sudo sysctl`, which
+   touches the runner's configuration and is yours to choose.
+3. **The march and the step are two views.** Preamble a named four concerns; drawn as one,
+   the march and the transport step passed the renderer's limit, so they are two, and the
+   model has five views.
+4. **The records' time resolution is the frame**, about 1.8 s on 320x120 (decision 1), well
+   inside backtracking's 60 s tolerance. A finer one needs the march to record more, a change
+   to the core.
+5. **The cap binds where prediction (d) says.** A spot that reaches 600 s is reported as longer
+   than the run allows; the share the batch flags is the measure of whether the cap, yours,
+   is long enough.
+
+## The batch, for Alex to run overnight
+
+Alone on the device, under WSL2, from the repository's folder:
+
+```bash
+wsl -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Users/tomat/Projects/cfd_clean_room && OPENBLAS_NUM_THREADS=1 NPY_DISABLE_CPU_FEATURES=X86_V4 ~/.venvs/cfd_clean_room/bin/python -u scripts/run_release_batch.py configs/decision/release_batch.yaml --flows-from results/builder108/runs/cuda/dust_320x120.h5 --work ~/scratch112/batch --out results/decision/release_records.h5 2>&1 | tee -a ~/scratch112/batch.log'
+```
+
+- **Duration:** T3's row for the chosen spacing: the hours at the mean, and the hours if every
+  spot ran to the cap as the bound.
+- **Disk:** the batch file is T3's record size, written to `results/decision/`. In the working
+  directory each spot's record (about 4 MB, uncompressed) stays until the batch is assembled,
+  the run in progress takes up to about 0.6 GB, and the nine kept run files of prompt 110's
+  positions about 0.25 to 0.6 GB each.
+- **To resume** after any stop, run the same command: the spots with a record are skipped,
+  and a spot that was running starts again from its beginning. A device error 719 restarts a
+  spot by itself, at most twice; any other failure stops the batch with the spot's name, and
+  its log is `~/scratch112/batch/runs/<spot>.log`.
+- **Then:** `scripts/run_release_batch.py` copies the assembled file to `--out`; prediction
+  (b) to (d) are scored from it and the `spots.jsonl` log in the working directory.

@@ -130,6 +130,22 @@ def projection_table(record: dict) -> list[str]:
     return lines
 
 
+def checks_table(record: dict) -> list[str]:
+    """T4: the suite's counts and runs."""
+    c, w, k = record["collected"], record["windows_suite"], record["kernel_class"]
+    return [
+        "## T4. The suite",
+        "",
+        "| Check | Value |",
+        "|---|---|",
+        f"| Collected on Windows, origin/main then this branch | {c['windows_origin_main']}, {c['windows_branch']} |",
+        f"| Collected under WSL2, origin/main then this branch | {c['wsl_origin_main']}, {c['wsl_branch']} |",
+        f"| Whole Windows suite at {w['commit']} (JUnit results) | {w['results']}: {w['passed']} passed, {w['skipped']} skipped, {w['failed']} failed, {w['errors']} errors |",
+        f"| The tool's kernel class at {k['commit']} | {k['passed']} passed, {k['failed']} failed ({k['failed_test']}); fixed in {k['fixed_in']}, {k['rerun_passed']} rerun and passed |",
+        "",
+    ]
+
+
 def render() -> str:
     """The whole document."""
     lines = [
@@ -151,6 +167,9 @@ def render() -> str:
     projection = load("projection.json")
     if projection:
         lines += projection_table(projection)
+    checks = load("checks.json")
+    if checks:
+        lines += checks_table(checks)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
