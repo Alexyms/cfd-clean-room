@@ -72,7 +72,7 @@ import sys
 import xml.etree.ElementTree as ElementTree
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -103,16 +103,25 @@ FORBIDDEN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # property of the process and not of what the model files happen to hold.
 API_BASE_PATH_KEY = "ISYSML_API_BASE_PATH"
 LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
-
-VIZ_SPECS: tuple[tuple[str, str], ...] = (
+# The diagrams, one per view of one concern (prompt 112): the system's own
+# definition drawn whole passes the renderer's limit of a thousand model
+# elements, and the renderer then marks the drawing as incomplete
+# ("EXCEEDS THE LIMIT"). Each view is
+# a part definition of CFD_Views whose parts show only the ports its concern
+# uses; check_views holds each to the system's structure.
+VIEWS_PACKAGE = "CFD_Views"
+VIEWS: tuple[tuple[str, str], ...] = (
+    ("view_inputs.svg", f"{VIEWS_PACKAGE}::InputsView"),
+    ("view_march.svg", f"{VIEWS_PACKAGE}::MarchView"),
+    ("view_step.svg", f"{VIEWS_PACKAGE}::StepView"),
+    ("view_records.svg", f"{VIEWS_PACKAGE}::RecordsView"),
+)
+VIZ_SPECS: tuple[tuple[str, str], ...] = tuple(
     (
-        "structure_tree.svg",
-        f"%viz --view=TREE --style=STDCOLOR --style=LR {SYSTEM_DEFINITION}",
-    ),
-    (
-        "interconnection.svg",
-        f"%viz --view=INTERCONNECTION --style=STDCOLOR --style=ORTHOLINE {SYSTEM_DEFINITION}",
-    ),
+        filename,
+        f"%viz --view=INTERCONNECTION --style=STDCOLOR --style=ORTHOLINE {view}",
+    )
+    for filename, view in VIEWS
 )
 
 ROLE_MODELLED = "modelled"
@@ -369,6 +378,39 @@ def svg_model_hash(path: Path) -> str | None:
     return match.group(1) if match else None
 
 
+def render_diagrams(client: Any, model_hash: str) -> dict[str, str]:
+    """Draw every view of ``VIZ_SPECS`` in a kernel that holds the model.
+
+    Parameters
+    ----------
+    client : Any
+        A client of the kernel the model files were run in.
+    model_hash : str
+        The model's hash, stamped on each diagram.
+
+    Returns
+    -------
+    dict[str, str]
+        File name to its stamped SVG, every view's.
+
+    Raises
+    ------
+    ToolError
+        When a view returns no SVG.
+    """
+    diagrams: dict[str, str] = {}
+    for filename, command in VIZ_SPECS:
+        svg = None
+        for kind, data in exec_cell(client, command, timeout=300):
+            if kind in ("result", "display") and "image/svg+xml" in data:
+                svg = data["image/svg+xml"]
+                break
+        if not svg:
+            raise ToolError(f"{command} returned no SVG")
+        diagrams[filename] = stamp_svg(svg, model_hash)
+    return diagrams
+
+
 def run_validate_and_export(paths: Paths, render_viz: bool = False) -> dict[str, Any]:
     """Compile every model file in the kernel, export the model and cache it.
 
@@ -433,15 +475,7 @@ def run_validate_and_export(paths: Paths, render_viz: bool = False) -> dict[str,
                 raise ToolError(f"%export {package} returned no syntax tree")
 
         if render_viz:
-            for filename, command in VIZ_SPECS:
-                svg = None
-                for kind, data in exec_cell(client, command, timeout=300):
-                    if kind in ("result", "display") and "image/svg+xml" in data:
-                        svg = data["image/svg+xml"]
-                        break
-                if not svg:
-                    raise ToolError(f"{command} returned no SVG")
-                diagrams[filename] = stamp_svg(svg, model_hash)
+            diagrams = render_diagrams(client, model_hash)
     finally:
         client.stop_channels()
         manager.shutdown_kernel(now=True)
@@ -552,6 +586,25 @@ class ConnectionFact:
     target_part: str
     target_port: str
     doc: str
+
+
+@dataclass(frozen=True)
+class ViewPartFact:
+    """One part as a view draws it: the system part's name, its definition if typed, its ports."""
+
+    usage: str
+    definition: str
+    ports: tuple[PortFact, ...]
+
+
+@dataclass(frozen=True)
+class ViewFact:
+    """A view of one concern (``CFD_Views``): the parts and connections it draws."""
+
+    name: str
+    qualified_name: str
+    parts: tuple[ViewPartFact, ...]
+    connections: tuple[ConnectionFact, ...]
 
 
 @dataclass(frozen=True)
@@ -666,6 +719,7 @@ class ModelFacts:
     pending_modules: tuple[str, ...]
     qualified_names: frozenset[str]
     texts: tuple[str, ...] = field(default_factory=tuple)
+    views: tuple[ViewFact, ...] = field(default_factory=tuple)
 
     def part(self, usage: str) -> PartFact | None:
         """The part of that usage name, or None."""
@@ -876,29 +930,46 @@ class SyntaxTree:
             return self.name(port_type.get("originalPortDefinition")), True
         return self.name(port_type), False
 
-    def parts(self) -> list[PartFact]:
-        """The system's parts, each with its module allocation and ports."""
-        found: list[PartFact] = []
-        for ref in self.refs(self.system().get("ownedPart")):
+    def _ports(self, owner: Mapping[str, Any]) -> list[PortFact]:
+        """The ports an element owns, each with its definition and direction."""
+        ports = []
+        for port_ref in self.refs(owner.get("ownedPort")):
+            port = self.get(port_ref)
+            port_definition, conjugated = self._port_definition(port)
+            ports.append(
+                PortFact(
+                    name=port.get("declaredName", ""),
+                    definition=port_definition,
+                    conjugated=conjugated,
+                )
+            )
+        return sorted(ports, key=lambda p: p.name)
+
+    def _part_usages(
+        self, owner: Mapping[str, Any]
+    ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """An owner's part usages, each with its definition (empty when untyped)."""
+        found = []
+        for ref in self.refs(owner.get("ownedPart")):
             usage = self.get(ref)
             if usage.get("@type") != "PartUsage":
                 continue
-            definitions = self.refs(usage.get("partDefinition")) or self.refs(
-                usage.get("type")
-            )
+            definitions = [
+                d
+                for d in self.refs(usage.get("partDefinition"))
+                or self.refs(usage.get("type"))
+                if self.get(d) and not self.get(d).get("isLibraryElement")
+            ]
             definition = self.get(definitions[0]) if definitions else {}
+            found.append((usage, definition))
+        return found
+
+    def parts(self) -> list[PartFact]:
+        """The system's parts, each with its module allocation and ports."""
+        found: list[PartFact] = []
+        for usage, definition in self._part_usages(self.system()):
             allocation = self.metadata(definition, "ModuleAllocation") or {}
-            ports = []
-            for port_ref in self.refs(definition.get("ownedPort")):
-                port = self.get(port_ref)
-                port_definition, conjugated = self._port_definition(port)
-                ports.append(
-                    PortFact(
-                        name=port.get("declaredName", ""),
-                        definition=port_definition,
-                        conjugated=conjugated,
-                    )
-                )
+            ports = self._ports(definition)
             found.append(
                 PartFact(
                     usage=usage.get("declaredName", ""),
@@ -907,10 +978,40 @@ class SyntaxTree:
                     module="".join(allocation.get("module", [])),
                     role="".join(allocation.get("role", [])),
                     doc=self.doc(definition),
-                    ports=tuple(sorted(ports, key=lambda p: p.name)),
+                    ports=tuple(ports),
                 )
             )
         return sorted(found, key=lambda p: p.usage)
+
+    def views(self) -> list[ViewFact]:
+        """The views of ``CFD_Views``: each part definition there, as it is drawn.
+
+        A view's part that is typed shows its definition's ports; one that is
+        not shows the ports it declares itself.
+        """
+        found: list[ViewFact] = []
+        prefix = VIEWS_PACKAGE + "::"
+        for definition in self.of_type("PartDefinition"):
+            qualified = str(definition.get("qualifiedName", ""))
+            if not qualified.startswith(prefix) or qualified.count("::") != 1:
+                continue
+            parts = [
+                ViewPartFact(
+                    usage=usage.get("declaredName", ""),
+                    definition=typed.get("declaredName", ""),
+                    ports=tuple(self._ports(typed if typed else usage)),
+                )
+                for usage, typed in self._part_usages(definition)
+            ]
+            found.append(
+                ViewFact(
+                    name=definition.get("declaredName", ""),
+                    qualified_name=qualified,
+                    parts=tuple(sorted(parts, key=lambda p: p.usage)),
+                    connections=tuple(self._connections_under(qualified)),
+                )
+            )
+        return sorted(found, key=lambda v: v.qualified_name)
 
     def _end_chain(self, end: Mapping[str, Any]) -> tuple[list[str], dict[str, Any]]:
         for key, target_key in (
@@ -933,8 +1034,12 @@ class SyntaxTree:
         An interface's provider is the end whose port is not conjugated,
         whichever end was written first.
         """
+        return self._connections_under(SYSTEM_DEFINITION)
+
+    def _connections_under(self, owner: str) -> list[ConnectionFact]:
+        """The interfaces and dependencies an owner's qualified name holds."""
         found: list[ConnectionFact] = []
-        prefix = SYSTEM_DEFINITION + "::"
+        prefix = owner + "::"
         for usage in self.of_type("InterfaceUsage"):
             if not str(usage.get("qualifiedName", "")).startswith(prefix):
                 continue
@@ -1371,6 +1476,7 @@ def extract_facts(payload: Mapping[str, Any]) -> ModelFacts:
         pending_modules=tuple(tree.pending_modules()),
         qualified_names=names,
         texts=tuple(tree.texts()),
+        views=tuple(tree.views()),
     )
 
 
@@ -1431,6 +1537,97 @@ def check_model_rules(facts: ModelFacts) -> list[Finding]:
                     CHECK_RULES,
                     f"array item {item.name} has the unit {item.unit}, built from "
                     f"{', '.join(sorted(packages))}: SI throughout (SYSTEM.md 3.3)",
+                )
+            )
+    return findings + check_views(facts)
+
+
+def check_views(facts: ModelFacts) -> list[Finding]:
+    """Each view draws the system's own structure, and together they draw all of it.
+
+    A view (``CFD_Views``) is a copy of part of the system, which the kernel
+    cannot hold to the original: every part it shows is a part of the system
+    under the same name (and, when typed, the same definition), every port it
+    shows is that part's port with the same definition and direction, and
+    every connection is the system's own, its name, kind, contract and ends.
+    Every connection of the system is drawn by some view, and the views the
+    model holds are the ones ``VIEWS`` draws, so none is left undrawn.
+    """
+    findings: list[Finding] = []
+    if not facts.parts and not facts.views:
+        # A model with no system has nothing to draw (a small model of a test).
+        return findings
+    listed = {view for _, view in VIEWS}
+    held = {view.qualified_name for view in facts.views}
+    for missing in sorted(listed - held):
+        findings.append(
+            Finding(CHECK_RULES, f"the view {missing} is drawn and not in the model")
+        )
+    for undrawn in sorted(held - listed):
+        findings.append(
+            Finding(
+                CHECK_RULES,
+                f"the view {undrawn} is in the model and drawn by no diagram",
+            )
+        )
+    system_parts = {part.usage: part for part in facts.parts}
+    system_connections = {(c.name, c.kind): c for c in facts.connections}
+    drawn: set[tuple[str, str]] = set()
+    for view in facts.views:
+        for shown in view.parts:
+            part = system_parts.get(shown.usage)
+            if part is None:
+                findings.append(
+                    Finding(
+                        CHECK_RULES,
+                        f"view {view.name} shows the part {shown.usage}, which the "
+                        "system does not hold",
+                    )
+                )
+                continue
+            if shown.definition and shown.definition != part.definition:
+                findings.append(
+                    Finding(
+                        CHECK_RULES,
+                        f"view {view.name} types {shown.usage} by {shown.definition}; "
+                        f"the system's is {part.definition}",
+                    )
+                )
+            ports = {port.name: port for port in part.ports}
+            for port in shown.ports:
+                if ports.get(port.name) != port:
+                    findings.append(
+                        Finding(
+                            CHECK_RULES,
+                            f"view {view.name} shows the port {shown.usage}.{port.name} "
+                            f"({'~' if port.conjugated else ''}{port.definition}), which "
+                            f"is not {part.definition}'s",
+                        )
+                    )
+        for connection in view.connections:
+            key = (connection.name, connection.kind)
+            original = system_connections.get(key)
+            if original is None or replace(original, doc="") != replace(
+                connection, doc=""
+            ):
+                findings.append(
+                    Finding(
+                        CHECK_RULES,
+                        f"view {view.name} draws the {connection.kind} "
+                        f"{connection.name} ({connection.source_part}.{connection.source_port}"
+                        f" to {connection.target_part}.{connection.target_port}), which is "
+                        "not the system's",
+                    )
+                )
+            else:
+                drawn.add(key)
+    for connection in facts.connections:
+        if (connection.name, connection.kind) not in drawn:
+            findings.append(
+                Finding(
+                    CHECK_RULES,
+                    f"the system's {connection.kind} {connection.name} is drawn by "
+                    "no view",
                 )
             )
     return findings
@@ -2544,6 +2741,11 @@ def write_views(
                 bad_diagrams.append(f"{filename} (missing)")
             elif svg_model_hash(path) != facts.model_hash:
                 bad_diagrams.append(f"{filename} (drawn from another model)")
+        drawn = {filename for filename, _ in VIZ_SPECS}
+        if paths.diag_dir.is_dir():
+            for path in sorted(paths.diag_dir.glob("*.svg")):
+                if path.name not in drawn:
+                    bad_diagrams.append(f"{path.name} (no view draws it)")
         if stale:
             print("STALE VIEWS: " + ", ".join(stale), file=sys.stderr)
         if bad_diagrams:

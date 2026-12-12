@@ -130,6 +130,30 @@ def case(identifier: str = "VC-1", **changes: object) -> st.CaseFact:
     return replace(base, **changes)
 
 
+def view(
+    index: int,
+    *connections: st.ConnectionFact,
+    parts: tuple[st.ViewPartFact, ...] = (),
+) -> st.ViewFact:
+    """The view ``st.VIEWS[index]`` drawing ``parts`` and ``connections``."""
+    qualified = st.VIEWS[index][1]
+    return st.ViewFact(
+        name=qualified.split("::")[-1],
+        qualified_name=qualified,
+        parts=parts,
+        connections=connections,
+    )
+
+
+def small_views(*connections: st.ConnectionFact) -> tuple[st.ViewFact, ...]:
+    """Every listed view, the first drawing the small model's parts and ``connections``."""
+    shown = tuple(st.ViewPartFact(usage, "", ()) for usage in ("scheme", "solver"))
+    return (
+        view(0, *connections, parts=shown),
+        *(view(i) for i in range(1, len(st.VIEWS))),
+    )
+
+
 def model(**changes: object) -> st.ModelFacts:
     """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case."""
     base = st.ModelFacts(
@@ -148,6 +172,9 @@ def model(**changes: object) -> st.ModelFacts:
         ),
         texts=("The solver shall conserve mass (REQ-T05).",),
     )
+    if "views" not in changes:
+        connections = changes.get("connections", base.connections)
+        changes = {**changes, "views": small_views(*connections)}
     return replace(base, **changes)
 
 
@@ -1154,6 +1181,124 @@ class TestModelRules:
             "Budget", layout="", dims="", dtype="", unit="lb", unit_package="US"
         )
         assert st.check_model_rules(model(items=(base, record))) == []
+
+
+def ported_model() -> st.ModelFacts:
+    """The small model with ports: ``scheme.out`` (Port) feeds ``solver.in`` (~Port)."""
+    scheme = replace(part("scheme"), ports=(st.PortFact("out", "Port", False),))
+    solver = replace(
+        part("solver"),
+        ports=(st.PortFact("in", "Port", True), st.PortFact("spare", "Other", False)),
+    )
+    return model(parts=(solver, scheme))
+
+
+def shown(usage: str, *ports: st.PortFact, definition: str = "") -> st.ViewPartFact:
+    """A part as a view draws it."""
+    return st.ViewPartFact(usage, definition, tuple(ports))
+
+
+@pytest.mark.unit
+class TestViewRules:
+    """Each view draws the system's own structure, and the views draw all of it (prompt 112)."""
+
+    def _with(self, first: st.ViewFact) -> st.ModelFacts:
+        return replace(
+            ported_model(),
+            views=(first, *(view(i) for i in range(1, len(st.VIEWS)))),
+        )
+
+    def _first(self, *connections: st.ConnectionFact, **parts: object) -> st.ViewFact:
+        scheme = parts.get("scheme", shown("scheme", st.PortFact("out", "Port", False)))
+        solver = parts.get("solver", shown("solver", st.PortFact("in", "Port", True)))
+        return view(
+            0,
+            *(connections or (interface("scheme", "solver"),)),
+            parts=tuple(p for p in (scheme, solver) if p is not None),
+        )
+
+    def test_a_view_of_part_of_the_system_passes(self) -> None:
+        """The control: a part shown with one of its ports, and the system's connection."""
+        assert st.check_views(self._with(self._first())) == []
+
+    def test_a_typed_part_of_the_right_definition_passes(self) -> None:
+        """A view may type its part, by the system part's own definition."""
+        typed = shown("solver", st.PortFact("in", "Port", True), definition="Solver")
+        assert st.check_views(self._with(self._first(solver=typed))) == []
+
+    @pytest.mark.parametrize(
+        ("plant", "phrase"),
+        [
+            ({"solver": shown("solvent")}, "the part solvent, which the system"),
+            (
+                {"solver": shown("solver", definition="Scheme")},
+                "types solver by Scheme",
+            ),
+            (
+                {"solver": shown("solver", st.PortFact("in", "Port", False))},
+                "the port solver.in (Port)",
+            ),
+            (
+                {"solver": shown("solver", st.PortFact("in", "Other", True))},
+                "the port solver.in (~Other)",
+            ),
+            (
+                {"solver": shown("solver", st.PortFact("extra", "Port", True))},
+                "the port solver.extra",
+            ),
+        ],
+        ids=[
+            "unknown_part",
+            "other_definition",
+            "direction",
+            "definition",
+            "no_such_port",
+        ],
+    )
+    def test_a_part_or_port_the_system_does_not_have_fails(
+        self, plant: dict[str, st.ViewPartFact], phrase: str
+    ) -> None:
+        """The plants: each changes one thing a view's part shows."""
+        found = messages(
+            st.check_views(self._with(self._first(**plant))), st.CHECK_RULES
+        )
+        assert any(phrase in message for message in found), found
+
+    def test_a_connection_that_is_not_the_systems_fails(self) -> None:
+        """A drawn interface with one end moved, and the system's left undrawn."""
+        moved = replace(interface("scheme", "solver"), target_port="spare")
+        found = messages(st.check_views(self._with(self._first(moved))), st.CHECK_RULES)
+        assert any("which is not the system's" in m for m in found), found
+        assert any("schemeToSolver is drawn by no view" in m for m in found), found
+
+    def test_a_connection_of_the_system_drawn_by_no_view_fails(self) -> None:
+        """The system gains a dependency that no view draws."""
+        facts = self._with(self._first())
+        facts = replace(
+            facts, connections=(*facts.connections, dependency("solver", "scheme"))
+        )
+        found = messages(st.check_views(facts), st.CHECK_RULES)
+        assert found == ["the system's dependency solverUsesScheme is drawn by no view"]
+
+    def test_a_listed_view_missing_or_an_undrawn_view_fails(self) -> None:
+        """The model's views and the diagrams the tool draws are the same set."""
+        extra = st.ViewFact("Spare", f"{st.VIEWS_PACKAGE}::Spare", (), ())
+        facts = replace(
+            ported_model(),
+            views=(self._first(), extra, *(view(i) for i in range(2, len(st.VIEWS)))),
+        )
+        found = messages(st.check_views(facts), st.CHECK_RULES)
+        assert f"the view {st.VIEWS[1][1]} is drawn and not in the model" in found
+        assert (
+            f"the view {st.VIEWS_PACKAGE}::Spare is in the model and drawn by no diagram"
+            in found
+        )
+
+    def test_the_rule_is_one_of_the_models_rules(self) -> None:
+        """Validation reads it: ``check_model_rules`` holds its findings."""
+        facts = replace(self._with(self._first()), views=())
+        assert st.check_views(facts)
+        assert set(st.check_views(facts)) <= set(st.check_model_rules(facts))
 
 
 # ---------------------------------------------------------------------------

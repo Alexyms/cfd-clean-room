@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 2ed4ab375728270d). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 8a180549e5b71942). Do not edit by hand. -->
 # Traceability matrix
 
-- Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml)
-- Model hash: `2ed4ab375728270d`
+- Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
+- Model hash: `8a180549e5b71942`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
