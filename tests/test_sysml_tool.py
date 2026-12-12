@@ -530,7 +530,9 @@ class TestKernelGuardInTheEnvironment:
         assert manager.events == []
 
     @pytest.mark.parametrize(
-        "command", [["validate"], ["views", "--check"]], ids=["validate", "views_check"]
+        "command",
+        [["validate"], ["views", "--check"], ["pin-address"]],
+        ids=["validate", "views_check", "pin_address"],
     )
     @pytest.mark.parametrize(
         "actions", [None, "", "false"], ids=["absent", "empty", "false"]
@@ -556,6 +558,9 @@ class TestKernelGuardInTheEnvironment:
         )
         monkeypatch.setattr(
             st, "start_kernel", lambda: pytest.fail("start_kernel called")
+        )
+        monkeypatch.setattr(
+            st, "pin_address", lambda **k: pytest.fail("pin_address called")
         )
         assert st.main(["--repo-root", str(tmp_path), *command]) == 3
         assert self.REFUSED in capsys.readouterr().err
@@ -654,16 +659,25 @@ class TestKernelGuardInTheEnvironment:
         assert "ip link set lo up" in command[5]
 
     def test_the_read_only_check_starts_no_namespace(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """``views --check`` never starts a kernel and is not re-run."""
+        # The model has to pass the scan, or main returns before it decides on the
+        # re-run. It has no export, so NO EXPORT shows the command got past that.
+        (tmp_path / "00.sysml").write_text("package P { }\n", encoding="utf-8")
         monkeypatch.setattr(
             st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
         )
         monkeypatch.setattr(st.sys, "platform", "linux")
+        # The sysml job sets the opt-out, under which nothing is re-run anyway.
+        monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
         monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
-        code = st.main(["--model-dir", str(tmp_path / "none"), "views", "--check"])
+        code = st.main(["--model-dir", str(tmp_path), "views", "--check"])
         assert code == 3
+        assert "NO EXPORT" in capsys.readouterr().err
 
     @pytest.mark.parametrize("given", ["http://sysml2.intercax.com:9000", None])
     def test_pinning_writes_the_local_address_and_reads_it_back(

@@ -1,0 +1,168 @@
+{
+ "win32": {
+  "source_commit": "16738ab1aab020c2d6602f2846004c7fc9cc3139",
+  "test_file_blob": "909ffa9c8ae0e3c8e9aad102bd1114368c54efff",
+  "file": "tests/test_sysml_tool.py",
+  "runs": [
+   {
+    "id": "R",
+    "what": "views --check made to enter the namespace",
+    "setting": "no namespace variable",
+    "target": "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace",
+    "planted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace": "Failed: re-run in a namespace"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {}
+    }
+   },
+   {
+    "id": "R",
+    "what": "views --check made to enter the namespace",
+    "setting": "sysml job variables",
+    "target": "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace",
+    "planted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace": "Failed: re-run in a namespace"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {}
+    }
+   },
+   {
+    "id": "A",
+    "what": "the pin-address branch placed above the opt-out rule",
+    "setting": "no namespace variable",
+    "target": "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command",
+    "planted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[absent-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[empty-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[false-pin_address]": "Failed: pin_address called"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {}
+    }
+   },
+   {
+    "id": "A",
+    "what": "the pin-address branch placed above the opt-out rule",
+    "setting": "sysml job variables",
+    "target": "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command",
+    "planted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[absent-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[empty-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[false-pin_address]": "Failed: pin_address called"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 18,
+     "failed": {}
+    }
+   }
+  ]
+ },
+ "linux": {
+  "source_commit": "16738ab1aab020c2d6602f2846004c7fc9cc3139",
+  "test_file_blob": "909ffa9c8ae0e3c8e9aad102bd1114368c54efff",
+  "file": "tests/test_sysml_tool.py",
+  "runs": [
+   {
+    "id": "R",
+    "what": "views --check made to enter the namespace",
+    "setting": "no namespace variable",
+    "target": "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace",
+    "planted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace": "Failed: re-run in a namespace"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {}
+    }
+   },
+   {
+    "id": "R",
+    "what": "views --check made to enter the namespace",
+    "setting": "sysml job variables",
+    "target": "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace",
+    "planted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_read_only_check_starts_no_namespace": "Failed: re-run in a namespace"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {}
+    }
+   },
+   {
+    "id": "A",
+    "what": "the pin-address branch placed above the opt-out rule",
+    "setting": "no namespace variable",
+    "target": "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command",
+    "planted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[absent-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[empty-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[false-pin_address]": "Failed: pin_address called"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {}
+    }
+   },
+   {
+    "id": "A",
+    "what": "the pin-address branch placed above the opt-out rule",
+    "setting": "sysml job variables",
+    "target": "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command",
+    "planted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[absent-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[empty-pin_address]": "Failed: pin_address called",
+      "TestKernelGuardInTheEnvironment::test_the_opt_out_off_actions_is_refused_by_every_command[false-pin_address]": "Failed: pin_address called"
+     }
+    },
+    "reverted": {
+     "tests": 195,
+     "skipped": 15,
+     "failed": {}
+    }
+   }
+  ]
+ }
+}
