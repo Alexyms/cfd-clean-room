@@ -1,0 +1,56 @@
+{
+ "spots": 33,
+ "default_floor": 706.7132814747127,
+ "coverage_configured": 0.3333333333333333,
+ "coverage_searched_nearest_points": 0.24242424242424243,
+ "greedy_shares": [
+  0.24242424242424243,
+  0.45454545454545453,
+  0.6666666666666666,
+  0.7575757575757576,
+  0.8484848484848485,
+  0.9090909090909091,
+  0.9696969696969697,
+  1.0
+ ],
+ "longest_clean_at_the_largest_size": [
+  {
+   "spot": "dust_x740_y090",
+   "clean_seconds": Infinity,
+   "capped": true
+  },
+  {
+   "spot": "dust_x640_y240",
+   "clean_seconds": Infinity,
+   "capped": true
+  },
+  {
+   "spot": "dust_x000_y240",
+   "clean_seconds": 227.61007946371114,
+   "capped": false
+  },
+  {
+   "spot": "dust_x210_y200",
+   "clean_seconds": 120.50069908447115,
+   "capped": false
+  },
+  {
+   "spot": "dust_x160_y200",
+   "clean_seconds": 119.1181909519272,
+   "capped": false
+  },
+  {
+   "spot": "dust_x160_y240",
+   "clean_seconds": 110.30761826470254,
+   "capped": false
+  }
+ ],
+ "capped_share": 0.06060606060606061,
+ "runs_per_spot": {
+  "1": 6,
+  "2": 24,
+  "3": 1,
+  "5": 2
+ },
+ "wall_seconds_total": 348.9825770759926
+}

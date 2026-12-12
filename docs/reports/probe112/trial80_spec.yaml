@@ -1,0 +1,51 @@
+batch:
+  base: /mnt/c/Users/tomat/Projects/cfd_clean_room/configs/clean_room_default.yaml
+  scenario: /mnt/c/Users/tomat/Projects/cfd_clean_room/configs/scenario_equipment_dust.yaml
+  backend: core
+  spacing: 0.8
+  extra_spots:
+  - - 1.6
+    - 2.0
+  - - 2.1
+    - 2.0
+  - - 3.3
+    - 2.0
+  - - 3.8
+    - 2.0
+  - - 4.3
+    - 2.0
+  - - 5.1
+    - 2.0
+  - - 5.4
+    - 2.0
+  - - 6.5
+    - 0.9
+  - - 7.4
+    - 0.9
+  channel_diameter: 5.0e-07
+  ladder:
+    lowest_floor: 1.0
+    sizes:
+    - 0.01
+    - 100.0
+    levels_per_decade: 8
+  counter:
+    flow_rate: 0.000471667
+    sample_time: 60.0
+    count: 20
+  run:
+    first_end: 120.0
+    extension: 120.0
+    cap: 600.0
+    hold: 60.0
+    output_interval: 125
+    release_size: 1.0
+  backtracking:
+    tolerance: 60.0
+  device_retries: 2
+  overrides:
+    domain:
+      nx: 80
+      ny: 30
+    solver:
+      mass_imbalance_tol: 2.0000000000000007e-08

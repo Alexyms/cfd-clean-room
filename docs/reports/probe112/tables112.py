@@ -1,0 +1,175 @@
+"""Prompt 112's tables, generated from the records in ``docs/reports/probe112/records/``.
+
+    python docs/reports/probe112/tables112.py --write   # write tables112.md
+    python docs/reports/probe112/tables112.py --check   # fail when it would change
+
+Every number in the report's tables comes from a record here; the report
+points at the tables and restates none of their numbers.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RECORDS = HERE / "records"
+OUT = HERE / "tables112.md"
+
+
+def load(name: str) -> dict | None:
+    """A record, or None while it has not been made."""
+    path = RECORDS / name
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def trial_table(trial: dict) -> list[str]:
+    """T0: the 80x30 trial that informed the predictions (not a product record)."""
+    longest = "; ".join(
+        f"{row['spot']} {row['clean_seconds']:.0f} s"
+        + (" (capped)" if row["capped"] else "")
+        for row in trial["longest_clean_at_the_largest_size"]
+    )
+    runs = ", ".join(f"{k} run(s): {v}" for k, v in trial["runs_per_spot"].items())
+    greedy = ", ".join(f"{s:.2f}" for s in trial["greedy_shares"])
+    return [
+        "## T0. The 80x30 trial, before the predictions",
+        "",
+        "The product batch's configuration on 80x30 (`trial80_spec.yaml`), the compiled "
+        "core on the CPU, a 0.8 m spacing; summarised by `trial112.py`. Coarse, and not "
+        "the product's answer.",
+        "",
+        "| Quantity | Value |",
+        "|---|---|",
+        f"| Spots | {trial['spots']} |",
+        f"| Coverage of the configured four, default floor, size 1 | {trial['coverage_configured']:.3f} |",
+        f"| Coverage of the searched four (nearest points), default floor, size 1 | {trial['coverage_searched_nearest_points']:.3f} |",
+        f"| Greedy coverage at 1 to 8 sensors | {greedy} |",
+        f"| Longest clean times at the largest size | {longest} |",
+        f"| Share of spots capped | {trial['capped_share']:.3f} |",
+        f"| Runs per spot | {runs} |",
+        f"| Wall time of the trial | {trial['wall_seconds_total']:.0f} s |",
+        "",
+    ]
+
+
+def gate_table(timing: dict) -> list[str]:
+    """T1: each timed spot's wall time, its runs and what ran before it."""
+    lines = [
+        "## T1. The gate's two spots on 320x120 under `cuda`",
+        "",
+        "Each run as the batch runs it, alone on the device, held busy a second before "
+        "it. A spot's wall time runs from its first `scripts/run_scenario.py` call to "
+        "its record in place.",
+        "",
+        "| Spot | Wall (s) | Runs (s each) | Segments' ends (s) | Run end after the release's start (s) | Capped | Frame interval (s) | Device users before |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for spot in timing["spots"]:
+        calls = ", ".join(f"{c['seconds']:.1f}" for c in spot["calls"])
+        ends = ", ".join(f"{e:g}" for e in spot["segments"])
+        users = "; ".join(spot["users_before"]) or "none"
+        lines.append(
+            f"| {spot['name']} | {spot['wall_seconds']:.1f} | {calls} | {ends} | "
+            f"{spot['run_end']:.2f} | {spot['capped']} | {spot['frame_interval']:.3f} | "
+            f"{users} |"
+        )
+    env = timing["environment"]
+    lines += ["", f"Commit `{env['commit']}`; `_cfdcore` `{env['cfdcore']}`.", ""]
+    return lines
+
+
+def reproduction_table(record: dict) -> list[str]:
+    """T2: each spot's readings against prompt 110's run file."""
+    lines = [
+        "## T2. The two spots against prompt 110's run files",
+        "",
+        "Over prompt 110's steps (its run ended at 120 s); the steps after are the "
+        "batch's continuation.",
+        "",
+        "| Spot | Prompt 110's last step | Dataset | Shape | Bit for bit | Steps after |",
+        "|---|---|---|---|---|---|",
+    ]
+    for spot in record["spots"]:
+        for key, row in spot["datasets"].items():
+            lines.append(
+                f"| {spot['name']} | {spot['prompt110_last_step']} | `{key}` | "
+                f"{row['shape']} | {row['bitwise_equal']} | {spot['steps_after']} |"
+            )
+    return [*lines, ""]
+
+
+def projection_table(record: dict) -> list[str]:
+    """T3: the batch per spacing, and the spacing chosen."""
+    lines = [
+        "## T3. The product batch projected per spacing",
+        "",
+        f"A spot at the two spots' mean, {record['mean_spot_seconds']:.1f} s; a spot "
+        f"run to the cap, {record['segments_to_the_cap']} runs at the mean run's "
+        f"{record['mean_segment_seconds']:.1f} s, {record['capped_spot_seconds']:.1f} s. "
+        f"A spot's record takes {record['bytes_per_spot'] / 1e6:.2f} MB on disk, the "
+        f"levels and points {record['bytes_shared'] / 1e6:.2f} MB once. The budget is "
+        f"{record['budget_hours']:g} hours.",
+        "",
+        "| Spacing (m) | Spots | Hours at the mean | Hours if every spot ran to the cap | Record (MB) |",
+        "|---|---|---|---|---|",
+    ]
+    for row in record["rows"]:
+        lines.append(
+            f"| {row['spacing']:g} | {row['spots']} | {row['hours_at_the_mean']:.2f} | "
+            f"{row['hours_all_capped']:.2f} | {row['record_megabytes']:.0f} |"
+        )
+    chosen = record["chosen_spacing"]
+    lines += [
+        "",
+        f"Chosen: the finest spacing whose hours at the mean fit the budget, "
+        f"**{chosen:g} m**."
+        if chosen is not None
+        else "No spacing fits the budget.",
+        "",
+    ]
+    return lines
+
+
+def render() -> str:
+    """The whole document."""
+    lines = [
+        "# Prompt 112's tables",
+        "",
+        "Generated by `docs/reports/probe112/tables112.py` from "
+        "`docs/reports/probe112/records/`. Do not edit by hand.",
+        "",
+    ]
+    trial = load("trial80.json")
+    if trial:
+        lines += trial_table(trial)
+    timing = load("gate_times.json")
+    if timing:
+        lines += gate_table(timing)
+    reproduction = load("reproduction.json")
+    if reproduction:
+        lines += reproduction_table(reproduction)
+    projection = load("projection.json")
+    if projection:
+        lines += projection_table(projection)
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def main(argv: list[str]) -> int:
+    """``--write`` or ``--check``."""
+    text = render()
+    if argv == ["--write"]:
+        OUT.write_text(text, encoding="utf-8", newline="\n")
+        return 0
+    if argv == ["--check"]:
+        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
+        if current != text:
+            print("tables112.md is stale: run --write", file=sys.stderr)
+            return 1
+        print("tables112.md matches its records")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
