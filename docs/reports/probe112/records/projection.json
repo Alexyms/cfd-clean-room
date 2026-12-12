@@ -1,0 +1,74 @@
+{
+ "mean_spot_seconds": 64.93494247899798,
+ "mean_segment_seconds": 32.23049250225449,
+ "segments_to_the_cap": 5,
+ "capped_spot_seconds": 161.15246251127246,
+ "bytes_per_spot": 132035.0,
+ "bytes_shared": 406706,
+ "stored_bytes_two_spots": {
+  "first_reach": 63922,
+  "levels": 496,
+  "peak": 132640,
+  "peak_time": 66320,
+  "point_cell": 132640,
+  "point_centre": 132640,
+  "point_configured": 8290,
+  "point_name": 132640,
+  "room_last_above": 992,
+  "room_peak": 16,
+  "room_peak_time": 16,
+  "spot_box": 64,
+  "spot_capped": 2,
+  "spot_centre": 32,
+  "spot_extra": 2,
+  "spot_frame_interval": 16,
+  "spot_name": 32,
+  "spot_run_end": 16
+ },
+ "budget_hours": 10.0,
+ "rows": [
+  {
+   "spacing": 0.1,
+   "spots": 1640,
+   "hours_at_the_mean": 29.581473795987968,
+   "hours_all_capped": 73.41389958846857,
+   "record_megabytes": 216.944106
+  },
+  {
+   "spacing": 0.15,
+   "spots": 723,
+   "hours_at_the_mean": 13.041100947865429,
+   "hours_all_capped": 32.36478622101389,
+   "record_megabytes": 95.868011
+  },
+  {
+   "spacing": 0.2,
+   "spots": 422,
+   "hours_at_the_mean": 7.611818257260319,
+   "hours_all_capped": 18.890649772154717,
+   "record_megabytes": 56.125476
+  },
+  {
+   "spacing": 0.25,
+   "spots": 266,
+   "hours_at_the_mean": 4.797970749837073,
+   "hours_all_capped": 11.907376396666242,
+   "record_megabytes": 35.528016
+  },
+  {
+   "spacing": 0.3,
+   "spots": 194,
+   "hours_at_the_mean": 3.4992719002571135,
+   "hours_all_capped": 8.684327146440793,
+   "record_megabytes": 26.021496
+  },
+  {
+   "spacing": 0.4,
+   "spots": 116,
+   "hours_at_the_mean": 2.0923481465454907,
+   "hours_all_capped": 5.192690458696557,
+   "record_megabytes": 15.722766
+  }
+ ],
+ "chosen_spacing": 0.2
+}

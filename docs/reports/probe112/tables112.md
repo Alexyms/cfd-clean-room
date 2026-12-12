@@ -16,3 +16,44 @@ The product batch's configuration on 80x30 (`trial80_spec.yaml`), the compiled c
 | Share of spots capped | 0.061 |
 | Runs per spot | 1 run(s): 6, 2 run(s): 24, 3 run(s): 1, 5 run(s): 2 |
 | Wall time of the trial | 349 s |
+
+## T1. The gate's two spots on 320x120 under `cuda`
+
+Each run as the batch runs it, alone on the device, held busy a second before it. A spot's wall time runs from its first `scripts/run_scenario.py` call to its record in place.
+
+| Spot | Wall (s) | Runs (s each) | Segments' ends (s) | Run end after the release's start (s) | Capped | Frame interval (s) | Device users before |
+|---|---|---|---|---|---|---|---|
+| dust_x380_y200 | 68.9 | 34.1, 34.3 | 120, 240 | 230.00 | False | 1.812 | none |
+| dust_x510_y200 | 61.0 | 30.4, 30.1 | 120, 240 | 230.00 | False | 1.812 | 381, /home/tomat/.local/share/uv/python/cpython-3.13.3-linux-x86_64-gnu/bin//python3.13 |
+
+Commit `57c01051d4429e53d5226693c0100ca154744f40`; `_cfdcore` `/home/tomat/.venvs/cfd_clean_room/lib/python3.13/site-packages/_cfdcore.cpython-313-x86_64-linux-gnu.so`.
+
+## T2. The two spots against prompt 110's run files
+
+Over prompt 110's steps (its run ended at 120 s); the steps after are the batch's continuation.
+
+| Spot | Prompt 110's last step | Dataset | Shape | Bit for bit | Steps after |
+|---|---|---|---|---|---|
+| dust_x380_y200 | 33119 | `transport/sensors/steps` | [33120] | True | 33119 |
+| dust_x380_y200 | 33119 | `transport/sensors/times` | [33120] | True | 33119 |
+| dust_x380_y200 | 33119 | `transport/sensors/readings` | [33120, 5, 4] | True | 33119 |
+| dust_x380_y200 | 33119 | `transport/sensors/channels` | [33120, 5, 4] | True | 33119 |
+| dust_x510_y200 | 33119 | `transport/sensors/steps` | [33120] | True | 33119 |
+| dust_x510_y200 | 33119 | `transport/sensors/times` | [33120] | True | 33119 |
+| dust_x510_y200 | 33119 | `transport/sensors/readings` | [33120, 5, 4] | True | 33119 |
+| dust_x510_y200 | 33119 | `transport/sensors/channels` | [33120, 5, 4] | True | 33119 |
+
+## T3. The product batch projected per spacing
+
+A spot at the two spots' mean, 64.9 s; a spot run to the cap, 5 runs at the mean run's 32.2 s, 161.2 s. A spot's record takes 0.13 MB on disk, the levels and points 0.41 MB once. The budget is 10 hours.
+
+| Spacing (m) | Spots | Hours at the mean | Hours if every spot ran to the cap | Record (MB) |
+|---|---|---|---|---|
+| 0.1 | 1640 | 29.58 | 73.41 | 217 |
+| 0.15 | 723 | 13.04 | 32.36 | 96 |
+| 0.2 | 422 | 7.61 | 18.89 | 56 |
+| 0.25 | 266 | 4.80 | 11.91 | 36 |
+| 0.3 | 194 | 3.50 | 8.68 | 26 |
+| 0.4 | 116 | 2.09 | 5.19 | 16 |
+
+Chosen: the finest spacing whose hours at the mean fit the budget, **0.2 m**.

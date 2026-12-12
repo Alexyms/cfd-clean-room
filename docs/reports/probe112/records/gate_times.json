@@ -1,0 +1,66 @@
+{
+ "spots": [
+  {
+   "name": "dust_x380_y200",
+   "wall_seconds": 68.8859770269919,
+   "calls": [
+    {
+     "restart": false,
+     "seconds": 34.085613112009014,
+     "exit": 0
+    },
+    {
+     "restart": true,
+     "seconds": 34.3221684339951,
+     "exit": 0
+    }
+   ],
+   "segments": [
+    120.0,
+    240.0
+   ],
+   "run_end": 230.0,
+   "capped": false,
+   "frame_interval": 1.8116489024427054,
+   "users_before": [],
+   "held_seconds": 1.022133128994028,
+   "finished": "2026-12-11T18:30:24"
+  },
+  {
+   "name": "dust_x510_y200",
+   "wall_seconds": 60.98390793100407,
+   "calls": [
+    {
+     "restart": false,
+     "seconds": 30.444967599003576,
+     "exit": 0
+    },
+    {
+     "restart": true,
+     "seconds": 30.069220864010276,
+     "exit": 0
+    }
+   ],
+   "segments": [
+    120.0,
+    240.0
+   ],
+   "run_end": 230.0,
+   "capped": false,
+   "frame_interval": 1.8116489024427054,
+   "users_before": [
+    "381, /home/tomat/.local/share/uv/python/cpython-3.13.3-linux-x86_64-gnu/bin//python3.13"
+   ],
+   "held_seconds": 1.0218876680009998,
+   "finished": "2026-12-11T18:31:30"
+  }
+ ],
+ "environment": {
+  "platform": "linux",
+  "python": "3.13.3",
+  "numpy": "2.4.4",
+  "NPY_DISABLE_CPU_FEATURES": "X86_V4",
+  "cfdcore": "/home/tomat/.venvs/cfd_clean_room/lib/python3.13/site-packages/_cfdcore.cpython-313-x86_64-linux-gnu.so",
+  "commit": "57c01051d4429e53d5226693c0100ca154744f40"
+ }
+}
