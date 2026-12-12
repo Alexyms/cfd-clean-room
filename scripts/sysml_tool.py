@@ -105,11 +105,18 @@ FORBIDDEN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # property of the process and not of what the model files happen to hold.
 API_BASE_PATH_KEY = "ISYSML_API_BASE_PATH"
 LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
-# The kernel runs in a loopback-only network namespace unless this reads "off"
-# (prompt 112, preamble c); the tool re-runs itself inside one and marks that
-# it has with NAMESPACE_MARK.
+# The kernel runs in a loopback-only network namespace (prompt 112, preamble c);
+# the tool re-runs itself inside one and marks that it has with NAMESPACE_MARK.
+# NAMESPACE_ENV reading "off" opts out, honoured only where CI_ENV reads "true"
+# (GitHub Actions, whose hosted runner refuses the namespace) and announced on
+# stderr; anywhere else it is refused (Alex, 2026-12-12, prompt 112d).
 NAMESPACE_ENV = "CFD_SYSML_NETWORK_NAMESPACE"
 NAMESPACE_MARK = "CFD_SYSML_IN_NAMESPACE"
+CI_ENV = "GITHUB_ACTIONS"
+NAMESPACE_OFF_NOTICE = (
+    f"sysml_tool: {NAMESPACE_ENV}=off on GitHub Actions: the kernel runs without "
+    "the loopback-only network namespace; the address guards still hold."
+)
 
 # The diagrams, one per view of one concern (prompt 112): the system's own
 # definition drawn whole passes the renderer's limit of a thousand model
@@ -303,11 +310,28 @@ def network_interfaces(pid: int | str = "self") -> set[str]:
 def namespace_required() -> bool:
     """Whether the kernel must run in a loopback-only network namespace.
 
-    It must unless ``NAMESPACE_ENV`` says ``off``, an explicit opt-out for a
-    machine that forbids unprivileged namespaces; the address guards hold
-    either way.
+    It must unless ``NAMESPACE_ENV`` says ``off`` on GitHub Actions
+    (``CI_ENV`` reads ``true``), whose hosted runner refuses an unprivileged
+    user namespace; the address guards hold either way (Alex, 2026-12-12,
+    prompt 112d).
+
+    Raises
+    ------
+    ToolError
+        Naming ``NAMESPACE_ENV``, when it says ``off`` anywhere but on GitHub
+        Actions. ``start_kernel`` reads this through ``require_isolation``, so
+        the refusal holds on every route to a kernel.
     """
-    return os.environ.get(NAMESPACE_ENV, "").strip().lower() != "off"
+    if os.environ.get(NAMESPACE_ENV, "").strip().lower() != "off":
+        return True
+    if os.environ.get(CI_ENV, "").strip().lower() == "true":
+        return False
+    raise ToolError(
+        f"{NAMESPACE_ENV}=off is honoured only on GitHub Actions ({CI_ENV}=true), "
+        "whose runner refuses an unprivileged user namespace; here the kernel runs "
+        f"in a loopback-only network namespace. Unset {NAMESPACE_ENV}. Nothing was "
+        "started."
+    )
 
 
 def namespace_command(arguments: Sequence[str]) -> list[str]:
@@ -349,8 +373,7 @@ def require_isolation(pid: int | str, who: str) -> None:
         raise ToolError(
             f"{who} is not in a loopback-only network namespace (it sees "
             f"{', '.join(sorted(seen)) or 'no interface'}); run the tool as "
-            f"scripts/sysml_wsl.sh runs it, or set {NAMESPACE_ENV}=off where the "
-            "machine forbids unprivileged namespaces. Nothing was sent to a kernel."
+            "scripts/sysml_wsl.sh runs it. Nothing was sent to a kernel."
         )
 
 
@@ -360,9 +383,10 @@ def start_kernel() -> tuple[Any, Any]:
     Three guards, each before any model text is sent: the environment's own
     kernel setting names the local discard address (``setup_sysml.sh``
     writes it, ``pin-address``), this process runs in a loopback-only
-    network namespace unless the namespace is opted out, and the running
-    kernel's environment shows the local address and, with the namespace,
-    the kernel sees no interface but loopback.
+    network namespace unless the namespace is opted out on GitHub Actions
+    (``namespace_required``; an opt-out anywhere else is refused), and the
+    running kernel's environment shows the local address and, with the
+    namespace, the kernel sees no interface but loopback.
 
     Returns
     -------
@@ -373,7 +397,8 @@ def start_kernel() -> tuple[Any, Any]:
     ------
     ToolError
         If the environment's setting is not the local address, the namespace
-        is required and absent, or the running kernel's environment does not
+        is opted out off GitHub Actions, the namespace is required and absent,
+        or the running kernel's environment does not
         show the local address: no model text is sent to a kernel that could
         publish it.
     """
@@ -3150,6 +3175,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Where the namespace cannot be made, the re-run ends the command with
         # unshare's own exit before the child reads a file (prompt 112d).
         scan_local_only(model_files(paths.model_dir))
+        # The opt-out is ruled on next, whatever the command: refused off
+        # GitHub Actions, and said aloud where it is honoured, so a log shows
+        # the kernel ran without the namespace.
+        if not namespace_required():
+            print(NAMESPACE_OFF_NOTICE, file=sys.stderr)
         if args.command == "pin-address":
             return pin_address(check_only=args.check)
         if (

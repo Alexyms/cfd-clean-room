@@ -475,15 +475,148 @@ class TestKernelGuardInTheEnvironment:
     def test_the_explicit_opt_out_runs_without_the_namespace(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Where a machine forbids the namespace it is opted out by name, not by default."""
+        """Where a machine forbids the namespace it is opted out by name, not by default.
+
+        On GitHub Actions only (112d): without ``GITHUB_ACTIONS=true`` the
+        opt-out is refused, which the tests below pin.
+        """
         manager = stand_in_kernel(
             monkeypatch, interfaces={"self": {"lo", "eth0"}, "4242": {"lo", "eth0"}}
         )
         monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        monkeypatch.setenv(st.CI_ENV, "true")
         st.start_kernel()
         assert manager.events == ["start", "client", "channels", "ready"]
         monkeypatch.setenv(st.NAMESPACE_ENV, "on")
         assert st.namespace_required() is True
+
+    @staticmethod
+    def _opt_out_elsewhere(
+        monkeypatch: pytest.MonkeyPatch, actions: str | None
+    ) -> None:
+        """The opt-out set, ``GITHUB_ACTIONS`` absent or not ``true``."""
+        monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        if actions is None:
+            monkeypatch.delenv(st.CI_ENV, raising=False)
+        else:
+            monkeypatch.setenv(st.CI_ENV, actions)
+
+    REFUSED = f"{st.NAMESPACE_ENV}=off is honoured only on GitHub Actions"
+
+    @pytest.mark.parametrize(
+        "actions", [None, "", "false"], ids=["absent", "empty", "false"]
+    )
+    def test_the_opt_out_off_actions_is_refused_by_the_rule(
+        self, monkeypatch: pytest.MonkeyPatch, actions: str | None
+    ) -> None:
+        """``namespace_required`` refuses it, naming the variable."""
+        self._opt_out_elsewhere(monkeypatch, actions)
+        with pytest.raises(st.ToolError, match=self.REFUSED):
+            st.namespace_required()
+
+    @pytest.mark.parametrize(
+        "actions", [None, "", "false"], ids=["absent", "empty", "false"]
+    )
+    def test_the_opt_out_off_actions_is_refused_before_any_kernel(
+        self, monkeypatch: pytest.MonkeyPatch, actions: str | None
+    ) -> None:
+        """``start_kernel`` refuses it on a route that does not come through ``main``."""
+        manager = stand_in_kernel(
+            monkeypatch, interfaces={"self": {"lo", "eth0"}, "4242": {"lo", "eth0"}}
+        )
+        self._opt_out_elsewhere(monkeypatch, actions)
+        with pytest.raises(st.ToolError, match=self.REFUSED):
+            st.start_kernel()
+        assert manager.events == []
+
+    @pytest.mark.parametrize(
+        "command", [["validate"], ["views", "--check"]], ids=["validate", "views_check"]
+    )
+    @pytest.mark.parametrize(
+        "actions", [None, "", "false"], ids=["absent", "empty", "false"]
+    )
+    def test_the_opt_out_off_actions_is_refused_by_every_command(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        actions: str | None,
+        command: list[str],
+    ) -> None:
+        """``main`` exits 3 naming the variable, with no re-run and no kernel."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { }\n", encoding="utf-8"
+        )
+        self._opt_out_elsewhere(monkeypatch, actions)
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.setattr(
+            st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
+        )
+        monkeypatch.setattr(
+            st, "start_kernel", lambda: pytest.fail("start_kernel called")
+        )
+        assert st.main(["--repo-root", str(tmp_path), *command]) == 3
+        assert self.REFUSED in capsys.readouterr().err
+
+    def test_the_honoured_opt_out_is_announced_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """One line on stderr, before the command's work; no re-run."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { }\n", encoding="utf-8"
+        )
+        monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        monkeypatch.setenv(st.CI_ENV, "true")
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.setattr(
+            st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
+        )
+
+        def refuse() -> None:
+            raise st.ToolError("STAND-IN KERNEL REFUSED")
+
+        monkeypatch.setattr(st, "start_kernel", refuse)
+        assert st.main(["--repo-root", str(tmp_path), "validate"]) == 3
+        err = capsys.readouterr().err
+        assert err.count(st.NAMESPACE_OFF_NOTICE) == 1
+        assert err.index(st.NAMESPACE_OFF_NOTICE) < err.index("STAND-IN KERNEL REFUSED")
+
+    @pytest.mark.parametrize("value", ["on", None], ids=["on", "unset"])
+    def test_no_announcement_when_the_namespace_is_required(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        """The control: in the namespace's child the command runs, and nothing is said."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { }\n", encoding="utf-8"
+        )
+        if value is None:
+            monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+        else:
+            monkeypatch.setenv(st.NAMESPACE_ENV, value)
+        monkeypatch.setenv(st.CI_ENV, "true")
+        monkeypatch.setenv(st.NAMESPACE_MARK, "1")
+        monkeypatch.setattr(st.sys, "platform", "linux")
+
+        def refuse() -> None:
+            raise st.ToolError("STAND-IN KERNEL REFUSED")
+
+        monkeypatch.setattr(st, "start_kernel", refuse)
+        assert st.main(["--repo-root", str(tmp_path), "validate"]) == 3
+        err = capsys.readouterr().err
+        assert "STAND-IN KERNEL REFUSED" in err
+        assert st.NAMESPACE_ENV not in err
 
     def test_the_interfaces_are_the_processes_own_namespaces(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

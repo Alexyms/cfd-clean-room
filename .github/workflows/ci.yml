@@ -83,11 +83,14 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     # The tool runs the kernel in a loopback-only network namespace made with
-    # unshare -r -n (prompt 112). The hosted Ubuntu 24.04 runner restricts
-    # unprivileged user namespaces through AppArmor (actions/runner-images
-    # #10443), so the job opts out by name; the address guards still hold: the
-    # environment's kernel setting is pinned to the local discard address below,
-    # and the tool refuses a kernel that shows any other.
+    # unshare -r -n (prompt 112). The hosted Ubuntu 24.04 runner refuses an
+    # unprivileged user namespace (actions/runner-images #10443; this branch's
+    # test job logged "unshare: write failed /proc/self/uid_map: Operation not
+    # permitted" on 2026-12-12, prompt 112d), so the job opts out by name. The
+    # tool honours the opt-out only on GitHub Actions and says in the log that
+    # the namespace is off; the address guards still hold: the environment's
+    # kernel setting is pinned to the local discard address below, and the
+    # tool refuses a kernel that shows any other.
     env:
       CFD_SYSML_NETWORK_NAMESPACE: "off"
     steps:
