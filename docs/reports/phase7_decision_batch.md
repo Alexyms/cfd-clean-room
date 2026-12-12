@@ -329,6 +329,58 @@ checkout. Counts and runs: table T6.
 5. **A plant is applied to a scratch copy by a script**, not by editing the checkout and
    restoring it.
 
+## Round 2 fixes (prompt 112c)
+
+Test 112b F1 (review 112b S1 is the same gap): the two branches of `clean_times` where the
+room's peak and the last time it stood there close the bracket were reached by no test. It was
+not a wrong result. Alex kept the round narrow: one test covering both ends of the clean-time
+ladder, each case shown failing on a planted defect.
+
+**Step 0, below the lowest rung.** `clean_times` was called on the synthetic records of
+`tests/test_decision_reference.py` and on the 80x30 trial batch file of prompt 112, at a level
+0.999 times and half the lowest rung. It raised `ValueError` ("below the ladder's lowest ...:
+the records do not read it") all four times, from the shared `_bracket`. It does not
+extrapolate, so `src/` is unchanged and the test pins the refusal.
+
+**Commits.** `a904723`: the test. This commit holds this section, the plants script
+`docs/reports/probe112/plants112c.py`, its records and tables T7 and T8.
+
+**What the test checks.** `TestCleanTime::test_the_two_ends_of_the_ladder`, on three room
+series set by hand and read off by `Synthetic._record`'s loops:
+
+- case 1 (line 593): a peak strictly between two rungs, not at the run's last frame, asked
+  between the lower rung and the peak;
+- case 2 (line 596): a peak above the top rung, asked between the top rung and the peak;
+- case 3 (line 600): a level the room never reached, on the ladder and above its top, is clean
+  from the release's start, 0.0; with a hold longer than the run the rule as written gives inf;
+- case 4 (lines 149 and 587): a release so large that the level falls below the lowest rung is
+  refused, just below and far below; on the lowest rung itself it is an answer, the scan.
+
+Each case asserts its branch is taken at the record before it compares, so a change to the
+series that moves a case off its branch fails the test. Expected values are scans of the series
+written in the test and `np.interp` over the two points the rule names; none uses
+`dr.clean_times`, `dr._bracket` or `dr._between`. VC-D06 already names
+`tests/test_decision_reference.py::TestCleanTime`, so the model is unchanged.
+
+**Plants.** Table T7 of `docs/reports/probe112/tables112.md`, from `records/round2_plants.json`.
+P8 is the builder's own, chosen as one the new test's cases miss: it survives the new test and
+the suite's other clean-time tests catch it, so it is kept as surviving and the test was not
+extended for it. Step 0 and the counts and runs: table T8.
+
+## Decisions made in round 2
+
+1. **Step 0 read the 80x30 trial batch file** of prompt 112 (`results/builder112/trial80/out/`,
+   not committed), the 80x30 batch the prompt names being made only inside the `coarse` fixture.
+2. **A level is asked as `limit` with a size of one** wherever the case needs it exact (cases 1
+   to 3, and the lowest rung in case 4); the large release below the ladder is asked as a size
+   against the record's class limit, as a user would ask it.
+3. **The hand-built records come from `Synthetic.__new__` and `Synthetic._record`**, with the
+   room series set and the point series left at zero, so the file's own loops read them and no
+   helper was added.
+4. **The plant runner records the first line of the new test's failure message**, which names
+   the case, and the plant table names the new test as a fixed string rather than a field of the
+   record, since the record was written before the table was.
+
 ## For the next level
 
 - Both 80x30 spots run to the cap, so the room is not clean at the class limit within the run.

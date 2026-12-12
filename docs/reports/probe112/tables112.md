@@ -95,3 +95,31 @@ Each plant is one line of a source file changed in a scratch copy of `f0eae6e` (
 | tests/test_sysml_tool.py under WSL2 with CFD_REQUIRE_SYSML=1, a git archive of f0eae6e | 168 passed, 0 skipped, 0 failed (the kernel class included) |
 | scripts/sysml_tool.py all, then views --check, under WSL2, at 203e9ba | 0 errors, 0 warnings; views and diagrams current, reconciliation passes |
 | ruff format --check ., ruff check ., gen_system_map.py --check, at f0eae6e | clean, clean, SYSTEM.md matches |
+
+## T7. Round 2's plants (prompt 112c)
+
+Each plant is one line of `src/decision_reference.py` changed in a scratch copy of `a904723` (`plants112c.py`), and `tests/test_decision_reference.py`, `tests/test_release_batch.py` run there. The new test is `TestCleanTime::test_the_two_ends_of_the_ladder`; its column gives the first line of its failure message, which names the case.
+
+| Plant | Line | Defect | Tests run | The new test | Failed in any other test |
+|---|---|---|---|---|---|
+| clean | - | no plant | 67 | passes | none |
+| P1 | 593 | below the top rung, the peak's time replaced by the run's end | 67 | fails: `AssertionError: case 1 (line 593)` | none |
+| P2 | 596 | at the top rung, the peak's time replaced by the run's end | 67 | fails: `AssertionError: case 2 (line 596)` | none |
+| P3 | 591 | the peak never closes the bracket below the top rung | 67 | fails: `AssertionError: case 1 (line 593)` | none |
+| P4 | 600 | a never-reached level not set to zero | 67 | fails: `AssertionError: case 3 (line 600) at 10` | `TestCleanTime::test_on_the_ladder_it_is_the_scan[32]`<br>`TestCleanTime::test_on_the_ladder_it_is_the_scan[40]`<br>`TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room` |
+| P5 | 600 | a never-reached level clean at the run's end | 67 | fails: `AssertionError: case 3 (line 600) at 10` | `TestCleanTime::test_on_the_ladder_it_is_the_scan[32]`<br>`TestCleanTime::test_on_the_ladder_it_is_the_scan[40]`<br>`TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room` |
+| P6 | 587 | clean_times clamps below the lowest rung instead of refusing | 67 | fails: `Failed: DID NOT RAISE <class 'ValueError'>` | none |
+| P7 | 149 | the shared guard below the lowest rung removed | 67 | fails: `Failed: DID NOT RAISE <class 'ValueError'>` | `TestDetection::test_a_level_below_the_ladder_is_refused` |
+| P8 | 591 | the asked level for the upper rung in the bracket (builder's own) | 67 | passes | `TestCleanTime::test_between_levels_it_is_the_log_interpolation`<br>`TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room` |
+
+## T8. Round 2's counts
+
+| Check | Value |
+|---|---|
+| Collected on Windows, before then after | 3811, 3812 (difference 1) |
+| Collected under WSL2, before then after | 11774, 11775 (difference 1) |
+| Step 0: clean_times at 0.999 x the lowest rung, the synthetic records (seed 112) and the 80x30 trial batch file | ValueError on both: below the ladder's lowest, the records do not read it |
+| Step 0: clean_times at 0.5 x the lowest rung, the same two records | ValueError on both: below the ladder's lowest, the records do not read it |
+| tests/test_decision_reference.py, tests/test_release_batch.py and tests/test_sysml_tool.py on Windows, at a904723 | 217 passed, 18 skipped (the kernel class), 0 failed |
+| The tool's kernel class under WSL2 | not run: no file of System-model/ changed (VC-D06 already names TestCleanTime) |
+| ruff format --check ., ruff check ., gen_system_map.py --check, at a904723 | clean, clean, SYSTEM.md matches |

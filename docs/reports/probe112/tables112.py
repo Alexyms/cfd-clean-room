@@ -184,6 +184,47 @@ def round_table(record: dict) -> list[str]:
     ]
 
 
+def round2_plants_table(record: dict) -> list[str]:
+    """T7: each plant of round 2, whether the new test fails and on which case."""
+    lines = [
+        "## T7. Round 2's plants (prompt 112c)",
+        "",
+        "Each plant is one line of `src/decision_reference.py` changed in a scratch copy "
+        f"of `{record['commit']}` (`plants112c.py`), and `{'`, `'.join(record['files'])}` "
+        "run there. The new test is `TestCleanTime::test_the_two_ends_of_the_ladder`; its "
+        "column gives the first "
+        "line of its failure message, which names the case.",
+        "",
+        "| Plant | Line | Defect | Tests run | The new test | Failed in any other test |",
+        "|---|---|---|---|---|---|",
+    ]
+    for run in record["runs"]:
+        new = f"fails: `{run['new_message']}`" if run["new_failed"] else "passes"
+        others = "<br>".join(f"`{n}`" for n in run["others_failed"]) or "none"
+        lines.append(
+            f"| {run['id']} | {run.get('line', '-')} | {run['what']} | {run['tests']} | "
+            f"{new} | {others} |"
+        )
+    return [*lines, ""]
+
+
+def round2_table(record: dict) -> list[str]:
+    """T8: round 2's counts and runs."""
+    c, r = record["collected"], record["runs"]
+    lines = [
+        "## T8. Round 2's counts",
+        "",
+        "| Check | Value |",
+        "|---|---|",
+        f"| Collected on Windows, before then after | {c['windows_before']}, {c['windows_after']} (difference {c['windows_after'] - c['windows_before']}) |",
+        f"| Collected under WSL2, before then after | {c['wsl_before']}, {c['wsl_after']} (difference {c['wsl_after'] - c['wsl_before']}) |",
+        *[f"| {row['check']} | {row['result']} |" for row in record["step0"]],
+        *[f"| {row['check']} | {row['result']} |" for row in r],
+        "",
+    ]
+    return lines
+
+
 def render() -> str:
     """The whole document."""
     lines = [
@@ -214,6 +255,12 @@ def render() -> str:
     counts = load("round1_checks.json")
     if counts:
         lines += round_table(counts)
+    plants2 = load("round2_plants.json")
+    if plants2:
+        lines += round2_plants_table(plants2)
+    counts2 = load("round2_checks.json")
+    if counts2:
+        lines += round2_table(counts2)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 

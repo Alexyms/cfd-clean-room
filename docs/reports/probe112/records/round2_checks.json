@@ -1,0 +1,17 @@
+{
+ "collected": {
+  "windows_before": 3811,
+  "windows_after": 3812,
+  "wsl_before": 11774,
+  "wsl_after": 11775
+ },
+ "step0": [
+  {"check": "Step 0: clean_times at 0.999 x the lowest rung, the synthetic records (seed 112) and the 80x30 trial batch file", "result": "ValueError on both: below the ladder's lowest, the records do not read it"},
+  {"check": "Step 0: clean_times at 0.5 x the lowest rung, the same two records", "result": "ValueError on both: below the ladder's lowest, the records do not read it"}
+ ],
+ "runs": [
+  {"check": "tests/test_decision_reference.py, tests/test_release_batch.py and tests/test_sysml_tool.py on Windows, at a904723", "result": "217 passed, 18 skipped (the kernel class), 0 failed"},
+  {"check": "The tool's kernel class under WSL2", "result": "not run: no file of System-model/ changed (VC-D06 already names TestCleanTime)"},
+  {"check": "ruff format --check ., ruff check ., gen_system_map.py --check, at a904723", "result": "clean, clean, SYSTEM.md matches"}
+ ]
+}
