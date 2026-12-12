@@ -2249,13 +2249,20 @@ class TestThroughTheKernel:
         modelled = sorted(p.usage for p in facts.parts if p.role == st.ROLE_MODELLED)
         assert modelled == [
             "boundary_concentration",
+            "decision_reference",
             "io_manager",
             "monitor",
             "particles",
+            "release_batch",
             "scalar_scheme",
             "solver_transport",
             "time_integration",
         ]
+        planned = [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED]
+        assert planned == ["decision_page"]
+        assert facts.part("decision_page").planned_in == "prompt 113"
+        page_case = next(c for c in facts.cases if c.id == "VC-D07")
+        assert (page_case.pending_on, page_case.tests) == ("prompt 113", ())
         register = [r.id for r in facts.requirements if not r.is_obligation]
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         scheme = next(c for c in facts.connections if c.name == "schemeToTransport")
