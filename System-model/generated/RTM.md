@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 8a180549e5b71942). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 4eb249a681f10b8d). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `8a180549e5b71942`
+- Model hash: `4eb249a681f10b8d`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -11,6 +11,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 |---|---|---|---|---|---|---|
 | REQ-A06 | monitor | VAL-009 | Test | ci | `tests/test_alert_latency.py` | - |
 | REQ-A06 | monitor | VC-A06-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-A08 | io_manager, monitor, time_integration | VC-D15-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies`<br>`tests/test_alert_latency.py::TestRestart`<br>`tests/test_monitor.py::TestState`<br>`tests/test_io_manager.py::TestAlerts` | - |
 | REQ-N01 | solver_transport, time_integration | VC-N01 | Test | ci | `tests/test_solver_transport.py::TestStableDt`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises` | - |
 | REQ-T01 | scalar_scheme, solver_transport | VAL-003 | Test | ci | `tests/test_diffusion.py` | - |
 | REQ-T01 | scalar_scheme, solver_transport | VAL-004 | Test | ci | `tests/test_advection.py` | - |
@@ -40,6 +41,16 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-T13 | solver_transport | VC-T13 | Test | ci | `tests/test_scalar_scheme.py::TestPiecewiseDiffusivity`<br>`tests/test_solver_transport.py::TestEddyViscosityFaceRule`<br>`tests/test_solver_transport.py::TestEddyViscosityRefusals`<br>`tests/test_solver_transport.py::TestEddyViscosityPositivity`<br>`tests/test_solver_transport.py::TestEddyViscosityNoneAndZero`<br>`tests/test_solver_transport.py::TestEddyViscosityIsADiffusivity` | - |
 | REQ-T14 | solver_transport | VAL-024 | Test | ci | `tests/test_line_source.py::TestVal024`<br>`tests/test_line_source.py::TestCriterion`<br>`tests/test_line_source.py::TestReaders`<br>`tests/test_line_source.py::TestReferenceData` | - |
 | REQ-T14 | solver_transport | VAL-024-R | Test | machineOfRecord | `tests/test_line_source.py::TestHarnessRow` | `benchmarks/results.jsonl#val024_280x50`<br>`benchmarks/results.jsonl#val024_560x100`<br>`docs/reports/phase5_alert_system_report.md` |
+| REQ-T15 | boundary_concentration, scalar_scheme, solver_transport | VC-D14-1 | Test | ci | `tests/test_solver_transport.py::TestVents`<br>`tests/test_solver_transport.py::test_the_budget_books_every_vent_orientation_in_and_out`<br>`tests/test_solver_transport.py::TestVentConditionRefusals`<br>`tests/test_solver_transport.py::TestStretchedRecirculation`<br>`tests/test_boundary_concentration.py::TestVents`<br>`tests/test_scalar_scheme.py::test_a_vent_face_carries_the_inflow_in_and_the_room_cell_out` | - |
+| REQ-T16 | time_integration | VC-D14-2 | Test | ci | `tests/test_time_integration.py::TestDoor::test_the_hand_over_carries_the_fields_and_budgets_unchanged`<br>`tests/test_time_integration.py::TestDoor::test_two_states_solved_the_second_warm_and_reused` | - |
+| REQ-T17 | solver_transport, time_integration | VC-D14-3 | Test | ci | `tests/test_time_integration.py::TestTransportOnly::test_the_source_enters_the_source_slot_for_its_duration`<br>`tests/test_solver_transport.py::TestSources` | - |
+| REQ-T18 | io_manager, time_integration | VC-D14-4 | Test | ci | `tests/test_time_integration.py::TestCleanOut::test_frames_and_budgets`<br>`tests/test_time_integration.py::TestTransportOnly::test_end_to_end_on_the_kept_state`<br>`tests/test_time_integration.py::TestTransportOnly::test_a_run_without_sensors_writes_its_frames_and_no_readings`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_series_has_every_step_and_the_monitor_saw_each`<br>`tests/test_io_manager.py::TestFrames::test_sensor_readings_are_appended_and_read_back` | - |
+| REQ-T19 | io_manager, time_integration | VC-D14-5 | Test | ci | `tests/test_time_integration.py::TestRestart`<br>`tests/test_io_manager.py::TestMarchRestart`<br>`tests/test_io_manager.py::TestCheckpoints::test_the_march_checkpoint_is_what_was_written` | - |
+| REQ-T20 | io_manager | VC-D14-6 | Test | ci | `tests/test_io_manager.py::TestCrashSafety`<br>`tests/test_io_manager.py::TestCheckpoints::test_the_two_checkpoints_keep_each_other` | - |
+| REQ-T21 | io_manager | VC-D14-7 | Test | ci | `tests/test_io_manager.py::TestRestartRefusals`<br>`tests/test_io_manager.py::TestRestartHash` | - |
+| REQ-T22 | io_manager | VC-D14-8 | Test | ci | `tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts`<br>`tests/test_io_manager.py::TestAlerts::test_the_discards`<br>`tests/test_io_manager.py::TestArrival::test_the_discards`<br>`tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone` | - |
+| REQ-T23 | io_manager, time_integration | VC-D14-9 | Test | ci | `tests/test_time_integration.py::TestRecoveryTracker`<br>`tests/test_time_integration.py::TestCleanOut`<br>`tests/test_io_manager.py::TestRecovery` | - |
+| REQ-T24 | io_manager, time_integration | VC-D18-1 | Test | ci | `tests/test_io_manager.py::TestSweepCounts`<br>`tests/test_time_integration.py::TestSweepCounts` | - |
 | OBL-A01-1 | monitor | VC-A01-1 | Test | ci | `tests/test_alert_latency.py::TestPlantedSeries`<br>`tests/test_monitor.py::TestUpdate` | - |
 | OBL-A01-2 | monitor | VC-A01-2 | Test | ci | `tests/test_monitor.py::TestUpdateFromReadings`<br>`tests/test_monitor.py::TestUpdateFromChunk` | - |
 | OBL-A02-1 | monitor | VC-A02-1 | Test | ci | `tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_on_a_face_reads_the_cell_below_and_left_of_it`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_face_that_rounds_below_its_sensor_is_still_the_sensors_face`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_in_a_solid_cell_is_refused`<br>`tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells` | - |
@@ -49,17 +60,6 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-A04-2 | monitor | VC-A04-2 | Test | ci | `tests/test_monitor.py::TestContaminatingEvents` | - |
 | OBL-A04-3 | monitor, time_integration | VC-A04-3 | Test | ci | `tests/test_time_integration.py::TestArrivalMaps::test_the_maps_are_the_rule_on_every_steps_fields`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_restart_across_a_partly_filled_map_is_the_uninterrupted_run`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_restart_rewrites_the_maps_from_its_checkpoint_at_once`<br>`tests/test_time_integration.py::TestArrivalMaps::test_every_run_has_maps_and_no_sensors_no_latencies`<br>`tests/test_monitor.py::TestArrivalTracker::test_a_restored_tracker_continues_bitwise` | - |
 | OBL-A06-1 | monitor, time_integration | VC-A06-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_fields_are_read_only_and_unchanged_across_every_update`<br>`tests/test_alert_latency.py::TestPlantedSeries::test_a_writeable_field_is_left_bitwise_as_it_was`<br>`tests/test_monitor.py::TestArrivalTracker::test_update_leaves_a_writeable_field_bitwise_as_it_was` | - |
-| OBL-D14-1 | boundary_concentration, scalar_scheme, solver_transport | VC-D14-1 | Test | ci | `tests/test_solver_transport.py::TestVents`<br>`tests/test_solver_transport.py::test_the_budget_books_every_vent_orientation_in_and_out`<br>`tests/test_solver_transport.py::TestVentConditionRefusals`<br>`tests/test_solver_transport.py::TestStretchedRecirculation`<br>`tests/test_boundary_concentration.py::TestVents`<br>`tests/test_scalar_scheme.py::test_a_vent_face_carries_the_inflow_in_and_the_room_cell_out` | - |
-| OBL-D14-2 | time_integration | VC-D14-2 | Test | ci | `tests/test_time_integration.py::TestDoor::test_the_hand_over_carries_the_fields_and_budgets_unchanged`<br>`tests/test_time_integration.py::TestDoor::test_two_states_solved_the_second_warm_and_reused` | - |
-| OBL-D14-3 | solver_transport, time_integration | VC-D14-3 | Test | ci | `tests/test_time_integration.py::TestTransportOnly::test_the_source_enters_the_source_slot_for_its_duration`<br>`tests/test_solver_transport.py::TestSources` | - |
-| OBL-D14-4 | io_manager, time_integration | VC-D14-4 | Test | ci | `tests/test_time_integration.py::TestCleanOut::test_frames_and_budgets`<br>`tests/test_time_integration.py::TestTransportOnly::test_end_to_end_on_the_kept_state`<br>`tests/test_time_integration.py::TestTransportOnly::test_a_run_without_sensors_writes_its_frames_and_no_readings`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_series_has_every_step_and_the_monitor_saw_each`<br>`tests/test_io_manager.py::TestFrames::test_sensor_readings_are_appended_and_read_back` | - |
-| OBL-D14-5 | io_manager, time_integration | VC-D14-5 | Test | ci | `tests/test_time_integration.py::TestRestart`<br>`tests/test_io_manager.py::TestMarchRestart`<br>`tests/test_io_manager.py::TestCheckpoints::test_the_march_checkpoint_is_what_was_written` | - |
-| OBL-D14-6 | io_manager | VC-D14-6 | Test | ci | `tests/test_io_manager.py::TestCrashSafety`<br>`tests/test_io_manager.py::TestCheckpoints::test_the_two_checkpoints_keep_each_other` | - |
-| OBL-D14-7 | io_manager | VC-D14-7 | Test | ci | `tests/test_io_manager.py::TestRestartRefusals`<br>`tests/test_io_manager.py::TestRestartHash` | - |
-| OBL-D14-8 | io_manager | VC-D14-8 | Test | ci | `tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts`<br>`tests/test_io_manager.py::TestAlerts::test_the_discards`<br>`tests/test_io_manager.py::TestArrival::test_the_discards`<br>`tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone` | - |
-| OBL-D14-9 | io_manager, time_integration | VC-D14-9 | Test | ci | `tests/test_time_integration.py::TestRecoveryTracker`<br>`tests/test_time_integration.py::TestCleanOut`<br>`tests/test_io_manager.py::TestRecovery` | - |
-| OBL-D15-1 | io_manager, monitor, time_integration | VC-D15-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies`<br>`tests/test_alert_latency.py::TestRestart`<br>`tests/test_monitor.py::TestState`<br>`tests/test_io_manager.py::TestAlerts` | - |
-| OBL-D18-1 | io_manager, time_integration | VC-D18-1 | Test | ci | `tests/test_io_manager.py::TestSweepCounts`<br>`tests/test_time_integration.py::TestSweepCounts` | - |
 | OBL-N01-1 | time_integration | VC-N01-1 | Test | ci | `tests/test_time_integration.py::TestPlan`<br>`tests/test_time_integration.py::TestDoor::test_every_interval_is_divided_and_every_switch_is_a_step` | - |
 | OBL-S12.1-1 | boundary_concentration | VC-S12.1-1 | Test | ci | `tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets`<br>`tests/test_boundary_concentration.py::test_the_cavity_lid_is_a_ceiling_to_the_scalar_layer` | - |
 | OBL-S15-1 | scalar_scheme | VC-S15-1 | Test | ci | `tests/test_scalar_scheme.py::TestHeldCells`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_held_cell_keeps_its_value_exactly`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_the_cap_is_honoured_and_falls_back`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_negative_converged_cg_value_falls_back_to_jacobi_from_c_star`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_zero_converged_cg_value_falls_back_too` | - |
@@ -112,17 +112,17 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-A04-3 | The tests that pin OBL-A04-3. | OBL-A04-3 |
 | VC-A06-1 | The tests that pin OBL-A06-1. | OBL-A06-1 |
 | VC-A06-I | Architecture review: the monitor reads concentration fields and holds no reference it writes through. | REQ-A06 |
-| VC-D14-1 | The tests that pin OBL-D14-1. | OBL-D14-1 |
-| VC-D14-2 | The tests that pin OBL-D14-2. | OBL-D14-2 |
-| VC-D14-3 | The tests that pin OBL-D14-3. | OBL-D14-3 |
-| VC-D14-4 | The tests that pin OBL-D14-4. | OBL-D14-4 |
-| VC-D14-5 | The tests that pin OBL-D14-5. | OBL-D14-5 |
-| VC-D14-6 | The tests that pin OBL-D14-6. | OBL-D14-6 |
-| VC-D14-7 | The tests that pin OBL-D14-7. | OBL-D14-7 |
-| VC-D14-8 | The tests that pin OBL-D14-8. | OBL-D14-8 |
-| VC-D14-9 | The tests that pin OBL-D14-9. | OBL-D14-9 |
-| VC-D15-1 | The tests that pin OBL-D15-1. | OBL-D15-1 |
-| VC-D18-1 | The tests that pin OBL-D18-1. | OBL-D18-1 |
+| VC-D14-1 | The tests that pin REQ-T15. | REQ-T15 |
+| VC-D14-2 | The tests that pin REQ-T16. | REQ-T16 |
+| VC-D14-3 | The tests that pin REQ-T17. | REQ-T17 |
+| VC-D14-4 | The tests that pin REQ-T18. | REQ-T18 |
+| VC-D14-5 | The tests that pin REQ-T19. | REQ-T19 |
+| VC-D14-6 | The tests that pin REQ-T20. | REQ-T20 |
+| VC-D14-7 | The tests that pin REQ-T21. | REQ-T21 |
+| VC-D14-8 | The tests that pin REQ-T22. | REQ-T22 |
+| VC-D14-9 | The tests that pin REQ-T23. | REQ-T23 |
+| VC-D15-1 | The tests that pin REQ-A08. | REQ-A08 |
+| VC-D18-1 | The tests that pin REQ-T24. | REQ-T24 |
 | VC-N01 | The stable step is cfl_number over the sum of the directional rates in the worst cell, and a step above it is refused. | REQ-N01 |
 | VC-N01-1 | The tests that pin OBL-N01-1. | OBL-N01-1 |
 | VC-S12.1-1 | The tests that pin OBL-S12.1-1. | OBL-S12.1-1 |

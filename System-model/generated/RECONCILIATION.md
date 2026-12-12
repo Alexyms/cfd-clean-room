@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 8a180549e5b71942). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 4eb249a681f10b8d). Do not edit by hand. -->
 # Reconciliation of the model with the code
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `8a180549e5b71942`
+- Model hash: `4eb249a681f10b8d`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The four checks of ADR-019 D, with the model's own rules and the comparison of the register's text. This view is generated without a test run, so check 3 here is that every named test and record exists; whether the tests passed is read from a JUnit XML file by `reconcile --junit`.
@@ -17,11 +17,11 @@ The four checks of ADR-019 D, with the model's own rules and the comparison of t
 | Dependencies | 4 |
 | Item definitions | 48 |
 | Port definitions | 13 |
-| Requirements | 16 |
-| Obligations | 44 |
+| Requirements | 27 |
+| Obligations | 33 |
 | Obligations derived from a requirement the model holds | 21 |
 | Obligations whose parent requirement is pending | 12 |
-| Obligations resting on a decision record alone | 11 |
+| Obligations resting on a decision record alone | 0 |
 | Verification cases | 64 |
 | Tests named | 156 |
 | Modules pending migration | 15 |

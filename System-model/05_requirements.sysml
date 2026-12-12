@@ -5,7 +5,8 @@ package CFD_Requirements {
      * rationale with the dated history of its amendments is the documentation named rationale, and
      * the register's own account of what verifies it is the documentation named verifiedBy. Each
      * keeps its status. The suite compares the three with SYSTEM.md's row while SYSTEM.md still
-     * holds it.
+     * holds it. The requirements raised from obligations on 2026-12-11 (Alex) have no row
+     * there: the model is their only copy.
      *
      * Below them are the obligations: what a part takes on at a boundary, stated in SYSTEM.md's
      * interface contracts and cascade rules, each a requirement derived from its parent and each
@@ -328,6 +329,199 @@ package CFD_Requirements {
          */
         doc verifiedBy /*
          * Unit test (tests/test_solver_transport.py: stable_dt, and a step above it refused)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    /* --- Raised from obligations (Alex, 2026-12-11): REQ-T15 to REQ-T24, REQ-A08 --- */
+
+    requirement def <'REQ-T15'> REQ_T15 {
+        doc /*
+         * A vent face shall carry its flux though it bounds a SOLID cell, book it in the budget's
+         * inflow or outflow and deposit nothing; a recirculating discharge shall carry the
+         * flux-weighted mean of what its intake draws from the field the step starts from, times
+         * the fraction it passes.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014 J.
+         */
+        doc verifiedBy /*
+         * tests/test_solver_transport.py::TestVents;
+         * tests/test_solver_transport.py::test_the_budget_books_every_vent_orientation_in_and_out;
+         * tests/test_solver_transport.py::TestVentConditionRefusals;
+         * tests/test_solver_transport.py::TestStretchedRecirculation;
+         * tests/test_boundary_concentration.py::TestVents;
+         * tests/test_scalar_scheme.py::test_a_vent_face_carries_the_inflow_in_and_the_room_cell_out
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T16'> REQ_T16 {
+        doc /*
+         * At a switch between intervals the class fields and the budgets shall be carried across
+         * unchanged, and the transport shall read the new interval's faces, eddy viscosity,
+         * conditions and sources.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014.
+         */
+        doc verifiedBy /*
+         * tests/test_time_integration.py::TestDoor::test_the_hand_over_carries_the_fields_and_budgets_unchanged;
+         * tests/test_time_integration.py::TestDoor::test_two_states_solved_the_second_warm_and_reused
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T17'> REQ_T17 {
+        doc /*
+         * An interval's sources shall be the scenario's at its start, handed to the step so that
+         * the budget books them in its source term, and a class with no active source shall be
+         * stepped without one.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014.
+         */
+        doc verifiedBy /*
+         * tests/test_time_integration.py::TestTransportOnly::test_the_source_enters_the_source_slot_for_its_duration;
+         * tests/test_solver_transport.py::TestSources
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T18'> REQ_T18 {
+        doc /*
+         * The march shall store a frame at step 0, every output_interval steps and at the last
+         * step, with the budgets beside it, and every sensor's reading at every step, appended at
+         * each frame and before each checkpoint.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014 D.
+         */
+        doc verifiedBy /*
+         * tests/test_time_integration.py::TestCleanOut::test_frames_and_budgets;
+         * tests/test_time_integration.py::TestTransportOnly::test_end_to_end_on_the_kept_state;
+         * tests/test_time_integration.py::TestTransportOnly::test_a_run_without_sensors_writes_its_frames_and_no_readings;
+         * tests/test_alert_latency.py::TestScenarioRun::test_the_series_has_every_step_and_the_monitor_saw_each;
+         * tests/test_io_manager.py::TestFrames::test_sensor_readings_are_appended_and_read_back
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T19'> REQ_T19 {
+        doc /*
+         * A march continued from its checkpoint shall be the uninterrupted march bit for bit, on
+         * the plan the checkpoint was written on; a restart under a t_end at or before the
+         * checkpoint's time shall be refused, and with no checkpoint the march shall run again from
+         * step 0.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014.
+         */
+        doc verifiedBy /*
+         * tests/test_time_integration.py::TestRestart; tests/test_io_manager.py::TestMarchRestart;
+         * tests/test_io_manager.py::TestCheckpoints::test_the_march_checkpoint_is_what_was_written
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T20'> REQ_T20 {
+        doc /*
+         * A kill of the run at any point shall leave the last checkpoint completed before it whole
+         * and readable.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014. The
+         * file is built whole under a temporary name and moved over the old one, never written in
+         * place.
+         */
+        doc verifiedBy /*
+         * tests/test_io_manager.py::TestCrashSafety;
+         * tests/test_io_manager.py::TestCheckpoints::test_the_two_checkpoints_keep_each_other
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T21'> REQ_T21 {
+        doc /*
+         * A restart under a changed configuration shall be refused, naming the first key that
+         * differs, unless only the keys and sections a continuation may change differ.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014.
+         */
+        doc verifiedBy /*
+         * tests/test_io_manager.py::TestRestartRefusals; tests/test_io_manager.py::TestRestartHash
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T22'> REQ_T22 {
+        doc /*
+         * After a restart the run file shall hold each frame, reading and sweep count once, and the
+         * continued run's alert table and recovery outputs alone.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014. Rows
+         * after the checkpoint's step are dropped before the march writes them again.
+         */
+        doc verifiedBy /*
+         * tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers;
+         * tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings;
+         * tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts;
+         * tests/test_io_manager.py::TestAlerts::test_the_discards;
+         * tests/test_io_manager.py::TestArrival::test_the_discards;
+         * tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T23'> REQ_T23 {
+        doc /*
+         * A clean-out's recovery outputs shall be updated every step from the same channel
+         * readings, carried in the checkpoint, and written at the end; with a hold time the run
+         * shall stop once the room has held within specification that long.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014 C.
+         */
+        doc verifiedBy /*
+         * tests/test_time_integration.py::TestRecoveryTracker;
+         * tests/test_time_integration.py::TestCleanOut; tests/test_io_manager.py::TestRecovery
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-T24'> REQ_T24 {
+        doc /*
+         * The march shall store each class's sweep count and cap flag at every step from step 1,
+         * with each chunk of readings; a file written before the group shall read as counts
+         * unknown, and a restart of one shall not start the group.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-018.
+         */
+        doc verifiedBy /*
+         * tests/test_io_manager.py::TestSweepCounts;
+         * tests/test_time_integration.py::TestSweepCounts
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-A08'> REQ_A08 {
+        doc /*
+         * With sensors the monitor shall read every sensor at step 0 and after every step, its
+         * readings shall be the ones the run file stores, and its alert table shall be written
+         * whole with each append of them; its state shall ride in the checkpoint, so that a restart
+         * continues an open alert.
+         */
+        doc rationale /*
+         * Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-015 C, D.
+         */
+        doc verifiedBy /*
+         * tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values;
+         * tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies;
+         * tests/test_alert_latency.py::TestRestart; tests/test_monitor.py::TestState;
+         * tests/test_io_manager.py::TestAlerts
          */
         @ReqMeta { status = RequirementStatus::accepted; }
     }
@@ -701,139 +895,6 @@ package CFD_Requirements {
         }
     }
 
-    requirement def <'OBL-D14-1'> OBL_D14_1 {
-        doc /*
-         * A vent face shall carry its flux though it bounds a SOLID cell, book it in the budget's
-         * inflow or outflow and deposit nothing; a recirculating discharge shall carry the
-         * flux-weighted mean of what its intake draws from the field the step starts from, times the
-         * fraction it passes.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 boundary_concentration.py (vents); 4 scalar_scheme.py (advective_flux); 3.2 solver_transport.py";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-2'> OBL_D14_2 {
-        doc /*
-         * At a switch between intervals the class fields and the budgets shall be carried across
-         * unchanged, and the transport shall read the new interval's faces, eddy viscosity, conditions
-         * and sources.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 time_integration.py (run, the march); 3.2 time_integration.py";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-3'> OBL_D14_3 {
-        doc /*
-         * An interval's sources shall be the scenario's at its start, handed to the step so that the
-         * budget books them in its source term, and a class with no active source shall be stepped
-         * without one.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 time_integration.py (run, the march); 4 solver_transport.py (solve_timestep, sources)";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-4'> OBL_D14_4 {
-        doc /*
-         * The march shall store a frame at step 0, every output_interval steps and at the last step,
-         * with the budgets beside it, and every sensor's reading at every step, appended at each frame
-         * and before each checkpoint.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 time_integration.py (run, the march); 3.2 time_integration.py";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-5'> OBL_D14_5 {
-        doc /*
-         * A march continued from its checkpoint shall be the uninterrupted march bit for bit, on the
-         * plan the checkpoint was written on; a restart under a t_end at or before the checkpoint's
-         * time shall be refused, and with no checkpoint the march shall run again from step 0.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 time_integration.py (run, a restart); 4 io_manager.py (checkpoint; read_checkpoint); 3.2 time_integration.py; 3.2 io_manager.py";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-6'> OBL_D14_6 {
-        doc /*
-         * The checkpoint file shall be built whole under a temporary name and moved over the old one,
-         * never written in place, so that a kill at any point leaves the previous checkpoint file
-         * whole.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 io_manager.py (the checkpoint writes' note; first paragraph); 3.2 io_manager.py";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-7'> OBL_D14_7 {
-        doc /*
-         * A restart under a changed configuration shall be refused, naming the first key that differs,
-         * unless only the keys and sections a continuation may change differ.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 io_manager.py (check_restart; restart_hash; RESTART_EXCLUDED_KEYS and SECTIONS); 3.2 io_manager.py";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-8'> OBL_D14_8 {
-        doc /*
-         * After a restart the run file shall hold each frame, reading and sweep count once: the rows
-         * after the checkpoint's step are dropped before the march writes them again, and the alert
-         * table and the recovery outputs are left for the restart to replace.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 io_manager.py (discard_after; discard_march)";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D14-9'> OBL_D14_9 {
-        doc /*
-         * A clean-out's recovery outputs shall be updated every step from the same channel readings,
-         * carried in the checkpoint, and written at the end; with a hold time the run shall stop once
-         * the room has held within specification that long.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 time_integration.py (run, a clean-out; RecoveryTracker); 4 io_manager.py (write_recovery)";
-            decision = "ADR-014";
-        }
-    }
-
-    requirement def <'OBL-D15-1'> OBL_D15_1 {
-        doc /*
-         * With sensors the monitor shall read every sensor at step 0 and after every step, its
-         * readings shall be the ones the run file stores, and its alert table shall be written whole
-         * with each append of them; its state shall ride in the checkpoint, so that a restart
-         * continues an open alert.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 time_integration.py (run, with sensors); 4 monitor.py (state; restore); 4 io_manager.py (write_alerts)";
-            decision = "ADR-015";
-        }
-    }
-
-    requirement def <'OBL-D18-1'> OBL_D18_1 {
-        doc /*
-         * The march shall store each class's sweep count and cap flag at every step from step 1, with
-         * each chunk of readings; a file written before the group shall read as counts unknown, and a
-         * restart of one shall not start the group.
-         */
-        @ObligationMeta {
-            source = "SYSTEM.md 4 io_manager.py (write_sweep_counts; read_sweep_counts)";
-            decision = "ADR-018";
-        }
-    }
-
     /* --- Which part satisfies what --- */
 
     satisfy requirement t01 : REQ_T01 by sim.solver_transport;
@@ -910,26 +971,26 @@ package CFD_Requirements {
     satisfy requirement oblA04_3_by_monitor : OBL_A04_3 by sim.monitor;
     satisfy requirement oblV01_1 : OBL_V01_1 by sim.io_manager;
     satisfy requirement oblV01_1_by_solver_transport : OBL_V01_1 by sim.solver_transport;
-    satisfy requirement oblD14_1 : OBL_D14_1 by sim.solver_transport;
-    satisfy requirement oblD14_1_by_boundary_concentration : OBL_D14_1 by sim.boundary_concentration;
-    satisfy requirement oblD14_1_by_scalar_scheme : OBL_D14_1 by sim.scalar_scheme;
-    satisfy requirement oblD14_2 : OBL_D14_2 by sim.time_integration;
-    satisfy requirement oblD14_3 : OBL_D14_3 by sim.time_integration;
-    satisfy requirement oblD14_3_by_solver_transport : OBL_D14_3 by sim.solver_transport;
-    satisfy requirement oblD14_4 : OBL_D14_4 by sim.time_integration;
-    satisfy requirement oblD14_4_by_io_manager : OBL_D14_4 by sim.io_manager;
-    satisfy requirement oblD14_5 : OBL_D14_5 by sim.time_integration;
-    satisfy requirement oblD14_5_by_io_manager : OBL_D14_5 by sim.io_manager;
-    satisfy requirement oblD14_6 : OBL_D14_6 by sim.io_manager;
-    satisfy requirement oblD14_7 : OBL_D14_7 by sim.io_manager;
-    satisfy requirement oblD14_8 : OBL_D14_8 by sim.io_manager;
-    satisfy requirement oblD14_9 : OBL_D14_9 by sim.time_integration;
-    satisfy requirement oblD14_9_by_io_manager : OBL_D14_9 by sim.io_manager;
-    satisfy requirement oblD15_1 : OBL_D15_1 by sim.time_integration;
-    satisfy requirement oblD15_1_by_monitor : OBL_D15_1 by sim.monitor;
-    satisfy requirement oblD15_1_by_io_manager : OBL_D15_1 by sim.io_manager;
-    satisfy requirement oblD18_1 : OBL_D18_1 by sim.time_integration;
-    satisfy requirement oblD18_1_by_io_manager : OBL_D18_1 by sim.io_manager;
+    satisfy requirement t15 : REQ_T15 by sim.solver_transport;
+    satisfy requirement t15_by_boundary_concentration : REQ_T15 by sim.boundary_concentration;
+    satisfy requirement t15_by_scalar_scheme : REQ_T15 by sim.scalar_scheme;
+    satisfy requirement t16 : REQ_T16 by sim.time_integration;
+    satisfy requirement t17 : REQ_T17 by sim.time_integration;
+    satisfy requirement t17_by_solver_transport : REQ_T17 by sim.solver_transport;
+    satisfy requirement t18 : REQ_T18 by sim.time_integration;
+    satisfy requirement t18_by_io_manager : REQ_T18 by sim.io_manager;
+    satisfy requirement t19 : REQ_T19 by sim.time_integration;
+    satisfy requirement t19_by_io_manager : REQ_T19 by sim.io_manager;
+    satisfy requirement t20 : REQ_T20 by sim.io_manager;
+    satisfy requirement t21 : REQ_T21 by sim.io_manager;
+    satisfy requirement t22 : REQ_T22 by sim.io_manager;
+    satisfy requirement t23 : REQ_T23 by sim.time_integration;
+    satisfy requirement t23_by_io_manager : REQ_T23 by sim.io_manager;
+    satisfy requirement a08 : REQ_A08 by sim.time_integration;
+    satisfy requirement a08_by_monitor : REQ_A08 by sim.monitor;
+    satisfy requirement a08_by_io_manager : REQ_A08 by sim.io_manager;
+    satisfy requirement t24 : REQ_T24 by sim.time_integration;
+    satisfy requirement t24_by_io_manager : REQ_T24 by sim.io_manager;
 
     /* --- Each obligation under its parent --- */
 

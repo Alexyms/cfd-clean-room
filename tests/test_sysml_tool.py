@@ -44,6 +44,10 @@ import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set abo
 MODEL_DIR = ROOT / "System-model"
 LEDGER = ROOT / "docs" / "model_migration" / "ledger_transport.md"
 SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
+# Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
+# is their only copy, and SYSTEM.md's register has no row for them.
+RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
+MODEL_ONLY_REQUIREMENTS = RAISED_REQUIREMENTS
 
 
 # ---------------------------------------------------------------------------
@@ -1725,12 +1729,16 @@ class TestTheCommittedModel:
     """Read from what is committed: no kernel, so it runs in every test job."""
 
     def test_the_generated_register_equals_system_mds_rows(self) -> None:
-        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside."""
+        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside.
+
+        The requirements the model alone holds have no row in SYSTEM.md.
+        """
         generated = st.document_rows(_view("REQUIREMENTS.md"))
         document = st.document_rows(
             (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
         )
-        assert sorted(generated) == sorted(SLICE_REQUIREMENTS)
+        assert sorted(generated) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
+        assert [i for i in MODEL_ONLY_REQUIREMENTS if i in document] == []
         for identifier in SLICE_REQUIREMENTS:
             assert st.squeeze(generated[identifier]) == st.squeeze(
                 document[identifier]
@@ -1823,11 +1831,23 @@ class TestTheCommittedModel:
         """Each obligation traces to the SYSTEM.md text it was stated in."""
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         obligations = set(st.OBLIGATION_RE.findall(model_text))
-        assert len(obligations) > 40
+        assert len(obligations) > 30  # 44 in the pilot, 11 raised on 2026-12-11
         ledger = LEDGER.read_text(encoding="utf-8")
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
-        for identifier in SLICE_REQUIREMENTS:
+        for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
             assert f"{identifier} `CFD_Requirements::" in ledger, identifier
+
+    def test_the_raised_requirements_retire_their_obligations(self) -> None:
+        """Preamble d: no OBL-D14, OBL-D15 or OBL-D18 identifier is left anywhere."""
+        texts = [p.read_text(encoding="utf-8") for p in MODEL_DIR.glob("*.sysml")]
+        texts.append(LEDGER.read_text(encoding="utf-8"))
+        for text in texts:
+            assert re.findall(r"OBL-D1[458]-\d", text) == []
+        register = _view("REQUIREMENTS.md")
+        for identifier in RAISED_REQUIREMENTS:
+            row = st.document_rows(register)[identifier]
+            assert "Added 2026-12-11 (Alex)" in row, identifier
+            assert f"| {identifier} | accepted |" in register, identifier
 
     def test_the_lock_names_every_package_by_url_and_sha256(self) -> None:
         """One host, one hash each, no package twice."""
@@ -2104,7 +2124,7 @@ class TestThroughTheKernel:
             "time_integration",
         ]
         register = [r.id for r in facts.requirements if not r.is_obligation]
-        assert sorted(register) == sorted(SLICE_REQUIREMENTS)
+        assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         scheme = next(c for c in facts.connections if c.name == "schemeToTransport")
         assert (scheme.source_part, scheme.target_part) == (
             "scalar_scheme",

@@ -999,7 +999,7 @@ package CFD_Verification {
 
     verification def <'VC-D14-1'> VC_D14_1 {
         doc /*
-         * The tests that pin OBL-D14-1.
+         * The tests that pin REQ-T15.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1015,13 +1015,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_1;
+            verify t15;
         }
     }
 
     verification def <'VC-D14-2'> VC_D14_2 {
         doc /*
-         * The tests that pin OBL-D14-2.
+         * The tests that pin REQ-T16.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1033,13 +1033,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_2;
+            verify t16;
         }
     }
 
     verification def <'VC-D14-3'> VC_D14_3 {
         doc /*
-         * The tests that pin OBL-D14-3.
+         * The tests that pin REQ-T17.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1051,13 +1051,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_3;
+            verify t17;
         }
     }
 
     verification def <'VC-D14-4'> VC_D14_4 {
         doc /*
-         * The tests that pin OBL-D14-4.
+         * The tests that pin REQ-T18.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1072,13 +1072,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_4;
+            verify t18;
         }
     }
 
     verification def <'VC-D14-5'> VC_D14_5 {
         doc /*
-         * The tests that pin OBL-D14-5.
+         * The tests that pin REQ-T19.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1091,13 +1091,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_5;
+            verify t19;
         }
     }
 
     verification def <'VC-D14-6'> VC_D14_6 {
         doc /*
-         * The tests that pin OBL-D14-6.
+         * The tests that pin REQ-T20.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1109,13 +1109,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_6;
+            verify t20;
         }
     }
 
     verification def <'VC-D14-7'> VC_D14_7 {
         doc /*
-         * The tests that pin OBL-D14-7.
+         * The tests that pin REQ-T21.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1127,13 +1127,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_7;
+            verify t21;
         }
     }
 
     verification def <'VC-D14-8'> VC_D14_8 {
         doc /*
-         * The tests that pin OBL-D14-8.
+         * The tests that pin REQ-T22.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1149,13 +1149,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_8;
+            verify t22;
         }
     }
 
     verification def <'VC-D14-9'> VC_D14_9 {
         doc /*
-         * The tests that pin OBL-D14-9.
+         * The tests that pin REQ-T23.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1168,13 +1168,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_9;
+            verify t23;
         }
     }
 
     verification def <'VC-D15-1'> VC_D15_1 {
         doc /*
-         * The tests that pin OBL-D15-1.
+         * The tests that pin REQ-A08.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1189,13 +1189,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD15_1;
+            verify a08;
         }
     }
 
     verification def <'VC-D18-1'> VC_D18_1 {
         doc /*
-         * The tests that pin OBL-D18-1.
+         * The tests that pin REQ-T24.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1207,7 +1207,7 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD18_1;
+            verify t24;
         }
     }
 }
