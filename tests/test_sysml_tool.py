@@ -1776,6 +1776,84 @@ class TestCommandLine:
         assert st.main(["--repo-root", str(tmp_path), "views", "--check"]) == 3
         assert st.main(["--repo-root", str(tmp_path), "query", "parts"]) == 3
 
+    @pytest.mark.parametrize(
+        ("command", "url"),
+        [
+            (["validate"], True),
+            (["viz"], True),
+            (["views"], True),
+            (["views", "--check"], True),
+            (["reconcile"], True),
+            (["all"], True),
+            (["query", "parts"], True),
+            (["pin-address"], True),
+            (["validate"], False),
+        ],
+        ids=[
+            "validate",
+            "viz",
+            "views",
+            "views_check",
+            "reconcile",
+            "all",
+            "query",
+            "pin_address",
+            "control_clean_validate",
+        ],
+    )
+    def test_the_scan_comes_before_the_namespace(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: list[str],
+        url: bool,
+    ) -> None:
+        """A URL stops every command where unshare fails, as on CI's runner (112d).
+
+        The re-run in the namespace is reachable: the control, a model without
+        a URL, goes through ``unshare -r -n`` and returns its exit.
+        """
+        model_dir = tmp_path / "System-model"
+        model_dir.mkdir()
+        doc = "doc /* http://x.example */ " if url else ""
+        (model_dir / "00.sysml").write_text(f"package P {{ {doc}}}\n", encoding="utf-8")
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        for name in (st.NAMESPACE_ENV, st.NAMESPACE_MARK, "GITHUB_ACTIONS"):
+            monkeypatch.delenv(name, raising=False)
+        calls: list[list[str]] = []
+
+        def failing_unshare(
+            arguments: list[str], env: dict[str, str], check: bool
+        ) -> object:
+            del env, check
+            calls.append(arguments)
+            print(
+                "unshare: write failed /proc/self/uid_map: Operation not permitted",
+                file=sys.stderr,
+            )
+            return type("Done", (), {"returncode": 1})()
+
+        monkeypatch.setattr(st.subprocess, "run", failing_unshare)
+        for name in ("start_kernel", "load_ast", "run_validate_and_export"):
+            monkeypatch.setattr(
+                st, name, lambda *a, _n=name, **k: pytest.fail(f"{_n} called")
+            )
+        monkeypatch.setattr(
+            st, "pin_address", lambda *a, **k: pytest.fail("pin_address called")
+        )
+
+        code = st.main(["--repo-root", str(tmp_path), *command])
+
+        if url:
+            assert code == 3
+            assert "LOCAL-ONLY RULE" in capsys.readouterr().err
+            assert calls == []
+        else:
+            assert code == 1
+            assert len(calls) == 1 and calls[0][:3] == ["unshare", "-r", "-n"]
+        assert not (model_dir / ".cache").exists()
+
 
 # ---------------------------------------------------------------------------
 # The socket recorder of the offline measurement

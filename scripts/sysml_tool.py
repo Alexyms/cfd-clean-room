@@ -3138,30 +3138,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.command == "pin-address":
-        return pin_address(check_only=args.check)
-    starts_kernel = not (args.command == "views" and args.check)
-    if (
-        starts_kernel
-        and namespace_required()
-        and sys.platform.startswith("linux")
-        and os.environ.get(NAMESPACE_MARK) != "1"
-    ):
-        # Run this command again inside a loopback-only network namespace, so
-        # the kernel and its client share a loopback and reach nothing else.
-        given = list(sys.argv[1:] if argv is None else argv)
-        return subprocess.run(
-            namespace_command(given),
-            env={**os.environ, NAMESPACE_MARK: "1"},
-            check=False,
-        ).returncode
-
     paths = Paths(
         repo_root=args.repo_root,
         model_dir=args.model_dir or args.repo_root / "System-model",
     )
+    starts_kernel = not (args.command == "views" and args.check)
     junit = getattr(args, "junit", None)
     try:
+        # Every command scans the model first: before the re-run in the
+        # namespace, a kernel, the cache or the environment's kernel setting.
+        # Where the namespace cannot be made, the re-run ends the command with
+        # unshare's own exit before the child reads a file (prompt 112d).
+        scan_local_only(model_files(paths.model_dir))
+        if args.command == "pin-address":
+            return pin_address(check_only=args.check)
+        if (
+            starts_kernel
+            and namespace_required()
+            and sys.platform.startswith("linux")
+            and os.environ.get(NAMESPACE_MARK) != "1"
+        ):
+            # Run this command again inside a loopback-only network namespace, so
+            # the kernel and its client share a loopback and reach nothing else.
+            given = list(sys.argv[1:] if argv is None else argv)
+            return subprocess.run(
+                namespace_command(given),
+                env={**os.environ, NAMESPACE_MARK: "1"},
+                check=False,
+            ).returncode
+
         results = read_junit(junit) if junit else None
         if args.command == "validate":
             run_validate_and_export(paths, render_viz=False)
