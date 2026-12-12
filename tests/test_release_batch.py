@@ -917,3 +917,80 @@ class TestTheReferenceOnTheBatch:
         # several, and the budget cuts the several-sensor layout's share.
         assert 0.0 < shares["one", True] < shares["several", True]
         assert 0.0 < shares["several", False] < shares["several", True]
+
+
+@pytest.mark.integration
+class TestTheRecordsTimeOrigin:
+    """The records' times are seconds from the release's start, against the raw run file.
+
+    ``test_a_spot_equals_a_direct_run_of_the_same_release`` builds its expected
+    record with the batch's own ``frame_series``, so a lost origin shifts both
+    sides together. Here the expected times are the raw file's ``transport/times``
+    less the start read from the scenario file's event, and the batch file is
+    read with h5py.
+    """
+
+    def test_the_batch_files_times_are_the_raw_files_less_the_start(
+        self, coarse: dict
+    ) -> None:
+        """First reach, peak time, the room's last time and its peak time, against a scan."""
+        name, row = extra_spot(coarse)
+        start = release_start(coarse["spec"])
+        assert start == ONSET
+        with h5py.File(coarse["space"].kept / f"{name}.h5", "r") as run:
+            raw = run["transport/times"][()]
+        assert raw[0] == 0.0 and (raw < start).any()  # frames before the start exist
+        scan = scan_run(coarse, name)
+        assert np.array_equal(scan.times, raw[raw >= start] - start)
+        with h5py.File(coarse["batch"], "r") as handle:
+            levels = handle["levels"][()]
+            reach = handle["first_reach"][row].astype(np.float64)
+            peak_time = handle["peak_time"][row].astype(np.float64)
+            last = handle["room_last_above"][row]
+            room_peak = handle["room_peak"][row]
+            room_peak_time = handle["room_peak_time"][row]
+            run_end = handle["spot_run_end"][row]
+        for k in range(0, levels.size, 6):
+            assert np.array_equal(reach[:, k], stored(scan_first(scan, levels[k]))), k
+        assert np.array_equal(peak_time, stored(scan_peak(scan)[1]))
+        for k in range(levels.size):
+            assert last[k] == scan_last(scan, levels[k]), k
+        assert room_peak == scan.room.max()
+        assert room_peak_time == scan.times[np.nonzero(scan.room == room_peak)[0][-1]]
+        assert run_end == raw[-1] - start
+        # The origin is not a shift of zero: the first stored frame is after the start.
+        assert 0.0 < scan.times[0] < raw[1]
+
+    def test_first_arrival_is_the_first_non_zero_frame_less_the_start(
+        self, coarse: dict
+    ) -> None:
+        """A time that does not depend on how the classes are summed.
+
+        At a point whose first non-zero frame already reads at least the
+        ladder's lowest level, the record's first reach at that level is that
+        frame's time less the release's start. "Non-zero" is read class by
+        class from the raw file.
+        """
+        name, row = extra_spot(coarse)
+        spec = coarse["spec"]
+        start = release_start(spec)
+        scan = scan_run(coarse, name)
+        with h5py.File(coarse["batch"], "r") as handle:
+            levels = handle["levels"][()]
+            cells = handle["point_cell"][()]
+            reach = handle["first_reach"][row, :, 0].astype(np.float64)
+        with h5py.File(coarse["space"].kept / f"{name}.h5", "r") as run:
+            raw = run["transport/times"][()]
+            after = raw >= start
+            rising = np.zeros((int(after.sum()), cells.shape[0]), dtype=bool)
+            for k in channel_members(spec):
+                field = run[f"transport/C_{k}"][()][after]
+                rising |= field[:, cells[:, 0], cells[:, 1]] != 0.0
+        compared = 0
+        for p in np.nonzero(rising.any(axis=0))[0]:
+            frame = int(rising[:, p].argmax())
+            if scan.readings[frame, p] < levels[0]:
+                continue  # the first non-zero reading is below the lowest level
+            assert reach[p] == stored(raw[after][frame] - start), p
+            compared += 1
+        assert compared > 0
