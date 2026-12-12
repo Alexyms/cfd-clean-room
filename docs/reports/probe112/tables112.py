@@ -225,6 +225,77 @@ def round2_table(record: dict) -> list[str]:
     return lines
 
 
+def _cell(text: str, width: int = 110) -> str:
+    """A failure message fit for a table cell: one line, no pipe, shortened."""
+    text = text.replace("|", "/").replace("`", "'")
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def round3_plants_table(record: dict) -> list[str]:
+    """T9: each plant of round 3, the new tests' cases it fails and with what."""
+    lines = [
+        "## T9. Round 3's plants (prompt 112d)",
+        "",
+        "Each plant changes a few lines of `scripts/sysml_tool.py` in a scratch copy of "
+        f"`{record['commit']}` (`plants112d.py`), and `{record['file']}` is run there under "
+        f"WSL2 ({record['platform']}) with no namespace variable and no toolchain "
+        "environment, as CI's test job runs it. A new test's cell lists its failing "
+        "cases and the first line of the first case's message.",
+        "",
+        "| Plant | Defect | Tests run | Failed | New tests' failing cases | Failed in any other test |",
+        "|---|---|---|---|---|---|",
+    ]
+    for run in record["runs"]:
+        grouped: dict[str, list[str]] = {}
+        first: dict[str, str] = {}
+        for name, message in run["new_failed"].items():
+            test, _, case = name.partition("[")
+            grouped.setdefault(test, []).append(case.rstrip("]") or "-")
+            first.setdefault(test, message)
+        new = (
+            "<br>".join(
+                f"`{test.split('::')[1]}` [{', '.join(cases)}]: `{_cell(first[test])}`"
+                for test, cases in grouped.items()
+            )
+            or "none"
+        )
+        others = "<br>".join(f"`{n}`" for n in run["others_failed"]) or "none"
+        lines.append(
+            f"| {run['id']} | {run['what']} | {run['tests']} | {run['failed']} | "
+            f"{new} | {others} |"
+        )
+    lines += ["", "CI's failing test with a failing `unshare` first on `PATH`:", ""]
+    lines += ["| Tree | Failed | Message |", "|---|---|---|"]
+    for run in record["runs"]:
+        ci = run.get("ci_test_with_failing_unshare")
+        if ci is not None:
+            lines.append(
+                f"| {run['id']} | {ci['failed']} | `{_cell(ci['message'] or 'passes')}` |"
+            )
+    return [*lines, ""]
+
+
+def round3_table(record: dict) -> list[str]:
+    """T10: round 3's reproduction, counts and runs."""
+    c = record["collected"]
+    lines = [
+        "## T10. Round 3's checks",
+        "",
+        "| Check | Value |",
+        "|---|---|",
+        f"| Collected on Windows, before then after | {c['windows_before']}, {c['windows_after']} (difference {c['windows_after'] - c['windows_before']}) |",
+        f"| Collected under WSL2, before then after | {c['wsl_before']}, {c['wsl_after']} (difference {c['wsl_after'] - c['wsl_before']}) |",
+        f"| New test cases, item 1 then item 2 | {c['new_item1']}, {c['new_item2']} |",
+        *[
+            f"| {row['check']} | {row['result']} |"
+            for key in ("step0", "runs", "commands")
+            for row in record[key]
+        ],
+        "",
+    ]
+    return lines
+
+
 def render() -> str:
     """The whole document."""
     lines = [
@@ -261,6 +332,12 @@ def render() -> str:
     counts2 = load("round2_checks.json")
     if counts2:
         lines += round2_table(counts2)
+    plants3 = load("round3_plants.json")
+    if plants3:
+        lines += round3_plants_table(plants3)
+    counts3 = load("round3_checks.json")
+    if counts3:
+        lines += round3_table(counts3)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 

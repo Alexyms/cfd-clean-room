@@ -123,3 +123,45 @@ Each plant is one line of `src/decision_reference.py` changed in a scratch copy 
 | tests/test_decision_reference.py, tests/test_release_batch.py and tests/test_sysml_tool.py on Windows, at a904723 | 217 passed, 18 skipped (the kernel class), 0 failed |
 | The tool's kernel class under WSL2 | not run: no file of System-model/ changed (VC-D06 already names TestCleanTime) |
 | ruff format --check ., ruff check ., gen_system_map.py --check, at a904723 | clean, clean, SYSTEM.md matches |
+
+## T9. Round 3's plants (prompt 112d)
+
+Each plant changes a few lines of `scripts/sysml_tool.py` in a scratch copy of `6910b11` (`plants112d.py`), and `tests/test_sysml_tool.py` is run there under WSL2 (linux) with no namespace variable and no toolchain environment, as CI's test job runs it. A new test's cell lists its failing cases and the first line of the first case's message.
+
+| Plant | Defect | Tests run | Failed | New tests' failing cases | Failed in any other test |
+|---|---|---|---|---|---|
+| clean | no plant | 192 | 0 | none | none |
+| P1 | the re-run in the namespace placed before the scan | 192 | 7 | `test_the_scan_comes_before_the_namespace` [all, pin_address, query, reconcile, validate, views, viz]: `assert 1 == 3` | none |
+| P2 | the pin-address branch placed before the scan | 192 | 1 | `test_the_scan_comes_before_the_namespace` [pin_address]: `Failed: pin_address called` | none |
+| P3 | the GITHUB_ACTIONS condition dropped: off honoured anywhere | 192 | 12 | `test_the_opt_out_off_actions_is_refused_before_any_kernel` [absent, empty, false]: `Failed: DID NOT RAISE <class 'sysml_tool.ToolError'>`<br>`test_the_opt_out_off_actions_is_refused_by_every_command` [absent-validate, absent-views_check, empty-validate, empty-views_check, false-validate, false-views_check]: `Failed: start_kernel called`<br>`test_the_opt_out_off_actions_is_refused_by_the_rule` [absent, empty, false]: `Failed: DID NOT RAISE <class 'sysml_tool.ToolError'>` | none |
+| P4 | GITHUB_ACTIONS read as present, not as true | 192 | 8 | `test_the_opt_out_off_actions_is_refused_before_any_kernel` [empty, false]: `Failed: DID NOT RAISE <class 'sysml_tool.ToolError'>`<br>`test_the_opt_out_off_actions_is_refused_by_every_command` [empty-validate, empty-views_check, false-validate, false-views_check]: `Failed: start_kernel called`<br>`test_the_opt_out_off_actions_is_refused_by_the_rule` [empty, false]: `Failed: DID NOT RAISE <class 'sysml_tool.ToolError'>` | none |
+| P5 | the refusal in main alone; namespace_required honours off anywhere | 192 | 6 | `test_the_opt_out_off_actions_is_refused_before_any_kernel` [absent, empty, false]: `Failed: DID NOT RAISE <class 'sysml_tool.ToolError'>`<br>`test_the_opt_out_off_actions_is_refused_by_the_rule` [absent, empty, false]: `Failed: DID NOT RAISE <class 'sysml_tool.ToolError'>` | none |
+| P6 | the announcement removed | 192 | 1 | `test_the_honoured_opt_out_is_announced_once` [-]: `AssertionError: assert 0 == 1` | none |
+| P7 | the announcement printed whenever the variable is set | 192 | 1 | `test_no_announcement_when_the_namespace_is_required` [on]: `AssertionError: assert 'CFD_SYSML_N...RK_NAMESPACE' not in 'sysml_tool:...EL REFUSED\n'` | none |
+| P8 | the announcement only for a command that starts a kernel (builder's own) | 192 | 0 | none | none |
+
+CI's failing test with a failing `unshare` first on `PATH`:
+
+| Tree | Failed | Message |
+|---|---|---|
+| clean | 0 | `passes` |
+| P1 | 1 | `AssertionError: assert 1 == 3` |
+
+## T10. Round 3's checks
+
+| Check | Value |
+|---|---|
+| Collected on Windows, before then after | 3812, 3836 (difference 24) |
+| Collected under WSL2, before then after | 11775, 11799 (difference 24) |
+| New test cases, item 1 then item 2 | 9, 15 |
+| Step 0 at e7264bc: test_a_model_holding_a_url_stops_every_command under WSL2, project venv, failing unshare first on PATH | 1 failed: assert 1 == 3 on query parts; stderr: the LOCAL-ONLY RULE line, then 'unshare: write failed /proc/self/uid_map: Operation not permitted', as in CI |
+| Step 0 at 6910b11, the same way | 1 passed |
+| tests/test_sysml_tool.py and tests/test_ci_workflow.py on Windows, at 6910b11 | 179 passed, 18 skipped, 0 failed |
+| tests/test_sysml_tool.py under WSL2, CFD_REQUIRE_SYSML=1, CFD_SYSML_NETWORK_NAMESPACE=off, GITHUB_ACTIONS=true (the sysml job's settings) | 192 passed, 0 skipped |
+| tests/test_sysml_tool.py under WSL2, CFD_REQUIRE_SYSML=1, neither variable (in the namespace) | 192 passed, 0 skipped |
+| tests/test_sysml_tool.py under WSL2, project venv, failing unshare first on PATH, neither variable, no toolchain (the test job) | 177 passed, 15 skipped (the kernel class), 0 failed |
+| ruff format --check ., ruff check ., gen_system_map.py --check, at 6910b11 | clean, clean, SYSTEM.md matches |
+| scripts/sysml_wsl.sh views --check, opt-out off, GITHUB_ACTIONS unset | exit 3, the refusal naming CFD_SYSML_NETWORK_NAMESPACE |
+| scripts/sysml_wsl.sh validate, opt-out off, GITHUB_ACTIONS unset | exit 3, the same refusal; no kernel started |
+| scripts/sysml_wsl.sh views --check, opt-out off, GITHUB_ACTIONS=true | exit 0, the announcement once on stderr, views current |
+| scripts/sysml_wsl.sh views --check, neither variable | exit 0, no announcement, views current |

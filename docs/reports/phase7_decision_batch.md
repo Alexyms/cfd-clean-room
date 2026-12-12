@@ -175,8 +175,8 @@ judgment was used.
 9. **CI and the namespace.** GitHub's hosted Ubuntu 24.04 runner restricts unprivileged user
    namespaces through AppArmor (actions/runner-images issue 10443), so the CI job opts out of
    the namespace by name (`CFD_SYSML_NETWORK_NAMESPACE=off`); it still pins the address and
-   the tool still refuses a kernel showing another. This could not be tested here: nothing is
-   pushed.
+   the tool still refuses a kernel showing another. The runner's refusal was first seen in CI's
+   log of the pushed branch; see "Round 3 fixes (prompt 112d)".
 10. **Commit order.** The batch and the reference were committed before their parts entered the
     model, each listed as pending meanwhile, so every commit's `views --check` passes. The
     record's contract tests entered with the model they read.
@@ -237,11 +237,7 @@ with a test of its own for the step that pins the kernel's address. Nothing unde
 1. **The prompt's twelve positions are nine.** Prompt 110 ran nine release positions; its
    twelve events were those nine with the door, the breach and the seal, which are not
    releases at a spot. The batch adds the nine.
-2. **CI and the network namespace** (decision 9). The CI job runs the kernel without the
-   namespace, by name, because GitHub's hosted runner forbids an unprivileged user namespace
-   as far as its issue tracker says; this could not be tried, since nothing is pushed. The
-   other way is a step that lifts the runner's AppArmor restriction with `sudo sysctl`, which
-   touches the runner's configuration and is yours to choose.
+2. **CI and the network namespace** (decision 9). Decided by Alex, 2026-12-12: the opt-out stays, honoured only on GitHub Actions and announced in the log (prompt 112d).
 3. **The march and the step are two views.** Preamble a named four concerns; drawn as one,
    the march and the transport step passed the renderer's limit, so they are two, and the
    model has five views.
@@ -380,6 +376,63 @@ extended for it. Step 0 and the counts and runs: table T8.
 4. **The plant runner records the first line of the new test's failure message**, which names
    the case, and the plant table names the new test as a fixed string rather than a field of the
    record, since the record was written before the table was.
+
+## Round 3 fixes (prompt 112d)
+
+CI's test job failed `TestCommandLine::test_a_model_holding_a_url_stops_every_command` on the
+pushed head `e7264bc`: `query parts` returned `unshare`'s exit, not the scan's. `main` re-ran
+every kernel command inside `unshare -r -n` before it read a model file, and the scan ran only
+in the child. The hosted runner refuses the unprivileged user namespace, so the child never
+started. The machine of record makes the namespace and Windows never tries it, so neither
+could show this. The log is the first observation of the runner's refusal; decision 9 had
+rested on the runner-images issue alone. Alex set the round's scope: the two items below.
+
+**Step 0.** Under WSL2 in the project's venv, with an `unshare` first on `PATH` that writes CI's
+line and exits 1, the test failed at `e7264bc` as in CI, with the same assertion and the same
+two lines of stderr; after the fix it passes. Table T10 holds both.
+
+**Item 1, the scan first** (`612d07f`). `main` lists the model files and runs the local-only scan
+inside its `try`, right after the arguments are parsed and before the `pin-address` branch, the
+re-run in the namespace, any kernel, the cache and the environment's kernel setting. A URL or a
+missing model exits 3 for all eight commands. The scans in `load_ast` and
+`run_validate_and_export` stay. `setup_sysml.sh` and the CI job run `pin-address` from the
+checkout, which holds the model. `TestCommandLine::test_the_scan_comes_before_the_namespace`
+runs each command against a model holding a URL, with an `unshare` that fails as on the runner
+and every kernel, cache and setting route replaced by a stand-in that fails if called. Its
+control, a model without a URL, goes through `unshare -r -n` and returns its exit.
+
+**Item 2, the opt-out held to CI** (`6910b11`). `namespace_required` honours
+`CFD_SYSML_NETWORK_NAMESPACE=off` only when `GITHUB_ACTIONS` reads `true`, and otherwise raises
+a `ToolError` naming the variable. `start_kernel` reads it through `require_isolation`, so the
+refusal holds on every route to a kernel. `main` rules on it for every command after the scan,
+and where it is honoured writes one line to stderr saying the kernel runs without the
+namespace. `test_the_explicit_opt_out_runs_without_the_namespace` now sets `GITHUB_ACTIONS=true`
+beside the opt-out, which it needs since this item. The comment above the `sysml` job's `env`
+says the opt-out is honoured on GitHub Actions alone, is announced, and cites this log; no step,
+value or job changed.
+
+**Plants.** Table T9, from `records/round3_plants.json`, which `plants112d.py` writes. Each
+plant changes `scripts/sysml_tool.py` in its own `git archive` copy of the head, and the tool's
+test file runs there under WSL2 as CI's test job runs it. P1, the re-run moved before the scan,
+also fails the item-1 test's `pin-address` case: moved there, the re-run comes before the
+`pin-address` branch as well, and `starts_kernel` is true for that command. P1's tree, run with
+the failing `unshare`, gives CI's failure again. P8 is the builder's own and survives: no test
+asks for the announcement on `views --check`, which starts no kernel. Counts and runs: table
+T10.
+
+## Decisions made in round 3
+
+1. **The announcement is made for every command** where the opt-out is honoured, `views --check`
+   and `pin-address` included, since the rule is applied to every command; it says the kernel
+   would run without the namespace. P8 shows no test pins it for a command that starts no
+   kernel.
+2. **The refusal's message tells the reader to unset the variable**, and `require_isolation`'s
+   own refusal no longer suggests the opt-out, which is now refused there.
+3. **P1 moves the re-run block before the scan and leaves the `pin-address` branch after it.**
+   The other reading, the scan moved to the end, puts `pin-address` before the scan too and
+   fails the same case for another reason.
+4. **The plants and the three-way runs point `CFD_SYSML_ROOT` at nothing** for the test job's
+   view, so the launcher finds no environment and the kernel class skips there as on CI.
 
 ## For the next level
 
