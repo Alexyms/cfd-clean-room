@@ -16,6 +16,10 @@ on a plant:
 - The batch file holds what the model's release record states
   (``System-model/generated/RECORDS.json``): every dataset, its shape, dtype
   and unit, and every constraint, each checked by code of its own here.
+- The reference (``src/decision_reference.py``) reads the batch file and answers
+  from it as a scan of the kept run's raw frames does: its reader, its reach,
+  detection and clean times, and its coverage over the batch's spots, each
+  compared with a scan or a count made here from the raw HDF5 file.
 
 The release is the equipment dust scenario's source, rescheduled to start at
 1 s and last 2 s so the runs are seconds long; the room is
@@ -24,6 +28,7 @@ The release is the equipment dust scenario's source, rescheduled to start at
 
 import json
 import shutil
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import h5py
@@ -31,6 +36,7 @@ import numpy as np
 import pytest
 import yaml
 
+from src import decision_reference as dr
 from src import release_batch as rb
 from src.config import SimConfig
 from src.mesh import SOLID, Mesh
@@ -568,3 +574,346 @@ class TestTheRecordContract:
         batch[dataset] = change(batch[dataset])
         with pytest.raises(AssertionError):
             CHECKERS[constraint](batch, coarse["done"])
+
+
+# ---------------------------------------------------------------------------
+# The reference on the batch file (REQ-D03, prompt 112b)
+# ---------------------------------------------------------------------------
+
+# The reference's fields whose dataset in the batch file has another name, and
+# the ones that are the file's attributes: written out here, not derived from
+# the reader, so a renamed or mis-mapped field fails.
+READ_FROM = {"run_end": "spot_run_end"}
+ATTRIBUTES = ("class_limit", "hold", "default_floor", "tolerance")
+
+
+@dataclass(frozen=True)
+class Scan:
+    """A kept run's frames from the release's start, read from its raw HDF5 file by this test.
+
+    Parameters
+    ----------
+    times : np.ndarray
+        [frames] seconds from the release's start.
+    readings : np.ndarray
+        [frames, points] the channel at the batch's points, per unit release.
+    room : np.ndarray
+        [frames] the channel's highest value over the air cells.
+    """
+
+    times: np.ndarray
+    readings: np.ndarray
+    room: np.ndarray
+
+
+def release_start(spec: rb.BatchSpec) -> float:
+    """The release's start, read from the scenario file's one event."""
+    document = yaml.safe_load(spec.scenario.read_text(encoding="utf-8"))
+    (event,) = document["scenario"]["events"]
+    return float(event["start"])
+
+
+def channel_members(spec: rb.BatchSpec) -> tuple[int, ...]:
+    """The classes the cumulative channel sums, largest diameter first.
+
+    Read from the base configuration's sizes and the batch's channel diameter,
+    not from the set-up: the classes at or above the diameter (ISO 14644-1).
+    """
+    document = yaml.safe_load(spec.base.read_text(encoding="utf-8"))
+    sizes = document["particles"]["sizes"]
+    members = [
+        k for k, d in enumerate(sizes) if d >= spec.channel_diameter * (1.0 - 1e-9)
+    ]
+    return tuple(sorted(members, key=lambda k: (-sizes[k], -k)))
+
+
+def scan_run(coarse: dict, name: str) -> Scan:
+    """The kept run of a spot, scanned from its HDF5 file.
+
+    Uses none of ``rb.frame_series``, ``rb.spot_record``, ``rb.channel_sum`` or
+    the reference: the classes are summed here, largest first from zero, and
+    the frames before the release's start are dropped.
+    """
+    spec = coarse["spec"]
+    start = release_start(spec)
+    with h5py.File(coarse["space"].kept / f"{name}.h5", "r") as run:
+        times = run["transport/times"][()]
+        channel = 0.0
+        for k in channel_members(spec):
+            channel = channel + run[f"transport/C_{k}"][()]
+    with h5py.File(coarse["batch"], "r") as batch:
+        cells = batch["point_cell"][()]
+    air = coarse["done"].mesh.cell_type != SOLID
+    after = times >= start
+    field = channel[after] / spec.release_size
+    return Scan(
+        times[after] - start,
+        field[:, cells[:, 0], cells[:, 1]],
+        field[:, air].max(axis=1),
+    )
+
+
+def stored(values: np.ndarray) -> np.ndarray:
+    """Times as the batch file stores a first-reach or peak time: float32, read back as float64."""
+    return np.asarray(values, dtype=np.float64).astype(np.float32).astype(np.float64)
+
+
+def scan_first(scan: Scan, level: float) -> np.ndarray:
+    """[points] the first frame time the reading is at or above ``level``; inf where never."""
+    hit = scan.readings >= level
+    return np.where(hit.any(axis=0), scan.times[hit.argmax(axis=0)], np.inf)
+
+
+def scan_peak(scan: Scan) -> tuple[np.ndarray, np.ndarray]:
+    """[points] each reading's highest value and the first frame time it stood there."""
+    peak = scan.readings.max(axis=0)
+    first = np.where(peak > 0.0, scan.times[scan.readings.argmax(axis=0)], np.inf)
+    return peak, first
+
+
+def scan_last(scan: Scan, level: float) -> float:
+    """The last frame time the room's highest value is at or above ``level``; -inf if never."""
+    above = np.nonzero(scan.room >= level)[0]
+    return float(scan.times[above[-1]]) if above.size else -np.inf
+
+
+def scan_reach(scan: Scan, levels: np.ndarray, level: float) -> np.ndarray:
+    """[points] the time the reference states for ``level``, from the frames alone.
+
+    On the ladder it is the scan, as the file stores it (float32). Between two
+    ladder levels it is ``np.interp`` straight in ln(level) on the two levels'
+    scanned times, the point's peak and its time closing the bracket where the
+    upper level was never reached, inf where the peak is below the level.
+    """
+    if level in levels:
+        return stored(scan_first(scan, level))
+    k = int(np.searchsorted(levels, level, side="right")) - 1
+    low = stored(scan_first(scan, levels[k]))
+    high = stored(scan_first(scan, levels[k + 1]))
+    peak, peak_time = scan_peak(scan)
+    peak_time = stored(peak_time)
+    out = np.full(peak.shape, np.inf)
+    for p in np.nonzero(peak >= level)[0]:
+        if np.isfinite(high[p]):
+            xs, ys = [np.log(levels[k]), np.log(levels[k + 1])], [low[p], high[p]]
+        else:
+            xs, ys = [np.log(levels[k]), np.log(peak[p])], [low[p], peak_time[p]]
+        out[p] = np.interp(np.log(level), xs, ys)
+    return out
+
+
+def scan_clean(scan: Scan, levels: np.ndarray, level: float, hold: float) -> float:
+    """The room's clean time at ``level`` from the frames alone (REQ-D06).
+
+    The last frame at or above the level (``np.interp`` straight in ln(level)
+    on the two ladder levels' last times off the ladder, the room's peak and
+    the last time it stood there closing the bracket), 0 where the room never
+    reached it, kept when the run goes on for ``hold`` after it and inf if not.
+    """
+    peak = float(scan.room.max())
+    if peak < level:
+        clean = 0.0
+    elif level in levels:
+        clean = scan_last(scan, level)
+    else:
+        k = int(np.searchsorted(levels, level, side="right")) - 1
+        high = scan_last(scan, levels[k + 1])
+        if np.isfinite(high):
+            xs, ys = (
+                [np.log(levels[k]), np.log(levels[k + 1])],
+                [
+                    scan_last(scan, levels[k]),
+                    high,
+                ],
+            )
+        else:
+            at_peak = np.nonzero(scan.room == peak)[0]
+            xs, ys = (
+                [np.log(levels[k]), np.log(peak)],
+                [
+                    scan_last(scan, levels[k]),
+                    float(scan.times[at_peak[-1]]),
+                ],
+            )
+        clean = float(np.interp(np.log(level), xs, ys))
+    return clean if scan.times[-1] - clean >= hold else np.inf
+
+
+def extra_spot(coarse: dict) -> tuple[str, int]:
+    """The extra spot's name and its row in the batch file (the kept run is its)."""
+    done = coarse["done"]
+    index = int(np.nonzero(done.spots.extra)[0][0])
+    return done.spots.names[index], index
+
+
+@pytest.mark.integration
+class TestTheReferenceOnTheBatch:
+    """``read_records`` and the reference's answers on the 80x30 batch file (REQ-D03).
+
+    The expected values come from the file's own datasets read with h5py, or
+    from a scan of the extra spot's kept run file (``scan_run``); nothing is
+    taken from ``rb.frame_series``, ``rb.spot_record`` or the reference.
+    """
+
+    def test_every_field_read_is_the_files_own(self, coarse: dict) -> None:
+        """Each field against the dataset or attribute of its name, dtype and file order."""
+        records = dr.read_records(coarse["batch"])
+        names = {f.name for f in fields(dr.ReleaseRecords)}
+        arrays = names - set(ATTRIBUTES) - {"size_range"}
+        spec = yaml.safe_load((coarse["folder"] / "spec.yaml").read_text("utf-8"))
+        with h5py.File(coarse["batch"], "r") as handle:
+            for name in sorted(arrays):
+                data = handle[READ_FROM.get(name, name)][()]
+                got = getattr(records, name)
+                assert got.shape == data.shape, name
+                want = np.bool_ if name == "point_configured" else np.float64
+                assert got.dtype == want, name
+                assert np.array_equal(got, data), name
+            for name in ATTRIBUTES:
+                value = getattr(records, name)
+                assert isinstance(value, float), name
+                assert value == float(handle.attrs[name]), name
+            low, high = (float(x) for x in handle.attrs["size_range"])
+            assert records.size_range == (low, high)
+            assert list(handle["spot_name"].asstr()[()]) == list(
+                coarse["done"].spots.names
+            )
+        # The ladder's two ends are the configuration's: the batch's own sizes, in order.
+        assert records.size_range == tuple(spec["batch"]["ladder"]["sizes"])
+
+    def test_reach_times_are_the_scan_of_the_run(self, coarse: dict) -> None:
+        """At ladder levels exactly, and between two of them by the stated interpolation."""
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        with h5py.File(coarse["batch"], "r") as handle:
+            levels = handle["levels"][()]
+        never = reached = 0
+        for k in (0, 8, 16, 24, 32, 40, 48):
+            got = dr.reach_times(records, float(levels[k]))[row]
+            want = scan_reach(scan, levels, float(levels[k]))
+            assert np.array_equal(got, want), k
+            never += int(np.isinf(want).sum())
+            reached += int(np.isfinite(want).sum())
+        assert never > 0 and reached > 0
+        # Off the ladder: halfway (in ln) between two levels, one where the
+        # upper level closes the bracket at some points and the peak at others.
+        for k in (16, 40):
+            level = float(np.sqrt(levels[k] * levels[k + 1]))
+            got = dr.reach_times(records, level)[row]
+            want = scan_reach(scan, levels, level)
+            assert np.array_equal(np.isinf(got), np.isinf(want)), k
+            np.testing.assert_allclose(
+                got[np.isfinite(got)], want[np.isfinite(want)], rtol=1e-12
+            )
+            assert np.isfinite(want).any()
+
+    def test_detection_times_are_the_scan_at_a_floor_and_size(
+        self, coarse: dict
+    ) -> None:
+        """A floor over a size that is a ladder level, for two sizes (8 divides exactly)."""
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        with h5py.File(coarse["batch"], "r") as handle:
+            levels = handle["levels"][()]
+        sensors = np.nonzero(records.point_configured)[0]
+        everything = np.arange(records.peak.shape[1])
+        for k, size in ((12, 1.0), (28, 8.0), (44, 8.0)):
+            floor = float(levels[k]) * size
+            assert floor / size == levels[k]
+            for chosen in (sensors, everything):
+                got = dr.detection_times(records, chosen, floor, size)[row]
+                want = scan_reach(scan, levels, float(levels[k]))[chosen]
+                assert np.array_equal(got, want), (k, size)
+        assert np.isfinite(want).any() and np.isinf(want).any()
+
+    def test_clean_times_are_the_scan_of_the_room(self, coarse: dict) -> None:
+        """The room's last time at a level, with the hold kept or not, and 0 above its peak."""
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        with h5py.File(coarse["batch"], "r") as handle:
+            levels = handle["levels"][()]
+        config_hold = float(
+            yaml.safe_load((coarse["folder"] / "spec.yaml").read_text("utf-8"))[
+                "batch"
+            ]["run"]["hold"]
+        )
+        seen = set()
+        # A limit and a size of 8 that divide to a ladder level exactly; the
+        # holds keep some of the clean times and refuse others.
+        for k in (0, 30, 59, 60, 61):
+            for hold in (0.0, 0.5, 1.5, config_hold):
+                limit = float(levels[k]) * 8.0
+                got = dr.clean_times(records, 8.0, limit, hold)[row]
+                want = scan_clean(scan, levels, float(levels[k]), hold)
+                assert got == want, (k, hold)
+                seen.add("inf" if np.isinf(want) else "zero" if want == 0.0 else "time")
+        # Off the ladder: halfway in ln between levels 60 and 61, and the
+        # product's class limit; then a limit above the room's peak.
+        for level in (float(np.sqrt(levels[60] * levels[61])), records.class_limit):
+            for hold in (0.0, 0.5, 1.5, config_hold):
+                got = dr.clean_times(records, 1.0, level, hold)[row]
+                want = scan_clean(scan, levels, level, hold)
+                assert got == pytest.approx(want, rel=1e-12), (level, hold)
+                seen.add("inf" if np.isinf(want) else "time")
+        above = 2.0 * float(scan.room.max())
+        assert dr.clean_times(records, 1.0, above, config_hold)[row] == 0.0
+        assert scan_clean(scan, levels, above, config_hold) == 0.0
+        assert seen == {"inf", "time"}, seen
+
+    def test_coverage_is_a_count_over_the_batch_files_spots(self, coarse: dict) -> None:
+        """All the batch's spots, one layout of one sensor and one of several, a weight and a budget.
+
+        The independent count reads ``first_reach`` from the file with h5py
+        and finds each spot's earliest detection over the layout by a loop of
+        its own. The budget is the earliest time any spot is detected at, so
+        the spot that time belongs to sits exactly on it.
+        """
+        records = dr.read_records(coarse["batch"])
+        with h5py.File(coarse["batch"], "r") as handle:
+            reach = handle["first_reach"][()].astype(np.float64)
+            levels = handle["levels"][()]
+        spots = reach.shape[0]
+        k = 16
+        reaching = [np.nonzero(np.isfinite(reach[s, :, k]))[0] for s in range(spots)]
+        assert all(r.size > 1 for r in reaching)
+        layouts = {
+            "one": [int(reaching[0][0])],
+            "several": [int(r[0]) for r in reaching] + [int(reaching[-1][-1])],
+        }
+        weights = 1.0 + 2.0 * np.arange(spots)
+
+        def counted(layout: list[int], budget: float | None) -> tuple:
+            earliest = np.full(spots, np.inf)
+            share = 0.0
+            detected = np.zeros(spots, dtype=bool)
+            for s in range(spots):
+                for p in layout:
+                    earliest[s] = min(earliest[s], reach[s, p, k])
+                detected[s] = np.isfinite(earliest[s]) and (
+                    budget is None or earliest[s] <= budget
+                )
+                share += weights[s] if detected[s] else 0.0
+            return share / weights.sum(), earliest, detected
+
+        _, times, _ = counted(layouts["several"], None)
+        budget = float(times[np.isfinite(times)].min())
+        shares = {}
+        for name, layout in layouts.items():
+            for limit in (None, budget):
+                # Two sizes that divide to the same ladder level exactly.
+                for size in (1.0, 8.0):
+                    floor = float(levels[k]) * size
+                    got = dr.coverage(records, layout, floor, size, weights, limit)
+                    share, earliest, detected = counted(layout, limit)
+                    assert got.share == pytest.approx(share, rel=1e-12)
+                    assert np.array_equal(got.time, earliest)
+                    assert np.array_equal(got.detected, detected)
+                    assert got.detected.dtype == np.bool_
+                shares[name, limit is None] = share
+        # The count is not all or nothing: one sensor sees fewer spots than
+        # several, and the budget cuts the several-sensor layout's share.
+        assert 0.0 < shares["one", True] < shares["several", True]
+        assert 0.0 < shares["several", False] < shares["several", True]

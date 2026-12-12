@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash a5ac062e94a4943d). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 66bed6f81c3a4c2c). Do not edit by hand. -->
 # Requirements register
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `a5ac062e94a4943d`
+- Model hash: `66bed6f81c3a4c2c`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The rows below are the model's requirements in the form of docs/SYSTEM.md section 2: the statement, the rationale with its dated history, and the register's own account of what verifies it. `tests/test_sysml_tool.py` compares them with SYSTEM.md's rows.

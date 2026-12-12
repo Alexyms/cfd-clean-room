@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash a5ac062e94a4943d). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 66bed6f81c3a4c2c). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `a5ac062e94a4943d`
+- Model hash: `66bed6f81c3a4c2c`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -15,7 +15,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-D01 | release_batch | VC-D01 | Test | ci | `tests/test_release_batch.py::TestTheRoom`<br>`tests/test_release_batch.py::TestTheStop`<br>`tests/test_release_batch.py::TestTheRuns`<br>`tests/test_release_batch.py::TestTheRecordContract` | - |
 | REQ-D01 | release_batch | VC-D01-I | Inspection | review | - | `System-model/generated/RECORDS.json` |
 | REQ-D02 | decision_reference | VC-D02 | Test | ci | `tests/test_decision_reference.py::TestDetection` | - |
-| REQ-D03 | decision_reference | VC-D03 | Test | ci | `tests/test_decision_reference.py::TestCoverage` | - |
+| REQ-D03 | decision_reference | VC-D03 | Test | ci | `tests/test_decision_reference.py::TestCoverage`<br>`tests/test_release_batch.py::TestTheReferenceOnTheBatch` | - |
 | REQ-D04 | decision_reference | VC-D04 | Test | ci | `tests/test_decision_reference.py::TestPlacement` | - |
 | REQ-D05 | decision_reference | VC-D05 | Test | ci | `tests/test_decision_reference.py::TestBacktracking` | - |
 | REQ-D06 | decision_reference | VC-D06 | Test | ci | `tests/test_decision_reference.py::TestCleanTime` | - |
@@ -123,7 +123,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-D01 | The batch on 80x30: the zero background and its refusal, the lattice's exclusions, linearity at two release sizes, a spot equal to a direct run of the same release, the resume after a kill between and during spots, and the batch file against the release record's contract. | REQ-D01 |
 | VC-D01-I | The release record's contract in the model (CFD_Interfaces::ReleaseRecord), read by the reviewer in its generated form; prompt 113's page reads it. | REQ-D01 |
 | VC-D02 | Detection at, just below and just above the floor; the default floor's arithmetic; the first time a level is reached against the frames scanned, and between levels against the stated interpolation. | REQ-D02 |
-| VC-D03 | Coverage with weights and a budget against an independent count on synthetic records. | REQ-D03 |
+| VC-D03 | Coverage with weights and a budget against an independent count on synthetic records and on the 80x30 batch. | REQ-D03 |
 | VC-D04 | The greedy against every addition scored by brute force, and its tie to the lowest index. | REQ-D04 |
 | VC-D05 | A known release recovered in the consistent set, the set against a search over release times, and the plant that ignores the silent sensors. | REQ-D05 |
 | VC-D06 | The clean time against an independent scan of a stored room maximum series, with the hold. | REQ-D06 |

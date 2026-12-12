@@ -1271,12 +1271,16 @@ package CFD_Verification {
 
     verification def <'VC-D03'> VC_D03_Coverage {
         doc /*
-         * Coverage with weights and a budget against an independent count on synthetic records.
+         * Coverage with weights and a budget against an independent count on synthetic records and
+         * on the 80x30 batch.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            tests = "tests/test_decision_reference.py::TestCoverage";
+            tests = (
+                "tests/test_decision_reference.py::TestCoverage",
+                "tests/test_release_batch.py::TestTheReferenceOnTheBatch"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
