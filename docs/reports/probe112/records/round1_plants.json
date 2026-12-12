@@ -1,0 +1,214 @@
+{
+ "commit": "f0eae6e",
+ "files": [
+  "tests/test_decision_reference.py",
+  "tests/test_release_batch.py"
+ ],
+ "runs": [
+  {
+   "id": "clean",
+   "what": "no plant",
+   "exit": 0,
+   "tests": 66,
+   "failed": [],
+   "new_failed": [],
+   "others_failed": []
+  },
+  {
+   "id": "B1-i",
+   "what": "run_end read from room_peak_time",
+   "file": "src/decision_reference.py",
+   "old": "run_end=handle[\"spot_run_end\"][()],",
+   "new": "run_end=handle[\"room_peak_time\"][()],",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "B1-ii",
+   "what": "peak_time read from peak",
+   "file": "src/decision_reference.py",
+   "old": "peak_time=handle[\"peak_time\"][()].astype(np.float64),",
+   "new": "peak_time=handle[\"peak\"][()].astype(np.float64),",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own",
+    "TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own",
+    "TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "B1-iii",
+   "what": "size_range returned in reverse order",
+   "file": "src/decision_reference.py",
+   "old": "size_range=(float(size_range[0]), float(size_range[1])),",
+   "new": "size_range=(float(size_range[1]), float(size_range[0])),",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "B1-iv",
+   "what": "first_reach not widened to float64",
+   "file": "src/decision_reference.py",
+   "old": "first_reach=handle[\"first_reach\"][()].astype(np.float64),",
+   "new": "first_reach=handle[\"first_reach\"][()],",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "B1-v",
+   "what": "room_peak and room_peak_time swapped",
+   "file": "src/decision_reference.py",
+   "old": "room_peak=handle[\"room_peak\"][()],\n            room_peak_time=handle[\"room_peak_time\"][()],",
+   "new": "room_peak=handle[\"room_peak_time\"][()],\n            room_peak_time=handle[\"room_peak\"][()],",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "B2-i",
+   "what": "the record's times not shifted by the release's start",
+   "file": "src/release_batch.py",
+   "old": "return FrameSeries(times[after] - onset, readings, room)",
+   "new": "return FrameSeries(times[after], readings, room)",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheRecordsTimeOrigin::test_first_arrival_is_the_first_non_zero_frame_less_the_start",
+    "TestTheRecordsTimeOrigin::test_the_batch_files_times_are_the_raw_files_less_the_start",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_detection_times_are_the_scan_at_a_floor_and_size",
+    "TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run"
+   ],
+   "new_failed": [
+    "TestTheRecordsTimeOrigin::test_first_arrival_is_the_first_non_zero_frame_less_the_start",
+    "TestTheRecordsTimeOrigin::test_the_batch_files_times_are_the_raw_files_less_the_start",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_detection_times_are_the_scan_at_a_floor_and_size",
+    "TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "B2-ii",
+   "what": "the start replaced by the frame interval",
+   "file": "src/release_batch.py",
+   "old": "return FrameSeries(times[after] - onset, readings, room)",
+   "new": "return FrameSeries(times[after] - float(np.median(np.diff(times))), readings, room)",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheRecordsTimeOrigin::test_first_arrival_is_the_first_non_zero_frame_less_the_start",
+    "TestTheRecordsTimeOrigin::test_the_batch_files_times_are_the_raw_files_less_the_start",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_detection_times_are_the_scan_at_a_floor_and_size",
+    "TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run"
+   ],
+   "new_failed": [
+    "TestTheRecordsTimeOrigin::test_first_arrival_is_the_first_non_zero_frame_less_the_start",
+    "TestTheRecordsTimeOrigin::test_the_batch_files_times_are_the_raw_files_less_the_start",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room",
+    "TestTheReferenceOnTheBatch::test_detection_times_are_the_scan_at_a_floor_and_size",
+    "TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run"
+   ],
+   "others_failed": []
+  },
+  {
+   "id": "C-i",
+   "what": "coverage's weights taken one spot off",
+   "file": "src/decision_reference.py",
+   "old": "return Coverage(float(weights[detected].sum() / weights.sum()), time, detected)",
+   "new": "return Coverage(float(np.roll(weights, 1)[detected].sum() / weights.sum()), time, detected)",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestCoverage::test_coverage_is_the_scans[40.0]",
+    "TestCoverage::test_coverage_is_the_scans[90.0]",
+    "TestCoverage::test_coverage_is_the_scans[None]",
+    "TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots"
+   ],
+   "others_failed": [
+    "TestCoverage::test_coverage_is_the_scans[40.0]",
+    "TestCoverage::test_coverage_is_the_scans[90.0]",
+    "TestCoverage::test_coverage_is_the_scans[None]"
+   ]
+  },
+  {
+   "id": "C-ii",
+   "what": "coverage's detection time one 80x30 frame late",
+   "file": "src/decision_reference.py",
+   "old": "time = detection_times(records, sensors, floor, size).min(axis=1)",
+   "new": "time = detection_times(records, sensors, floor, size).min(axis=1) + 0.0881057268722467",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestCoverage::test_coverage_is_the_scans[40.0]",
+    "TestCoverage::test_coverage_is_the_scans[90.0]",
+    "TestCoverage::test_coverage_is_the_scans[None]",
+    "TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots"
+   ],
+   "others_failed": [
+    "TestCoverage::test_coverage_is_the_scans[40.0]",
+    "TestCoverage::test_coverage_is_the_scans[90.0]",
+    "TestCoverage::test_coverage_is_the_scans[None]"
+   ]
+  },
+  {
+   "id": "C-iii",
+   "what": "coverage's time budget strict (< for <=)",
+   "file": "src/decision_reference.py",
+   "old": "        detected &= time <= budget\n    return Coverage(",
+   "new": "        detected &= time < budget\n    return Coverage(",
+   "exit": 1,
+   "tests": 66,
+   "failed": [
+    "TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots"
+   ],
+   "new_failed": [
+    "TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots"
+   ],
+   "others_failed": []
+  }
+ ]
+}

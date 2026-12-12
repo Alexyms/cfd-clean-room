@@ -66,3 +66,32 @@ Chosen: the finest spacing whose hours at the mean fit the budget, **0.2 m**.
 | Collected under WSL2, origin/main then this branch | 11665, 11767 |
 | Whole Windows suite at 57c0105 (JUnit results) | 3817: 3732 passed, 85 skipped, 0 failed, 0 errors |
 | The tool's kernel class at df75eab | 14 passed, 1 failed (TestThroughTheKernel::test_the_facts_are_the_models); fixed in 57c0105, 2 rerun and passed |
+
+## T5. Round 1's plants (prompt 112b)
+
+Each plant is one line of a source file changed in a scratch copy of `f0eae6e` (`plants112b.py`), and `tests/test_decision_reference.py`, `tests/test_release_batch.py` run there. The new classes are `TestTheReferenceOnTheBatch` and `TestTheRecordsTimeOrigin`.
+
+| Plant | Defect | File | Tests run | Failed in the new classes | Failed in any other test |
+|---|---|---|---|---|---|
+| clean | no plant | `-` | 66 | none | none |
+| B1-i | run_end read from room_peak_time | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room`<br>`TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own` | none |
+| B1-ii | peak_time read from peak | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own`<br>`TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run` | none |
+| B1-iii | size_range returned in reverse order | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own` | none |
+| B1-iv | first_reach not widened to float64 | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own` | none |
+| B1-v | room_peak and room_peak_time swapped | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room`<br>`TestTheReferenceOnTheBatch::test_every_field_read_is_the_files_own` | none |
+| B2-i | the record's times not shifted by the release's start | `src/release_batch.py` | 66 | `TestTheRecordsTimeOrigin::test_first_arrival_is_the_first_non_zero_frame_less_the_start`<br>`TestTheRecordsTimeOrigin::test_the_batch_files_times_are_the_raw_files_less_the_start`<br>`TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room`<br>`TestTheReferenceOnTheBatch::test_detection_times_are_the_scan_at_a_floor_and_size`<br>`TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run` | none |
+| B2-ii | the start replaced by the frame interval | `src/release_batch.py` | 66 | `TestTheRecordsTimeOrigin::test_first_arrival_is_the_first_non_zero_frame_less_the_start`<br>`TestTheRecordsTimeOrigin::test_the_batch_files_times_are_the_raw_files_less_the_start`<br>`TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room`<br>`TestTheReferenceOnTheBatch::test_detection_times_are_the_scan_at_a_floor_and_size`<br>`TestTheReferenceOnTheBatch::test_reach_times_are_the_scan_of_the_run` | none |
+| C-i | coverage's weights taken one spot off | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots` | `TestCoverage::test_coverage_is_the_scans[40.0]`<br>`TestCoverage::test_coverage_is_the_scans[90.0]`<br>`TestCoverage::test_coverage_is_the_scans[None]` |
+| C-ii | coverage's detection time one 80x30 frame late | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots` | `TestCoverage::test_coverage_is_the_scans[40.0]`<br>`TestCoverage::test_coverage_is_the_scans[90.0]`<br>`TestCoverage::test_coverage_is_the_scans[None]` |
+| C-iii | coverage's time budget strict (< for <=) | `src/decision_reference.py` | 66 | `TestTheReferenceOnTheBatch::test_coverage_is_a_count_over_the_batch_files_spots` | none |
+
+## T6. Round 1's counts
+
+| Check | Value |
+|---|---|
+| Collected on Windows, before then after | 3804, 3811 (difference 7) |
+| Collected under WSL2, before then after | 11767, 11774 (difference 7) |
+| tests/test_decision_reference.py, tests/test_release_batch.py and tests/test_sysml_tool.py on Windows, at f0eae6e | 216 passed, 18 skipped (the kernel class), 0 failed |
+| tests/test_sysml_tool.py under WSL2 with CFD_REQUIRE_SYSML=1, a git archive of f0eae6e | 168 passed, 0 skipped, 0 failed (the kernel class included) |
+| scripts/sysml_tool.py all, then views --check, under WSL2, at 203e9ba | 0 errors, 0 warnings; views and diagrams current, reconciliation passes |
+| ruff format --check ., ruff check ., gen_system_map.py --check, at f0eae6e | clean, clean, SYSTEM.md matches |

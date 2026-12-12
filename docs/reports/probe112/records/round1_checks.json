@@ -1,0 +1,14 @@
+{
+ "collected": {
+  "windows_before": 3804,
+  "windows_after": 3811,
+  "wsl_before": 11767,
+  "wsl_after": 11774
+ },
+ "runs": [
+  {"check": "tests/test_decision_reference.py, tests/test_release_batch.py and tests/test_sysml_tool.py on Windows, at f0eae6e", "result": "216 passed, 18 skipped (the kernel class), 0 failed"},
+  {"check": "tests/test_sysml_tool.py under WSL2 with CFD_REQUIRE_SYSML=1, a git archive of f0eae6e", "result": "168 passed, 0 skipped, 0 failed (the kernel class included)"},
+  {"check": "scripts/sysml_tool.py all, then views --check, under WSL2, at 203e9ba", "result": "0 errors, 0 warnings; views and diagrams current, reconciliation passes"},
+  {"check": "ruff format --check ., ruff check ., gen_system_map.py --check, at f0eae6e", "result": "clean, clean, SYSTEM.md matches"}
+ ]
+}

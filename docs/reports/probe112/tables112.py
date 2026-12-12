@@ -146,6 +146,44 @@ def checks_table(record: dict) -> list[str]:
     ]
 
 
+def plants_table(record: dict) -> list[str]:
+    """T5: each plant of round 1, the tests it fails and whether any other test does."""
+    lines = [
+        "## T5. Round 1's plants (prompt 112b)",
+        "",
+        "Each plant is one line of a source file changed in a scratch copy of "
+        f"`{record['commit']}` (`plants112b.py`), and `{'`, `'.join(record['files'])}` "
+        "run there. The new classes are `TestTheReferenceOnTheBatch` and "
+        "`TestTheRecordsTimeOrigin`.",
+        "",
+        "| Plant | Defect | File | Tests run | Failed in the new classes | Failed in any other test |",
+        "|---|---|---|---|---|---|",
+    ]
+    for run in record["runs"]:
+        new = "<br>".join(f"`{n}`" for n in run["new_failed"]) or "none"
+        others = "<br>".join(f"`{n}`" for n in run["others_failed"]) or "none"
+        lines.append(
+            f"| {run['id']} | {run['what']} | `{run.get('file', '-')}` | "
+            f"{run['tests']} | {new} | {others} |"
+        )
+    return [*lines, ""]
+
+
+def round_table(record: dict) -> list[str]:
+    """T6: round 1's counts."""
+    c, r = record["collected"], record["runs"]
+    return [
+        "## T6. Round 1's counts",
+        "",
+        "| Check | Value |",
+        "|---|---|",
+        f"| Collected on Windows, before then after | {c['windows_before']}, {c['windows_after']} (difference {c['windows_after'] - c['windows_before']}) |",
+        f"| Collected under WSL2, before then after | {c['wsl_before']}, {c['wsl_after']} (difference {c['wsl_after'] - c['wsl_before']}) |",
+        *[f"| {row['check']} | {row['result']} |" for row in r],
+        "",
+    ]
+
+
 def render() -> str:
     """The whole document."""
     lines = [
@@ -170,6 +208,12 @@ def render() -> str:
     checks = load("checks.json")
     if checks:
         lines += checks_table(checks)
+    plants = load("round1_plants.json")
+    if plants:
+        lines += plants_table(plants)
+    counts = load("round1_checks.json")
+    if counts:
+        lines += round_table(counts)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
