@@ -1,0 +1,602 @@
+"""The decision tools' reference against brute force, each check shown failing on a plant.
+
+Prompt 112 (REQ-D02 to REQ-D06). The records here are synthetic: each spot's
+reading at each point, and the room's highest reading, are made as series at
+stored frame times from smooth pulses of random height and width, and the
+record is read off them by a loop written here, so nothing is shared with
+``src/release_batch.py``. Each function of ``src/decision_reference.py`` is
+compared with a computation of its own question done by brute force on the
+series: a scan of the frames at a level on the ladder, a search over every
+layout's addition, a search over release times. Off the ladder, the
+interpolation the reference states (straight in the logarithm of the level)
+is computed here by ``np.interp`` on the points it names.
+
+Each check is then shown failing on the plant the prompt names, made by
+editing one line of the module's source in a copy loaded here: a level read
+one step off, the silent sensors ignored, the hold ignored, a weight dropped,
+the greedy's tie broken the other way.
+"""
+
+import itertools
+import math
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src import decision_reference as dr
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "src" / "decision_reference.py").read_text(encoding="utf-8")
+
+LEVELS = 1.0e-2 * 10.0 ** (np.arange(41) / 8.0)  # 0.01 to 1e3, eight a decade
+FRAMES = np.arange(0.0, 300.0, 2.0)  # seconds from the release's start
+HOLD = 30.0
+LIMIT = 10.0
+
+
+def planted(old: str, new: str) -> types.ModuleType:
+    """The reference with one line of its source replaced, loaded as a module."""
+    assert SOURCE.count(old) == 1, old
+    module = types.ModuleType("planted_reference")
+    module.__dict__["__name__"] = "planted_reference"
+    import sys
+
+    sys.modules["planted_reference"] = module
+    exec(
+        compile(SOURCE.replace(old, new), "planted_reference", "exec"), module.__dict__
+    )
+    return module
+
+
+def pulse(times: np.ndarray, height: float, arrive: float, width: float) -> np.ndarray:
+    """A reading that rises after ``arrive`` to ``height`` and decays over ``width``."""
+    shifted = np.clip(times - arrive, 0.0, None) / width
+    return height * shifted * np.exp(1.0 - shifted)
+
+
+class Synthetic:
+    """Series at FRAMES for spots x points and the room, and their record, built by hand."""
+
+    def __init__(self, spots: int, points: int, seed: int) -> None:
+        rng = np.random.default_rng(seed)
+        self.series = np.zeros((spots, points, FRAMES.size))
+        for s in range(spots):
+            for p in range(points):
+                if rng.random() < 0.25:
+                    continue  # this point never reads this spot
+                self.series[s, p] = pulse(
+                    FRAMES,
+                    10.0 ** rng.uniform(-1.5, 2.5),
+                    rng.uniform(0.0, 120.0),
+                    rng.uniform(5.0, 60.0),
+                )
+        self.room = np.zeros((spots, FRAMES.size))
+        for s in range(spots):
+            self.room[s] = np.maximum(
+                self.series[s].max(axis=0),
+                pulse(
+                    FRAMES, 10.0 ** rng.uniform(1.5, 3.0), 0.0, rng.uniform(10.0, 80.0)
+                ),
+            )
+        self.run_end = np.full(spots, FRAMES[-1])
+        self.records = self._record(spots, points)
+
+    def _record(self, spots: int, points: int) -> dr.ReleaseRecords:
+        first = np.full((spots, points, LEVELS.size), np.inf)
+        peak = np.zeros((spots, points))
+        peak_time = np.full((spots, points), np.inf)
+        last = np.full((spots, LEVELS.size), -np.inf)
+        room_peak = np.zeros(spots)
+        room_peak_time = np.full(spots, -np.inf)
+        for s in range(spots):
+            for p in range(points):
+                values = self.series[s, p]
+                peak[s, p] = values.max()
+                for n, value in enumerate(values):
+                    if value == peak[s, p] and value > 0.0:
+                        peak_time[s, p] = FRAMES[n]
+                        break
+                for k, level in enumerate(LEVELS):
+                    for n, value in enumerate(values):
+                        if value >= level:
+                            first[s, p, k] = FRAMES[n]
+                            break
+            room = self.room[s]
+            room_peak[s] = room.max()
+            for n in range(FRAMES.size - 1, -1, -1):
+                if room[n] == room_peak[s]:
+                    room_peak_time[s] = FRAMES[n]
+                    break
+            for k, level in enumerate(LEVELS):
+                for n in range(FRAMES.size - 1, -1, -1):
+                    if room[n] >= level:
+                        last[s, k] = FRAMES[n]
+                        break
+        return dr.ReleaseRecords(
+            levels=LEVELS,
+            first_reach=first,
+            peak=peak,
+            peak_time=peak_time,
+            room_last_above=last,
+            room_peak=room_peak,
+            room_peak_time=room_peak_time,
+            run_end=self.run_end,
+            spot_centre=np.stack(
+                [np.arange(spots, dtype=float) * 0.5, np.zeros(spots)], axis=1
+            ),
+            point_configured=np.zeros(points, dtype=bool),
+            class_limit=LIMIT,
+            hold=HOLD,
+            default_floor=1.0,
+            tolerance=10.0,
+            size_range=(0.1, 10.0),
+        )
+
+    # -- brute force on the series --------------------------------------
+
+    def first_at(self, s: int, p: int, level: float) -> float:
+        """The first frame time the series is at or above ``level``."""
+        for n, value in enumerate(self.series[s, p]):
+            if value >= level:
+                return float(FRAMES[n])
+        return math.inf
+
+    def room_last_at(self, s: int, level: float) -> float:
+        """The last frame time any cell was at or above ``level``; -inf when none."""
+        hits = [FRAMES[n] for n in range(FRAMES.size) if self.room[s, n] >= level]
+        return float(hits[-1]) if hits else -math.inf
+
+
+@pytest.fixture(scope="module")
+def synthetic() -> Synthetic:
+    return Synthetic(spots=14, points=9, seed=112)
+
+
+def on_ladder(records: dr.ReleaseRecords, k: int, floor: float) -> float:
+    """The size whose level floor / size is the ladder's level k."""
+    return floor / records.levels[k]
+
+
+# ---------------------------------------------------------------------------
+# Detection: the first time a reading reaches a level (REQ-D02)
+# ---------------------------------------------------------------------------
+
+
+def brute_reach(synthetic: Synthetic, level: float) -> np.ndarray:
+    """At a ladder level, the scan itself; off it, the stated interpolation by np.interp."""
+    records = synthetic.records
+    spots, points = records.peak.shape
+    out = np.full((spots, points), np.inf)
+    on = np.isclose(LEVELS, level, rtol=0.0, atol=0.0).any()
+    for s in range(spots):
+        for p in range(points):
+            if on:
+                out[s, p] = synthetic.first_at(s, p, level)
+                continue
+            if records.peak[s, p] < level:
+                continue
+            xs, ys = [], []
+            for k, lev in enumerate(LEVELS):
+                if math.isfinite(records.first_reach[s, p, k]):
+                    xs.append(math.log(lev))
+                    ys.append(records.first_reach[s, p, k])
+            if records.peak[s, p] > LEVELS[len(xs) - 1]:
+                xs.append(math.log(records.peak[s, p]))
+                ys.append(records.peak_time[s, p])
+            out[s, p] = float(np.interp(math.log(level), xs, ys))
+    return out
+
+
+@pytest.mark.unit
+class TestDetection:
+    """``reach_times`` and ``detection_times`` against the frames scanned."""
+
+    def test_the_default_floor_is_twenty_in_one_sample(self) -> None:
+        """REQ-D02's arithmetic: 20 / (28.3 L/min x 60 s), about 707 per m^3."""
+        floor = dr.default_floor(28.3e-3 / 60.0, 60.0)
+        assert floor == pytest.approx(20.0 / 0.0283, rel=1e-12)
+        assert 706.0 < floor < 708.0
+
+    def test_every_ladder_level_is_the_scan(self, synthetic: Synthetic) -> None:
+        """On the ladder the records are the scan, exactly."""
+        for k in (0, 7, 20, 33, 40):
+            got = dr.reach_times(synthetic.records, LEVELS[k])
+            assert np.array_equal(got, brute_reach(synthetic, LEVELS[k]))
+
+    @pytest.mark.parametrize("level", [0.0137, 0.5, 3.3, 47.0, 812.0])
+    def test_between_levels_it_is_the_log_interpolation(
+        self, synthetic: Synthetic, level: float
+    ) -> None:
+        """Off the ladder: straight in ln(level), the peak closing the bracket."""
+        got = dr.reach_times(synthetic.records, level)
+        want = brute_reach(synthetic, level)
+        assert np.array_equal(np.isinf(got), np.isinf(want))
+        np.testing.assert_allclose(
+            got[np.isfinite(got)], want[np.isfinite(want)], rtol=1e-12
+        )
+
+    def test_detection_is_at_the_floor_over_the_size(
+        self, synthetic: Synthetic
+    ) -> None:
+        """Detection at, just below and just above the floor (REQ-D02's test)."""
+        records = synthetic.records
+        s, p = np.argwhere(np.isfinite(records.peak_time) & (records.peak > 1.0))[0]
+        floor = 50.0
+        exact = floor / records.peak[s, p]  # the size whose floor is the peak
+        at = dr.detection_times(records, [p], floor, exact)[s, 0]
+        below = dr.detection_times(records, [p], floor, exact * (1.0 - 1e-9))[s, 0]
+        above = dr.detection_times(records, [p], floor, exact * (1.0 + 1e-9))[s, 0]
+        assert at == pytest.approx(records.peak_time[s, p])
+        assert math.isinf(below)
+        assert math.isfinite(above)
+
+    def test_a_level_below_the_ladder_is_refused(self, synthetic: Synthetic) -> None:
+        """The records do not read it."""
+        with pytest.raises(ValueError, match="below the ladder"):
+            dr.reach_times(synthetic.records, LEVELS[0] / 2.0)
+
+    def test_the_plant_a_level_read_one_step_off_fails(
+        self, synthetic: Synthetic
+    ) -> None:
+        """The plant: the bracket's lower level one step higher."""
+        plant = planted(
+            '    return int(np.searchsorted(levels, level, side="right")) - 1',
+            '    return min(int(np.searchsorted(levels, level, side="right")), levels.size - 1)',
+        )
+        got = plant.reach_times(synthetic.records, LEVELS[20])
+        assert not np.array_equal(got, brute_reach(synthetic, LEVELS[20]))
+
+
+# ---------------------------------------------------------------------------
+# Coverage (REQ-D03)
+# ---------------------------------------------------------------------------
+
+
+def brute_coverage(
+    synthetic: Synthetic,
+    sensors: list[int],
+    level: float,
+    weights: np.ndarray,
+    budget: float | None,
+) -> tuple[float, np.ndarray]:
+    """Each spot's earliest detection by scanning, and the weighted share detected."""
+    spots = synthetic.series.shape[0]
+    time = np.full(spots, np.inf)
+    covered = 0.0
+    for s in range(spots):
+        for p in sensors:
+            time[s] = min(time[s], synthetic.first_at(s, p, level))
+        if time[s] < math.inf and (budget is None or time[s] <= budget):
+            covered += weights[s]
+    return covered / weights.sum(), time
+
+
+@pytest.mark.unit
+class TestCoverage:
+    """``coverage`` against the scan, with weights and a budget."""
+
+    @pytest.mark.parametrize("budget", [None, 40.0, 90.0])
+    def test_coverage_is_the_scans(
+        self, synthetic: Synthetic, budget: float | None
+    ) -> None:
+        records = synthetic.records
+        rng = np.random.default_rng(3)
+        weights = rng.uniform(0.0, 3.0, records.peak.shape[0])
+        floor = 20.0
+        size = on_ladder(records, 22, floor)
+        for layout in ([0], [2, 5], [1, 3, 8], []):
+            got = dr.coverage(records, layout, floor, size, weights, budget)
+            share, time = brute_coverage(synthetic, layout, LEVELS[22], weights, budget)
+            assert got.share == pytest.approx(share, rel=1e-12)
+            assert np.array_equal(got.time, time)
+
+    def test_region_weights_take_the_last_region_holding_a_spot(
+        self, synthetic: Synthetic
+    ) -> None:
+        """Uniform by default; a region's weight on the spots whose centres it holds."""
+        records = synthetic.records
+        assert np.array_equal(dr.region_weights(records), np.ones(14))
+        weights = dr.region_weights(
+            records, [(0.0, 2.0, -1, 1, 3.0), (1.0, 1.5, -1, 1, 0.5)]
+        )
+        x = records.spot_centre[:, 0]
+        want = np.where((x >= 1.0) & (x <= 1.5), 0.5, np.where(x <= 2.0, 3.0, 1.0))
+        assert np.array_equal(weights, want)
+
+    def test_the_plant_a_weight_dropped_fails(self, synthetic: Synthetic) -> None:
+        """The plant: the weights replaced by ones."""
+        plant = planted(
+            "    weights = _weights(records, weights)\n    spots = records.first_reach.shape[0]",
+            "    weights = _weights(records, None)\n    spots = records.first_reach.shape[0]",
+        )
+        records = synthetic.records
+        weights = np.linspace(0.1, 5.0, records.peak.shape[0])
+        size = on_ladder(records, 22, 20.0)
+        got = plant.coverage(records, [2, 5], 20.0, size, weights)
+        share, _ = brute_coverage(synthetic, [2, 5], LEVELS[22], weights, None)
+        assert got.share != pytest.approx(share, rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Placement (REQ-D04)
+# ---------------------------------------------------------------------------
+
+
+def brute_greedy(
+    synthetic: Synthetic, count: int, level: float, weights: np.ndarray
+) -> tuple[list[int], list[float]]:
+    """At each step every candidate's layout scored by the scan; the best, lowest index on a tie."""
+    points = synthetic.series.shape[1]
+    chosen: list[int] = []
+    shares: list[float] = []
+    for _ in range(count):
+        best, best_share = None, -1.0
+        for c in range(points):
+            if c in chosen:
+                continue
+            share, _ = brute_coverage(synthetic, [*chosen, c], level, weights, None)
+            if share > best_share + 1e-15:
+                best, best_share = c, share
+        assert best is not None
+        chosen.append(best)
+        shares.append(best_share)
+    return chosen, shares
+
+
+@pytest.mark.unit
+class TestPlacement:
+    """``greedy`` against every addition scored by the scan."""
+
+    @pytest.mark.parametrize("k", [12, 22, 30])
+    def test_the_greedy_is_the_brute_forces(self, synthetic: Synthetic, k: int) -> None:
+        records = synthetic.records
+        weights = np.linspace(1.0, 2.0, records.peak.shape[0])
+        size = on_ladder(records, k, 20.0)
+        got = dr.greedy(records, 5, 20.0, size, weights)
+        chosen, shares = brute_greedy(synthetic, 5, LEVELS[k], weights)
+        assert list(got.sensors) == chosen
+        np.testing.assert_allclose(got.shares, shares, rtol=1e-12)
+
+    def test_a_tie_goes_to_the_lowest_candidate(self, synthetic: Synthetic) -> None:
+        """Two identical candidates: the lower index is chosen first."""
+        records = synthetic.records
+        size = on_ladder(records, 12, 20.0)
+        best = dr.greedy(records, 1, 20.0, size).sensors[0]
+        assert best > 0  # the control: the best candidate is not the first
+        twin = dr.ReleaseRecords(
+            **{
+                **records.__dict__,
+                "first_reach": np.concatenate(
+                    [records.first_reach[:, [best]], records.first_reach], axis=1
+                ),
+                "peak": np.concatenate([records.peak[:, [best]], records.peak], axis=1),
+                "peak_time": np.concatenate(
+                    [records.peak_time[:, [best]], records.peak_time], axis=1
+                ),
+                "point_configured": np.zeros(10, dtype=bool),
+            }
+        )
+        assert dr.greedy(twin, 1, 20.0, size).sensors[0] == 0  # its twin, index 0
+
+    def test_the_plant_the_tie_broken_the_other_way_fails(
+        self, synthetic: Synthetic
+    ) -> None:
+        """The plant: argmax over the reversed gains, the highest index on a tie."""
+        plant = planted(
+            "        best = int(np.argmax(gains))",
+            "        best = int(gains.size - 1 - np.argmax(gains[::-1]))",
+        )
+        records = synthetic.records
+        weights = np.ones(records.peak.shape[0])
+        size = on_ladder(records, 22, 20.0)
+        got = plant.greedy(records, 9, 20.0, size, weights)
+        chosen, _ = brute_greedy(synthetic, 9, LEVELS[22], weights)
+        assert list(got.sensors) != chosen
+
+
+# ---------------------------------------------------------------------------
+# Backtracking (REQ-D05)
+# ---------------------------------------------------------------------------
+
+
+def brute_consistent(
+    records: dr.ReleaseRecords,
+    s: int,
+    k: int,
+    detecting: list[int],
+    silent: list[int],
+    observed: dict[int, float],
+    tolerance: float,
+) -> bool:
+    """Is there a release time t0 meeting every condition? Searched over every place it could be.
+
+    The conditions change only at t_i - d_i +- tolerance and at last - d_j, so
+    the candidates are those points, the midpoints between them and points
+    beyond both ends; each is tested against the definition.
+    """
+    delays = {p: records.first_reach[s, p, k] for p in detecting + silent}
+    if any(math.isinf(delays[p]) for p in detecting):
+        return False
+    last = max(observed.values())
+    marks = []
+    for p in detecting:
+        marks += [
+            observed[p] - delays[p] - tolerance,
+            observed[p] - delays[p] + tolerance,
+        ]
+    for p in silent:
+        if math.isfinite(delays[p]):
+            marks.append(last - delays[p])
+    marks = sorted(marks)
+    candidates = marks + [(a + b) / 2.0 for a, b in itertools.pairwise(marks)]
+    candidates += [marks[0] - 1.0, marks[-1] + 1.0]
+    for t0 in candidates:
+        if all(
+            abs(observed[p] - (t0 + delays[p])) <= tolerance for p in detecting
+        ) and all(t0 + delays[p] > last for p in silent):
+            return True
+    return False
+
+
+@pytest.mark.unit
+class TestBacktracking:
+    """``backtrack`` against a search over release times, size by size."""
+
+    def _observe(self, records, spot, k, layout, release):
+        """What a release at ``spot`` of the ladder's size k, at time ``release``, shows."""
+        delays = records.first_reach[spot, layout, k]
+        return {
+            p: release + d
+            for p, d in zip(layout, delays, strict=True)
+            if math.isfinite(d)
+        }
+
+    @pytest.mark.parametrize("seed", [0, 1, 2, 3])
+    def test_the_consistent_spots_are_the_searchs(
+        self, synthetic: Synthetic, seed: int
+    ) -> None:
+        records = synthetic.records
+        rng = np.random.default_rng(seed)
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        layout = sorted(rng.choice(9, size=4, replace=False).tolist())
+        sizes = dr.ladder_sizes(records, floor, size_range)
+        k_true, _ = sizes[rng.integers(len(sizes))]
+        spot = int(rng.integers(14))
+        observed = self._observe(records, spot, k_true, layout, 1000.0)
+        if not observed:
+            pytest.skip("the drawn release reaches no sensor of the layout")
+        got = dr.backtrack(records, layout, observed, floor, size_range, tolerance)
+        detecting = sorted(observed)
+        silent = [p for p in layout if p not in observed]
+        want = np.array(
+            [
+                any(
+                    brute_consistent(
+                        records, s, k, detecting, silent, observed, tolerance
+                    )
+                    for k, _ in sizes
+                )
+                for s in range(14)
+            ]
+        )
+        assert np.array_equal(got.consistent, want)
+        assert got.consistent[spot]  # the known release is recovered
+
+    def test_the_best_fit_centres_the_deviations(self, synthetic: Synthetic) -> None:
+        """The release time recovered exactly when the observations are exact."""
+        records = synthetic.records
+        layout = list(range(9))
+        k = dr.ladder_sizes(records, 20.0, (0.3, 3.0))[3][0]
+        spot = int(np.argmax(np.isfinite(records.first_reach[:, :, k]).sum(axis=1)))
+        observed = self._observe(records, spot, k, layout, 500.0)
+        got = dr.backtrack(records, layout, observed, 20.0, (0.3, 3.0), 10.0)
+        assert got.release_time[spot] == pytest.approx(500.0)
+        assert got.spread[spot] == pytest.approx(0.0, abs=1e-9)
+
+    def test_the_plant_the_silent_sensors_ignored_fails(
+        self, synthetic: Synthetic
+    ) -> None:
+        """The plant: no silent sensor bounds the release time."""
+        plant = planted("        if silent:\n", "        if False:\n")
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        differs = False
+        for seed in range(12):
+            rng = np.random.default_rng(seed)
+            layout = sorted(rng.choice(9, size=5, replace=False).tolist())
+            sizes = dr.ladder_sizes(records, floor, size_range)
+            k_true = sizes[rng.integers(len(sizes))][0]
+            observed = self._observe(
+                records, int(rng.integers(14)), k_true, layout, 0.0
+            )
+            if not observed or len(observed) == len(layout):
+                continue
+            got = plant.backtrack(
+                records, layout, observed, floor, size_range, tolerance
+            )
+            detecting = sorted(observed)
+            silent = [p for p in layout if p not in observed]
+            want = [
+                any(
+                    brute_consistent(
+                        records, s, k, detecting, silent, observed, tolerance
+                    )
+                    for k, _ in sizes
+                )
+                for s in range(14)
+            ]
+            differs |= not np.array_equal(got.consistent, np.array(want))
+        assert differs
+
+
+# ---------------------------------------------------------------------------
+# Clean time (REQ-D06)
+# ---------------------------------------------------------------------------
+
+
+def brute_clean(synthetic: Synthetic, level: float, hold: float) -> np.ndarray:
+    """An independent scan of the stored room maximum series, level on the ladder."""
+    spots = synthetic.room.shape[0]
+    out = np.empty(spots)
+    for s in range(spots):
+        last = synthetic.room_last_at(s, level)
+        clean = 0.0 if last == -math.inf else last
+        out[s] = clean if synthetic.run_end[s] - clean >= hold else math.inf
+    return out
+
+
+@pytest.mark.unit
+class TestCleanTime:
+    """``clean_times`` against the room's series scanned."""
+
+    @pytest.mark.parametrize("k", [0, 8, 16, 24, 32, 40])
+    def test_on_the_ladder_it_is_the_scan(self, synthetic: Synthetic, k: int) -> None:
+        records = synthetic.records
+        size = LIMIT / LEVELS[k]
+        got = dr.clean_times(records, size)
+        assert np.array_equal(got, brute_clean(synthetic, LEVELS[k], HOLD))
+
+    def test_a_run_too_short_for_the_hold_is_longer_than_it_allows(
+        self, synthetic: Synthetic
+    ) -> None:
+        """A hold longer than the run: every spot that was ever dirty is inf."""
+        records = synthetic.records
+        size = LIMIT / LEVELS[10]
+        got = dr.clean_times(records, size, hold=FRAMES[-1] + 1.0)
+        dirty = records.room_peak >= LEVELS[10]
+        assert np.isinf(got[dirty]).all()
+
+    def test_between_levels_it_is_the_log_interpolation(
+        self, synthetic: Synthetic
+    ) -> None:
+        records = synthetic.records
+        level = 2.7
+        got = dr.clean_times(records, LIMIT / level, hold=0.0)
+        for s in range(14):
+            if records.room_peak[s] < level:
+                assert got[s] == 0.0
+                continue
+            xs, ys = [], []
+            for k, lev in enumerate(LEVELS):
+                if math.isfinite(records.room_last_above[s, k]):
+                    xs.append(math.log(lev))
+                    ys.append(records.room_last_above[s, k])
+            if records.room_peak[s] > LEVELS[len(xs) - 1]:
+                xs.append(math.log(records.room_peak[s]))
+                ys.append(records.room_peak_time[s])
+            assert got[s] == pytest.approx(
+                float(np.interp(math.log(level), xs, ys)), rel=1e-12
+            )
+
+    def test_the_plant_the_hold_ignored_fails(self, synthetic: Synthetic) -> None:
+        """The plant: the clean time reported whatever the run's length after it."""
+        plant = planted(
+            "    return np.where(records.run_end - clean >= hold, clean, np.inf)",
+            "    return clean",
+        )
+        records = synthetic.records
+        size = LIMIT / LEVELS[4]
+        got = plant.clean_times(records, size, hold=200.0)
+        assert not np.array_equal(got, brute_clean(synthetic, LEVELS[4], 200.0))
