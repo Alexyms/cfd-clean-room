@@ -2044,12 +2044,14 @@ class TestThroughTheKernel:
         kernel, which is the point: only the reconciliation can see them.
         """
         model_dir = _copy_model(tmp_path / "System-model")
-        _edit(
-            model_dir / "03_architecture.sysml",
-            "        interface schemeToTransport : ScalarSchemeContract\n"
-            "            connect scalar_scheme.scheme to solver_transport.schemeClient;\n",
-            "",
-        )
+        for name in ("03_architecture.sysml", "07_views.sysml"):
+            # The system's interface, and its copy in the view that draws it.
+            _edit(
+                model_dir / name,
+                "        interface schemeToTransport : ScalarSchemeContract\n"
+                "            connect scalar_scheme.scheme to solver_transport.schemeClient;\n",
+                "",
+            )
         _edit(
             model_dir / "06_verification.sysml",
             '"tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises"',
