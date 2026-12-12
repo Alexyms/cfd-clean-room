@@ -87,6 +87,10 @@ serves = ["REQ-S08"]
 responsibility = "Predicts u* and v* on the staggered grid with QUICK advection by deferred correction over an upwind implicit matrix, a configured number of under-relaxed Jacobi sweeps per call, an optional per-cell viscosity field with its face rule and stress source, the domain edge's wall stencil at obstacle faces, and an optional implicit Euler or BDF2 time derivative at the unknown faces, and returns the diagonal coefficients the pressure correction needs."
 serves = ["REQ-S07", "REQ-S09", "REQ-S14"]
 
+[modules."src/release_batch.py"]
+responsibility = "Runs the release batch of the decision tools (REQ-D01, which the system model alone holds): the equipment dust scenario's source moved to each spot of a lattice over the air, on a stored normal operation flow state, through scripts/run_scenario.py in segments until the room holds clean or a cap, and reads each run's frames into a record per unit release of the first time each candidate point reaches each level of a ladder and the last time the room was at or above it; one record per spot written whole, so a killed batch resumes, and the batch file assembled from them."
+serves = []
+
 [modules."src/scalar_scheme.py"]
 responsibility = "Holds the cell-centred scalar scheme the transport solver and the k-epsilon model share: QUICK's face value bounded by the UMIST limiter, the advective flux along one axis with the inflow value or the upwind cell at a domain face, and the backward Euler solve of diffusion with a non-negative cell sink by Jacobi or, for k and eps, by diagonal-preconditioned conjugate gradients that fall back to Jacobi on the cap or a non-positive value, on per-face conductances with one step or a step per cell, with an optional mask of cells held at their value."
 serves = ["REQ-T12", "REQ-S15"]

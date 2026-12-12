@@ -1,0 +1,65 @@
+# The release batch (prompt 112; REQ-D01): the records the decision tools read.
+#
+# For the room's normal operation (base), the equipment dust scenario's source
+# (scenario: its 0.1 m box, its emission per class, its onset at 10 s and its
+# 30 s duration, all unchanged) is moved to each spot of a lattice over the air
+# and run forward, one release per run, on the flow state of a stored run file.
+# This file sits outside the configs/*.yaml glob, as configs/display/ does: it
+# is no simulation's configuration but the batch's.
+#
+# Each value below is a default of the decision tools (Alex, 2026-12-11, the
+# design approved in results/orchestrator/sysml_next/requirements_D_draft.md):
+batch:
+  base: ../clean_room_default.yaml
+  scenario: ../scenario_equipment_dust.yaml
+  backend: cuda
+  # Metres between the lower-left corners of the lattice's boxes. Set by the
+  # gate of prompt 112: the finest spacing whose batch fits ten hours on
+  # 320x120 (docs/reports/phase7_decision_batch.md).
+  spacing: 0.2
+  # Prompt 110's nine release positions, the lower-left corners of its boxes
+  # (docs/reports/probe110/configs110.py), added to the lattice.
+  extra_spots:
+    - [1.6, 2.0]
+    - [2.1, 2.0]
+    - [3.3, 2.0]
+    - [3.8, 2.0]
+    - [4.3, 2.0]
+    - [5.1, 2.0]
+    - [5.4, 2.0]
+    - [6.5, 0.9]
+    - [7.4, 0.9]
+  # The recorded channel: the cumulative 0.5 um channel, ISO 14644-1's
+  # counting (ADR-015 C); its class limit is the base's threshold for 0.5 um.
+  channel_diameter: 0.5e-6
+  # The ladder of levels per unit release: from the lowest floor over the
+  # largest size to the class limit over the smallest, eight levels a decade.
+  # The unit is the scenario's own release; sizes are multiples of it.
+  ladder:
+    lowest_floor: 1.0
+    sizes: [0.01, 100.0]
+    levels_per_decade: 8
+  # REQ-D02's default floor: ISO 14644-1 Annex A.4.4's 20 particles in one
+  # sample at 28.3 L/min (4.71667e-4 m^3/s) for 60 s, about 707 per m^3.
+  counter:
+    flow_rate: 4.71667e-4
+    sample_time: 60.0
+    count: 20
+  # A run's length: to first_end (prompt 110's 120 s, so its positions are
+  # reproduced), then extended by extension at a time until every air cell has
+  # stayed below the class limit over the largest size for hold, or to cap.
+  # The hold is one counting window. A frame every output_interval steps
+  # (about 1.8 s on 320x120 at the scenario's Courant number) is the records'
+  # time resolution.
+  run:
+    first_end: 120.0
+    extension: 120.0
+    cap: 600.0
+    hold: 60.0
+    output_interval: 500
+    release_size: 1.0
+  # Backtracking's default timing tolerance, one counting window.
+  backtracking:
+    tolerance: 60.0
+  # Fresh starts of a spot after the device's error 719 (CLAUDE.md).
+  device_retries: 2

@@ -34,6 +34,7 @@ package CFD_Context {
             "src/multigrid.py",
             "src/placement.py",
             "src/pressure.py",
+            "src/release_batch.py",
             "src/staggered.py",
             "src/stopping.py",
             "src/turbulence.py"
