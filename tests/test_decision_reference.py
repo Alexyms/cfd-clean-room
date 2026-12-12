@@ -600,3 +600,97 @@ class TestCleanTime:
         size = LIMIT / LEVELS[4]
         got = plant.clean_times(records, size, hold=200.0)
         assert not np.array_equal(got, brute_clean(synthetic, LEVELS[4], 200.0))
+
+    def test_the_two_ends_of_the_ladder(self) -> None:
+        """The peak closing the bracket, a level never reached, and below the ladder.
+
+        Three room series set by hand at FRAMES, so each case takes its branch
+        by construction and not where a random pulse happens to fall, read off
+        by ``Synthetic._record``'s loops. Each case asserts its branch is taken
+        before it compares. The expected values come from scans of the series
+        written here and ``np.interp`` on the points the rule names, never from
+        the reference's own helpers. A level is asked as ``limit`` with a size
+        of one where it must be exact; the large release below the ladder is
+        asked as a size against the record's class limit, as a user asks it.
+        """
+        k = 16  # the room's peak sits between LEVELS[16] and LEVELS[17]
+        rooms = np.stack(
+            [
+                # 0: peak strictly between two rungs, at t = 50 s, not the last frame
+                pulse(FRAMES, math.sqrt(LEVELS[k] * LEVELS[k + 1]), 10.0, 40.0),
+                # 1: peak above the top rung, at t = 30 s
+                pulse(FRAMES, 3000.0, 0.0, 30.0),
+                # 2: peak at 0.5, under the levels asked of it in case 3
+                pulse(FRAMES, 0.5, 10.0, 10.0),
+            ]
+        )
+        hand = Synthetic.__new__(Synthetic)
+        hand.series = np.zeros((rooms.shape[0], 1, FRAMES.size))
+        hand.room = rooms
+        hand.run_end = np.full(rooms.shape[0], FRAMES[-1])
+        records = hand._record(rooms.shape[0], 1)
+
+        def last_at_or_above(s: int, level: float) -> float:
+            """The last frame time room s is at or above ``level``."""
+            return float(FRAMES[np.nonzero(rooms[s] >= level)[0][-1]])
+
+        def peak_point(s: int) -> tuple[float, float]:
+            """Room s's maximum and the last frame time it stands there."""
+            top = float(rooms[s].max())
+            return top, float(FRAMES[np.nonzero(rooms[s] == top)[0][-1]])
+
+        # Case 1 (line 593): no cell reached LEVELS[k + 1], so the room's peak
+        # and its last time close the bracket below the top rung.
+        s = 0
+        level = math.sqrt(LEVELS[k] * records.room_peak[s])
+        top, top_time = peak_point(s)
+        assert np.isinf(records.room_last_above[s, k + 1]), "case 1: branch"
+        assert LEVELS[k] < level < records.room_peak[s] < LEVELS[k + 1], "case 1"
+        assert top_time < hand.run_end[s], "case 1: the peak must not be the last frame"
+        want = np.interp(
+            math.log(level),
+            [math.log(LEVELS[k]), math.log(top)],
+            [last_at_or_above(s, LEVELS[k]), top_time],
+        )
+        got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
+        assert got == pytest.approx(want, rel=1e-12), "case 1 (line 593)"
+
+        # Case 2 (line 596): a level at or above the top rung, under the peak.
+        s = 1
+        level = 1800.0
+        top, top_time = peak_point(s)
+        assert LEVELS[-1] <= level < records.room_peak[s], "case 2: branch"
+        want = np.interp(
+            math.log(level),
+            [math.log(LEVELS[-1]), math.log(top)],
+            [last_at_or_above(s, LEVELS[-1]), top_time],
+        )
+        got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
+        assert got == pytest.approx(want, rel=1e-12), "case 2 (line 596)"
+
+        # Case 3 (line 600): a release so small that the room never reaches the
+        # limit's level is clean from its start, on the ladder and above it.
+        s = 2
+        for level in (LEVELS[24], 2000.0):
+            assert level > records.room_peak[s], "case 3: branch"
+            assert hand.run_end[s] - 0.0 >= HOLD, "case 3: the run meets the hold"
+            got = dr.clean_times(records, 1.0, limit=level)[s]
+            assert got == 0.0, f"case 3 (line 600) at {level:g}"
+            # The rule as written: a hold longer than the run fails even a
+            # clean time of 0, so this is inf. It sits here only to show that
+            # the 0 above comes from the never-reached branch, not the hold's.
+            longer = dr.clean_times(records, 1.0, limit=level, hold=FRAMES[-1] + 1.0)
+            assert math.isinf(longer[s]), f"case 3 with a hold past the run, {level:g}"
+
+        # Case 4 (lines 149 and 587): a release so large that limit / size
+        # falls below the lowest rung is refused, never extrapolated.
+        for factor in (0.999, 0.5):
+            size = LIMIT / (factor * LEVELS[0])
+            answer = None
+            with pytest.raises(ValueError, match="below the ladder"):
+                answer = dr.clean_times(records, size)
+            assert answer is None, f"case 4 at {factor} x the lowest rung"
+        # On the lowest rung itself it is an answer, the scan of each room.
+        got = dr.clean_times(records, 1.0, limit=LEVELS[0], hold=0.0)
+        want = [last_at_or_above(s, LEVELS[0]) for s in range(rooms.shape[0])]
+        assert np.array_equal(got, want), "case 4 on the lowest rung"
