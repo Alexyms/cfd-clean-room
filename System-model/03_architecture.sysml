@@ -192,10 +192,64 @@ package CFD_Architecture {
         port planOut : IntervalPlanPort;
     }
 
+    /* --- The decision tools (prompt 112; REQ-D01 to REQ-D07) --- */
+
+    part def ReleaseBatch {
+        doc /*
+         * Runs one release of the equipment dust scenario's source at each
+         * spot of a lattice over the air, on the normal operation flow state
+         * read from a stored run file, through scripts/run_scenario.py, and
+         * reads each run's frames into the release record: per unit release,
+         * the first time each candidate point reaches each level of a ladder,
+         * and the last time the room was at or above each. It writes one
+         * record per spot whole, so a killed batch resumes.
+         */
+        @ModuleAllocation {
+            module = "src/release_batch.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port recordOut : ReleaseRecordPort;
+    }
+
+    part def DecisionReference {
+        doc /*
+         * Answers the four questions from the release record alone, as pure
+         * functions that import nothing of the solvers: detection at a noise
+         * floor, coverage with region weights and a time budget, greedy
+         * placement, backtracking with the release's time and size unknown,
+         * and the whole room's clean time. Between ladder levels it
+         * interpolates in the logarithm of the level. The page must give its
+         * answers.
+         */
+        @ModuleAllocation {
+            module = "src/decision_reference.py";
+            role = ModuleRole::modelled;
+        }
+        port recordIn : ~ReleaseRecordPort;
+    }
+
+    part def DecisionPage {
+        doc /*
+         * The page that computes the four answers in the browser from the
+         * release record, loading nothing from the network (REQ-D07). Built
+         * in prompt 113; named here so that its requirement and the record it
+         * reads are in the model before it is.
+         */
+        @ModuleAllocation {
+            module = "";
+            role = ModuleRole::planned;
+            plannedIn = "prompt 113";
+        }
+        port recordIn : ~ReleaseRecordPort;
+    }
+
     part def CleanRoomSimulation {
         doc /*
          * The system, as far as the model holds it: the transport march's
-         * seven parts and the four outside it that they meet.
+         * seven parts and the four outside it that they meet, and the decision
+         * tools' batch, reference and page (prompt 112).
          */
 
         part particles : ParticlePhysics;
@@ -210,6 +264,10 @@ package CFD_Architecture {
         part mesh : MeshBuilder;
         part solver_staggered : FlowSolver;
         part scenarios : ScenarioManager;
+
+        part release_batch : ReleaseBatch;
+        part decision_reference : DecisionReference;
+        part decision_page : DecisionPage;
 
         /* The configuration (REQ-C01) */
         interface configToParticles : ConfigurationContract
@@ -264,6 +322,42 @@ package CFD_Architecture {
             connect solver_transport.budgetOut to io_manager.budgetIn;
         interface arrivalToRunFile : ArrivalRecordContract
             connect monitor.arrivalOut to io_manager.arrivalIn;
+
+        /* The decision tools (prompt 112) */
+        interface configToBatch : ConfigurationContract
+            connect config.configOut to release_batch.configIn;
+        interface gridToBatch : GridContract
+            connect mesh.gridOut to release_batch.gridIn;
+        interface recordToReference : ReleaseRecordContract
+            connect release_batch.recordOut to decision_reference.recordIn;
+        interface recordToPage : ReleaseRecordContract
+            connect release_batch.recordOut to decision_page.recordIn;
+        dependency batchReadsSensorCells from release_batch to monitor {
+            doc /*
+             * The batch reads the configured sensors' cells (sensor_cells) to
+             * add them to the record's points. It reads no reading of the
+             * monitor: the record is read from the run's frames.
+             */
+        }
+        dependency batchReadsFlowFingerprint from release_batch to scenarios {
+            doc /*
+             * The batch records the flow state's fingerprint (flow_fingerprint)
+             * in the record's provenance.
+             */
+        }
+        dependency batchReadsRunFiles from release_batch to io_manager {
+            doc /*
+             * The batch reads each run's /transport/ frames, TransportFrames as
+             * the run file writes them, after scripts/run_scenario.py has made
+             * the run. It does not import the run file's module.
+             */
+        }
+        dependency pageFollowsReference from decision_page to decision_reference {
+            doc /*
+             * The page's answers equal the reference's on the same records,
+             * within a stated float tolerance (REQ-D07).
+             */
+        }
 
         /* Uses with no item of this slice between the two parts */
         dependency marchBuildsParticlePhysics from time_integration to particles {

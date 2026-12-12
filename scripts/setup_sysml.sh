@@ -91,6 +91,16 @@ else
     echo "environment $ENV_NAME made from the lock ($(lock_urls | wc -l) packages)."
 fi
 
+# The kernel package installs its kernelspec with a public server's address as
+# ISYSML_API_BASE_PATH, which its %publish, %load and %projects would use. Write
+# the local discard address the tool starts the kernel with into the
+# environment itself, so a notebook or any route outside the tool carries it
+# too, and read it back (prompt 112). Run again it changes nothing.
+"$MICROMAMBA" --no-rc run -r "$PREFIX" -n "$ENV_NAME" \
+    python "$REPO/scripts/sysml_tool.py" pin-address
+"$MICROMAMBA" --no-rc run -r "$PREFIX" -n "$ENV_NAME" \
+    python "$REPO/scripts/sysml_tool.py" pin-address --check
+
 "$MICROMAMBA" --no-rc run -r "$PREFIX" -n "$ENV_NAME" python --version
 "$MICROMAMBA" --no-rc run -r "$PREFIX" -n "$ENV_NAME" java --version 2>&1 | head -n 1
 "$MICROMAMBA" --no-rc run -r "$PREFIX" -n "$ENV_NAME" dot -V 2>&1

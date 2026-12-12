@@ -35,6 +35,10 @@ serves = ["REQ-C01", "REQ-C02", "REQ-C03", "REQ-S10", "REQ-A02", "REQ-A03"]
 responsibility = "Runs a scenario and its steady solves on the compiled core under solver.backend core, and under cuda with the whole run on the device (the march, prompt 102, and the flow solve, prompt 105, whose resident flow state the device's march copies on the device) recorded in the run file and refused where the module was built without CUDA or finds no device: builds each of the core's modules from the reference's own arguments, hands the core plain data and maps what it returns to the reference's types and exceptions, gives the reference's run its march in the core (the CoreMarch mixin that time_integration composes into its CoreRun: batches between output steps, each batch's rows taken on their arrays and, under cuda, written on a thread of their own while the device runs the next batch, the alert monitor on the readings the core returns; a device error marked with where the run stood, and the scenario runner's test-only fault), solves each steady flow state's outer iterations in the core with the reference's set-up, checkpoints and log lines, and gives time_integration and the benchmark harness the one factory of a steady solver on either backend; it imports nothing of the run's module and computes nothing itself."
 serves = ["REQ-S06", "REQ-N03"]
 
+[modules."src/decision_reference.py"]
+responsibility = "Answers the decision tools' four questions from the release record alone (REQ-D02 to REQ-D06, which the system model alone holds), as pure functions importing nothing of the solvers: detection at a noise floor over a release size, coverage with region weights and a time budget, greedy placement with ties to the lowest index, backtracking with the release's time and size unknown, and the whole room's clean time, interpolating between ladder levels in the logarithm of the level."
+serves = []
+
 [modules."src/device_lock.py"]
 responsibility = "Holds the shared device's lock: an exclusive lock on a file under the user's home that a cuda run takes before it opens the device and the operating system releases when the holder ends, which the scenario runner (holding it across its child's resumes after the device's error 719) and the validation harness take, a second run waiting and saying so; no server, no socket (prompt 107)."
 serves = ["REQ-S06"]
@@ -86,6 +90,10 @@ serves = ["REQ-S08"]
 [modules."src/momentum.py"]
 responsibility = "Predicts u* and v* on the staggered grid with QUICK advection by deferred correction over an upwind implicit matrix, a configured number of under-relaxed Jacobi sweeps per call, an optional per-cell viscosity field with its face rule and stress source, the domain edge's wall stencil at obstacle faces, and an optional implicit Euler or BDF2 time derivative at the unknown faces, and returns the diagonal coefficients the pressure correction needs."
 serves = ["REQ-S07", "REQ-S09", "REQ-S14"]
+
+[modules."src/release_batch.py"]
+responsibility = "Runs the release batch of the decision tools (REQ-D01, which the system model alone holds): the equipment dust scenario's source moved to each spot of a lattice over the air, on a stored normal operation flow state, through scripts/run_scenario.py in segments until the room holds clean or a cap, and reads each run's frames into a record per unit release of the first time each candidate point reaches each level of a ladder and the last time the room was at or above it; one record per spot written whole, so a killed batch resumes, and the batch file assembled from them."
+serves = []
 
 [modules."src/scalar_scheme.py"]
 responsibility = "Holds the cell-centred scalar scheme the transport solver and the k-epsilon model share: QUICK's face value bounded by the UMIST limiter, the advective flux along one axis with the inflow value or the upwind cell at a domain face, and the backward Euler solve of diffusion with a non-negative cell sink by Jacobi or, for k and eps, by diagonal-preconditioned conjugate gradients that fall back to Jacobi on the cap or a non-positive value, on per-face conductances with one step or a step per cell, with an optional mask of cells held at their value."

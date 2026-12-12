@@ -44,6 +44,12 @@ import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set abo
 MODEL_DIR = ROOT / "System-model"
 LEDGER = ROOT / "docs" / "model_migration" / "ledger_transport.md"
 SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
+# Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
+# is their only copy, and SYSTEM.md's register has no row for them.
+RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
+# The decision tools' requirements (Alex, 2026-12-11; prompt 112): the model alone.
+DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 8)]
+MODEL_ONLY_REQUIREMENTS = RAISED_REQUIREMENTS + DECISION_REQUIREMENTS
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +136,30 @@ def case(identifier: str = "VC-1", **changes: object) -> st.CaseFact:
     return replace(base, **changes)
 
 
+def view(
+    index: int,
+    *connections: st.ConnectionFact,
+    parts: tuple[st.ViewPartFact, ...] = (),
+) -> st.ViewFact:
+    """The view ``st.VIEWS[index]`` drawing ``parts`` and ``connections``."""
+    qualified = st.VIEWS[index][1]
+    return st.ViewFact(
+        name=qualified.split("::")[-1],
+        qualified_name=qualified,
+        parts=parts,
+        connections=connections,
+    )
+
+
+def small_views(*connections: st.ConnectionFact) -> tuple[st.ViewFact, ...]:
+    """Every listed view, the first drawing the small model's parts and ``connections``."""
+    shown = tuple(st.ViewPartFact(usage, "", ()) for usage in ("scheme", "solver"))
+    return (
+        view(0, *connections, parts=shown),
+        *(view(i) for i in range(1, len(st.VIEWS))),
+    )
+
+
 def model(**changes: object) -> st.ModelFacts:
     """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case."""
     base = st.ModelFacts(
@@ -148,6 +178,9 @@ def model(**changes: object) -> st.ModelFacts:
         ),
         texts=("The solver shall conserve mass (REQ-T05).",),
     )
+    if "views" not in changes:
+        connections = changes.get("connections", base.connections)
+        changes = {**changes, "views": small_views(*connections)}
     return replace(base, **changes)
 
 
@@ -293,9 +326,12 @@ class StandInKernel:
     real kernel does, unless ``reported`` says what the process shows instead.
     """
 
-    def __init__(self, reported: dict[str, str] | None, pid: int | None) -> None:
+    def __init__(
+        self, reported: dict[str, str] | None, pid: int | None, installed: str | None
+    ) -> None:
         self.reported = reported
-        self.kernel_spec = type("Spec", (), {"env": {}})()
+        env = {} if installed is None else {st.API_BASE_PATH_KEY: installed}
+        self.kernel_spec = type("Spec", (), {"env": env})()
         self.provisioner = type("Provisioner", (), {"pid": pid})()
         self.environment: dict[str, str] = {}
         self.events: list[str] = []
@@ -326,9 +362,21 @@ def stand_in_kernel(
     monkeypatch: pytest.MonkeyPatch,
     reported: dict[str, str] | None = None,
     pid: int | None = 4242,
+    installed: str | None = st.LOCAL_API_BASE_PATH,
+    interfaces: dict[str, set[str]] | None = None,
 ) -> StandInKernel:
-    """Make ``start_kernel`` build a stand-in manager; ``reported`` overrides its view."""
-    manager = StandInKernel(reported, pid)
+    """Make ``start_kernel`` build a stand-in manager; ``reported`` overrides its view.
+
+    ``installed`` is the environment's own kernel setting, the local address
+    by default as ``pin-address`` leaves it; ``interfaces`` what each process
+    ("self", or the kernel's pid as text) sees, loopback alone by default.
+    """
+    seen = interfaces or {}
+    monkeypatch.setattr(
+        st, "network_interfaces", lambda pid="self": seen.get(str(pid), {"lo"})
+    )
+    monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+    manager = StandInKernel(reported, pid, installed)
     module = type(sys)("jupyter_client")
     module.KernelManager = lambda kernel_name: manager  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "jupyter_client", module)
@@ -349,11 +397,7 @@ class TestKernelAddressGuard:
     def test_the_kernel_is_started_with_the_local_address(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The assignment: the spec holds the local address when the kernel starts.
-
-        With the assignment removed the stand-in kernel's environment holds no
-        address, so the guard refuses and this test fails on the refusal.
-        """
+        """The control: the spec holds the local address when the kernel starts."""
         manager = stand_in_kernel(monkeypatch)
         returned, client = st.start_kernel()
         assert returned is manager
@@ -390,6 +434,265 @@ class TestKernelAddressGuard:
         with pytest.raises(st.ToolError, match="nothing was sent to it"):
             st.start_kernel()
         assert manager.events == ["start", "shutdown(now=True)"]
+
+
+@pytest.mark.unit
+class TestKernelGuardInTheEnvironment:
+    """The environment's own setting and the namespace (prompt 112, preamble c)."""
+
+    @pytest.mark.parametrize(
+        "installed",
+        ["http://sysml2.intercax.com:9000", "", None],
+        ids=["public_restored", "empty", "absent"],
+    )
+    def test_the_public_address_restored_in_the_environment_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, installed: str | None
+    ) -> None:
+        """The plant: the setting the package installs. Refused before any start."""
+        manager = stand_in_kernel(monkeypatch, installed=installed)
+        with pytest.raises(st.ToolError, match="pin-address"):
+            st.start_kernel()
+        assert manager.events == []
+
+    def test_the_namespace_dropped_is_refused_before_the_kernel_starts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plant: this process sees another interface."""
+        manager = stand_in_kernel(monkeypatch, interfaces={"self": {"lo", "eth0"}})
+        with pytest.raises(st.ToolError, match="loopback-only network namespace"):
+            st.start_kernel()
+        assert manager.events == []
+
+    def test_a_kernel_outside_the_namespace_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plant: the kernel process sees another interface; it is shut down."""
+        manager = stand_in_kernel(monkeypatch, interfaces={"4242": {"lo", "eth0"}})
+        with pytest.raises(st.ToolError, match="the kernel is not in"):
+            st.start_kernel()
+        assert manager.events == ["start", "shutdown(now=True)"]
+
+    def test_the_explicit_opt_out_runs_without_the_namespace(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Where a machine forbids the namespace it is opted out by name, not by default.
+
+        On GitHub Actions only (112d): without ``GITHUB_ACTIONS=true`` the
+        opt-out is refused, which the tests below pin.
+        """
+        manager = stand_in_kernel(
+            monkeypatch, interfaces={"self": {"lo", "eth0"}, "4242": {"lo", "eth0"}}
+        )
+        monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        monkeypatch.setenv(st.CI_ENV, "true")
+        st.start_kernel()
+        assert manager.events == ["start", "client", "channels", "ready"]
+        monkeypatch.setenv(st.NAMESPACE_ENV, "on")
+        assert st.namespace_required() is True
+
+    @staticmethod
+    def _opt_out_elsewhere(
+        monkeypatch: pytest.MonkeyPatch, actions: str | None
+    ) -> None:
+        """The opt-out set, ``GITHUB_ACTIONS`` absent or not ``true``."""
+        monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        if actions is None:
+            monkeypatch.delenv(st.CI_ENV, raising=False)
+        else:
+            monkeypatch.setenv(st.CI_ENV, actions)
+
+    REFUSED = f"{st.NAMESPACE_ENV}=off is honoured only on GitHub Actions"
+
+    @pytest.mark.parametrize(
+        "actions", [None, "", "false"], ids=["absent", "empty", "false"]
+    )
+    def test_the_opt_out_off_actions_is_refused_by_the_rule(
+        self, monkeypatch: pytest.MonkeyPatch, actions: str | None
+    ) -> None:
+        """``namespace_required`` refuses it, naming the variable."""
+        self._opt_out_elsewhere(monkeypatch, actions)
+        with pytest.raises(st.ToolError, match=self.REFUSED):
+            st.namespace_required()
+
+    @pytest.mark.parametrize(
+        "actions", [None, "", "false"], ids=["absent", "empty", "false"]
+    )
+    def test_the_opt_out_off_actions_is_refused_before_any_kernel(
+        self, monkeypatch: pytest.MonkeyPatch, actions: str | None
+    ) -> None:
+        """``start_kernel`` refuses it on a route that does not come through ``main``."""
+        manager = stand_in_kernel(
+            monkeypatch, interfaces={"self": {"lo", "eth0"}, "4242": {"lo", "eth0"}}
+        )
+        self._opt_out_elsewhere(monkeypatch, actions)
+        with pytest.raises(st.ToolError, match=self.REFUSED):
+            st.start_kernel()
+        assert manager.events == []
+
+    @pytest.mark.parametrize(
+        "command",
+        [["validate"], ["views", "--check"], ["pin-address"]],
+        ids=["validate", "views_check", "pin_address"],
+    )
+    @pytest.mark.parametrize(
+        "actions", [None, "", "false"], ids=["absent", "empty", "false"]
+    )
+    def test_the_opt_out_off_actions_is_refused_by_every_command(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        actions: str | None,
+        command: list[str],
+    ) -> None:
+        """``main`` exits 3 naming the variable, with no re-run and no kernel."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { }\n", encoding="utf-8"
+        )
+        self._opt_out_elsewhere(monkeypatch, actions)
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.setattr(
+            st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
+        )
+        monkeypatch.setattr(
+            st, "start_kernel", lambda: pytest.fail("start_kernel called")
+        )
+        monkeypatch.setattr(
+            st, "pin_address", lambda **k: pytest.fail("pin_address called")
+        )
+        assert st.main(["--repo-root", str(tmp_path), *command]) == 3
+        assert self.REFUSED in capsys.readouterr().err
+
+    def test_the_honoured_opt_out_is_announced_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """One line on stderr, before the command's work; no re-run."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { }\n", encoding="utf-8"
+        )
+        monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        monkeypatch.setenv(st.CI_ENV, "true")
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.setattr(
+            st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
+        )
+
+        def refuse() -> None:
+            raise st.ToolError("STAND-IN KERNEL REFUSED")
+
+        monkeypatch.setattr(st, "start_kernel", refuse)
+        assert st.main(["--repo-root", str(tmp_path), "validate"]) == 3
+        err = capsys.readouterr().err
+        assert err.count(st.NAMESPACE_OFF_NOTICE) == 1
+        assert err.index(st.NAMESPACE_OFF_NOTICE) < err.index("STAND-IN KERNEL REFUSED")
+
+    @pytest.mark.parametrize("value", ["on", None], ids=["on", "unset"])
+    def test_no_announcement_when_the_namespace_is_required(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        """The control: in the namespace's child the command runs, and nothing is said."""
+        (tmp_path / "System-model").mkdir()
+        (tmp_path / "System-model" / "00.sysml").write_text(
+            "package P { }\n", encoding="utf-8"
+        )
+        if value is None:
+            monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+        else:
+            monkeypatch.setenv(st.NAMESPACE_ENV, value)
+        monkeypatch.setenv(st.CI_ENV, "true")
+        monkeypatch.setenv(st.NAMESPACE_MARK, "1")
+        monkeypatch.setattr(st.sys, "platform", "linux")
+
+        def refuse() -> None:
+            raise st.ToolError("STAND-IN KERNEL REFUSED")
+
+        monkeypatch.setattr(st, "start_kernel", refuse)
+        assert st.main(["--repo-root", str(tmp_path), "validate"]) == 3
+        err = capsys.readouterr().err
+        assert "STAND-IN KERNEL REFUSED" in err
+        assert st.NAMESPACE_ENV not in err
+
+    def test_the_interfaces_are_the_processes_own_namespaces(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``/proc/<pid>/net/dev`` is read: the header's two lines skipped."""
+        text = "Inter-|   Receive\n face |bytes\n    lo: 1 2 3\n  eth0: 4 5 6\n"
+        real = Path
+        monkeypatch.setattr(
+            st,
+            "Path",
+            lambda p: tmp_path / "dev" if str(p).endswith("net/dev") else real(p),
+        )
+        (tmp_path / "dev").write_text(text, encoding="utf-8")
+        assert st.network_interfaces(7) == {"lo", "eth0"}
+
+    def test_the_tool_reruns_itself_in_the_namespace(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A kernel command goes through ``unshare -r -n``; the read-only check does not."""
+        calls: list[tuple[list[str], dict[str, str]]] = []
+
+        def run(command: list[str], env: dict[str, str], check: bool) -> object:
+            del check
+            calls.append((command, env))
+            return type("Done", (), {"returncode": 0})()
+
+        monkeypatch.setattr(st.subprocess, "run", run)
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        assert st.main(["validate"]) == 0
+        command, env = calls[0]
+        assert command[:3] == ["unshare", "-r", "-n"]
+        assert command[-1] == "validate" and env[st.NAMESPACE_MARK] == "1"
+        assert "ip link set lo up" in command[5]
+
+    def test_the_read_only_check_starts_no_namespace(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """``views --check`` never starts a kernel and is not re-run."""
+        # The model has to pass the scan, or main returns before it decides on the
+        # re-run. It has no export, so NO EXPORT shows the command got past that.
+        (tmp_path / "00.sysml").write_text("package P { }\n", encoding="utf-8")
+        monkeypatch.setattr(
+            st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
+        )
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        # The sysml job sets the opt-out, under which nothing is re-run anyway.
+        monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        code = st.main(["--model-dir", str(tmp_path), "views", "--check"])
+        assert code == 3
+        assert "NO EXPORT" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("given", ["http://sysml2.intercax.com:9000", None])
+    def test_pinning_writes_the_local_address_and_reads_it_back(
+        self, tmp_path: Path, given: str | None
+    ) -> None:
+        """The setup's rewrite, on a copy of the package's own kernel.json."""
+        spec = {
+            "argv": ["java"],
+            "env": {} if given is None else {st.API_BASE_PATH_KEY: given},
+        }
+        path = tmp_path / "kernel.json"
+        path.write_text(json.dumps(spec), encoding="utf-8")
+        assert st.pin_kernel_json(path, check_only=True) == given
+        assert st.pin_kernel_json(path, check_only=False) == st.LOCAL_API_BASE_PATH
+        assert json.loads(path.read_text(encoding="utf-8"))["argv"] == ["java"]
 
 
 @pytest.mark.unit
@@ -1156,6 +1459,314 @@ class TestModelRules:
         assert st.check_model_rules(model(items=(base, record))) == []
 
 
+def ported_model() -> st.ModelFacts:
+    """The small model with ports: ``scheme.out`` (Port) feeds ``solver.in`` (~Port)."""
+    scheme = replace(part("scheme"), ports=(st.PortFact("out", "Port", False),))
+    solver = replace(
+        part("solver"),
+        ports=(st.PortFact("in", "Port", True), st.PortFact("spare", "Other", False)),
+    )
+    return model(parts=(solver, scheme))
+
+
+def shown(usage: str, *ports: st.PortFact, definition: str = "") -> st.ViewPartFact:
+    """A part as a view draws it."""
+    return st.ViewPartFact(usage, definition, tuple(ports))
+
+
+@pytest.mark.unit
+class TestViewRules:
+    """Each view draws the system's own structure, and the views draw all of it (prompt 112)."""
+
+    def _with(self, first: st.ViewFact) -> st.ModelFacts:
+        return replace(
+            ported_model(),
+            views=(first, *(view(i) for i in range(1, len(st.VIEWS)))),
+        )
+
+    def _first(self, *connections: st.ConnectionFact, **parts: object) -> st.ViewFact:
+        scheme = parts.get("scheme", shown("scheme", st.PortFact("out", "Port", False)))
+        solver = parts.get("solver", shown("solver", st.PortFact("in", "Port", True)))
+        return view(
+            0,
+            *(connections or (interface("scheme", "solver"),)),
+            parts=tuple(p for p in (scheme, solver) if p is not None),
+        )
+
+    def test_a_view_of_part_of_the_system_passes(self) -> None:
+        """The control: a part shown with one of its ports, and the system's connection."""
+        assert st.check_views(self._with(self._first())) == []
+
+    def test_a_typed_part_of_the_right_definition_passes(self) -> None:
+        """A view may type its part, by the system part's own definition."""
+        typed = shown("solver", st.PortFact("in", "Port", True), definition="Solver")
+        assert st.check_views(self._with(self._first(solver=typed))) == []
+
+    @pytest.mark.parametrize(
+        ("plant", "phrase"),
+        [
+            ({"solver": shown("solvent")}, "the part solvent, which the system"),
+            (
+                {"solver": shown("solver", definition="Scheme")},
+                "types solver by Scheme",
+            ),
+            (
+                {"solver": shown("solver", st.PortFact("in", "Port", False))},
+                "the port solver.in (Port)",
+            ),
+            (
+                {"solver": shown("solver", st.PortFact("in", "Other", True))},
+                "the port solver.in (~Other)",
+            ),
+            (
+                {"solver": shown("solver", st.PortFact("extra", "Port", True))},
+                "the port solver.extra",
+            ),
+        ],
+        ids=[
+            "unknown_part",
+            "other_definition",
+            "direction",
+            "definition",
+            "no_such_port",
+        ],
+    )
+    def test_a_part_or_port_the_system_does_not_have_fails(
+        self, plant: dict[str, st.ViewPartFact], phrase: str
+    ) -> None:
+        """The plants: each changes one thing a view's part shows."""
+        found = messages(
+            st.check_views(self._with(self._first(**plant))), st.CHECK_RULES
+        )
+        assert any(phrase in message for message in found), found
+
+    def test_a_connection_that_is_not_the_systems_fails(self) -> None:
+        """A drawn interface with one end moved, and the system's left undrawn."""
+        moved = replace(interface("scheme", "solver"), target_port="spare")
+        found = messages(st.check_views(self._with(self._first(moved))), st.CHECK_RULES)
+        assert any("which is not the system's" in m for m in found), found
+        assert any("schemeToSolver is drawn by no view" in m for m in found), found
+
+    def test_a_connection_of_the_system_drawn_by_no_view_fails(self) -> None:
+        """The system gains a dependency that no view draws."""
+        facts = self._with(self._first())
+        facts = replace(
+            facts, connections=(*facts.connections, dependency("solver", "scheme"))
+        )
+        found = messages(st.check_views(facts), st.CHECK_RULES)
+        assert found == ["the system's dependency solverUsesScheme is drawn by no view"]
+
+    def test_a_listed_view_missing_or_an_undrawn_view_fails(self) -> None:
+        """The model's views and the diagrams the tool draws are the same set."""
+        extra = st.ViewFact("Spare", f"{st.VIEWS_PACKAGE}::Spare", (), ())
+        facts = replace(
+            ported_model(),
+            views=(self._first(), extra, *(view(i) for i in range(2, len(st.VIEWS)))),
+        )
+        found = messages(st.check_views(facts), st.CHECK_RULES)
+        assert f"the view {st.VIEWS[1][1]} is drawn and not in the model" in found
+        assert (
+            f"the view {st.VIEWS_PACKAGE}::Spare is in the model and drawn by no diagram"
+            in found
+        )
+
+    def test_the_rule_is_one_of_the_models_rules(self) -> None:
+        """Validation reads it: ``check_model_rules`` holds its findings."""
+        facts = replace(self._with(self._first()), views=())
+        assert st.check_views(facts)
+        assert set(st.check_views(facts)) <= set(st.check_model_rules(facts))
+
+
+BANNER_SVG = (
+    "<svg><title>EXCEEDS THE LIMIT!!!\nSince it exceeds the maximum number of model "
+    "elements to be processed,\n the visualization result may be incomplete.</title></svg>"
+)
+
+
+@pytest.mark.unit
+class TestIncompleteDiagrams:
+    """A diagram the renderer cut short is refused, naming its view (prompt 112, preamble b)."""
+
+    def test_a_whole_drawing_passes(self) -> None:
+        """The control."""
+        assert (
+            st.incomplete_diagram(st.VIEWS[0][0], "<svg><text>x</text></svg>") is None
+        )
+
+    def test_the_banner_is_refused_naming_the_view(self) -> None:
+        """The message names the file and the view it draws."""
+        filename, view_name = st.VIEWS[1]
+        message = st.incomplete_diagram(filename, BANNER_SVG)
+        assert message is not None
+        assert filename in message and view_name in message
+
+    def _client(self, monkeypatch: pytest.MonkeyPatch, banner_on: str | None) -> None:
+        def cell(_client: object, code: str, timeout: int = 180) -> list:
+            del timeout
+            svg = BANNER_SVG if banner_on and code.endswith(banner_on) else "<svg/>"
+            return [("display", {"image/svg+xml": svg})]
+
+        monkeypatch.setattr(st, "exec_cell", cell)
+
+    def test_every_view_is_drawn_and_stamped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control of the render: one stamped diagram per view."""
+        self._client(monkeypatch, None)
+        diagrams = st.render_diagrams(object(), "0123456789abcdef")
+        assert sorted(diagrams) == sorted(f for f, _ in st.VIEWS)
+        assert all("model hash 0123456789abcdef" in svg for svg in diagrams.values())
+
+    def test_an_oversized_view_stops_the_render(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plant: the renderer marks one view incomplete; no diagram comes back."""
+        filename, view_name = st.VIEWS[-1]
+        self._client(monkeypatch, view_name)
+        with pytest.raises(st.ToolError, match=re.escape(filename)):
+            st.render_diagrams(object(), "0123456789abcdef")
+
+    def test_a_committed_diagram_with_the_banner_fails_the_check(
+        self, tmp_path: Path
+    ) -> None:
+        """``views --check`` reads the committed drawing, not only its stamp."""
+        paths = workspace(tmp_path)
+        assert st.write_views(model(), paths) is True
+        target = paths.diag_dir / st.VIEWS[0][0]
+        target.write_text(st.stamp_svg(BANNER_SVG, model().model_hash), "utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+
+    def test_a_diagram_no_view_draws_fails_the_check(self, tmp_path: Path) -> None:
+        """A drawing left from before the split (the whole system's) is stale."""
+        paths = workspace(tmp_path)
+        assert st.write_views(model(), paths) is True
+        (paths.diag_dir / "interconnection.svg").write_text(
+            st.stamp_svg("<svg/>", model().model_hash), "utf-8"
+        )
+        assert st.write_views(model(), paths, check_only=True) is False
+
+
+@pytest.mark.unit
+class TestPlannedAndPending:
+    """A part named before it is built, and a case whose tests come with it (prompt 112)."""
+
+    def _planned(self, **changes: object) -> st.PartFact:
+        base = replace(
+            part("page", role=st.ROLE_PLANNED, module=""), planned_in="prompt 113"
+        )
+        return replace(base, **changes)
+
+    def test_a_planned_part_with_no_module_passes(self) -> None:
+        """The control: named, no module yet, the prompt that builds it said."""
+        facts = model(parts=(part("solver"), part("scheme"), self._planned()))
+        assert st.check_structure(facts, graph(("solver", "scheme"))) == []
+
+    @pytest.mark.parametrize(
+        ("changes", "phrase"),
+        [
+            ({"planned_in": ""}, "names no prompt that builds it"),
+            (
+                {"module": "src/solver.py"},
+                "a part that is built is modelled or external",
+            ),
+        ],
+        ids=["no_prompt", "built"],
+    )
+    def test_a_planned_part_without_its_prompt_or_with_a_module_fails(
+        self, changes: dict, phrase: str
+    ) -> None:
+        facts = model(parts=(part("solver"), part("scheme"), self._planned(**changes)))
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert any(phrase in message for message in found), found
+
+    def test_a_pending_case_may_name_no_test(self, tmp_path: Path) -> None:
+        """The control: pending on the prompt that builds its tests."""
+        root = repo(tmp_path)
+        facts = model(cases=(case(tests=(), pending_on="prompt 113"),))
+        assert st.check_verification(facts, root, None) == []
+
+    def test_a_case_naming_no_test_and_not_pending_fails(self, tmp_path: Path) -> None:
+        root = repo(tmp_path)
+        facts = model(cases=(case(tests=()),))
+        assert messages(
+            st.check_verification(facts, root, None), st.CHECK_VERIFICATION
+        ) == ["case VC-1 names no test"]
+
+    def test_a_pending_case_that_names_tests_fails(self, tmp_path: Path) -> None:
+        """Once its tests exist the case is no longer pending: the mark must go."""
+        root = repo(tmp_path)
+        facts = model(cases=(case(pending_on="prompt 113"),))
+        found = messages(
+            st.check_verification(facts, root, None), st.CHECK_VERIFICATION
+        )
+        assert found == [
+            "case VC-1 is pending on prompt 113 and names tests: a case whose tests "
+            "exist is not pending"
+        ]
+
+
+@pytest.mark.unit
+class TestRecordsView:
+    """RECORDS.json: a record item's datasets, attributes and rules, from the model."""
+
+    def _record(self) -> tuple[st.ItemFact, ...]:
+        levels = array_item("LadderLevels", dims="levels", unit="m^-3")
+        times = array_item(
+            "ReachTimes", dims="spots, points, levels", dtype="float32", unit="s"
+        )
+        record = st.ItemFact(
+            name="ReleaseRecord",
+            qualified_name="CFD_Interfaces::ReleaseRecord",
+            doc="The batch file.",
+            specializes=(),
+            is_abstract=False,
+            dims="",
+            dtype="",
+            layout="",
+            unit="",
+            unit_package="",
+            members=(
+                st.MemberFact("format", "String", "attribute", "", ""),
+                st.MemberFact("size_range", "Real", "attribute", "", "", "[2]"),
+                st.MemberFact("levels", "LadderLevels", "item", "", ""),
+                st.MemberFact("first_reach", "ReachTimes", "item", "", ""),
+            ),
+            constraints=(st.ConstraintFact("levelsRise", "", "levels rise."),),
+        )
+        return (levels, times, record)
+
+    def test_the_contract_is_written_with_the_model_hash_first(self) -> None:
+        text = st.render_records(model(items=self._record()))
+        assert "model hash 0123456789abcdef" in text.splitlines()[0]
+        stated = json.loads(text)["ReleaseRecord"]
+        assert stated["datasets"] == [
+            {
+                "name": "levels",
+                "item": "LadderLevels",
+                "dims": ["levels"],
+                "dtype": "float64",
+                "unit": "m^-3",
+                "doc": "",
+            },
+            {
+                "name": "first_reach",
+                "item": "ReachTimes",
+                "dims": ["spots", "points", "levels"],
+                "dtype": "float32",
+                "unit": "s",
+                "doc": "",
+            },
+        ]
+        assert [a["name"] for a in stated["attributes"]] == ["format", "size_range"]
+        assert stated["attributes"][1]["multiplicity"] == "[2]"
+        assert stated["constraints"] == [{"name": "levelsRise", "doc": "levels rise."}]
+
+    def test_a_model_without_the_record_writes_none(self) -> None:
+        assert json.loads(st.render_records(model())).keys() == {"generated"}
+
+
 # ---------------------------------------------------------------------------
 # The views
 # ---------------------------------------------------------------------------
@@ -1188,7 +1799,7 @@ class TestViews:
         """Write, then check: current views and a passing reconciliation."""
         paths = workspace(tmp_path)
         assert st.write_views(model(), paths) is True
-        assert sorted(p.name for p in paths.gen_dir.glob("*.md")) == sorted(
+        assert sorted(p.name for p in paths.gen_dir.glob("*.*")) == sorted(
             st.VIEW_NAMES
         )
         assert st.write_views(model(), paths, check_only=True) is True
@@ -1312,6 +1923,84 @@ class TestCommandLine:
         assert st.main(["--repo-root", str(tmp_path), "views", "--check"]) == 3
         assert st.main(["--repo-root", str(tmp_path), "query", "parts"]) == 3
 
+    @pytest.mark.parametrize(
+        ("command", "url"),
+        [
+            (["validate"], True),
+            (["viz"], True),
+            (["views"], True),
+            (["views", "--check"], True),
+            (["reconcile"], True),
+            (["all"], True),
+            (["query", "parts"], True),
+            (["pin-address"], True),
+            (["validate"], False),
+        ],
+        ids=[
+            "validate",
+            "viz",
+            "views",
+            "views_check",
+            "reconcile",
+            "all",
+            "query",
+            "pin_address",
+            "control_clean_validate",
+        ],
+    )
+    def test_the_scan_comes_before_the_namespace(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: list[str],
+        url: bool,
+    ) -> None:
+        """A URL stops every command where unshare fails, as on CI's runner (112d).
+
+        The re-run in the namespace is reachable: the control, a model without
+        a URL, goes through ``unshare -r -n`` and returns its exit.
+        """
+        model_dir = tmp_path / "System-model"
+        model_dir.mkdir()
+        doc = "doc /* http://x.example */ " if url else ""
+        (model_dir / "00.sysml").write_text(f"package P {{ {doc}}}\n", encoding="utf-8")
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        for name in (st.NAMESPACE_ENV, st.NAMESPACE_MARK, "GITHUB_ACTIONS"):
+            monkeypatch.delenv(name, raising=False)
+        calls: list[list[str]] = []
+
+        def failing_unshare(
+            arguments: list[str], env: dict[str, str], check: bool
+        ) -> object:
+            del env, check
+            calls.append(arguments)
+            print(
+                "unshare: write failed /proc/self/uid_map: Operation not permitted",
+                file=sys.stderr,
+            )
+            return type("Done", (), {"returncode": 1})()
+
+        monkeypatch.setattr(st.subprocess, "run", failing_unshare)
+        for name in ("start_kernel", "load_ast", "run_validate_and_export"):
+            monkeypatch.setattr(
+                st, name, lambda *a, _n=name, **k: pytest.fail(f"{_n} called")
+            )
+        monkeypatch.setattr(
+            st, "pin_address", lambda *a, **k: pytest.fail("pin_address called")
+        )
+
+        code = st.main(["--repo-root", str(tmp_path), *command])
+
+        if url:
+            assert code == 3
+            assert "LOCAL-ONLY RULE" in capsys.readouterr().err
+            assert calls == []
+        else:
+            assert code == 1
+            assert len(calls) == 1 and calls[0][:3] == ["unshare", "-r", "-n"]
+        assert not (model_dir / ".cache").exists()
+
 
 # ---------------------------------------------------------------------------
 # The socket recorder of the offline measurement
@@ -1388,12 +2077,16 @@ class TestTheCommittedModel:
     """Read from what is committed: no kernel, so it runs in every test job."""
 
     def test_the_generated_register_equals_system_mds_rows(self) -> None:
-        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside."""
+        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside.
+
+        The requirements the model alone holds have no row in SYSTEM.md.
+        """
         generated = st.document_rows(_view("REQUIREMENTS.md"))
         document = st.document_rows(
             (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
         )
-        assert sorted(generated) == sorted(SLICE_REQUIREMENTS)
+        assert sorted(generated) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
+        assert [i for i in MODEL_ONLY_REQUIREMENTS if i in document] == []
         for identifier in SLICE_REQUIREMENTS:
             assert st.squeeze(generated[identifier]) == st.squeeze(
                 document[identifier]
@@ -1486,11 +2179,33 @@ class TestTheCommittedModel:
         """Each obligation traces to the SYSTEM.md text it was stated in."""
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         obligations = set(st.OBLIGATION_RE.findall(model_text))
-        assert len(obligations) > 40
+        assert len(obligations) > 30  # 44 in the pilot, 11 raised on 2026-12-11
         ledger = LEDGER.read_text(encoding="utf-8")
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
-        for identifier in SLICE_REQUIREMENTS:
+        for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
             assert f"{identifier} `CFD_Requirements::" in ledger, identifier
+
+    def test_the_raised_requirements_retire_their_obligations(self) -> None:
+        """Preamble d: no OBL-D14, OBL-D15 or OBL-D18 identifier is left anywhere."""
+        texts = [p.read_text(encoding="utf-8") for p in MODEL_DIR.glob("*.sysml")]
+        texts.append(LEDGER.read_text(encoding="utf-8"))
+        for text in texts:
+            assert re.findall(r"OBL-D1[458]-\d", text) == []
+        register = _view("REQUIREMENTS.md")
+        for identifier in RAISED_REQUIREMENTS:
+            row = st.document_rows(register)[identifier]
+            assert "Added 2026-12-11 (Alex)" in row, identifier
+            assert f"| {identifier} | accepted |" in register, identifier
+
+    def test_req_t02_names_its_two_tests(self) -> None:
+        """Preamble e: the register's Verified By names the tests of the pilot's finding 3."""
+        row = st.document_rows(_view("REQUIREMENTS.md"))["REQ-T02"]
+        named = re.findall(r"tests/\w+\.py::[\w:]+", row.rsplit("|", 2)[1])
+        assert named == [
+            "tests/test_particles.py::TestParticlePhysicsUnit::test_n_classes",
+            "tests/test_config.py::TestSimConfigValid::test_particle_attributes",
+        ]
+        assert [st.missing_test(node, ROOT) for node in named] == [None, None]
 
     def test_the_lock_names_every_package_by_url_and_sha256(self) -> None:
         """One host, one hash each, no package twice."""
@@ -1594,7 +2309,10 @@ REQUIRED = os.environ.get("CFD_REQUIRE_SYSML") == "1"
 
 
 def _tool(
-    repo_root: Path, model_dir: Path, *arguments: str
+    repo_root: Path,
+    model_dir: Path,
+    *arguments: str,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert LAUNCHER is not None
     return subprocess.run(
@@ -1609,6 +2327,7 @@ def _tool(
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
 
 
@@ -1685,6 +2404,67 @@ class TestThroughTheKernel:
             in result.stdout
         )
 
+    def test_the_environments_kernel_setting_reads_the_local_address(self) -> None:
+        """Preamble c: the setting read back from the environment, as setup leaves it."""
+        result = _tool(ROOT, MODEL_DIR, "pin-address", "--check")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"{st.API_BASE_PATH_KEY}={st.LOCAL_API_BASE_PATH}" in result.stdout
+
+    def test_the_public_address_restored_in_the_environment_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """The plant: a kernelspec with the package's own address, found first."""
+        found = _tool(ROOT, MODEL_DIR, "pin-address", "--check")
+        installed = Path(found.stdout.split(":", 1)[0].strip())
+        spec = json.loads(installed.read_text(encoding="utf-8"))
+        spec["env"][st.API_BASE_PATH_KEY] = "http://sysml2.intercax.com:9000"
+        planted = tmp_path / "kernels" / "sysml"
+        planted.mkdir(parents=True)
+        (planted / "kernel.json").write_text(json.dumps(spec), encoding="utf-8")
+        result = _tool(
+            ROOT,
+            _copy_model(tmp_path / "System-model"),
+            "validate",
+            env={**os.environ, "JUPYTER_PATH": str(tmp_path)},
+        )
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "run scripts/sysml_wsl.sh pin-address" in result.stderr
+
+    def test_the_namespace_dropped_is_refused(self, tmp_path: Path) -> None:
+        """The plant: the tool told it is in the namespace when it is not."""
+        env = {
+            key: value for key, value in os.environ.items() if key != st.NAMESPACE_ENV
+        }
+        env[st.NAMESPACE_MARK] = "1"
+        result = _tool(
+            ROOT, _copy_model(tmp_path / "System-model"), "validate", env=env
+        )
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "is not in a loopback-only network namespace" in result.stderr
+
+    def test_an_oversized_view_is_refused_and_no_diagram_written(
+        self, tmp_path: Path
+    ) -> None:
+        """Preamble b's plant: a view's part typed by its definition draws every port.
+
+        The view still holds to the system (the rule allows a part typed by the
+        system part's own definition), so validation passes and the renderer
+        alone cuts the drawing short.
+        """
+        model_dir = _copy_model(tmp_path / "System-model")
+        _edit(
+            model_dir / "07_views.sysml",
+            "part solver_transport { port budgetOut : BudgetPort; }",
+            "part solver_transport : CFD_Architecture::TransportSolver;",
+        )
+        shutil.rmtree(model_dir / "generated" / "diagrams")
+        result = _tool(ROOT, model_dir, "viz")
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "view_records.svg (CFD_Views::RecordsView) is marked incomplete" in (
+            result.stderr
+        )
+        assert not (model_dir / "generated" / "diagrams").exists()
+
     def test_the_facts_are_the_models(self, validated: Path) -> None:
         """What the export is read into: the slice's parts, requirements and links."""
         paths = st.Paths(repo_root=ROOT, model_dir=validated)
@@ -1694,15 +2474,22 @@ class TestThroughTheKernel:
         modelled = sorted(p.usage for p in facts.parts if p.role == st.ROLE_MODELLED)
         assert modelled == [
             "boundary_concentration",
+            "decision_reference",
             "io_manager",
             "monitor",
             "particles",
+            "release_batch",
             "scalar_scheme",
             "solver_transport",
             "time_integration",
         ]
+        planned = [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED]
+        assert planned == ["decision_page"]
+        assert facts.part("decision_page").planned_in == "prompt 113"
+        page_case = next(c for c in facts.cases if c.id == "VC-D07")
+        assert (page_case.pending_on, page_case.tests) == ("prompt 113", ())
         register = [r.id for r in facts.requirements if not r.is_obligation]
-        assert sorted(register) == sorted(SLICE_REQUIREMENTS)
+        assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         scheme = next(c for c in facts.connections if c.name == "schemeToTransport")
         assert (scheme.source_part, scheme.target_part) == (
             "scalar_scheme",
@@ -1807,12 +2594,14 @@ class TestThroughTheKernel:
         kernel, which is the point: only the reconciliation can see them.
         """
         model_dir = _copy_model(tmp_path / "System-model")
-        _edit(
-            model_dir / "03_architecture.sysml",
-            "        interface schemeToTransport : ScalarSchemeContract\n"
-            "            connect scalar_scheme.scheme to solver_transport.schemeClient;\n",
-            "",
-        )
+        for name in ("03_architecture.sysml", "07_views.sysml"):
+            # The system's interface, and its copy in the view that draws it.
+            _edit(
+                model_dir / name,
+                "        interface schemeToTransport : ScalarSchemeContract\n"
+                "            connect scalar_scheme.scheme to solver_transport.schemeClient;\n",
+                "",
+            )
         _edit(
             model_dir / "06_verification.sysml",
             '"tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises"',

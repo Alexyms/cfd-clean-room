@@ -1,25 +1,28 @@
-<!-- GENERATED from System-model/*.sysml (model hash 2ed4ab375728270d). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 66bed6f81c3a4c2c). Do not edit by hand. -->
 # Dependency matrix
 
-- Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml)
-- Model hash: `2ed4ab375728270d`
+- Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
+- Model hash: `66bed6f81c3a4c2c`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.
 
-| Provider \ Consumer | boundary_concentration | config | io_manager | mesh | monitor | particles | scalar_scheme | scenarios | solver_staggered | solver_transport | time_integration |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| **boundary_concentration** | -- |  |  |  |  |  |  | (dependency) |  | ConcentrationConditionsContract |  |
-| **config** | ConfigurationContract | -- |  |  | ConfigurationContract | ConfigurationContract |  |  |  | ConfigurationContract | ConfigurationContract |
-| **io_manager** |  |  | -- |  |  |  |  |  |  |  |  |
-| **mesh** | GridContract |  |  | -- | GridContract |  | GridContract |  |  | GridContract | GridContract |
-| **monitor** |  |  | ArrivalRecordContract |  | -- |  |  |  |  |  | SensorRecordContract |
-| **particles** | ParticlePropertiesContract |  |  |  |  | -- |  | (dependency) |  | ParticlePropertiesContract | (dependency) |
-| **scalar_scheme** |  |  |  |  |  |  | -- |  |  | ScalarSchemeContract |  |
-| **scenarios** |  |  |  |  |  |  |  | -- |  |  | IntervalPlanContract |
-| **solver_staggered** |  |  | (dependency) |  |  |  |  |  | -- |  | FlowStateContract |
-| **solver_transport** |  |  | BudgetContract |  |  |  |  |  |  | -- | TransportStepContract |
-| **time_integration** |  |  | TransportRecordsContract |  | ObservedFieldsContract |  |  |  |  |  | -- |
+| Provider \ Consumer | boundary_concentration | config | decision_page | decision_reference | io_manager | mesh | monitor | particles | release_batch | scalar_scheme | scenarios | solver_staggered | solver_transport | time_integration |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **boundary_concentration** | -- |  |  |  |  |  |  |  |  |  | (dependency) |  | ConcentrationConditionsContract |  |
+| **config** | ConfigurationContract | -- |  |  |  |  | ConfigurationContract | ConfigurationContract | ConfigurationContract |  |  |  | ConfigurationContract | ConfigurationContract |
+| **decision_page** |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |
+| **decision_reference** |  |  | (dependency) | -- |  |  |  |  |  |  |  |  |  |  |
+| **io_manager** |  |  |  |  | -- |  |  |  | (dependency) |  |  |  |  |  |
+| **mesh** | GridContract |  |  |  |  | -- | GridContract |  | GridContract | GridContract |  |  | GridContract | GridContract |
+| **monitor** |  |  |  |  | ArrivalRecordContract |  | -- |  | (dependency) |  |  |  |  | SensorRecordContract |
+| **particles** | ParticlePropertiesContract |  |  |  |  |  |  | -- |  |  | (dependency) |  | ParticlePropertiesContract | (dependency) |
+| **release_batch** |  |  | ReleaseRecordContract | ReleaseRecordContract |  |  |  |  | -- |  |  |  |  |  |
+| **scalar_scheme** |  |  |  |  |  |  |  |  |  | -- |  |  | ScalarSchemeContract |  |
+| **scenarios** |  |  |  |  |  |  |  |  | (dependency) |  | -- |  |  | IntervalPlanContract |
+| **solver_staggered** |  |  |  |  | (dependency) |  |  |  |  |  |  | -- |  | FlowStateContract |
+| **solver_transport** |  |  |  |  | BudgetContract |  |  |  |  |  |  |  | -- | TransportStepContract |
+| **time_integration** |  |  |  |  | TransportRecordsContract |  | ObservedFieldsContract |  |  |  |  |  |  | -- |
 
 ## Connections
 
@@ -30,20 +33,28 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `configToBoundary` | interface | `config.configOut` | `boundary_concentration.configIn` | `ConfigurationContract` |
 | `configToMonitor` | interface | `config.configOut` | `monitor.configIn` | `ConfigurationContract` |
 | `configToParticles` | interface | `config.configOut` | `particles.configIn` | `ConfigurationContract` |
+| `configToBatch` | interface | `config.configOut` | `release_batch.configIn` | `ConfigurationContract` |
 | `configToTransport` | interface | `config.configOut` | `solver_transport.configIn` | `ConfigurationContract` |
 | `configToMarch` | interface | `config.configOut` | `time_integration.configIn` | `ConfigurationContract` |
+| `pageFollowsReference` | dependency | `decision_reference` | `decision_page` | The page's answers equal the reference's on the same records, within a stated float tolerance (REQ-D07). |
+| `batchReadsRunFiles` | dependency | `io_manager` | `release_batch` | The batch reads each run's /transport/ frames, TransportFrames as the run file writes them, after scripts/run_scenario.py has made the run. It does not import the run file's module. |
 | `gridToBoundary` | interface | `mesh.gridOut` | `boundary_concentration.gridIn` | `GridContract` |
 | `gridToMonitor` | interface | `mesh.gridOut` | `monitor.gridIn` | `GridContract` |
+| `gridToBatch` | interface | `mesh.gridOut` | `release_batch.gridIn` | `GridContract` |
 | `gridToScheme` | interface | `mesh.gridOut` | `scalar_scheme.gridIn` | `GridContract` |
 | `gridToTransport` | interface | `mesh.gridOut` | `solver_transport.gridIn` | `GridContract` |
 | `gridToMarch` | interface | `mesh.gridOut` | `time_integration.gridIn` | `GridContract` |
 | `arrivalToRunFile` | interface | `monitor.arrivalOut` | `io_manager.arrivalIn` | `ArrivalRecordContract` |
+| `batchReadsSensorCells` | dependency | `monitor` | `release_batch` | The batch reads the configured sensors' cells (sensor_cells) to add them to the record's points. It reads no reading of the monitor: the record is read from the run's frames. |
 | `monitorToMarch` | interface | `monitor.recordOut` | `time_integration.sensorIn` | `SensorRecordContract` |
 | `propertiesToBoundary` | interface | `particles.propertiesOut` | `boundary_concentration.propertiesIn` | `ParticlePropertiesContract` |
 | `scenariosReadParticlePhysics` | dependency | `particles` | `scenarios` | The scenario manager is handed the particle physics, which it passes to each interval's concentration boundary. Its contract is the scenarios slice's. |
 | `propertiesToTransport` | interface | `particles.propertiesOut` | `solver_transport.propertiesIn` | `ParticlePropertiesContract` |
 | `marchBuildsParticlePhysics` | dependency | `particles` | `time_integration` | The march builds the particle physics from the configuration and hands it to the concentration boundary and the transport solver. It reads nothing of it. |
+| `recordToPage` | interface | `release_batch.recordOut` | `decision_page.recordIn` | `ReleaseRecordContract` |
+| `recordToReference` | interface | `release_batch.recordOut` | `decision_reference.recordIn` | `ReleaseRecordContract` |
 | `schemeToTransport` | interface | `scalar_scheme.scheme` | `solver_transport.schemeClient` | `ScalarSchemeContract` |
+| `batchReadsFlowFingerprint` | dependency | `scenarios` | `release_batch` | The batch records the flow state's fingerprint (flow_fingerprint) in the record's provenance. |
 | `planToMarch` | interface | `scenarios.planOut` | `time_integration.planIn` | `IntervalPlanContract` |
 | `runFileStoresFlowStates` | dependency | `solver_staggered` | `io_manager` | The run file stores and reads back the flow states and the steady and transient checkpoints, whose records the flow solver defines. Their contract is the flow solver slice's. |
 | `flowToMarch` | interface | `solver_staggered.flowOut` | `time_integration.flowIn` | `FlowStateContract` |
@@ -59,13 +70,15 @@ Generated from the connections above, in place of SYSTEM.md 3.2's hand-kept rows
 | Changed part | Check these parts | Through |
 |---|---|---|
 | `boundary_concentration` | `scenarios`, `solver_transport` | `(dependency)`, `ConcentrationFaces` |
-| `config` | `boundary_concentration`, `monitor`, `particles`, `solver_transport`, `time_integration` | `Configuration` |
-| `io_manager` | `time_integration` | `MarchCheckpoint` |
-| `mesh` | `boundary_concentration`, `monitor`, `scalar_scheme`, `solver_transport`, `time_integration` | `Grid` |
-| `monitor` | `io_manager`, `time_integration` | `AlertTable`, `ArrivalRecord`, `SensorReadings` |
+| `config` | `boundary_concentration`, `monitor`, `particles`, `release_batch`, `solver_transport`, `time_integration` | `Configuration` |
+| `decision_reference` | `decision_page` | `(dependency)` |
+| `io_manager` | `release_batch`, `time_integration` | `(dependency)`, `MarchCheckpoint` |
+| `mesh` | `boundary_concentration`, `monitor`, `release_batch`, `scalar_scheme`, `solver_transport`, `time_integration` | `Grid` |
+| `monitor` | `io_manager`, `release_batch`, `time_integration` | `(dependency)`, `AlertTable`, `ArrivalRecord`, `SensorReadings` |
 | `particles` | `boundary_concentration`, `scenarios`, `solver_transport`, `time_integration` | `(dependency)`, `ParticleProperties` |
+| `release_batch` | `decision_page`, `decision_reference` | `ReleaseRecord` |
 | `scalar_scheme` | `solver_transport` | `AdvectiveFlux`, `ImplicitResult` |
-| `scenarios` | `time_integration` | `IntervalPlan` |
+| `scenarios` | `release_batch`, `time_integration` | `(dependency)`, `IntervalPlan` |
 | `solver_staggered` | `io_manager`, `time_integration` | `(dependency)`, `EddyViscosity`, `FaceVelocities` |
 | `solver_transport` | `io_manager`, `scalar_scheme`, `time_integration` | `ClassField`, `MassBudget`, `SchemeInputs`, `StableStep` |
 | `time_integration` | `io_manager`, `monitor`, `solver_transport` | `AlertTable`, `ClassField`, `EddyViscosity`, `FaceDrift`, `FaceVelocities`, `MarchCheckpoint`, `SensorReadings`, `SourceRate`, `SweepCounts`, `TimeStep`, `TransportFrames` |
@@ -86,6 +99,10 @@ Derived from the import statements under `src/` by `scripts/gen_system_map.py`'s
 | `src/monitor.py` | `src/io_manager.py` | `arrivalToRunFile` (interface) |
 | `src/monitor.py` | `src/mesh.py` | `gridToMonitor` (interface) |
 | `src/particles.py` | `src/config.py` | `configToParticles` (interface) |
+| `src/release_batch.py` | `src/config.py` | `configToBatch` (interface) |
+| `src/release_batch.py` | `src/mesh.py` | `gridToBatch` (interface) |
+| `src/release_batch.py` | `src/monitor.py` | `batchReadsSensorCells` (dependency) |
+| `src/release_batch.py` | `src/scenarios.py` | `batchReadsFlowFingerprint` (dependency) |
 | `src/scalar_scheme.py` | `src/mesh.py` | `gridToScheme` (interface) |
 | `src/scenarios.py` | `src/boundary_concentration.py` | `scenariosBuildConcentrationBoundary` (dependency) |
 | `src/scenarios.py` | `src/config.py` | not checked: both parts are external to the slice |
@@ -126,6 +143,7 @@ A modelled part's module on one side, a module with no part yet on the other. No
 | `src/particles.py` | `src/constants.py` |
 | `src/placement.py` | `src/io_manager.py` |
 | `src/placement.py` | `src/monitor.py` |
+| `src/release_batch.py` | `src/placement.py` |
 | `src/scalar_scheme.py` | `src/momentum.py` |
 | `src/solver_transport.py` | `src/staggered.py` |
 | `src/time_integration.py` | `src/boundary_staggered.py` |

@@ -999,7 +999,7 @@ package CFD_Verification {
 
     verification def <'VC-D14-1'> VC_D14_1 {
         doc /*
-         * The tests that pin OBL-D14-1.
+         * The tests that pin REQ-T15.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1015,13 +1015,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_1;
+            verify t15;
         }
     }
 
     verification def <'VC-D14-2'> VC_D14_2 {
         doc /*
-         * The tests that pin OBL-D14-2.
+         * The tests that pin REQ-T16.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1033,13 +1033,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_2;
+            verify t16;
         }
     }
 
     verification def <'VC-D14-3'> VC_D14_3 {
         doc /*
-         * The tests that pin OBL-D14-3.
+         * The tests that pin REQ-T17.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1051,13 +1051,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_3;
+            verify t17;
         }
     }
 
     verification def <'VC-D14-4'> VC_D14_4 {
         doc /*
-         * The tests that pin OBL-D14-4.
+         * The tests that pin REQ-T18.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1072,13 +1072,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_4;
+            verify t18;
         }
     }
 
     verification def <'VC-D14-5'> VC_D14_5 {
         doc /*
-         * The tests that pin OBL-D14-5.
+         * The tests that pin REQ-T19.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1091,13 +1091,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_5;
+            verify t19;
         }
     }
 
     verification def <'VC-D14-6'> VC_D14_6 {
         doc /*
-         * The tests that pin OBL-D14-6.
+         * The tests that pin REQ-T20.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1109,13 +1109,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_6;
+            verify t20;
         }
     }
 
     verification def <'VC-D14-7'> VC_D14_7 {
         doc /*
-         * The tests that pin OBL-D14-7.
+         * The tests that pin REQ-T21.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1127,13 +1127,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_7;
+            verify t21;
         }
     }
 
     verification def <'VC-D14-8'> VC_D14_8 {
         doc /*
-         * The tests that pin OBL-D14-8.
+         * The tests that pin REQ-T22.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1149,13 +1149,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_8;
+            verify t22;
         }
     }
 
     verification def <'VC-D14-9'> VC_D14_9 {
         doc /*
-         * The tests that pin OBL-D14-9.
+         * The tests that pin REQ-T23.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1168,13 +1168,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD14_9;
+            verify t23;
         }
     }
 
     verification def <'VC-D15-1'> VC_D15_1 {
         doc /*
-         * The tests that pin OBL-D15-1.
+         * The tests that pin REQ-A08.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1189,13 +1189,13 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD15_1;
+            verify a08;
         }
     }
 
     verification def <'VC-D18-1'> VC_D18_1 {
         doc /*
-         * The tests that pin OBL-D18-1.
+         * The tests that pin REQ-T24.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1207,7 +1207,146 @@ package CFD_Verification {
         }
         subject system : CleanRoomSimulation;
         objective {
-            verify oblD18_1;
+            verify t24;
+        }
+    }
+
+    /* --- The decision tools (prompt 112) --- */
+
+    verification def <'VC-D01'> VC_D01_ReleaseBatch {
+        doc /*
+         * The batch on 80x30: the zero background and its refusal, the lattice's exclusions,
+         * linearity at two release sizes, a spot equal to a direct run of the same release, the
+         * resume after a kill between and during spots, and the batch file against the release
+         * record's contract.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_release_batch.py::TestTheRoom",
+                "tests/test_release_batch.py::TestTheStop",
+                "tests/test_release_batch.py::TestTheRuns",
+                "tests/test_release_batch.py::TestTheRecordContract"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d01;
+        }
+    }
+
+    verification def <'VC-D01-I'> VC_D01_RecordContract {
+        doc /*
+         * The release record's contract in the model (CFD_Interfaces::ReleaseRecord), read by the
+         * reviewer in its generated form; prompt 113's page reads it.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = "System-model/generated/RECORDS.json";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d01;
+        }
+    }
+
+    verification def <'VC-D02'> VC_D02_Detection {
+        doc /*
+         * Detection at, just below and just above the floor; the default floor's arithmetic; the
+         * first time a level is reached against the frames scanned, and between levels against the
+         * stated interpolation.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestDetection";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d02;
+        }
+    }
+
+    verification def <'VC-D03'> VC_D03_Coverage {
+        doc /*
+         * Coverage with weights and a budget against an independent count on synthetic records and
+         * on the 80x30 batch.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_decision_reference.py::TestCoverage",
+                "tests/test_release_batch.py::TestTheReferenceOnTheBatch"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d03;
+        }
+    }
+
+    verification def <'VC-D04'> VC_D04_Placement {
+        doc /*
+         * The greedy against every addition scored by brute force, and its tie to the lowest index.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestPlacement";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d04;
+        }
+    }
+
+    verification def <'VC-D05'> VC_D05_Backtracking {
+        doc /*
+         * A known release recovered in the consistent set, the set against a search over release
+         * times, and the plant that ignores the silent sensors.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestBacktracking";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d05;
+        }
+    }
+
+    verification def <'VC-D06'> VC_D06_CleanTime {
+        doc /*
+         * The clean time against an independent scan of a stored room maximum series, with the hold.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_decision_reference.py::TestCleanTime";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d06;
+        }
+    }
+
+    verification def <'VC-D07'> VC_D07_Page {
+        doc /*
+         * The page's parity with the reference in Node on the shipped records, and no network
+         * reference in the page; built with the page in prompt 113.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            pendingOn = "prompt 113";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d07;
         }
     }
 }

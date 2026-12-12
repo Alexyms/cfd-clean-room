@@ -67,12 +67,14 @@ import ast
 import base64
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -103,20 +105,49 @@ FORBIDDEN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # property of the process and not of what the model files happen to hold.
 API_BASE_PATH_KEY = "ISYSML_API_BASE_PATH"
 LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
-
-VIZ_SPECS: tuple[tuple[str, str], ...] = (
-    (
-        "structure_tree.svg",
-        f"%viz --view=TREE --style=STDCOLOR --style=LR {SYSTEM_DEFINITION}",
-    ),
-    (
-        "interconnection.svg",
-        f"%viz --view=INTERCONNECTION --style=STDCOLOR --style=ORTHOLINE {SYSTEM_DEFINITION}",
-    ),
+# The kernel runs in a loopback-only network namespace (prompt 112, preamble c);
+# the tool re-runs itself inside one and marks that it has with NAMESPACE_MARK.
+# NAMESPACE_ENV reading "off" opts out, honoured only where CI_ENV reads "true"
+# (GitHub Actions, whose hosted runner refuses the namespace) and announced on
+# stderr; anywhere else it is refused (Alex, 2026-12-12, prompt 112d).
+NAMESPACE_ENV = "CFD_SYSML_NETWORK_NAMESPACE"
+NAMESPACE_MARK = "CFD_SYSML_IN_NAMESPACE"
+CI_ENV = "GITHUB_ACTIONS"
+NAMESPACE_OFF_NOTICE = (
+    f"sysml_tool: {NAMESPACE_ENV}=off on GitHub Actions: the kernel runs without "
+    "the loopback-only network namespace; the address guards still hold."
 )
+
+# The diagrams, one per view of one concern (prompt 112): the system's own
+# definition drawn whole passes the renderer's limit of a thousand model
+# elements, and the renderer then marks the drawing as incomplete. Each view is
+# a part definition of CFD_Views whose parts show only the ports its concern
+# uses; check_views holds each to the system's structure.
+VIEWS_PACKAGE = "CFD_Views"
+VIEWS: tuple[tuple[str, str], ...] = (
+    ("view_inputs.svg", f"{VIEWS_PACKAGE}::InputsView"),
+    ("view_march.svg", f"{VIEWS_PACKAGE}::MarchView"),
+    ("view_step.svg", f"{VIEWS_PACKAGE}::StepView"),
+    ("view_records.svg", f"{VIEWS_PACKAGE}::RecordsView"),
+    ("view_decision.svg", f"{VIEWS_PACKAGE}::DecisionView"),
+)
+VIZ_SPECS: tuple[tuple[str, str], ...] = tuple(
+    (
+        filename,
+        f"%viz --view=INTERCONNECTION --style=STDCOLOR --style=ORTHOLINE {view}",
+    )
+    for filename, view in VIEWS
+)
+# The title the Pilot's PlantUML writer gives a drawing it stopped short of
+# (SysML2PlantUMLText, MAX_VISITS 1000): "EXCEEDS THE LIMIT!!! ... the
+# visualization result may be incomplete."
+INCOMPLETE_MARK = "EXCEEDS THE LIMIT"
 
 ROLE_MODELLED = "modelled"
 ROLE_EXTERNAL = "external"
+# A part named before it is built (prompt 112: the decision page of prompt 113):
+# it has no module yet, and names the prompt that builds it.
+ROLE_PLANNED = "planned"
 RUNS_ON_CI = "ci"
 RUNS_ON_RECORD = "machineOfRecord"
 RUNS_ON_REVIEW = "review"
@@ -266,8 +297,96 @@ def kernel_environment(pid: int) -> dict[str, str]:
     return {key.decode(): value.decode(errors="replace") for key, value in pairs}
 
 
+def network_interfaces(pid: int | str = "self") -> set[str]:
+    """The network interfaces a process sees, from its namespace's ``/proc/<pid>/net/dev``.
+
+    ``/proc/<pid>/net`` is the process's own network namespace's, unlike
+    ``/sys/class/net``, which shows the namespace sysfs was mounted in.
+    """
+    lines = Path(f"/proc/{pid}/net/dev").read_text(encoding="utf-8").splitlines()
+    return {line.split(":", 1)[0].strip() for line in lines[2:] if ":" in line}
+
+
+def namespace_required() -> bool:
+    """Whether the kernel must run in a loopback-only network namespace.
+
+    It must unless ``NAMESPACE_ENV`` says ``off`` on GitHub Actions
+    (``CI_ENV`` reads ``true``), whose hosted runner refuses an unprivileged
+    user namespace; the address guards hold either way (Alex, 2026-12-12,
+    prompt 112d).
+
+    Raises
+    ------
+    ToolError
+        Naming ``NAMESPACE_ENV``, when it says ``off`` anywhere but on GitHub
+        Actions. ``start_kernel`` reads this through ``require_isolation``, so
+        the refusal holds on every route to a kernel.
+    """
+    if os.environ.get(NAMESPACE_ENV, "").strip().lower() != "off":
+        return True
+    if os.environ.get(CI_ENV, "").strip().lower() == "true":
+        return False
+    raise ToolError(
+        f"{NAMESPACE_ENV}=off is honoured only on GitHub Actions ({CI_ENV}=true), "
+        "whose runner refuses an unprivileged user namespace; here the kernel runs "
+        f"in a loopback-only network namespace. Unset {NAMESPACE_ENV}. Nothing was "
+        "started."
+    )
+
+
+def namespace_command(arguments: Sequence[str]) -> list[str]:
+    """This tool's command line again, inside a network namespace holding only loopback.
+
+    ``tools/sysml/netwatch.py --no-network``'s method: ``unshare -r -n`` makes a
+    user and a network namespace for the one process tree, with no root and no
+    change to the machine's networking, and the namespace's loopback interface
+    is brought up. The kernel and its client then share that loopback and
+    nothing else.
+    """
+    script = 'ip link set lo up && exec "$@"'
+    return [
+        "unshare",
+        "-r",
+        "-n",
+        "bash",
+        "-c",
+        script,
+        "sysml_tool",
+        sys.executable,
+        str(Path(__file__).resolve()),
+        *arguments,
+    ]
+
+
+def require_isolation(pid: int | str, who: str) -> None:
+    """Refuse unless the process sees the loopback interface and nothing else.
+
+    Raises
+    ------
+    ToolError
+        Naming the interfaces seen, when the namespace is required and absent.
+    """
+    if not namespace_required():
+        return
+    seen = network_interfaces(pid)
+    if seen != {"lo"}:
+        raise ToolError(
+            f"{who} is not in a loopback-only network namespace (it sees "
+            f"{', '.join(sorted(seen)) or 'no interface'}); run the tool as "
+            "scripts/sysml_wsl.sh runs it. Nothing was sent to a kernel."
+        )
+
+
 def start_kernel() -> tuple[Any, Any]:
     """Start the Pilot kernel with its repository address set to this machine.
+
+    Three guards, each before any model text is sent: the environment's own
+    kernel setting names the local discard address (``setup_sysml.sh``
+    writes it, ``pin-address``), this process runs in a loopback-only
+    network namespace unless the namespace is opted out on GitHub Actions
+    (``namespace_required``; an opt-out anywhere else is refused), and the
+    running kernel's environment shows the local address and, with the
+    namespace, the kernel sees no interface but loopback.
 
     Returns
     -------
@@ -277,12 +396,23 @@ def start_kernel() -> tuple[Any, Any]:
     Raises
     ------
     ToolError
-        If the running kernel's environment does not show the local address:
-        no model text is sent to a kernel that could publish it.
+        If the environment's setting is not the local address, the namespace
+        is opted out off GitHub Actions, the namespace is required and absent,
+        or the running kernel's environment does not
+        show the local address: no model text is sent to a kernel that could
+        publish it.
     """
     import jupyter_client
 
     manager = jupyter_client.KernelManager(kernel_name="sysml")
+    installed = manager.kernel_spec.env.get(API_BASE_PATH_KEY)
+    if installed != LOCAL_API_BASE_PATH:
+        raise ToolError(
+            f"the environment's kernel setting {API_BASE_PATH_KEY} reads "
+            f"{installed!r}, not {LOCAL_API_BASE_PATH!r}; run "
+            "scripts/sysml_wsl.sh pin-address. No kernel was started."
+        )
+    require_isolation("self", "this process")
     manager.kernel_spec.env[API_BASE_PATH_KEY] = LOCAL_API_BASE_PATH
     manager.start_kernel()
     try:
@@ -293,6 +423,7 @@ def start_kernel() -> tuple[Any, Any]:
                 f"the kernel's {API_BASE_PATH_KEY} reads {seen!r}, not "
                 f"{LOCAL_API_BASE_PATH!r}; nothing was sent to it."
             )
+        require_isolation(int(pid), "the kernel")
         client = manager.client()
         client.start_channels()
         client.wait_for_ready(timeout=180)
@@ -300,6 +431,52 @@ def start_kernel() -> tuple[Any, Any]:
         manager.shutdown_kernel(now=True)
         raise
     return manager, client
+
+
+def pin_kernel_json(path: Path, check_only: bool) -> str | None:
+    """Write the local address into a kernelspec's ``kernel.json`` and read it back.
+
+    Parameters
+    ----------
+    path : Path
+        The kernelspec's ``kernel.json``.
+    check_only : bool
+        Read it only.
+
+    Returns
+    -------
+    str or None
+        The value the file holds afterwards, None when it holds none.
+    """
+    if not check_only:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document.setdefault("env", {})[API_BASE_PATH_KEY] = LOCAL_API_BASE_PATH
+        path.write_text(json.dumps(document, indent=4) + "\n", encoding="utf-8")
+    environment = json.loads(path.read_text(encoding="utf-8")).get("env", {})
+    return environment.get(API_BASE_PATH_KEY)
+
+
+def pin_address(check_only: bool) -> int:
+    """Pin the local address in the installed kernel setting, or check that it is.
+
+    The Pilot's package installs its kernel with a public server's address in
+    ``kernel.json``; a notebook, or any route that starts the kernel outside
+    this tool, would carry it. This rewrites the value in the kernelspec that
+    ``jupyter_client`` finds first (``pin_kernel_json``) and reads it back.
+
+    Returns
+    -------
+    int
+        0 when the setting reads the local address afterwards (or, with
+        ``check_only``, already), 1 otherwise.
+    """
+    from jupyter_client.kernelspec import KernelSpecManager
+
+    spec = KernelSpecManager().get_kernel_spec("sysml")
+    path = Path(spec.resource_dir) / "kernel.json"
+    seen = pin_kernel_json(path, check_only)
+    print(f"{path}: {API_BASE_PATH_KEY}={seen}")
+    return 0 if seen == LOCAL_API_BASE_PATH else 1
 
 
 def exec_cell(client: Any, code: str, timeout: int = 180) -> list[tuple[str, Any]]:
@@ -356,6 +533,31 @@ def diagnostics(
     return errors, warnings
 
 
+def incomplete_diagram(filename: str, svg: str) -> str | None:
+    """Why a diagram is refused when the renderer marked it incomplete, else None.
+
+    Parameters
+    ----------
+    filename : str
+        The diagram's file, one of ``VIEWS``.
+    svg : str
+        Its text.
+
+    Returns
+    -------
+    str or None
+        A message naming the file and the view it draws, or None when the
+        drawing carries no mark of being cut short.
+    """
+    if INCOMPLETE_MARK not in svg:
+        return None
+    view = dict(VIEWS).get(filename, "an unlisted view")
+    return (
+        f"{filename} ({view}) is marked incomplete by the renderer "
+        f"('{INCOMPLETE_MARK}'): split the view so it draws whole"
+    )
+
+
 def stamp_svg(svg: str, model_hash: str) -> str:
     """Append the model hash to a diagram as a comment, so a stale one can be told."""
     return svg.rstrip() + f"\n<!-- model hash {model_hash} -->\n"
@@ -367,6 +569,44 @@ def svg_model_hash(path: Path) -> str | None:
         r"<!-- model hash ([0-9a-f]{16}) -->\s*$", path.read_text(encoding="utf-8")
     )
     return match.group(1) if match else None
+
+
+def render_diagrams(client: Any, model_hash: str) -> dict[str, str]:
+    """Draw every view of ``VIZ_SPECS`` in a kernel that holds the model.
+
+    Parameters
+    ----------
+    client : Any
+        A client of the kernel the model files were run in.
+    model_hash : str
+        The model's hash, stamped on each diagram.
+
+    Returns
+    -------
+    dict[str, str]
+        File name to its stamped SVG, every view's, or nothing: a view the
+        renderer cut short stops the whole set before any file is written.
+
+    Raises
+    ------
+    ToolError
+        When a view returns no SVG, or one the renderer marks incomplete
+        (``incomplete_diagram``), naming the view.
+    """
+    diagrams: dict[str, str] = {}
+    for filename, command in VIZ_SPECS:
+        svg = None
+        for kind, data in exec_cell(client, command, timeout=300):
+            if kind in ("result", "display") and "image/svg+xml" in data:
+                svg = data["image/svg+xml"]
+                break
+        if not svg:
+            raise ToolError(f"{command} returned no SVG")
+        refusal = incomplete_diagram(filename, svg)
+        if refusal is not None:
+            raise ToolError(f"no diagram written: {refusal}")
+        diagrams[filename] = stamp_svg(svg, model_hash)
+    return diagrams
 
 
 def run_validate_and_export(paths: Paths, render_viz: bool = False) -> dict[str, Any]:
@@ -433,15 +673,7 @@ def run_validate_and_export(paths: Paths, render_viz: bool = False) -> dict[str,
                 raise ToolError(f"%export {package} returned no syntax tree")
 
         if render_viz:
-            for filename, command in VIZ_SPECS:
-                svg = None
-                for kind, data in exec_cell(client, command, timeout=300):
-                    if kind in ("result", "display") and "image/svg+xml" in data:
-                        svg = data["image/svg+xml"]
-                        break
-                if not svg:
-                    raise ToolError(f"{command} returned no SVG")
-                diagrams[filename] = stamp_svg(svg, model_hash)
+            diagrams = render_diagrams(client, model_hash)
     finally:
         client.stop_channels()
         manager.shutdown_kernel(now=True)
@@ -538,6 +770,7 @@ class PartFact:
     role: str
     doc: str
     ports: tuple[PortFact, ...]
+    planned_in: str = ""
 
 
 @dataclass(frozen=True)
@@ -552,6 +785,25 @@ class ConnectionFact:
     target_part: str
     target_port: str
     doc: str
+
+
+@dataclass(frozen=True)
+class ViewPartFact:
+    """One part as a view draws it: the system part's name, its definition if typed, its ports."""
+
+    usage: str
+    definition: str
+    ports: tuple[PortFact, ...]
+
+
+@dataclass(frozen=True)
+class ViewFact:
+    """A view of one concern (``CFD_Views``): the parts and connections it draws."""
+
+    name: str
+    qualified_name: str
+    parts: tuple[ViewPartFact, ...]
+    connections: tuple[ConnectionFact, ...]
 
 
 @dataclass(frozen=True)
@@ -648,6 +900,7 @@ class CaseFact:
     tests: tuple[str, ...]
     records: tuple[str, ...]
     verifies: tuple[str, ...]
+    pending_on: str = ""
 
 
 @dataclass(frozen=True)
@@ -666,6 +919,7 @@ class ModelFacts:
     pending_modules: tuple[str, ...]
     qualified_names: frozenset[str]
     texts: tuple[str, ...] = field(default_factory=tuple)
+    views: tuple[ViewFact, ...] = field(default_factory=tuple)
 
     def part(self, usage: str) -> PartFact | None:
         """The part of that usage name, or None."""
@@ -876,29 +1130,46 @@ class SyntaxTree:
             return self.name(port_type.get("originalPortDefinition")), True
         return self.name(port_type), False
 
-    def parts(self) -> list[PartFact]:
-        """The system's parts, each with its module allocation and ports."""
-        found: list[PartFact] = []
-        for ref in self.refs(self.system().get("ownedPart")):
+    def _ports(self, owner: Mapping[str, Any]) -> list[PortFact]:
+        """The ports an element owns, each with its definition and direction."""
+        ports = []
+        for port_ref in self.refs(owner.get("ownedPort")):
+            port = self.get(port_ref)
+            port_definition, conjugated = self._port_definition(port)
+            ports.append(
+                PortFact(
+                    name=port.get("declaredName", ""),
+                    definition=port_definition,
+                    conjugated=conjugated,
+                )
+            )
+        return sorted(ports, key=lambda p: p.name)
+
+    def _part_usages(
+        self, owner: Mapping[str, Any]
+    ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """An owner's part usages, each with its definition (empty when untyped)."""
+        found = []
+        for ref in self.refs(owner.get("ownedPart")):
             usage = self.get(ref)
             if usage.get("@type") != "PartUsage":
                 continue
-            definitions = self.refs(usage.get("partDefinition")) or self.refs(
-                usage.get("type")
-            )
+            definitions = [
+                d
+                for d in self.refs(usage.get("partDefinition"))
+                or self.refs(usage.get("type"))
+                if self.get(d) and not self.get(d).get("isLibraryElement")
+            ]
             definition = self.get(definitions[0]) if definitions else {}
+            found.append((usage, definition))
+        return found
+
+    def parts(self) -> list[PartFact]:
+        """The system's parts, each with its module allocation and ports."""
+        found: list[PartFact] = []
+        for usage, definition in self._part_usages(self.system()):
             allocation = self.metadata(definition, "ModuleAllocation") or {}
-            ports = []
-            for port_ref in self.refs(definition.get("ownedPort")):
-                port = self.get(port_ref)
-                port_definition, conjugated = self._port_definition(port)
-                ports.append(
-                    PortFact(
-                        name=port.get("declaredName", ""),
-                        definition=port_definition,
-                        conjugated=conjugated,
-                    )
-                )
+            ports = self._ports(definition)
             found.append(
                 PartFact(
                     usage=usage.get("declaredName", ""),
@@ -907,10 +1178,41 @@ class SyntaxTree:
                     module="".join(allocation.get("module", [])),
                     role="".join(allocation.get("role", [])),
                     doc=self.doc(definition),
-                    ports=tuple(sorted(ports, key=lambda p: p.name)),
+                    ports=tuple(ports),
+                    planned_in="".join(allocation.get("plannedIn", [])),
                 )
             )
         return sorted(found, key=lambda p: p.usage)
+
+    def views(self) -> list[ViewFact]:
+        """The views of ``CFD_Views``: each part definition there, as it is drawn.
+
+        A view's part that is typed shows its definition's ports; one that is
+        not shows the ports it declares itself.
+        """
+        found: list[ViewFact] = []
+        prefix = VIEWS_PACKAGE + "::"
+        for definition in self.of_type("PartDefinition"):
+            qualified = str(definition.get("qualifiedName", ""))
+            if not qualified.startswith(prefix) or qualified.count("::") != 1:
+                continue
+            parts = [
+                ViewPartFact(
+                    usage=usage.get("declaredName", ""),
+                    definition=typed.get("declaredName", ""),
+                    ports=tuple(self._ports(typed if typed else usage)),
+                )
+                for usage, typed in self._part_usages(definition)
+            ]
+            found.append(
+                ViewFact(
+                    name=definition.get("declaredName", ""),
+                    qualified_name=qualified,
+                    parts=tuple(sorted(parts, key=lambda p: p.usage)),
+                    connections=tuple(self._connections_under(qualified)),
+                )
+            )
+        return sorted(found, key=lambda v: v.qualified_name)
 
     def _end_chain(self, end: Mapping[str, Any]) -> tuple[list[str], dict[str, Any]]:
         for key, target_key in (
@@ -933,8 +1235,12 @@ class SyntaxTree:
         An interface's provider is the end whose port is not conjugated,
         whichever end was written first.
         """
+        return self._connections_under(SYSTEM_DEFINITION)
+
+    def _connections_under(self, owner: str) -> list[ConnectionFact]:
+        """The interfaces and dependencies an owner's qualified name holds."""
         found: list[ConnectionFact] = []
-        prefix = SYSTEM_DEFINITION + "::"
+        prefix = owner + "::"
         for usage in self.of_type("InterfaceUsage"):
             if not str(usage.get("qualifiedName", "")).startswith(prefix):
                 continue
@@ -1217,6 +1523,7 @@ class SyntaxTree:
                 "tests": tuple(meta.get("tests", [])),
                 "records": tuple(meta.get("records", [])),
                 "verifies": [],
+                "pending_on": "".join(meta.get("pendingOn", [])),
             }
 
         for membership in self.of_type("RequirementVerificationMembership"):
@@ -1371,6 +1678,7 @@ def extract_facts(payload: Mapping[str, Any]) -> ModelFacts:
         pending_modules=tuple(tree.pending_modules()),
         qualified_names=names,
         texts=tuple(tree.texts()),
+        views=tuple(tree.views()),
     )
 
 
@@ -1433,6 +1741,97 @@ def check_model_rules(facts: ModelFacts) -> list[Finding]:
                     f"{', '.join(sorted(packages))}: SI throughout (SYSTEM.md 3.3)",
                 )
             )
+    return findings + check_views(facts)
+
+
+def check_views(facts: ModelFacts) -> list[Finding]:
+    """Each view draws the system's own structure, and together they draw all of it.
+
+    A view (``CFD_Views``) is a copy of part of the system, which the kernel
+    cannot hold to the original: every part it shows is a part of the system
+    under the same name (and, when typed, the same definition), every port it
+    shows is that part's port with the same definition and direction, and
+    every connection is the system's own, its name, kind, contract and ends.
+    Every connection of the system is drawn by some view, and the views the
+    model holds are the ones ``VIEWS`` draws, so none is left undrawn.
+    """
+    findings: list[Finding] = []
+    if not facts.parts and not facts.views:
+        # A model with no system has nothing to draw (a small model of a test).
+        return findings
+    listed = {view for _, view in VIEWS}
+    held = {view.qualified_name for view in facts.views}
+    for missing in sorted(listed - held):
+        findings.append(
+            Finding(CHECK_RULES, f"the view {missing} is drawn and not in the model")
+        )
+    for undrawn in sorted(held - listed):
+        findings.append(
+            Finding(
+                CHECK_RULES,
+                f"the view {undrawn} is in the model and drawn by no diagram",
+            )
+        )
+    system_parts = {part.usage: part for part in facts.parts}
+    system_connections = {(c.name, c.kind): c for c in facts.connections}
+    drawn: set[tuple[str, str]] = set()
+    for view in facts.views:
+        for shown in view.parts:
+            part = system_parts.get(shown.usage)
+            if part is None:
+                findings.append(
+                    Finding(
+                        CHECK_RULES,
+                        f"view {view.name} shows the part {shown.usage}, which the "
+                        "system does not hold",
+                    )
+                )
+                continue
+            if shown.definition and shown.definition != part.definition:
+                findings.append(
+                    Finding(
+                        CHECK_RULES,
+                        f"view {view.name} types {shown.usage} by {shown.definition}; "
+                        f"the system's is {part.definition}",
+                    )
+                )
+            ports = {port.name: port for port in part.ports}
+            for port in shown.ports:
+                if ports.get(port.name) != port:
+                    findings.append(
+                        Finding(
+                            CHECK_RULES,
+                            f"view {view.name} shows the port {shown.usage}.{port.name} "
+                            f"({'~' if port.conjugated else ''}{port.definition}), which "
+                            f"is not {part.definition}'s",
+                        )
+                    )
+        for connection in view.connections:
+            key = (connection.name, connection.kind)
+            original = system_connections.get(key)
+            if original is None or replace(original, doc="") != replace(
+                connection, doc=""
+            ):
+                findings.append(
+                    Finding(
+                        CHECK_RULES,
+                        f"view {view.name} draws the {connection.kind} "
+                        f"{connection.name} ({connection.source_part}.{connection.source_port}"
+                        f" to {connection.target_part}.{connection.target_port}), which is "
+                        "not the system's",
+                    )
+                )
+            else:
+                drawn.add(key)
+    for connection in facts.connections:
+        if (connection.name, connection.kind) not in drawn:
+            findings.append(
+                Finding(
+                    CHECK_RULES,
+                    f"the system's {connection.kind} {connection.name} is drawn by "
+                    "no view",
+                )
+            )
     return findings
 
 
@@ -1476,6 +1875,25 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
     modules = set(source.modules)
     by_module: dict[str, PartFact] = {}
     for part in facts.parts:
+        if part.role == ROLE_PLANNED:
+            # Named before it is built: no module yet, and the prompt that
+            # builds it said. Once built it is modelled or external.
+            if not part.planned_in:
+                findings.append(
+                    Finding(
+                        CHECK_STRUCTURE,
+                        f"part {part.usage} is planned and names no prompt that builds it",
+                    )
+                )
+            if part.module:
+                findings.append(
+                    Finding(
+                        CHECK_STRUCTURE,
+                        f"part {part.usage} is planned and names the module "
+                        f"{part.module}: a part that is built is modelled or external",
+                    )
+                )
+            continue
         if not part.module:
             findings.append(
                 Finding(CHECK_STRUCTURE, f"part {part.usage} is allocated to no module")
@@ -1863,7 +2281,15 @@ def check_verification(
     findings: list[Finding] = []
     harness_rows: set[str] | None = None
     for case in facts.cases:
-        if case.method == METHOD_TEST and not case.tests:
+        if case.pending_on and case.tests:
+            findings.append(
+                Finding(
+                    CHECK_VERIFICATION,
+                    f"case {case.id} is pending on {case.pending_on} and names tests: "
+                    "a case whose tests exist is not pending",
+                )
+            )
+        if case.method == METHOD_TEST and not case.tests and not case.pending_on:
             findings.append(
                 Finding(CHECK_VERIFICATION, f"case {case.id} names no test")
             )
@@ -2490,7 +2916,72 @@ def render_verification(
     return "".join(lines)
 
 
-VIEW_NAMES = ("REQUIREMENTS.md", "RTM.md", "ICD.md", "DSM.md", "RECONCILIATION.md")
+VIEW_NAMES = (
+    "REQUIREMENTS.md",
+    "RTM.md",
+    "ICD.md",
+    "DSM.md",
+    "RECONCILIATION.md",
+    "RECORDS.json",
+)
+# The items that are files other programs read (prompt 112): each is written to
+# RECORDS.json as its datasets, attributes and constraints, so a reader (the
+# batch's tests, prompt 113's page) is checked against the model and not prose.
+RECORD_ITEMS = ("ReleaseRecord",)
+
+
+def render_records(facts: ModelFacts) -> str:
+    """The file records' contracts as JSON: each dataset's shape, dtype and unit.
+
+    A record item's member items are its datasets, each typed by an array
+    item whose shape names its dimensions (``dims``, split at commas); its
+    attributes are the file's attributes; its constraints are named rules a
+    reader checks. The first line carries the model hash, as every view's.
+    """
+    items = {item.name: item for item in facts.items}
+    body: dict[str, Any] = {}
+    for name in RECORD_ITEMS:
+        item = items.get(name)
+        if item is None:
+            continue
+        datasets = []
+        attributes = []
+        for member in item.members:
+            if member.kind == "item":
+                array = items.get(member.type)
+                datasets.append(
+                    {
+                        "name": member.name,
+                        "item": member.type,
+                        "dims": [d.strip() for d in array.dims.split(",")]
+                        if array
+                        else [],
+                        "dtype": array.dtype if array else "",
+                        "unit": array.unit if array else "",
+                        "doc": array.doc if array else "",
+                    }
+                )
+            else:
+                attributes.append(
+                    {
+                        "name": member.name,
+                        "type": member.type,
+                        "multiplicity": member.multiplicity,
+                    }
+                )
+        body[name] = {
+            "qualified_name": item.qualified_name,
+            "doc": item.doc,
+            "attributes": attributes,
+            "datasets": datasets,
+            "constraints": [{"name": c.name, "doc": c.doc} for c in item.constraints],
+        }
+    generated = (
+        f"GENERATED from System-model/*.sysml (model hash {facts.model_hash}). "
+        "Do not edit by hand."
+    )
+    lines = json.dumps({"generated": generated, **body}, indent=2).split("\n")
+    return "{" + lines[1].strip() + "\n" + "\n".join(lines[2:]) + "\n"
 
 
 def render_views(
@@ -2506,6 +2997,7 @@ def render_views(
             "ICD.md": render_interfaces(facts),
             "DSM.md": render_dependencies(facts, source),
             "RECONCILIATION.md": render_reconciliation(facts, findings),
+            "RECORDS.json": render_records(facts),
         },
         findings,
     )
@@ -2544,6 +3036,13 @@ def write_views(
                 bad_diagrams.append(f"{filename} (missing)")
             elif svg_model_hash(path) != facts.model_hash:
                 bad_diagrams.append(f"{filename} (drawn from another model)")
+            elif incomplete_diagram(filename, path.read_text(encoding="utf-8")):
+                bad_diagrams.append(f"{filename} (marked incomplete by the renderer)")
+        drawn = {filename for filename, _ in VIZ_SPECS}
+        if paths.diag_dir.is_dir():
+            for path in sorted(paths.diag_dir.glob("*.svg")):
+                if path.name not in drawn:
+                    bad_diagrams.append(f"{path.name} (no view draws it)")
         if stale:
             print("STALE VIEWS: " + ", ".join(stale), file=sys.stderr)
         if bad_diagrams:
@@ -2655,14 +3154,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         "topic", choices=["parts", "interfaces", "items", "reqs", "cases", "orphans"]
     )
     query.add_argument("--id", help="One requirement, with its text.")
+    pin = commands.add_parser(
+        "pin-address",
+        help="Write the local address into the installed kernel setting and read it back.",
+    )
+    pin.add_argument(
+        "--check", action="store_true", help="Read it back only; exit 1 unless local."
+    )
     args = parser.parse_args(argv)
 
     paths = Paths(
         repo_root=args.repo_root,
         model_dir=args.model_dir or args.repo_root / "System-model",
     )
+    starts_kernel = not (args.command == "views" and args.check)
     junit = getattr(args, "junit", None)
     try:
+        # Every command scans the model first: before the re-run in the
+        # namespace, a kernel, the cache or the environment's kernel setting.
+        # Where the namespace cannot be made, the re-run ends the command with
+        # unshare's own exit before the child reads a file (prompt 112d).
+        scan_local_only(model_files(paths.model_dir))
+        # The opt-out is ruled on next, whatever the command: refused off
+        # GitHub Actions, and said aloud where it is honoured, so a log shows
+        # the kernel ran without the namespace.
+        if not namespace_required():
+            print(NAMESPACE_OFF_NOTICE, file=sys.stderr)
+        if args.command == "pin-address":
+            return pin_address(check_only=args.check)
+        if (
+            starts_kernel
+            and namespace_required()
+            and sys.platform.startswith("linux")
+            and os.environ.get(NAMESPACE_MARK) != "1"
+        ):
+            # Run this command again inside a loopback-only network namespace, so
+            # the kernel and its client share a loopback and reach nothing else.
+            given = list(sys.argv[1:] if argv is None else argv)
+            return subprocess.run(
+                namespace_command(given),
+                env={**os.environ, NAMESPACE_MARK: "1"},
+                check=False,
+            ).returncode
+
         results = read_junit(junit) if junit else None
         if args.command == "validate":
             run_validate_and_export(paths, render_viz=False)

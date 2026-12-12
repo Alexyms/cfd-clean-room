@@ -1,0 +1,74 @@
+{
+ "spots": [
+  {
+   "name": "dust_x380_y200",
+   "prompt110_last_step": 33119,
+   "datasets": {
+    "transport/sensors/steps": {
+     "shape": [
+      33120
+     ],
+     "bitwise_equal": true
+    },
+    "transport/sensors/times": {
+     "shape": [
+      33120
+     ],
+     "bitwise_equal": true
+    },
+    "transport/sensors/readings": {
+     "shape": [
+      33120,
+      5,
+      4
+     ],
+     "bitwise_equal": true
+    },
+    "transport/sensors/channels": {
+     "shape": [
+      33120,
+      5,
+      4
+     ],
+     "bitwise_equal": true
+    }
+   },
+   "steps_after": 33119
+  },
+  {
+   "name": "dust_x510_y200",
+   "prompt110_last_step": 33119,
+   "datasets": {
+    "transport/sensors/steps": {
+     "shape": [
+      33120
+     ],
+     "bitwise_equal": true
+    },
+    "transport/sensors/times": {
+     "shape": [
+      33120
+     ],
+     "bitwise_equal": true
+    },
+    "transport/sensors/readings": {
+     "shape": [
+      33120,
+      5,
+      4
+     ],
+     "bitwise_equal": true
+    },
+    "transport/sensors/channels": {
+     "shape": [
+      33120,
+      5,
+      4
+     ],
+     "bitwise_equal": true
+    }
+   },
+   "steps_after": 33119
+  }
+ ]
+}

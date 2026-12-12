@@ -1,0 +1,168 @@
+{
+ "commit": "a904723",
+ "files": [
+  "tests/test_decision_reference.py",
+  "tests/test_release_batch.py"
+ ],
+ "runs": [
+  {
+   "id": "clean",
+   "what": "no plant",
+   "exit": 0,
+   "tests": 67,
+   "failed": [],
+   "new_failed": false,
+   "new_message": null,
+   "others_failed": []
+  },
+  {
+   "id": "P1",
+   "what": "below the top rung, the peak's time replaced by the run's end",
+   "line": 593,
+   "file": "src/decision_reference.py",
+   "old": "            upper_above, records.room_last_above[:, k + 1], records.room_peak_time",
+   "new": "            upper_above, records.room_last_above[:, k + 1], records.run_end",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_the_two_ends_of_the_ladder"
+   ],
+   "new_failed": true,
+   "new_message": "AssertionError: case 1 (line 593)",
+   "others_failed": []
+  },
+  {
+   "id": "P2",
+   "what": "at the top rung, the peak's time replaced by the run's end",
+   "line": 596,
+   "file": "src/decision_reference.py",
+   "old": "        high, a_high = records.room_peak, records.room_peak_time",
+   "new": "        high, a_high = records.room_peak, records.run_end",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_the_two_ends_of_the_ladder"
+   ],
+   "new_failed": true,
+   "new_message": "AssertionError: case 2 (line 596)",
+   "others_failed": []
+  },
+  {
+   "id": "P3",
+   "what": "the peak never closes the bracket below the top rung",
+   "line": 591,
+   "file": "src/decision_reference.py",
+   "old": "        high = np.where(upper_above, levels[k + 1], records.room_peak)",
+   "new": "        high = levels[k + 1]",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_the_two_ends_of_the_ladder"
+   ],
+   "new_failed": true,
+   "new_message": "AssertionError: case 1 (line 593)",
+   "others_failed": []
+  },
+  {
+   "id": "P4",
+   "what": "a never-reached level not set to zero",
+   "line": 600,
+   "file": "src/decision_reference.py",
+   "old": "    clean = np.where(above, last, 0.0)",
+   "new": "    clean = last",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[32]",
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[40]",
+    "TestCleanTime::test_the_two_ends_of_the_ladder",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room"
+   ],
+   "new_failed": true,
+   "new_message": "AssertionError: case 3 (line 600) at 10",
+   "others_failed": [
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[32]",
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[40]",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room"
+   ]
+  },
+  {
+   "id": "P5",
+   "what": "a never-reached level clean at the run's end",
+   "line": 600,
+   "file": "src/decision_reference.py",
+   "old": "    clean = np.where(above, last, 0.0)",
+   "new": "    clean = np.where(above, last, records.run_end)",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[32]",
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[40]",
+    "TestCleanTime::test_the_two_ends_of_the_ladder",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room"
+   ],
+   "new_failed": true,
+   "new_message": "AssertionError: case 3 (line 600) at 10",
+   "others_failed": [
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[32]",
+    "TestCleanTime::test_on_the_ladder_it_is_the_scan[40]",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room"
+   ]
+  },
+  {
+   "id": "P6",
+   "what": "clean_times clamps below the lowest rung instead of refusing",
+   "line": 587,
+   "file": "src/decision_reference.py",
+   "old": "    k = _bracket(levels, level)\n    a_low",
+   "new": "    k = max(int(np.searchsorted(levels, level, side=\"right\")) - 1, 0)\n    a_low",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_the_two_ends_of_the_ladder"
+   ],
+   "new_failed": true,
+   "new_message": "Failed: DID NOT RAISE <class 'ValueError'>",
+   "others_failed": []
+  },
+  {
+   "id": "P7",
+   "what": "the shared guard below the lowest rung removed",
+   "line": 149,
+   "file": "src/decision_reference.py",
+   "old": "    if level < levels[0]:",
+   "new": "    if False:",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_the_two_ends_of_the_ladder",
+    "TestDetection::test_a_level_below_the_ladder_is_refused"
+   ],
+   "new_failed": true,
+   "new_message": "Failed: DID NOT RAISE <class 'ValueError'>",
+   "others_failed": [
+    "TestDetection::test_a_level_below_the_ladder_is_refused"
+   ]
+  },
+  {
+   "id": "P8",
+   "what": "the asked level for the upper rung in the bracket (builder's own)",
+   "line": 591,
+   "file": "src/decision_reference.py",
+   "old": "        high = np.where(upper_above, levels[k + 1], records.room_peak)",
+   "new": "        high = np.where(upper_above, level, records.room_peak)",
+   "exit": 1,
+   "tests": 67,
+   "failed": [
+    "TestCleanTime::test_between_levels_it_is_the_log_interpolation",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room"
+   ],
+   "new_failed": false,
+   "new_message": null,
+   "others_failed": [
+    "TestCleanTime::test_between_levels_it_is_the_log_interpolation",
+    "TestTheReferenceOnTheBatch::test_clean_times_are_the_scan_of_the_room"
+   ]
+  }
+ ]
+}
