@@ -50,10 +50,12 @@ package CFD_Requirements {
          */
         doc rationale /*
          * Spans the relevant physics regimes from diffusion-dominated to settling-dominated and maps
-         * to ISO 14644 classification sizes.
+         * to ISO 14644 classification sizes. Verified By amended 2026-12-11 (Alex): the unit tests
+         * named.
          */
         doc verifiedBy /*
-         * Unit test
+         * Unit test: tests/test_particles.py::TestParticlePhysicsUnit::test_n_classes and
+         * tests/test_config.py::TestSimConfigValid::test_particle_attributes
          */
         @ReqMeta { status = RequirementStatus::accepted; }
     }

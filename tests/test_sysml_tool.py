@@ -1849,6 +1849,16 @@ class TestTheCommittedModel:
             assert "Added 2026-12-11 (Alex)" in row, identifier
             assert f"| {identifier} | accepted |" in register, identifier
 
+    def test_req_t02_names_its_two_tests(self) -> None:
+        """Preamble e: the register's Verified By names the tests of the pilot's finding 3."""
+        row = st.document_rows(_view("REQUIREMENTS.md"))["REQ-T02"]
+        named = re.findall(r"tests/\w+\.py::[\w:]+", row.rsplit("|", 2)[1])
+        assert named == [
+            "tests/test_particles.py::TestParticlePhysicsUnit::test_n_classes",
+            "tests/test_config.py::TestSimConfigValid::test_particle_attributes",
+        ]
+        assert [st.missing_test(node, ROOT) for node in named] == [None, None]
+
     def test_the_lock_names_every_package_by_url_and_sha256(self) -> None:
         """One host, one hash each, no package twice."""
         lines = [
