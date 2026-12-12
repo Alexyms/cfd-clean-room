@@ -27,6 +27,7 @@ package CFD_Context {
             "src/boundary_vents.py",
             "src/constants.py",
             "src/core_backend.py",
+            "src/decision_reference.py",
             "src/device_lock.py",
             "src/forces.py",
             "src/march_records.py",

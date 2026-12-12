@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 6f8a4cc77667ca60). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 4ea5c688b9bf5c60). Do not edit by hand. -->
 # Dependency matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `6f8a4cc77667ca60`
+- Model hash: `4ea5c688b9bf5c60`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.
@@ -143,6 +143,7 @@ A modelled part's module on one side, a module with no part yet on the other. No
 - `src/boundary_vents.py`
 - `src/constants.py`
 - `src/core_backend.py`
+- `src/decision_reference.py`
 - `src/device_lock.py`
 - `src/forces.py`
 - `src/march_records.py`
