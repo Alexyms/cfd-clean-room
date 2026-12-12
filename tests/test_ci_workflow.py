@@ -121,3 +121,16 @@ def test_the_sysml_job_runs_the_tools_tests_with_the_kernel_required() -> None:
     assert "tests/test_sysml_tool.py" in step["run"]
     text = (ROOT / "tests" / "test_sysml_tool.py").read_text(encoding="utf-8")
     assert 'os.environ.get("CFD_REQUIRE_SYSML") == "1"' in text
+
+
+@pytest.mark.unit
+def test_the_sysml_job_pins_the_kernels_address_before_any_kernel_starts() -> None:
+    """Prompt 112, preamble c: the environment's setting is pinned before validation."""
+    job = _jobs()["sysml"]
+    names = [s.get("name") for s in job["steps"]]
+    pin = _step(job, "Pin the kernel's address in the environment")
+    assert pin["run"] == "bash scripts/sysml_wsl.sh pin-address"
+    first_kernel = names.index("Validate the model in the Pilot kernel")
+    assert names.index(pin["name"]) < first_kernel
+    install = names.index("Install the SysML environment from the lock")
+    assert install < names.index(pin["name"])

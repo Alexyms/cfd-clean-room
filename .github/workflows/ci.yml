@@ -82,6 +82,14 @@ jobs:
     name: Validate the System Model
     runs-on: ubuntu-latest
     needs: test
+    # The tool runs the kernel in a loopback-only network namespace made with
+    # unshare -r -n (prompt 112). The hosted Ubuntu 24.04 runner restricts
+    # unprivileged user namespaces through AppArmor (actions/runner-images
+    # #10443), so the job opts out by name; the address guards still hold: the
+    # environment's kernel setting is pinned to the local discard address below,
+    # and the tool refuses a kernel that shows any other.
+    env:
+      CFD_SYSML_NETWORK_NAMESPACE: "off"
     steps:
       - uses: actions/checkout@v4
 
@@ -101,6 +109,11 @@ jobs:
         with:
           name: test-reports
           path: reports
+
+      # The kernel package's setting names a public server; the tool refuses
+      # to start a kernel until the environment holds the local address.
+      - name: Pin the kernel's address in the environment
+        run: bash scripts/sysml_wsl.sh pin-address
 
       - name: Validate the model in the Pilot kernel
         run: bash scripts/sysml_wsl.sh validate

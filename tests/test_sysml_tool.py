@@ -320,9 +320,12 @@ class StandInKernel:
     real kernel does, unless ``reported`` says what the process shows instead.
     """
 
-    def __init__(self, reported: dict[str, str] | None, pid: int | None) -> None:
+    def __init__(
+        self, reported: dict[str, str] | None, pid: int | None, installed: str | None
+    ) -> None:
         self.reported = reported
-        self.kernel_spec = type("Spec", (), {"env": {}})()
+        env = {} if installed is None else {st.API_BASE_PATH_KEY: installed}
+        self.kernel_spec = type("Spec", (), {"env": env})()
         self.provisioner = type("Provisioner", (), {"pid": pid})()
         self.environment: dict[str, str] = {}
         self.events: list[str] = []
@@ -353,9 +356,21 @@ def stand_in_kernel(
     monkeypatch: pytest.MonkeyPatch,
     reported: dict[str, str] | None = None,
     pid: int | None = 4242,
+    installed: str | None = st.LOCAL_API_BASE_PATH,
+    interfaces: dict[str, set[str]] | None = None,
 ) -> StandInKernel:
-    """Make ``start_kernel`` build a stand-in manager; ``reported`` overrides its view."""
-    manager = StandInKernel(reported, pid)
+    """Make ``start_kernel`` build a stand-in manager; ``reported`` overrides its view.
+
+    ``installed`` is the environment's own kernel setting, the local address
+    by default as ``pin-address`` leaves it; ``interfaces`` what each process
+    ("self", or the kernel's pid as text) sees, loopback alone by default.
+    """
+    seen = interfaces or {}
+    monkeypatch.setattr(
+        st, "network_interfaces", lambda pid="self": seen.get(str(pid), {"lo"})
+    )
+    monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+    manager = StandInKernel(reported, pid, installed)
     module = type(sys)("jupyter_client")
     module.KernelManager = lambda kernel_name: manager  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "jupyter_client", module)
@@ -376,11 +391,7 @@ class TestKernelAddressGuard:
     def test_the_kernel_is_started_with_the_local_address(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The assignment: the spec holds the local address when the kernel starts.
-
-        With the assignment removed the stand-in kernel's environment holds no
-        address, so the guard refuses and this test fails on the refusal.
-        """
+        """The control: the spec holds the local address when the kernel starts."""
         manager = stand_in_kernel(monkeypatch)
         returned, client = st.start_kernel()
         assert returned is manager
@@ -417,6 +428,118 @@ class TestKernelAddressGuard:
         with pytest.raises(st.ToolError, match="nothing was sent to it"):
             st.start_kernel()
         assert manager.events == ["start", "shutdown(now=True)"]
+
+
+@pytest.mark.unit
+class TestKernelGuardInTheEnvironment:
+    """The environment's own setting and the namespace (prompt 112, preamble c)."""
+
+    @pytest.mark.parametrize(
+        "installed",
+        ["http://sysml2.intercax.com:9000", "", None],
+        ids=["public_restored", "empty", "absent"],
+    )
+    def test_the_public_address_restored_in_the_environment_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, installed: str | None
+    ) -> None:
+        """The plant: the setting the package installs. Refused before any start."""
+        manager = stand_in_kernel(monkeypatch, installed=installed)
+        with pytest.raises(st.ToolError, match="pin-address"):
+            st.start_kernel()
+        assert manager.events == []
+
+    def test_the_namespace_dropped_is_refused_before_the_kernel_starts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plant: this process sees another interface."""
+        manager = stand_in_kernel(monkeypatch, interfaces={"self": {"lo", "eth0"}})
+        with pytest.raises(st.ToolError, match="loopback-only network namespace"):
+            st.start_kernel()
+        assert manager.events == []
+
+    def test_a_kernel_outside_the_namespace_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plant: the kernel process sees another interface; it is shut down."""
+        manager = stand_in_kernel(monkeypatch, interfaces={"4242": {"lo", "eth0"}})
+        with pytest.raises(st.ToolError, match="the kernel is not in"):
+            st.start_kernel()
+        assert manager.events == ["start", "shutdown(now=True)"]
+
+    def test_the_explicit_opt_out_runs_without_the_namespace(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Where a machine forbids the namespace it is opted out by name, not by default."""
+        manager = stand_in_kernel(
+            monkeypatch, interfaces={"self": {"lo", "eth0"}, "4242": {"lo", "eth0"}}
+        )
+        monkeypatch.setenv(st.NAMESPACE_ENV, "off")
+        st.start_kernel()
+        assert manager.events == ["start", "client", "channels", "ready"]
+        monkeypatch.setenv(st.NAMESPACE_ENV, "on")
+        assert st.namespace_required() is True
+
+    def test_the_interfaces_are_the_processes_own_namespaces(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``/proc/<pid>/net/dev`` is read: the header's two lines skipped."""
+        text = "Inter-|   Receive\n face |bytes\n    lo: 1 2 3\n  eth0: 4 5 6\n"
+        real = Path
+        monkeypatch.setattr(
+            st,
+            "Path",
+            lambda p: tmp_path / "dev" if str(p).endswith("net/dev") else real(p),
+        )
+        (tmp_path / "dev").write_text(text, encoding="utf-8")
+        assert st.network_interfaces(7) == {"lo", "eth0"}
+
+    def test_the_tool_reruns_itself_in_the_namespace(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A kernel command goes through ``unshare -r -n``; the read-only check does not."""
+        calls: list[tuple[list[str], dict[str, str]]] = []
+
+        def run(command: list[str], env: dict[str, str], check: bool) -> object:
+            del check
+            calls.append((command, env))
+            return type("Done", (), {"returncode": 0})()
+
+        monkeypatch.setattr(st.subprocess, "run", run)
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.delenv(st.NAMESPACE_ENV, raising=False)
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        assert st.main(["validate"]) == 0
+        command, env = calls[0]
+        assert command[:3] == ["unshare", "-r", "-n"]
+        assert command[-1] == "validate" and env[st.NAMESPACE_MARK] == "1"
+        assert "ip link set lo up" in command[5]
+
+    def test_the_read_only_check_starts_no_namespace(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """``views --check`` never starts a kernel and is not re-run."""
+        monkeypatch.setattr(
+            st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
+        )
+        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
+        code = st.main(["--model-dir", str(tmp_path / "none"), "views", "--check"])
+        assert code == 3
+
+    @pytest.mark.parametrize("given", ["http://sysml2.intercax.com:9000", None])
+    def test_pinning_writes_the_local_address_and_reads_it_back(
+        self, tmp_path: Path, given: str | None
+    ) -> None:
+        """The setup's rewrite, on a copy of the package's own kernel.json."""
+        spec = {
+            "argv": ["java"],
+            "env": {} if given is None else {st.API_BASE_PATH_KEY: given},
+        }
+        path = tmp_path / "kernel.json"
+        path.write_text(json.dumps(spec), encoding="utf-8")
+        assert st.pin_kernel_json(path, check_only=True) == given
+        assert st.pin_kernel_json(path, check_only=False) == st.LOCAL_API_BASE_PATH
+        assert json.loads(path.read_text(encoding="utf-8"))["argv"] == ["java"]
 
 
 @pytest.mark.unit
@@ -1808,7 +1931,10 @@ REQUIRED = os.environ.get("CFD_REQUIRE_SYSML") == "1"
 
 
 def _tool(
-    repo_root: Path, model_dir: Path, *arguments: str
+    repo_root: Path,
+    model_dir: Path,
+    *arguments: str,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert LAUNCHER is not None
     return subprocess.run(
@@ -1823,6 +1949,7 @@ def _tool(
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
 
 
@@ -1898,6 +2025,44 @@ class TestThroughTheKernel:
             "Views and diagrams are current and the reconciliation passes."
             in result.stdout
         )
+
+    def test_the_environments_kernel_setting_reads_the_local_address(self) -> None:
+        """Preamble c: the setting read back from the environment, as setup leaves it."""
+        result = _tool(ROOT, MODEL_DIR, "pin-address", "--check")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"{st.API_BASE_PATH_KEY}={st.LOCAL_API_BASE_PATH}" in result.stdout
+
+    def test_the_public_address_restored_in_the_environment_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """The plant: a kernelspec with the package's own address, found first."""
+        found = _tool(ROOT, MODEL_DIR, "pin-address", "--check")
+        installed = Path(found.stdout.split(":", 1)[0].strip())
+        spec = json.loads(installed.read_text(encoding="utf-8"))
+        spec["env"][st.API_BASE_PATH_KEY] = "http://sysml2.intercax.com:9000"
+        planted = tmp_path / "kernels" / "sysml"
+        planted.mkdir(parents=True)
+        (planted / "kernel.json").write_text(json.dumps(spec), encoding="utf-8")
+        result = _tool(
+            ROOT,
+            _copy_model(tmp_path / "System-model"),
+            "validate",
+            env={**os.environ, "JUPYTER_PATH": str(tmp_path)},
+        )
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "run scripts/sysml_wsl.sh pin-address" in result.stderr
+
+    def test_the_namespace_dropped_is_refused(self, tmp_path: Path) -> None:
+        """The plant: the tool told it is in the namespace when it is not."""
+        env = {
+            key: value for key, value in os.environ.items() if key != st.NAMESPACE_ENV
+        }
+        env[st.NAMESPACE_MARK] = "1"
+        result = _tool(
+            ROOT, _copy_model(tmp_path / "System-model"), "validate", env=env
+        )
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "is not in a loopback-only network namespace" in result.stderr
 
     def test_an_oversized_view_is_refused_and_no_diagram_written(
         self, tmp_path: Path

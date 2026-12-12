@@ -67,7 +67,9 @@ import ast
 import base64
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
 from collections import defaultdict
@@ -103,6 +105,12 @@ FORBIDDEN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # property of the process and not of what the model files happen to hold.
 API_BASE_PATH_KEY = "ISYSML_API_BASE_PATH"
 LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
+# The kernel runs in a loopback-only network namespace unless this reads "off"
+# (prompt 112, preamble c); the tool re-runs itself inside one and marks that
+# it has with NAMESPACE_MARK.
+NAMESPACE_ENV = "CFD_SYSML_NETWORK_NAMESPACE"
+NAMESPACE_MARK = "CFD_SYSML_IN_NAMESPACE"
+
 # The diagrams, one per view of one concern (prompt 112): the system's own
 # definition drawn whole passes the renderer's limit of a thousand model
 # elements, and the renderer then marks the drawing as incomplete. Each view is
@@ -278,8 +286,79 @@ def kernel_environment(pid: int) -> dict[str, str]:
     return {key.decode(): value.decode(errors="replace") for key, value in pairs}
 
 
+def network_interfaces(pid: int | str = "self") -> set[str]:
+    """The network interfaces a process sees, from its namespace's ``/proc/<pid>/net/dev``.
+
+    ``/proc/<pid>/net`` is the process's own network namespace's, unlike
+    ``/sys/class/net``, which shows the namespace sysfs was mounted in.
+    """
+    lines = Path(f"/proc/{pid}/net/dev").read_text(encoding="utf-8").splitlines()
+    return {line.split(":", 1)[0].strip() for line in lines[2:] if ":" in line}
+
+
+def namespace_required() -> bool:
+    """Whether the kernel must run in a loopback-only network namespace.
+
+    It must unless ``NAMESPACE_ENV`` says ``off``, an explicit opt-out for a
+    machine that forbids unprivileged namespaces; the address guards hold
+    either way.
+    """
+    return os.environ.get(NAMESPACE_ENV, "").strip().lower() != "off"
+
+
+def namespace_command(arguments: Sequence[str]) -> list[str]:
+    """This tool's command line again, inside a network namespace holding only loopback.
+
+    ``tools/sysml/netwatch.py --no-network``'s method: ``unshare -r -n`` makes a
+    user and a network namespace for the one process tree, with no root and no
+    change to the machine's networking, and the namespace's loopback interface
+    is brought up. The kernel and its client then share that loopback and
+    nothing else.
+    """
+    script = 'ip link set lo up && exec "$@"'
+    return [
+        "unshare",
+        "-r",
+        "-n",
+        "bash",
+        "-c",
+        script,
+        "sysml_tool",
+        sys.executable,
+        str(Path(__file__).resolve()),
+        *arguments,
+    ]
+
+
+def require_isolation(pid: int | str, who: str) -> None:
+    """Refuse unless the process sees the loopback interface and nothing else.
+
+    Raises
+    ------
+    ToolError
+        Naming the interfaces seen, when the namespace is required and absent.
+    """
+    if not namespace_required():
+        return
+    seen = network_interfaces(pid)
+    if seen != {"lo"}:
+        raise ToolError(
+            f"{who} is not in a loopback-only network namespace (it sees "
+            f"{', '.join(sorted(seen)) or 'no interface'}); run the tool as "
+            f"scripts/sysml_wsl.sh runs it, or set {NAMESPACE_ENV}=off where the "
+            "machine forbids unprivileged namespaces. Nothing was sent to a kernel."
+        )
+
+
 def start_kernel() -> tuple[Any, Any]:
     """Start the Pilot kernel with its repository address set to this machine.
+
+    Three guards, each before any model text is sent: the environment's own
+    kernel setting names the local discard address (``setup_sysml.sh``
+    writes it, ``pin-address``), this process runs in a loopback-only
+    network namespace unless the namespace is opted out, and the running
+    kernel's environment shows the local address and, with the namespace,
+    the kernel sees no interface but loopback.
 
     Returns
     -------
@@ -289,12 +368,22 @@ def start_kernel() -> tuple[Any, Any]:
     Raises
     ------
     ToolError
-        If the running kernel's environment does not show the local address:
-        no model text is sent to a kernel that could publish it.
+        If the environment's setting is not the local address, the namespace
+        is required and absent, or the running kernel's environment does not
+        show the local address: no model text is sent to a kernel that could
+        publish it.
     """
     import jupyter_client
 
     manager = jupyter_client.KernelManager(kernel_name="sysml")
+    installed = manager.kernel_spec.env.get(API_BASE_PATH_KEY)
+    if installed != LOCAL_API_BASE_PATH:
+        raise ToolError(
+            f"the environment's kernel setting {API_BASE_PATH_KEY} reads "
+            f"{installed!r}, not {LOCAL_API_BASE_PATH!r}; run "
+            "scripts/sysml_wsl.sh pin-address. No kernel was started."
+        )
+    require_isolation("self", "this process")
     manager.kernel_spec.env[API_BASE_PATH_KEY] = LOCAL_API_BASE_PATH
     manager.start_kernel()
     try:
@@ -305,6 +394,7 @@ def start_kernel() -> tuple[Any, Any]:
                 f"the kernel's {API_BASE_PATH_KEY} reads {seen!r}, not "
                 f"{LOCAL_API_BASE_PATH!r}; nothing was sent to it."
             )
+        require_isolation(int(pid), "the kernel")
         client = manager.client()
         client.start_channels()
         client.wait_for_ready(timeout=180)
@@ -312,6 +402,52 @@ def start_kernel() -> tuple[Any, Any]:
         manager.shutdown_kernel(now=True)
         raise
     return manager, client
+
+
+def pin_kernel_json(path: Path, check_only: bool) -> str | None:
+    """Write the local address into a kernelspec's ``kernel.json`` and read it back.
+
+    Parameters
+    ----------
+    path : Path
+        The kernelspec's ``kernel.json``.
+    check_only : bool
+        Read it only.
+
+    Returns
+    -------
+    str or None
+        The value the file holds afterwards, None when it holds none.
+    """
+    if not check_only:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document.setdefault("env", {})[API_BASE_PATH_KEY] = LOCAL_API_BASE_PATH
+        path.write_text(json.dumps(document, indent=4) + "\n", encoding="utf-8")
+    environment = json.loads(path.read_text(encoding="utf-8")).get("env", {})
+    return environment.get(API_BASE_PATH_KEY)
+
+
+def pin_address(check_only: bool) -> int:
+    """Pin the local address in the installed kernel setting, or check that it is.
+
+    The Pilot's package installs its kernel with a public server's address in
+    ``kernel.json``; a notebook, or any route that starts the kernel outside
+    this tool, would carry it. This rewrites the value in the kernelspec that
+    ``jupyter_client`` finds first (``pin_kernel_json``) and reads it back.
+
+    Returns
+    -------
+    int
+        0 when the setting reads the local address afterwards (or, with
+        ``check_only``, already), 1 otherwise.
+    """
+    from jupyter_client.kernelspec import KernelSpecManager
+
+    spec = KernelSpecManager().get_kernel_spec("sysml")
+    path = Path(spec.resource_dir) / "kernel.json"
+    seen = pin_kernel_json(path, check_only)
+    print(f"{path}: {API_BASE_PATH_KEY}={seen}")
+    return 0 if seen == LOCAL_API_BASE_PATH else 1
 
 
 def exec_cell(client: Any, code: str, timeout: int = 180) -> list[tuple[str, Any]]:
@@ -2892,7 +3028,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         "topic", choices=["parts", "interfaces", "items", "reqs", "cases", "orphans"]
     )
     query.add_argument("--id", help="One requirement, with its text.")
+    pin = commands.add_parser(
+        "pin-address",
+        help="Write the local address into the installed kernel setting and read it back.",
+    )
+    pin.add_argument(
+        "--check", action="store_true", help="Read it back only; exit 1 unless local."
+    )
     args = parser.parse_args(argv)
+
+    if args.command == "pin-address":
+        return pin_address(check_only=args.check)
+    starts_kernel = not (args.command == "views" and args.check)
+    if (
+        starts_kernel
+        and namespace_required()
+        and sys.platform.startswith("linux")
+        and os.environ.get(NAMESPACE_MARK) != "1"
+    ):
+        # Run this command again inside a loopback-only network namespace, so
+        # the kernel and its client share a loopback and reach nothing else.
+        given = list(sys.argv[1:] if argv is None else argv)
+        return subprocess.run(
+            namespace_command(given),
+            env={**os.environ, NAMESPACE_MARK: "1"},
+            check=False,
+        ).returncode
 
     paths = Paths(
         repo_root=args.repo_root,
