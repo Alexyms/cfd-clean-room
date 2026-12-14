@@ -657,6 +657,73 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; }
     }
 
+    /* --- Usability (Alex, 2026-12-14): REQ-U01 to REQ-U04 --- */
+
+    requirement def <'REQ-U01'> REQ_U01 {
+        doc /*
+         * Each of the four answers shall be stated on the page as one plain sentence carrying its
+         * number and unit, above the map that supports it (for example: "These 4 sensors detect N%
+         * of likely releases. The best 4 detect M%.", with the numbers the page computes).
+         */
+        doc rationale /*
+         * The reader acts on the number; the map is the evidence. A director should not have to read
+         * a colour scale to get the answer. Added 2026-12-14 (Alex).
+         */
+        doc verifiedBy /*
+         * inspection (by a reader who did not build the page: each sentence read against the
+         * reference's value for the page's default state).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-U02'> REQ_U02 {
+        doc /*
+         * Every input that sets an answer (release size, noise floor, time budget, region weights,
+         * timing tolerance, the flow state, the 2D slice, the 10 minute cap) shall be visible beside
+         * the answers with its current value, its default, and where the default comes from.
+         */
+        doc rationale /*
+         * A number without its assumptions invites the wrong decision; the floor's default is the ISO
+         * 14644-1 counting rule and the reader should see that. Added 2026-12-14 (Alex).
+         */
+        doc verifiedBy /*
+         * inspection.
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-U03'> REQ_U03 {
+        doc /*
+         * An answer that rests on a spot that reached the cap, or on a level outside the records'
+         * range, shall say so in words ("longer than 10 minutes"; "outside the range the runs
+         * cover"), never as a number that reads as measured.
+         */
+        doc rationale /*
+         * 33 of 422 spots did not clear within the cap. Shown as 590 s they would read as a clean
+         * time. Added 2026-12-14 (Alex).
+         */
+        doc verifiedBy /*
+         * test (the page's output for a capped spot and for an out-of-range level).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-U04'> REQ_U04 {
+        doc /*
+         * The page shall open from a single folder in a current desktop browser, double-clicked or
+         * served from the website, with nothing installed and no network, and shall show the updated
+         * answers within 1 s of any change of a control, on Alex's machine, for the product records.
+         */
+        doc rationale /*
+         * A tool the reader cannot open, or that lags, is not used. The 1 s bound is what keeps
+         * moving a sensor feel like moving a sensor. Added 2026-12-14 (Alex).
+         */
+        doc verifiedBy /*
+         * demonstration (timed on Alex's machine, the slowest control, recorded).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
     /* --- Obligations --- */
 
     requirement def <'OBL-T01-1'> OBL_T01_1 {
@@ -1130,6 +1197,11 @@ package CFD_Requirements {
     satisfy requirement d05 : REQ_D05 by sim.decision_reference;
     satisfy requirement d06 : REQ_D06 by sim.decision_reference;
     satisfy requirement d07 : REQ_D07 by sim.decision_page;
+
+    satisfy requirement u01 : REQ_U01 by sim.decision_page;
+    satisfy requirement u02 : REQ_U02 by sim.decision_page;
+    satisfy requirement u03 : REQ_U03 by sim.decision_page;
+    satisfy requirement u04 : REQ_U04 by sim.decision_page;
 
     /* --- Each obligation under its parent --- */
 

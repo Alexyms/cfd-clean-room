@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 66bed6f81c3a4c2c). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 672f4ba83a012eb1). Do not edit by hand. -->
 # Requirements register
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `66bed6f81c3a4c2c`
+- Model hash: `672f4ba83a012eb1`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The rows below are the model's requirements in the form of docs/SYSTEM.md section 2: the statement, the rationale with its dated history, and the register's own account of what verifies it. `tests/test_sysml_tool.py` compares them with SYSTEM.md's rows.
@@ -43,6 +43,10 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-T22 | After a restart the run file shall hold each frame, reading and sweep count once, and the continued run's alert table and recovery outputs alone. | Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014. Rows after the checkpoint's step are dropped before the march writes them again. | tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers; tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings; tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts; tests/test_io_manager.py::TestAlerts::test_the_discards; tests/test_io_manager.py::TestArrival::test_the_discards; tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone |
 | REQ-T23 | A clean-out's recovery outputs shall be updated every step from the same channel readings, carried in the checkpoint, and written at the end; with a hold time the run shall stop once the room has held within specification that long. | Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-014 C. | tests/test_time_integration.py::TestRecoveryTracker; tests/test_time_integration.py::TestCleanOut; tests/test_io_manager.py::TestRecovery |
 | REQ-T24 | The march shall store each class's sweep count and cap flag at every step from step 1, with each chunk of readings; a file written before the group shall read as counts unknown, and a restart of one shall not start the group. | Added 2026-12-11 (Alex); stated before only in SYSTEM.md section 4 and ADR-018. | tests/test_io_manager.py::TestSweepCounts; tests/test_time_integration.py::TestSweepCounts |
+| REQ-U01 | Each of the four answers shall be stated on the page as one plain sentence carrying its number and unit, above the map that supports it (for example: "These 4 sensors detect N% of likely releases. The best 4 detect M%.", with the numbers the page computes). | The reader acts on the number; the map is the evidence. A director should not have to read a colour scale to get the answer. Added 2026-12-14 (Alex). | inspection (by a reader who did not build the page: each sentence read against the reference's value for the page's default state). |
+| REQ-U02 | Every input that sets an answer (release size, noise floor, time budget, region weights, timing tolerance, the flow state, the 2D slice, the 10 minute cap) shall be visible beside the answers with its current value, its default, and where the default comes from. | A number without its assumptions invites the wrong decision; the floor's default is the ISO 14644-1 counting rule and the reader should see that. Added 2026-12-14 (Alex). | inspection. |
+| REQ-U03 | An answer that rests on a spot that reached the cap, or on a level outside the records' range, shall say so in words ("longer than 10 minutes"; "outside the range the runs cover"), never as a number that reads as measured. | 33 of 422 spots did not clear within the cap. Shown as 590 s they would read as a clean time. Added 2026-12-14 (Alex). | test (the page's output for a capped spot and for an out-of-range level). |
+| REQ-U04 | The page shall open from a single folder in a current desktop browser, double-clicked or served from the website, with nothing installed and no network, and shall show the updated answers within 1 s of any change of a control, on Alex's machine, for the product records. | A tool the reader cannot open, or that lags, is not used. The 1 s bound is what keeps moving a sensor feel like moving a sensor. Added 2026-12-14 (Alex). | demonstration (timed on Alex's machine, the slowest control, recorded). |
 
 ## Status and links
 
@@ -82,6 +86,10 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-T22 | accepted | io_manager | VC-D14-8 | - |
 | REQ-T23 | accepted | io_manager, time_integration | VC-D14-9 | - |
 | REQ-T24 | accepted | io_manager, time_integration | VC-D18-1 | - |
+| REQ-U01 | accepted | decision_page | VC-U01 | - |
+| REQ-U02 | accepted | decision_page | VC-U02 | - |
+| REQ-U03 | accepted | decision_page | VC-U03 | - |
+| REQ-U04 | accepted | decision_page | VC-U04 | - |
 
 ## Obligations
 

@@ -1349,4 +1349,68 @@ package CFD_Verification {
             verify d07;
         }
     }
+
+    verification def <'VC-U01'> VC_U01_Reader {
+        doc /*
+         * Each answer's sentence read against the reference's value for the page's default state,
+         * by a reader who did not build the page. Built with the page in prompt 113.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            pendingOn = "prompt 113";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u01;
+        }
+    }
+
+    verification def <'VC-U02'> VC_U02_Assumptions {
+        doc /*
+         * Every input that sets an answer shown beside the answers with its value, its default and
+         * the default's source. Built with the page in prompt 113.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            pendingOn = "prompt 113";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u02;
+        }
+    }
+
+    verification def <'VC-U03'> VC_U03_Limits {
+        doc /*
+         * The page's output for a capped spot and for a level outside the records' range, in
+         * words. Built with the page in prompt 113.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            pendingOn = "prompt 113";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u03;
+        }
+    }
+
+    verification def <'VC-U04'> VC_U04_OpensAndAnswers {
+        doc /*
+         * The page opened offline from its folder and served, and the slowest control timed on
+         * Alex's machine. Built with the page in prompt 113.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Demonstration;
+            runsOn = RunsOn::review;
+            pendingOn = "prompt 113";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u04;
+        }
+    }
 }

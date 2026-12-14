@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 66bed6f81c3a4c2c). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 672f4ba83a012eb1). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `66bed6f81c3a4c2c`
+- Model hash: `672f4ba83a012eb1`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -59,6 +59,10 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-T22 | io_manager | VC-D14-8 | Test | ci | `tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts`<br>`tests/test_io_manager.py::TestAlerts::test_the_discards`<br>`tests/test_io_manager.py::TestArrival::test_the_discards`<br>`tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone` | - |
 | REQ-T23 | io_manager, time_integration | VC-D14-9 | Test | ci | `tests/test_time_integration.py::TestRecoveryTracker`<br>`tests/test_time_integration.py::TestCleanOut`<br>`tests/test_io_manager.py::TestRecovery` | - |
 | REQ-T24 | io_manager, time_integration | VC-D18-1 | Test | ci | `tests/test_io_manager.py::TestSweepCounts`<br>`tests/test_time_integration.py::TestSweepCounts` | - |
+| REQ-U01 | decision_page | VC-U01 | Inspection | review | - | - |
+| REQ-U02 | decision_page | VC-U02 | Inspection | review | - | - |
+| REQ-U03 | decision_page | VC-U03 | Test | ci | - | - |
+| REQ-U04 | decision_page | VC-U04 | Demonstration | review | - | - |
 | OBL-A01-1 | monitor | VC-A01-1 | Test | ci | `tests/test_alert_latency.py::TestPlantedSeries`<br>`tests/test_monitor.py::TestUpdate` | - |
 | OBL-A01-2 | monitor | VC-A01-2 | Test | ci | `tests/test_monitor.py::TestUpdateFromReadings`<br>`tests/test_monitor.py::TestUpdateFromChunk` | - |
 | OBL-A02-1 | monitor | VC-A02-1 | Test | ci | `tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_on_a_face_reads_the_cell_below_and_left_of_it`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_face_that_rounds_below_its_sensor_is_still_the_sensors_face`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_in_a_solid_cell_is_refused`<br>`tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells` | - |
@@ -168,4 +172,8 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-T12-1 | The tests that pin OBL-T12-1. | OBL-T12-1 |
 | VC-T12-2 | The tests that pin OBL-T12-2. | OBL-T12-2, REQ-T12 |
 | VC-T13 | The face diffusivity with an eddy viscosity field: a dense solve with a piecewise diffusivity, the face rule by hand, the refusals, positivity, and the path without a field. | REQ-T01, REQ-T13 |
+| VC-U01 | Each answer's sentence read against the reference's value for the page's default state, by a reader who did not build the page. Built with the page in prompt 113. | REQ-U01 |
+| VC-U02 | Every input that sets an answer shown beside the answers with its value, its default and the default's source. Built with the page in prompt 113. | REQ-U02 |
+| VC-U03 | The page's output for a capped spot and for a level outside the records' range, in words. Built with the page in prompt 113. | REQ-U03 |
+| VC-U04 | The page opened offline from its folder and served, and the slowest control timed on Alex's machine. Built with the page in prompt 113. | REQ-U04 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |

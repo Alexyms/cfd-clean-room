@@ -2275,8 +2275,10 @@ def check_verification(
     result each. A case run on the machine of record names a record that
     exists, and its tests need only be collected: present in the file,
     whatever their outcome short of a failure. A case settled at review is
-    not a test and names the rule the reviewer applies. Without a JUnit file only
-    existence is checked, which is all a generated view may depend on.
+    not a test and names the rule the reviewer applies. A case pending on the
+    prompt that builds its part names no test and no record until that prompt
+    gives them (prompt 113: the page's usability cases). Without a JUnit file
+    only existence is checked, which is all a generated view may depend on.
     """
     findings: list[Finding] = []
     harness_rows: set[str] | None = None
@@ -2305,7 +2307,15 @@ def check_verification(
                     "runs in CI or on the machine of record, anything else is settled at review",
                 )
             )
-        if case.runs_on != RUNS_ON_CI and not case.records:
+        if case.pending_on and case.records:
+            findings.append(
+                Finding(
+                    CHECK_VERIFICATION,
+                    f"case {case.id} is pending on {case.pending_on} and names records: "
+                    "a case whose record exists is not pending",
+                )
+            )
+        if case.runs_on != RUNS_ON_CI and not case.records and not case.pending_on:
             findings.append(
                 Finding(
                     CHECK_VERIFICATION,

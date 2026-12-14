@@ -49,7 +49,11 @@ SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
 # The decision tools' requirements (Alex, 2026-12-11; prompt 112): the model alone.
 DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 8)]
-MODEL_ONLY_REQUIREMENTS = RAISED_REQUIREMENTS + DECISION_REQUIREMENTS
+# The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
+USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
+MODEL_ONLY_REQUIREMENTS = (
+    RAISED_REQUIREMENTS + DECISION_REQUIREMENTS + USABILITY_REQUIREMENTS
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1743,6 +1747,48 @@ class TestPlannedAndPending:
         assert found == [
             "case VC-1 is pending on prompt 113 and names tests: a case whose tests "
             "exist is not pending"
+        ]
+
+    def test_a_pending_review_case_may_name_no_record(self, tmp_path: Path) -> None:
+        """The control: an inspection pending on the prompt that builds what it inspects."""
+        root = repo(tmp_path)
+        pending = case(
+            method="Inspection",
+            runs_on=st.RUNS_ON_REVIEW,
+            tests=(),
+            pending_on="prompt 113",
+        )
+        assert st.check_verification(model(cases=(pending,)), root, None) == []
+        settled = replace(pending, pending_on="")
+        assert messages(
+            st.check_verification(model(cases=(settled,)), root, None),
+            st.CHECK_VERIFICATION,
+        ) == [
+            "case VC-1 names no record: a case not settled by a CI test names the "
+            "report that holds its result"
+        ]
+
+    def test_a_pending_case_that_names_records_fails(self, tmp_path: Path) -> None:
+        """Once its record exists the case is no longer pending: the mark must go."""
+        root = repo(tmp_path)
+        (root / "docs").mkdir(exist_ok=True)
+        (root / "docs" / "report.md").write_text("x\n", encoding="utf-8")
+        facts = model(
+            cases=(
+                case(
+                    method="Inspection",
+                    runs_on=st.RUNS_ON_REVIEW,
+                    tests=(),
+                    records=("docs/report.md",),
+                    pending_on="prompt 113",
+                ),
+            )
+        )
+        assert messages(
+            st.check_verification(facts, root, None), st.CHECK_VERIFICATION
+        ) == [
+            "case VC-1 is pending on prompt 113 and names records: a case whose "
+            "record exists is not pending"
         ]
 
 
