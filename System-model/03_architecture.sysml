@@ -233,14 +233,17 @@ package CFD_Architecture {
     part def DecisionPage {
         doc /*
          * The page that computes the four answers in the browser from the
-         * release record, loading nothing from the network (REQ-D07). Built
-         * in prompt 113; named here so that its requirement and the record it
-         * reads are in the model before it is.
+         * release record, loading nothing from the network (REQ-D07), and
+         * states them first, with their assumptions and limits in words, at
+         * once on any change (REQ-U01 to REQ-U04). Its arithmetic is
+         * site/decision_tools/decision.js, a browser script that follows the
+         * reference line by line; the record reaches it through
+         * scripts/page_data.py, which writes the record's own values for the
+         * page's folder. Built in prompt 113.
          */
         @ModuleAllocation {
-            module = "";
-            role = ModuleRole::planned;
-            plannedIn = "prompt 113";
+            module = "site/decision_tools/decision.js";
+            role = ModuleRole::modelled;
         }
         port recordIn : ~ReleaseRecordPort;
     }

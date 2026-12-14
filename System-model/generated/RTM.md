@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 672f4ba83a012eb1). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash c4ab27102b172ee2). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `672f4ba83a012eb1`
+- Model hash: `c4ab27102b172ee2`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -19,7 +19,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-D04 | decision_reference | VC-D04 | Test | ci | `tests/test_decision_reference.py::TestPlacement` | - |
 | REQ-D05 | decision_reference | VC-D05 | Test | ci | `tests/test_decision_reference.py::TestBacktracking` | - |
 | REQ-D06 | decision_reference | VC-D06 | Test | ci | `tests/test_decision_reference.py::TestCleanTime` | - |
-| REQ-D07 | decision_page | VC-D07 | Test | ci | - | - |
+| REQ-D07 | decision_page | VC-D07 | Test | ci | `tests/test_decision_page.py::TestParity`<br>`tests/test_decision_page.py::TestNoNetwork` | - |
 | REQ-N01 | solver_transport, time_integration | VC-N01 | Test | ci | `tests/test_solver_transport.py::TestStableDt`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises` | - |
 | REQ-T01 | scalar_scheme, solver_transport | VAL-003 | Test | ci | `tests/test_diffusion.py` | - |
 | REQ-T01 | scalar_scheme, solver_transport | VAL-004 | Test | ci | `tests/test_advection.py` | - |
@@ -59,10 +59,10 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-T22 | io_manager | VC-D14-8 | Test | ci | `tests/test_io_manager.py::TestFrames::test_discard_after_keeps_what_the_checkpoint_covers`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_after_trims_the_counts_with_the_readings`<br>`tests/test_io_manager.py::TestSweepCounts::test_discard_march_drops_the_counts`<br>`tests/test_io_manager.py::TestAlerts::test_the_discards`<br>`tests/test_io_manager.py::TestArrival::test_the_discards`<br>`tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone` | - |
 | REQ-T23 | io_manager, time_integration | VC-D14-9 | Test | ci | `tests/test_time_integration.py::TestRecoveryTracker`<br>`tests/test_time_integration.py::TestCleanOut`<br>`tests/test_io_manager.py::TestRecovery` | - |
 | REQ-T24 | io_manager, time_integration | VC-D18-1 | Test | ci | `tests/test_io_manager.py::TestSweepCounts`<br>`tests/test_time_integration.py::TestSweepCounts` | - |
-| REQ-U01 | decision_page | VC-U01 | Inspection | review | - | - |
-| REQ-U02 | decision_page | VC-U02 | Inspection | review | - | - |
-| REQ-U03 | decision_page | VC-U03 | Test | ci | - | - |
-| REQ-U04 | decision_page | VC-U04 | Demonstration | review | - | - |
+| REQ-U01 | decision_page | VC-U01 | Inspection | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/default_state.png` |
+| REQ-U02 | decision_page | VC-U02 | Inspection | review | - | `docs/reports/probe113/default_state.png` |
+| REQ-U03 | decision_page | VC-U03 | Test | ci | `tests/test_decision_page.py::TestParity::test_every_answer_is_the_references` | - |
+| REQ-U04 | decision_page | VC-U04 | Demonstration | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/records/browser_served.json` |
 | OBL-A01-1 | monitor | VC-A01-1 | Test | ci | `tests/test_alert_latency.py::TestPlantedSeries`<br>`tests/test_monitor.py::TestUpdate` | - |
 | OBL-A01-2 | monitor | VC-A01-2 | Test | ci | `tests/test_monitor.py::TestUpdateFromReadings`<br>`tests/test_monitor.py::TestUpdateFromChunk` | - |
 | OBL-A02-1 | monitor | VC-A02-1 | Test | ci | `tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_on_a_face_reads_the_cell_below_and_left_of_it`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_face_that_rounds_below_its_sensor_is_still_the_sensors_face`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_in_a_solid_cell_is_refused`<br>`tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells` | - |
@@ -131,7 +131,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-D04 | The greedy against every addition scored by brute force, and its tie to the lowest index. | REQ-D04 |
 | VC-D05 | A known release recovered in the consistent set, the set against a search over release times, and the plant that ignores the silent sensors. | REQ-D05 |
 | VC-D06 | The clean time against an independent scan of a stored room maximum series, with the hold. | REQ-D06 |
-| VC-D07 | The page's parity with the reference in Node on the shipped records, and no network reference in the page; built with the page in prompt 113. | REQ-D07 |
+| VC-D07 | The page's parity with the reference in Node: every answer of a fixed set of states equal within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, each of four plants in the page and one in the converter failing; and no network address in the page's files. The product's data, the same states, is recorded in docs/reports/probe113. | REQ-D07 |
 | VC-D14-1 | The tests that pin REQ-T15. | REQ-T15 |
 | VC-D14-2 | The tests that pin REQ-T16. | REQ-T16 |
 | VC-D14-3 | The tests that pin REQ-T17. | REQ-T17 |
@@ -172,8 +172,8 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-T12-1 | The tests that pin OBL-T12-1. | OBL-T12-1 |
 | VC-T12-2 | The tests that pin OBL-T12-2. | OBL-T12-2, REQ-T12 |
 | VC-T13 | The face diffusivity with an eddy viscosity field: a dense solve with a piecewise diffusivity, the face rule by hand, the refusals, positivity, and the path without a field. | REQ-T01, REQ-T13 |
-| VC-U01 | Each answer's sentence read against the reference's value for the page's default state, by a reader who did not build the page. Built with the page in prompt 113. | REQ-U01 |
-| VC-U02 | Every input that sets an answer shown beside the answers with its value, its default and the default's source. Built with the page in prompt 113. | REQ-U02 |
-| VC-U03 | The page's output for a capped spot and for a level outside the records' range, in words. Built with the page in prompt 113. | REQ-U03 |
-| VC-U04 | The page opened offline from its folder and served, and the slowest control timed on Alex's machine. Built with the page in prompt 113. | REQ-U04 |
+| VC-U01 | Each answer's sentence read against the reference's value for the page's default state, by a reader who did not build the page: the sentences as a browser showed them, and the screenshot of the default state. | REQ-U01 |
+| VC-U02 | Every input that sets an answer shown beside the answers with its value, its default and the default's source, in the screenshot of the default state. | REQ-U02 |
+| VC-U03 | The page's words for a capped spot and for a level outside the records' range, read from decision.js in the parity run. | REQ-U03 |
+| VC-U04 | The page opened in Chrome with its networking refused, double-clicked from its folder and served from a local static server, and every control timed from its change to the next frame painted, on Alex's machine. | REQ-U04 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |

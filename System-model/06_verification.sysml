@@ -1336,13 +1336,18 @@ package CFD_Verification {
 
     verification def <'VC-D07'> VC_D07_Page {
         doc /*
-         * The page's parity with the reference in Node on the shipped records, and no network
-         * reference in the page; built with the page in prompt 113.
+         * The page's parity with the reference in Node: every answer of a fixed set of states equal
+         * within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, each of four plants in
+         * the page and one in the converter failing; and no network address in the page's files.
+         * The product's data, the same states, is recorded in docs/reports/probe113.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            pendingOn = "prompt 113";
+            tests = (
+                "tests/test_decision_page.py::TestParity",
+                "tests/test_decision_page.py::TestNoNetwork"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -1352,13 +1357,17 @@ package CFD_Verification {
 
     verification def <'VC-U01'> VC_U01_Reader {
         doc /*
-         * Each answer's sentence read against the reference's value for the page's default state,
-         * by a reader who did not build the page. Built with the page in prompt 113.
+         * Each answer's sentence read against the reference's value for the page's default state, by
+         * a reader who did not build the page: the sentences as a browser showed them, and the
+         * screenshot of the default state.
          */
         @VerifyMeta {
             method = VerificationMethod::Inspection;
             runsOn = RunsOn::review;
-            pendingOn = "prompt 113";
+            records = (
+                "docs/reports/probe113/records/browser_file.json",
+                "docs/reports/probe113/default_state.png"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -1369,12 +1378,12 @@ package CFD_Verification {
     verification def <'VC-U02'> VC_U02_Assumptions {
         doc /*
          * Every input that sets an answer shown beside the answers with its value, its default and
-         * the default's source. Built with the page in prompt 113.
+         * the default's source, in the screenshot of the default state.
          */
         @VerifyMeta {
             method = VerificationMethod::Inspection;
             runsOn = RunsOn::review;
-            pendingOn = "prompt 113";
+            records = "docs/reports/probe113/default_state.png";
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -1384,13 +1393,13 @@ package CFD_Verification {
 
     verification def <'VC-U03'> VC_U03_Limits {
         doc /*
-         * The page's output for a capped spot and for a level outside the records' range, in
-         * words. Built with the page in prompt 113.
+         * The page's words for a capped spot and for a level outside the records' range, read from
+         * decision.js in the parity run.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            pendingOn = "prompt 113";
+            tests = "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references";
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -1400,13 +1409,17 @@ package CFD_Verification {
 
     verification def <'VC-U04'> VC_U04_OpensAndAnswers {
         doc /*
-         * The page opened offline from its folder and served, and the slowest control timed on
-         * Alex's machine. Built with the page in prompt 113.
+         * The page opened in Chrome with its networking refused, double-clicked from its folder and
+         * served from a local static server, and every control timed from its change to the next
+         * frame painted, on Alex's machine.
          */
         @VerifyMeta {
             method = VerificationMethod::Demonstration;
             runsOn = RunsOn::review;
-            pendingOn = "prompt 113";
+            records = (
+                "docs/reports/probe113/records/browser_file.json",
+                "docs/reports/probe113/records/browser_served.json"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {

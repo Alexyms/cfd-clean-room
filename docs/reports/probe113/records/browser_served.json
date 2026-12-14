@@ -1,0 +1,367 @@
+{
+ "url": "http://127.0.0.1:8113/index.html",
+ "browser": "Chrome/158.0.8127.109",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+ "networking": "refused: proxy 127.0.0.1:9 for every request, every host name unresolvable",
+ "requests": [
+  "http://127.0.0.1:8113/index.html",
+  "http://127.0.0.1:8113/style.css",
+  "http://127.0.0.1:8113/data/records.js",
+  "http://127.0.0.1:8113/decision.js",
+  "http://127.0.0.1:8113/page.js"
+ ],
+ "failed": [],
+ "sentences": {
+  "placement": "The best 4 places for sensors, marked on the map, detect 59.2% of likely releases.",
+  "coverage": "These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen.",
+  "backtrack": "These detections fit 68 of 422 release spots; the true release, at 1.65 m along, 2.05 m up, is among them.",
+  "clean": "After a release at 1.65 m along, 2.05 m up, the whole room is clean after 85 s; half of all release spots clear within 42 s, and 19 of 422 take longer than 10 minutes."
+ },
+ "loadTiming": "Answers updated in 126 ms.",
+ "slowest": {
+  "size": 88.20000000298023,
+  "floor": 91.1000000089407,
+  "budget": 98.90000000596046,
+  "weights": 84.59999999403954,
+  "tolerance": 84.5,
+  "sizeRange": 79.40000000596046,
+  "count": 89.30000001192093,
+  "sensors": 84.19999998807907,
+  "mode": 87.5,
+  "releaseSpot": 83.59999999403954,
+  "cleanSpot": 83.79999999701977
+ },
+ "timings": [
+  {
+   "control": "size",
+   "round": 0,
+   "ms": 88.20000000298023
+  },
+  {
+   "control": "size",
+   "round": 0,
+   "ms": 82.59999999403954
+  },
+  {
+   "control": "floor",
+   "round": 0,
+   "ms": 91.1000000089407
+  },
+  {
+   "control": "floor",
+   "round": 0,
+   "ms": 79.70000000298023
+  },
+  {
+   "control": "budget",
+   "round": 0,
+   "ms": 98.90000000596046
+  },
+  {
+   "control": "budget",
+   "round": 0,
+   "ms": 80.80000001192093
+  },
+  {
+   "control": "weights",
+   "round": 0,
+   "ms": 84.59999999403954
+  },
+  {
+   "control": "weights",
+   "round": 0,
+   "ms": 83.6000000089407
+  },
+  {
+   "control": "tolerance",
+   "round": 0,
+   "ms": 84.5
+  },
+  {
+   "control": "tolerance",
+   "round": 0,
+   "ms": 80
+  },
+  {
+   "control": "sizeRange",
+   "round": 0,
+   "ms": 64.8999999910593
+  },
+  {
+   "control": "sizeRange",
+   "round": 0,
+   "ms": 78.3999999910593
+  },
+  {
+   "control": "count",
+   "round": 0,
+   "ms": 89.30000001192093
+  },
+  {
+   "control": "count",
+   "round": 0,
+   "ms": 81.5
+  },
+  {
+   "control": "sensors",
+   "round": 0,
+   "ms": 82.5
+  },
+  {
+   "control": "sensors",
+   "round": 0,
+   "ms": 79.29999999701977
+  },
+  {
+   "control": "mode",
+   "round": 0,
+   "ms": 83.6000000089407
+  },
+  {
+   "control": "mode",
+   "round": 0,
+   "ms": 73.70000000298023
+  },
+  {
+   "control": "releaseSpot",
+   "round": 0,
+   "ms": 81.79999999701977
+  },
+  {
+   "control": "releaseSpot",
+   "round": 0,
+   "ms": 71.1000000089407
+  },
+  {
+   "control": "cleanSpot",
+   "round": 0,
+   "ms": 76
+  },
+  {
+   "control": "cleanSpot",
+   "round": 0,
+   "ms": 79.70000000298023
+  },
+  {
+   "control": "size",
+   "round": 1,
+   "ms": 87
+  },
+  {
+   "control": "size",
+   "round": 1,
+   "ms": 73.5
+  },
+  {
+   "control": "floor",
+   "round": 1,
+   "ms": 85.30000001192093
+  },
+  {
+   "control": "floor",
+   "round": 1,
+   "ms": 81.40000000596046
+  },
+  {
+   "control": "budget",
+   "round": 1,
+   "ms": 87.79999999701977
+  },
+  {
+   "control": "budget",
+   "round": 1,
+   "ms": 75
+  },
+  {
+   "control": "weights",
+   "round": 1,
+   "ms": 79.29999999701977
+  },
+  {
+   "control": "weights",
+   "round": 1,
+   "ms": 78.5
+  },
+  {
+   "control": "tolerance",
+   "round": 1,
+   "ms": 77.80000001192093
+  },
+  {
+   "control": "tolerance",
+   "round": 1,
+   "ms": 80.5
+  },
+  {
+   "control": "sizeRange",
+   "round": 1,
+   "ms": 79.40000000596046
+  },
+  {
+   "control": "sizeRange",
+   "round": 1,
+   "ms": 74.59999999403954
+  },
+  {
+   "control": "count",
+   "round": 1,
+   "ms": 86.79999999701977
+  },
+  {
+   "control": "count",
+   "round": 1,
+   "ms": 69.79999999701977
+  },
+  {
+   "control": "sensors",
+   "round": 1,
+   "ms": 77.30000001192093
+  },
+  {
+   "control": "sensors",
+   "round": 1,
+   "ms": 74.09999999403954
+  },
+  {
+   "control": "mode",
+   "round": 1,
+   "ms": 87.5
+  },
+  {
+   "control": "mode",
+   "round": 1,
+   "ms": 82.5
+  },
+  {
+   "control": "releaseSpot",
+   "round": 1,
+   "ms": 76.79999999701977
+  },
+  {
+   "control": "releaseSpot",
+   "round": 1,
+   "ms": 67.20000000298023
+  },
+  {
+   "control": "cleanSpot",
+   "round": 1,
+   "ms": 72.59999999403954
+  },
+  {
+   "control": "cleanSpot",
+   "round": 1,
+   "ms": 77.6000000089407
+  },
+  {
+   "control": "size",
+   "round": 2,
+   "ms": 77.09999999403954
+  },
+  {
+   "control": "size",
+   "round": 2,
+   "ms": 71.29999999701977
+  },
+  {
+   "control": "floor",
+   "round": 2,
+   "ms": 81.20000000298023
+  },
+  {
+   "control": "floor",
+   "round": 2,
+   "ms": 82
+  },
+  {
+   "control": "budget",
+   "round": 2,
+   "ms": 79.5
+  },
+  {
+   "control": "budget",
+   "round": 2,
+   "ms": 85.5
+  },
+  {
+   "control": "weights",
+   "round": 2,
+   "ms": 80.5
+  },
+  {
+   "control": "weights",
+   "round": 2,
+   "ms": 81.20000000298023
+  },
+  {
+   "control": "tolerance",
+   "round": 2,
+   "ms": 80.5
+  },
+  {
+   "control": "tolerance",
+   "round": 2,
+   "ms": 79.40000000596046
+  },
+  {
+   "control": "sizeRange",
+   "round": 2,
+   "ms": 65.59999999403954
+  },
+  {
+   "control": "sizeRange",
+   "round": 2,
+   "ms": 69.40000000596046
+  },
+  {
+   "control": "count",
+   "round": 2,
+   "ms": 88.29999999701977
+  },
+  {
+   "control": "count",
+   "round": 2,
+   "ms": 79.59999999403954
+  },
+  {
+   "control": "sensors",
+   "round": 2,
+   "ms": 84.19999998807907
+  },
+  {
+   "control": "sensors",
+   "round": 2,
+   "ms": 79.59999999403954
+  },
+  {
+   "control": "mode",
+   "round": 2,
+   "ms": 84.29999999701977
+  },
+  {
+   "control": "mode",
+   "round": 2,
+   "ms": 81.1000000089407
+  },
+  {
+   "control": "releaseSpot",
+   "round": 2,
+   "ms": 67.20000000298023
+  },
+  {
+   "control": "releaseSpot",
+   "round": 2,
+   "ms": 83.59999999403954
+  },
+  {
+   "control": "cleanSpot",
+   "round": 2,
+   "ms": 83.79999999701977
+  },
+  {
+   "control": "cleanSpot",
+   "round": 2,
+   "ms": 78.79999999701977
+  }
+ ],
+ "when": "2026-12-14T23:13:29.076Z"
+}

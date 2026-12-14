@@ -866,8 +866,35 @@ class TestStructure:
             st.check_structure(model(), graph(modules=("solver",))), st.CHECK_STRUCTURE
         )
         assert gone == [
-            "part scheme names the module src/scheme.py, which is not under src/"
+            "part scheme names the module src/scheme.py, which is not under src/ "
+            "or a script of the pages under site/"
         ]
+
+    def test_a_part_may_name_a_page_script(self) -> None:
+        """The decision page's arithmetic is a browser script, not a module of src/."""
+        page = part("page", module="site/tools/decision.js")
+        facts = model(parts=(part("solver"), part("scheme"), page))
+        scripts = replace(
+            graph(("solver", "scheme")), pages=("site/tools/decision.js",)
+        )
+        assert st.check_structure(facts, scripts) == []
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            "part page names the module site/tools/decision.js, which is not under "
+            "src/ or a script of the pages under site/"
+        ]
+
+    def test_the_graph_reads_the_pages_scripts(self, tmp_path: Path) -> None:
+        """Every .js file under site/, as a path from the repository's root."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "solver.py").write_text('"""Solver."""\n', encoding="utf-8")
+        (tmp_path / "site" / "tools").mkdir(parents=True)
+        (tmp_path / "site" / "tools" / "decision.js").write_text("", encoding="utf-8")
+        (tmp_path / "site" / "tools" / "index.html").write_text("", encoding="utf-8")
+        source = st.SourceGraph.read(tmp_path / "src", tmp_path)
+        assert source.pages == ("site/tools/decision.js",)
 
     def test_a_stale_pending_entry_fails(self) -> None:
         """A module listed as pending that has a part, or that is not there."""
@@ -2559,6 +2586,7 @@ class TestThroughTheKernel:
         modelled = sorted(p.usage for p in facts.parts if p.role == st.ROLE_MODELLED)
         assert modelled == [
             "boundary_concentration",
+            "decision_page",
             "decision_reference",
             "io_manager",
             "monitor",
@@ -2568,11 +2596,16 @@ class TestThroughTheKernel:
             "solver_transport",
             "time_integration",
         ]
-        planned = [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED]
-        assert planned == ["decision_page"]
-        assert facts.part("decision_page").planned_in == "prompt 113"
+        # The page was planned in prompt 112 and built in prompt 113: no part
+        # is planned and no case pending now.
+        assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
+        assert facts.part("decision_page").module == "site/decision_tools/decision.js"
+        assert [c.id for c in facts.cases if c.pending_on] == []
         page_case = next(c for c in facts.cases if c.id == "VC-D07")
-        assert (page_case.pending_on, page_case.tests) == ("prompt 113", ())
+        assert page_case.tests == (
+            "tests/test_decision_page.py::TestParity",
+            "tests/test_decision_page.py::TestNoNetwork",
+        )
         register = [r.id for r in facts.requirements if not r.is_obligation]
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         scheme = next(c for c in facts.connections if c.name == "schemeToTransport")
