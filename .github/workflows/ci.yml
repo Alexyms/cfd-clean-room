@@ -53,7 +53,12 @@ jobs:
       - name: Ensure test directories exist
         run: mkdir -p tests reports
 
+      # The decision page's parity runs decision.js in Node, which the hosted
+      # runner has; there a missing node fails the test instead of skipping it
+      # (prompt 113).
       - name: Run all tests with coverage
+        env:
+          CFD_REQUIRE_NODE: "1"
         run: |
           source .venv/bin/activate
           # Exit code 5 = no tests collected (expected pre-Phase 1)

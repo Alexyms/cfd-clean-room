@@ -134,3 +134,16 @@ def test_the_sysml_job_pins_the_kernels_address_before_any_kernel_starts() -> No
     assert names.index(pin["name"]) < first_kernel
     install = names.index("Install the SysML environment from the lock")
     assert install < names.index(pin["name"])
+
+
+# ---------------------------------------------------------------------------
+# The decision page's parity in Node (prompt 113)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_the_test_job_requires_node_for_the_pages_parity() -> None:
+    """The step that runs the suite sets CFD_REQUIRE_NODE, so the parity cannot skip in CI."""
+    step = _step(_jobs()["test"], "Run all tests with coverage")
+    assert step["env"]["CFD_REQUIRE_NODE"] == "1"
+    assert "pytest tests/" in step["run"]
