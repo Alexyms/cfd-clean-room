@@ -495,6 +495,65 @@ class TestBacktracking:
         assert got.release_time[spot] == pytest.approx(500.0)
         assert got.spread[spot] == pytest.approx(0.0, abs=1e-9)
 
+    def test_a_tie_in_spread_goes_to_the_smaller_size(
+        self, synthetic: Synthetic
+    ) -> None:
+        """The best fit's size: the smallest spread, the smaller size on a tie.
+
+        One detecting sensor and no silent one: every size that reaches the
+        sensor fits it exactly, so every consistent size has a spread of 0 and
+        the best fit is the smallest of them, its release time the detection
+        less that size's delay. The consistent sizes are found here by the
+        search over release times, size by size.
+        """
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        sizes = dr.ladder_sizes(records, floor, size_range)
+        s, p = next(
+            (s, p)
+            for s in range(14)
+            for p in range(9)
+            if sum(math.isfinite(records.first_reach[s, p, k]) for k, _ in sizes) >= 2
+        )
+        observed = {p: 400.0}
+        fitting = [
+            (size, k)
+            for k, size in sizes
+            if brute_consistent(records, s, k, [p], [], observed, tolerance)
+        ]
+        assert len(fitting) >= 2, "the control: at least two sizes tie"
+        smallest, k_small = min(fitting)
+        got = dr.backtrack(records, [p], observed, floor, size_range, tolerance)
+        assert got.consistent[s]
+        assert got.spread[s] == 0.0
+        assert got.size[s] == smallest
+        assert got.release_time[s] == 400.0 - records.first_reach[s, p, k_small]
+
+    def test_the_plant_a_tie_to_the_larger_size_fails(
+        self, synthetic: Synthetic
+    ) -> None:
+        """The plant: a later size of equal spread replaces the best fit."""
+        plant = planted(
+            "        better = fits & (spread < best_spread)",
+            "        better = fits & (spread <= best_spread)",
+        )
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        sizes = dr.ladder_sizes(records, floor, size_range)
+        s, p = next(
+            (s, p)
+            for s in range(14)
+            for p in range(9)
+            if sum(math.isfinite(records.first_reach[s, p, k]) for k, _ in sizes) >= 2
+        )
+        got = plant.backtrack(records, [p], {p: 400.0}, floor, size_range, tolerance)
+        smallest = min(
+            size
+            for k, size in sizes
+            if brute_consistent(records, s, k, [p], [], {p: 400.0}, tolerance)
+        )
+        assert got.size[s] != smallest
+
     def test_the_plant_the_silent_sensors_ignored_fails(
         self, synthetic: Synthetic
     ) -> None:
@@ -639,7 +698,7 @@ class TestCleanTime:
             top = float(rooms[s].max())
             return top, float(FRAMES[np.nonzero(rooms[s] == top)[0][-1]])
 
-        # Case 1 (line 593): no cell reached LEVELS[k + 1], so the room's peak
+        # Case 1: no cell reached LEVELS[k + 1], so the room's peak
         # and its last time close the bracket below the top rung.
         s = 0
         level = math.sqrt(LEVELS[k] * records.room_peak[s])
@@ -653,9 +712,9 @@ class TestCleanTime:
             [last_at_or_above(s, LEVELS[k]), top_time],
         )
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(want, rel=1e-12), "case 1 (line 593)"
+        assert got == pytest.approx(want, rel=1e-12), "case 1"
 
-        # Case 2 (line 596): a level at or above the top rung, under the peak.
+        # Case 2: a level at or above the top rung, under the peak.
         s = 1
         level = 1800.0
         top, top_time = peak_point(s)
@@ -666,23 +725,23 @@ class TestCleanTime:
             [last_at_or_above(s, LEVELS[-1]), top_time],
         )
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(want, rel=1e-12), "case 2 (line 596)"
+        assert got == pytest.approx(want, rel=1e-12), "case 2"
 
-        # Case 3 (line 600): a release so small that the room never reaches the
+        # Case 3: a release so small that the room never reaches the
         # limit's level is clean from its start, on the ladder and above it.
         s = 2
         for level in (LEVELS[24], 2000.0):
             assert level > records.room_peak[s], "case 3: branch"
             assert hand.run_end[s] - 0.0 >= HOLD, "case 3: the run meets the hold"
             got = dr.clean_times(records, 1.0, limit=level)[s]
-            assert got == 0.0, f"case 3 (line 600) at {level:g}"
+            assert got == 0.0, f"case 3 at {level:g}"
             # The rule as written: a hold longer than the run fails even a
             # clean time of 0, so this is inf. It sits here only to show that
             # the 0 above comes from the never-reached branch, not the hold's.
             longer = dr.clean_times(records, 1.0, limit=level, hold=FRAMES[-1] + 1.0)
             assert math.isinf(longer[s]), f"case 3 with a hold past the run, {level:g}"
 
-        # Case 4 (lines 149 and 587): a release so large that limit / size
+        # Case 4: a release so large that limit / size
         # falls below the lowest rung is refused, never extrapolated.
         for factor in (0.999, 0.5):
             size = LIMIT / (factor * LEVELS[0])
@@ -694,3 +753,77 @@ class TestCleanTime:
         got = dr.clean_times(records, 1.0, limit=LEVELS[0], hold=0.0)
         want = [last_at_or_above(s, LEVELS[0]) for s in range(rooms.shape[0])]
         assert np.array_equal(got, want), "case 4 on the lowest rung"
+
+    def test_a_level_equal_to_a_peak_or_to_a_rung(self) -> None:
+        """The two edges where a level equals a value the bracket reads.
+
+        Two room series set by hand, read off by ``Synthetic._record``'s loops.
+        Room 0's peak lies strictly between two rungs, and the level asked is
+        the peak itself: the room reached it, so it is clean only after the
+        last time it stood there. Room 1's peak is a rung exactly (a pulse at
+        its crest is its height to the last bit), and the level asked is that
+        rung: the bracket's two ends are the same level, and the time is the
+        lower end's. Each expected value is a scan of the series written here.
+        """
+        k = 16
+        rooms = np.stack(
+            [
+                pulse(FRAMES, math.sqrt(LEVELS[k] * LEVELS[k + 1]), 10.0, 40.0),
+                pulse(FRAMES, LEVELS[k], 10.0, 40.0),  # crest at t = 50 s
+            ]
+        )
+        hand = Synthetic.__new__(Synthetic)
+        hand.series = np.zeros((rooms.shape[0], 1, FRAMES.size))
+        hand.room = rooms
+        hand.run_end = np.full(rooms.shape[0], FRAMES[-1])
+        records = hand._record(rooms.shape[0], 1)
+
+        def last_at_or_above(s: int, level: float) -> float:
+            """The last frame time room s is at or above ``level``."""
+            return float(FRAMES[np.nonzero(rooms[s] >= level)[0][-1]])
+
+        # A level equal to the room's peak, between two rungs.
+        s = 0
+        level = float(records.room_peak[s])
+        assert LEVELS[k] < level < LEVELS[k + 1], "at the peak: branch"
+        got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
+        assert got == pytest.approx(last_at_or_above(s, level), rel=1e-12), (
+            "at the peak"
+        )
+        assert got > 0.0, "at the peak: reached, so not clean from the start"
+
+        # A level equal to a rung that is also the room's peak.
+        s = 1
+        assert records.room_peak[s] == LEVELS[k], "on a rung: the peak is the rung"
+        assert np.isneginf(records.room_last_above[s, k + 1]), "on a rung: branch"
+        got = dr.clean_times(records, 1.0, limit=LEVELS[k], hold=0.0)[s]
+        assert got == last_at_or_above(s, LEVELS[k]), "on a rung"
+
+    @pytest.mark.parametrize(
+        ("old", "new", "case"),
+        [
+            (
+                "    above = records.room_peak >= level",
+                "    above = records.room_peak > level",
+                "at the peak",
+            ),
+            (
+                "fraction = np.where(span > 0.0,",
+                "fraction = np.where(span >= 0.0,",
+                "on a rung",
+            ),
+        ],
+        ids=["peak_strict", "span_at_zero"],
+    )
+    def test_the_plants_at_a_peak_or_a_rung_fail(
+        self, old: str, new: str, case: str
+    ) -> None:
+        """The plants: the reached test made strict, and a bracket of zero width divided."""
+        plant = planted(old, new)
+        original = dr.clean_times
+        dr.clean_times = plant.clean_times
+        try:
+            with pytest.raises(AssertionError, match=case):
+                self.test_a_level_equal_to_a_peak_or_to_a_rung()
+        finally:
+            dr.clean_times = original
