@@ -55,7 +55,7 @@ the decision and its outcome come first, the technical work second, as the reaso
 | What | Where |
 |---|---|
 | Intent, standards, decision rights | this charter |
-| Structure, interfaces, requirements and their verification | the SysML v2 model (ADR-019), replacing `docs/SYSTEM.md` as it is built |
+| Structure, interfaces, requirements and their verification | the SysML v2 model (ADR-019). It is the design the code is built to. `docs/SYSTEM.md` is retired: it is archived once the parts it alone describes are in the model (prompt 114), and nothing new is written to it |
 | Decisions, with the alternatives and why | the ADRs and ECRs |
 | Evidence | the reports and their generated tables, `benchmarks/results.jsonl` |
 | Where the project stands | `docs/STATUS.md`, `docs/PROJECT_PLAN.md` |
@@ -65,17 +65,28 @@ the decision and its outcome come first, the technical work second, as the reaso
 ## 4. Who does what
 
 - **Alex** decides. Section 5 lists what is his alone.
-- **The strategy chat** (claude.ai) holds the architecture, writes the design briefs and, for
-  now, the prompts, takes the decisions to Alex, and audits the levels below from time to
-  time.
+- **The strategy chat** (claude.ai) holds the architecture and authors the model's design
+  elements: the requirements with their status and history, the parts and how they connect,
+  the interface contracts (shapes, units, constraints), which part satisfies which requirement,
+  and the design of each migration slice. It writes them in its own checkout of the repository
+  (`C:\Users\tomat\Projects\cfd_model`, a git worktree), never in the folder builders work
+  in, and Alex validates, commits and pushes them. It also writes the design briefs and, for now,
+  the prompts, takes the decisions to Alex, and audits the levels below from time to time.
 - **The project orchestrator** (the Claude Code project) runs a prompt's whole cycle. It
   starts the builder, checks the builder's commits against its report, runs the reviewer and
   then the tester, triages by the review policy, and runs a fix pass only for a blocking
   finding. It never certifies work itself; it checks what can be counted.
-- **Threads:** the builder (Opus), the reviewer (Sonnet) and the tester (Fable), each a fresh
-  thread in the local `cfd_clean_room` folder, one after another, never in parallel. A pass
-  never reviews its own output. Work with a fixed reference may run largely on its own; open
-  questions keep Alex involved.
+- **Threads** build and check to the model. A builder adds to the model only what its prompt
+  hands it verbatim, and keeps the model's bookkeeping current: verification cases pointed at
+  real tests, the generated views, the migration ledgers. A thread that finds a design element
+  wrong, missing or awkward to build to does not edit it: it reports it under "Model feedback",
+  and the strategy chat decides. The orchestrator starts every thread; Alex never starts one by
+  hand. The project's default thread model is Sonnet; a builder that needs Opus is started in
+  Remote Control mode, where a requested model holds. Every thread states its model on its first
+  line, and the orchestrator checks it before using the result. A check that cannot get a model
+  different from its builder's runs anyway on a fresh context and is marked same-model in the
+  report. Threads run one after another, never in parallel. A pass never reviews its own output.
+  Work with a fixed reference may run largely on its own; open questions keep Alex involved.
 
 ## 5. Decisions reserved to Alex
 
@@ -121,7 +132,8 @@ keeping and wording are not reviewed at all.
 
 The orchestrator's report to the strategy chat gives: what was built, with the commits; the
 checks and their counts; the predictions scored; the decisions it made itself; the ones it
-escalated; and anything it found that the next level should know. The decisions it made itself
+escalated; the model feedback its threads raised; each pass's verified model; and anything
+it found that the next level should know. The decisions it made itself
 are listed so the level above can see where judgment was used.
 
 ## 9. Amending this charter
@@ -134,3 +146,4 @@ here wrong says so in its report and keeps following it until Alex changes it.
 | Date | Change |
 |---|---|
 | 2026-12-11 | Drafted by the strategy chat; accepted by Alex the same day. |
+| 2026-12-14 | Alex: the model is the design and SYSTEM.md is retired; the strategy chat authors the model's design elements in its own worktree; threads build to the model and report model feedback; threads' models as found on 2026-12-12; Alex never starts threads. |
