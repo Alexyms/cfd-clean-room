@@ -41,7 +41,9 @@ def main() -> None:
     runs = {"clean": t.run_parity(data, args.records, args.scratch / "clean")}
     for name, (old, new) in sorted(t.JS_PLANTS.items()):
         copy = t.planted_copy(t.DECISION_JS, args.scratch / f"plant_{name}", old, new)
-        runs[name] = t.run_parity(data, args.records, args.scratch / f"run_{name}", copy)
+        runs[name] = t.run_parity(
+            data, args.records, args.scratch / f"run_{name}", copy
+        )
     for name, summary in runs.items():
         print(name, summary["exit"], summary["compared"], summary["differences"])
     node = subprocess.run(
