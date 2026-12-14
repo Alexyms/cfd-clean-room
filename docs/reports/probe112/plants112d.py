@@ -249,7 +249,8 @@ def one(args: tuple[dict | None, Path]) -> dict:
             tree,
             f"{record['id']}_ci",
             f"{FILE}::{CI_TEST}",
-            failing_unshare(tree.parent / "fake_bin"),
+            # One directory per run, so two runs never write one script.
+            failing_unshare(tree.parent / f"fake_bin_{record['id']}"),
         )
         record["ci_test_with_failing_unshare"] = {
             "failed": ci["failed"],

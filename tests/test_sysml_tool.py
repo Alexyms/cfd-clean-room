@@ -565,13 +565,15 @@ class TestKernelGuardInTheEnvironment:
         assert st.main(["--repo-root", str(tmp_path), *command]) == 3
         assert self.REFUSED in capsys.readouterr().err
 
-    def test_the_honoured_opt_out_is_announced_once(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+    @staticmethod
+    def _honoured_opt_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
     ) -> None:
-        """One line on stderr, before the command's work; no re-run."""
+        """A model without a URL, the opt-out on GitHub Actions, every route stood in.
+
+        The kernel, the cache read and the environment's kernel setting each
+        refuse with one marker, so a command ends at its first work.
+        """
         (tmp_path / "System-model").mkdir()
         (tmp_path / "System-model" / "00.sysml").write_text(
             "package P { }\n", encoding="utf-8"
@@ -579,19 +581,56 @@ class TestKernelGuardInTheEnvironment:
         monkeypatch.setenv(st.NAMESPACE_ENV, "off")
         monkeypatch.setenv(st.CI_ENV, "true")
         monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
-        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.setattr(st.sys, "platform", platform)
         monkeypatch.setattr(
             st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
         )
 
-        def refuse() -> None:
-            raise st.ToolError("STAND-IN KERNEL REFUSED")
+        def refuse(*args: object, **kwargs: object) -> None:
+            raise st.ToolError("STAND-IN REFUSED")
 
-        monkeypatch.setattr(st, "start_kernel", refuse)
-        assert st.main(["--repo-root", str(tmp_path), "validate"]) == 3
+        for name in ("start_kernel", "load_ast", "pin_address"):
+            monkeypatch.setattr(st, name, refuse)
+
+    COMMANDS = pytest.mark.parametrize(
+        "command",
+        [["validate"], ["views", "--check"], ["pin-address"]],
+        ids=["validate", "views_check", "pin_address"],
+    )
+
+    @COMMANDS
+    def test_the_honoured_opt_out_is_announced_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: list[str],
+    ) -> None:
+        """One line on stderr, before the command's work, whatever the command; no re-run.
+
+        ``views --check`` starts no kernel and ``pin-address`` only writes a
+        setting: the rule is applied to every command, so each says it.
+        """
+        self._honoured_opt_out(tmp_path, monkeypatch, "linux")
+        assert st.main(["--repo-root", str(tmp_path), *command]) == 3
         err = capsys.readouterr().err
         assert err.count(st.NAMESPACE_OFF_NOTICE) == 1
-        assert err.index(st.NAMESPACE_OFF_NOTICE) < err.index("STAND-IN KERNEL REFUSED")
+        assert err.index(st.NAMESPACE_OFF_NOTICE) < err.index("STAND-IN REFUSED")
+
+    @COMMANDS
+    def test_off_linux_the_honoured_opt_out_says_nothing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: list[str],
+    ) -> None:
+        """Off Linux the tool never makes a namespace, so there is nothing to announce."""
+        self._honoured_opt_out(tmp_path, monkeypatch, "win32")
+        assert st.main(["--repo-root", str(tmp_path), *command]) == 3
+        err = capsys.readouterr().err
+        assert "STAND-IN REFUSED" in err
+        assert st.NAMESPACE_ENV not in err
 
     @pytest.mark.parametrize("value", ["on", None], ids=["on", "unset"])
     def test_no_announcement_when_the_namespace_is_required(

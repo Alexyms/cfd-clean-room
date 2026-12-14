@@ -109,7 +109,7 @@ LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
 # the tool re-runs itself inside one and marks that it has with NAMESPACE_MARK.
 # NAMESPACE_ENV reading "off" opts out, honoured only where CI_ENV reads "true"
 # (GitHub Actions, whose hosted runner refuses the namespace) and announced on
-# stderr; anywhere else it is refused (Alex, 2026-12-12, prompt 112d).
+# stderr on Linux; anywhere else it is refused (Alex, 2026-12-12, prompt 112d).
 NAMESPACE_ENV = "CFD_SYSML_NETWORK_NAMESPACE"
 NAMESPACE_MARK = "CFD_SYSML_IN_NAMESPACE"
 CI_ENV = "GITHUB_ACTIONS"
@@ -3176,9 +3176,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         # unshare's own exit before the child reads a file (prompt 112d).
         scan_local_only(model_files(paths.model_dir))
         # The opt-out is ruled on next, whatever the command: refused off
-        # GitHub Actions, and said aloud where it is honoured, so a log shows
-        # the kernel ran without the namespace.
-        if not namespace_required():
+        # GitHub Actions, and said aloud where it is honoured on Linux, so a
+        # log shows the kernel ran without the namespace. Off Linux the tool
+        # never makes a namespace, so there is nothing to announce.
+        if not namespace_required() and sys.platform.startswith("linux"):
             print(NAMESPACE_OFF_NOTICE, file=sys.stderr)
         if args.command == "pin-address":
             return pin_address(check_only=args.check)
