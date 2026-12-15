@@ -861,6 +861,10 @@ INK, BLUE, ACCENT, RULED_OUT, WHITE = (
 MESSAGES = {
     "size": "Release size (units) must be a positive number.",
     "floor": "Noise floor (particles per m3) must be a positive number.",
+    "floor_low": (
+        "Noise floor (particles per m3) must be at least {lowest}, the lowest the "
+        "records cover."
+    ),
     "tolerance": "Timing tolerance (s) must be zero or a positive number.",
     "range": (
         "Release sizes traced (units) must be two positive numbers, "
@@ -957,6 +961,11 @@ class Shown:
     class_limit: float
     emission: list[float]
     release_duration: float
+    lowest_floor: float
+
+    @property
+    def lowest_floor_text(self) -> str:
+        return js_number(self.lowest_floor)
 
     @property
     def spots(self) -> int:
@@ -1090,6 +1099,7 @@ def read_shown(
         class_limit=limit,
         emission=[float(e) for e in event["source"]["emission"]],
         release_duration=float(event["duration"]),
+        lowest_floor=float(batch["ladder"]["lowest_floor"]),
     )
 
 
@@ -1844,6 +1854,20 @@ class TestNoAnswerFromAnInputItCannotUse:
             assert_no_answer(bad, message)
             assert_shows(back, shown, state)
 
+    def test_a_floor_below_the_records_is_refused(self, shown: Shown) -> None:
+        """Prompt 114, preamble c: below the records' lowest floor the box refuses; at it, answered."""
+        lowest = shown.lowest_floor
+        message = MESSAGES["floor_low"].format(lowest=shown.lowest_floor_text)
+        below = [lowest * 0.999, 0.5 * lowest, 0.5 * float(shown.records.levels[0])]
+        steps: list[dict] = []
+        for value in below:
+            steps += [set_box("floor", js_number(value)), snap(js_number(value))]
+        steps += [set_box("floor", js_number(lowest)), snap("lowest")]
+        views = drive(shown, steps)["snapshots"]
+        for view in views[:-1]:
+            assert_no_answer(view, message)
+        assert_shows(views[-1], shown, {**default_state(shown), "floor": lowest})
+
     def test_a_tolerance_of_zero_is_used(self, shown: Shown) -> None:
         out = drive(shown, [set_box("tolerance", "0"), snap("zero")])
         assert_shows(
@@ -2017,16 +2041,19 @@ class TestSizesOutsideTheRecords:
             )
 
     def test_a_level_below_the_ladder_inside_the_range(self, shown: Shown) -> None:
-        """One unit at half the ladder's lowest level: placement, coverage and tracing refused."""
+        """One unit at half the ladder's lowest level: placement, coverage and tracing refused.
+
+        No floor the page accepts reaches a level below the ladder at a size
+        it covers (prompt 114, preamble c), so the answers are asked of the
+        page's arithmetic directly, as ``answer`` would give them.
+        """
         floor = 0.5 * float(shown.records.levels[0])
-        view = drive(shown, [set_box("floor", js_number(floor)), snap("low floor")])[
-            "snapshots"
-        ][0]
+        assert floor < shown.lowest_floor
         state = {**default_state(shown), "floor": floor}
-        assert_shows(view, shown, state)
+        got = assert_answers(shown, state)
         for key in ("placement", "coverage", "backtrack"):
-            assert view["texts"][f"answer-{key}"].startswith(LADDER)
-        assert view["texts"]["answer-clean"].startswith("After a release at")
+            assert got[key].startswith(LADDER)
+        assert got["clean"].startswith("After a release at")
 
 
 def carried(shown: Shown) -> dict:
@@ -2049,6 +2076,36 @@ def carried(shown: Shown) -> dict:
 ENTER = {"do": "click", "id": "mode-detections"}
 
 
+def page_state(state: dict) -> dict:
+    """A state in the page's own terms, for the stand-in's ``answer`` step."""
+    return {
+        "sensors": list(state["sensors"]),
+        "count": state["count"],
+        "floor": state["floor"],
+        "size": state["size"],
+        "budget": state["budget"],
+        "tolerance": state["tolerance"],
+        "sizeRange": list(state["size_range"]),
+        "mode": state["mode"],
+        "releaseSpot": state["release_spot"],
+        "detections": [[p, t] for p, t in state["detections"].items()],
+        "cleanSpot": state["clean_spot"],
+    }
+
+
+def assert_answers(shown: Shown, state: dict) -> dict[str, str]:
+    """``Decision.answer``'s four sentences in ``state`` against ``expect``'s; the sentences.
+
+    For a state no control reaches: the page's own arithmetic, run in the
+    stand-in on its loaded records, with the default regions.
+    """
+    texts, _ = expect(shown, state)
+    got = drive(shown, [{"do": "answer", "state": page_state(state)}])["answers"][0]
+    for key in ANSWERS:
+        assert got[key] == texts[f"answer-{key}"], key
+    return got
+
+
 @pytest.mark.integration
 class TestTracingBelowTheRecords:
     """Prompt 113c: no count of spots where the records were not searched (REQ-U03).
@@ -2057,7 +2114,9 @@ class TestTracingBelowTheRecords:
     detections carried over, and its sentence, detail line and map compared
     with ``expect``, which states the two rules from the reference's
     ``ladder_sizes``. Each asserts the facts that make it separate a page
-    obeying the rules from one that does not.
+    obeying the rules from one that does not. A floor below the records'
+    lowest is refused by the floor's box since prompt 114 (preamble c), so
+    the states below it are asked of ``answer`` directly.
     """
 
     def test_a_level_below_the_ladder_some_size_searched(self, shown: Shown) -> None:
@@ -2066,11 +2125,8 @@ class TestTracingBelowTheRecords:
         floor = 0.5 * float(r.levels[0])
         assert floor / 1.0 < r.levels[0]
         assert dr.ladder_sizes(r, floor, shown.size_range)
-        view = drive(shown, [ENTER, set_box("floor", js_number(floor)), snap("low")])[
-            "snapshots"
-        ][0]
-        assert_shows(view, shown, {**carried(shown), "floor": floor})
-        assert view["texts"]["answer-backtrack"].startswith(LADDER)
+        got = assert_answers(shown, {**carried(shown), "floor": floor})
+        assert got["backtrack"].startswith(LADDER)
 
     def test_a_level_below_the_ladder_no_size_searched(self, shown: Shown) -> None:
         """One unit at a floor so low that no traced size is on the ladder: refused."""
@@ -2078,11 +2134,8 @@ class TestTracingBelowTheRecords:
         floor = 0.5 * float(r.levels[0]) * shown.size_range[0]
         assert floor / 1.0 < r.levels[0]
         assert not dr.ladder_sizes(r, floor, shown.size_range)
-        view = drive(shown, [ENTER, set_box("floor", js_number(floor)), snap("lower")])[
-            "snapshots"
-        ][0]
-        assert_shows(view, shown, {**carried(shown), "floor": floor})
-        assert view["texts"]["answer-backtrack"].startswith(LADDER)
+        got = assert_answers(shown, {**carried(shown), "floor": floor})
+        assert got["backtrack"].startswith(LADDER)
 
     def test_a_traced_range_between_two_ladder_sizes(self, shown: Shown) -> None:
         """At the default floor, a range strictly between the two ladder sizes nearest one unit."""
@@ -2120,17 +2173,8 @@ class TestTracingBelowTheRecords:
         floor = 0.5 * float(r.levels[0])
         assert floor / size < r.levels[0]
         assert dr.ladder_sizes(r, floor, shown.size_range)
-        view = drive(
-            shown,
-            [
-                ENTER,
-                set_box("size", js_number(size)),
-                set_box("floor", js_number(floor)),
-                snap("outside"),
-            ],
-        )["snapshots"][0]
-        assert_shows(view, shown, {**carried(shown), "size": size, "floor": floor})
-        assert view["texts"]["answer-backtrack"].startswith("These detections fit")
+        got = assert_answers(shown, {**carried(shown), "size": size, "floor": floor})
+        assert got["backtrack"].startswith("These detections fit")
 
     def test_a_size_outside_the_range_no_size_searched(self, shown: Shown) -> None:
         """Below the range at a level on the ladder, and above it below the ladder: refused."""
@@ -2145,20 +2189,16 @@ class TestTracingBelowTheRecords:
         assert not dr.ladder_sizes(r, floor, shown.size_range)
         assert cases[0][1] / cases[0][0] >= r.levels[0]
         assert cases[1][1] / cases[1][0] < r.levels[0]
-        steps: list[dict] = [ENTER, set_box("floor", js_number(floor))]
-        for size, _ in cases:
-            steps += [set_box("size", js_number(size)), snap(js_number(size))]
-        views = drive(shown, steps)["snapshots"]
         words = NO_SEARCH.format(low=js_number(low), high=js_number(high))
-        for (size, floor), view in zip(cases, views, strict=True):
-            state = {**carried(shown), "size": size, "floor": floor}
-            assert_shows(view, shown, state)
-            assert view["texts"]["answer-backtrack"] == words
+        for size, floor_ in cases:
+            got = assert_answers(
+                shown, {**carried(shown), "size": size, "floor": floor_}
+            )
+            assert got["backtrack"] == words
 
     def test_a_usable_floor_after_a_refused_one(self, shown: Shown) -> None:
-        """The count returns when the floor goes back to the default."""
-        r = shown.records
-        floor = 0.5 * float(r.levels[0]) * shown.size_range[0]
+        """A floor below the records refused by its box; the count returns at the default."""
+        floor = 0.5 * shown.lowest_floor
         typed = js_fixed(shown.floor, 1)
         views = drive(
             shown,
@@ -2171,7 +2211,9 @@ class TestTracingBelowTheRecords:
             ],
         )["snapshots"]
         state = carried(shown)
-        assert_shows(views[0], shown, {**state, "floor": floor})
+        assert_no_answer(
+            views[0], MESSAGES["floor_low"].format(lowest=shown.lowest_floor_text)
+        )
         assert_shows(views[1], shown, {**state, "floor": float(typed)})
         assert views[1]["texts"]["answer-backtrack"].startswith("These detections fit")
 

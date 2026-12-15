@@ -139,6 +139,7 @@
       classLimit: attrs.class_limit,
       hold: attrs.hold,
       defaultFloor: attrs.default_floor,
+      lowestFloor: attrs.lowest_floor,
       tolerance: attrs.tolerance,
       sizeRange: [attrs.size_range[0], attrs.size_range[1]],
       cap: attrs.cap,
@@ -640,6 +641,12 @@
     }
     if (!positive(state.floor)) {
       problems.push("Noise floor (particles per m3) must be a positive number.");
+    } else if (state.floor < R.lowestFloor) {
+      // Prompt 114: the records' ladder starts at the lowest floor over the
+      // largest size, so a floor below it is outside what the runs cover.
+      problems.push(
+        `Noise floor (particles per m3) must be at least ${R.lowestFloor}, the lowest the records cover.`
+      );
     }
     if (!(Number.isFinite(state.tolerance) && state.tolerance >= 0)) {
       problems.push("Timing tolerance (s) must be zero or a positive number.");

@@ -665,6 +665,7 @@
     });
     $("size").value = "1";
     $("floor").value = R.defaultFloor.toFixed(1);
+    $("floor").setAttribute("min", String(R.lowestFloor));
     $("tolerance").value = String(R.tolerance);
     $("size-low").value = String(R.sizeRange[0]);
     $("size-high").value = String(R.sizeRange[1]);
