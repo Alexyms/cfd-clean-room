@@ -1,0 +1,228 @@
+"""Tables T1 to T7 of prompt 113's report, generated from the records in ``records/``.
+
+python docs/reports/probe113/tables113.py          # write tables113.md
+python docs/reports/probe113/tables113.py --check  # exit 1 if it is stale
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RECORDS = HERE / "records"
+OUT = HERE / "tables113.md"
+
+
+def load(name: str) -> dict:
+    return json.loads((RECORDS / name).read_text(encoding="utf-8"))
+
+
+def pct(share: float) -> str:
+    return f"{100.0 * share:.1f}%"
+
+
+def t1() -> list[str]:
+    loss = load("loss.json")
+    full = loss["full"]
+    lines = [
+        "## T1. What thinning the candidates would lose",
+        "",
+        f"The reference on the full records and on the records cut to the candidates each spacing keeps, at the default floor ({loss['floor']:.1f} per m3) and the unit release (`loss113.py`). Greedy's largest drop is over 1 to 8 sensors; the limit is {100 * loss['limit_drop']:.0f} points within {loss['limit_mb']:.0f} MB. No spacing (every candidate) is what the page ships.",
+        "",
+        "| Spacing (m) | Candidates kept | Page data (MB) | Configured four | Greedy, 1 to 8 sensors | Largest drop (points) | Some candidate detects | Within the limits |",
+        "|---|---|---|---|---|---|---|---|",
+        f"| full records | {loss['rows'][0]['candidates']} | | {pct(full['configured'])} | {', '.join(pct(s) for s in full['greedy_shares'])} | | {pct(full['some_candidate'])} | |",
+    ]
+    for row in loss["rows"]:
+        spacing = "none" if row["spacing"] is None else f"{row['spacing']:g}"
+        lines.append(
+            f"| {spacing} | {row['candidates_kept']} | {row['size_mb']:.2f} | {pct(row['configured'])} | "
+            f"{', '.join(pct(s) for s in row['greedy_shares'])} | {100 * row['largest_drop']:.2f} | "
+            f"{pct(row['some_candidate'])} | {'yes' if row['within'] else 'no'} |"
+        )
+    lines += [
+        "",
+        "Greedy's layout on the full records, in the order added (point, x m, y m): "
+        + "; ".join(
+            f"{p} ({x:.3f}, {y:.3f})"
+            for p, (x, y) in zip(
+                full["greedy_sensors"], full["greedy_positions"], strict=True
+            )
+        )
+        + ".",
+        "",
+        f"Records `{loss['records']}`, sha256 `{loss['records_sha256']}`.",
+    ]
+    return lines
+
+
+def t2() -> list[str]:
+    parity = load("parity_product.json")
+    return [
+        "## T2. The page's data",
+        "",
+        "`python scripts/page_data.py results/decision/release_records.h5` (configuration `configs/decision/page.yaml`, spacing none), into `site/decision_tools/data/records.js`, which is not committed.",
+        "",
+        "| Quantity | Value |",
+        "|---|---|",
+        f"| Records' sha256 | `{parity['records_sha256']}` |",
+        f"| `records.js` sha256 | `{parity['data_sha256']}` |",
+        f"| `records.js` size | {parity['data_bytes'] / 1e6:.2f} MB |",
+    ]
+
+
+def t3() -> list[str]:
+    parity = load("parity_product.json")
+    lines = [
+        "## T3. Parity on the product's data",
+        "",
+        f"`tests/js/parity.mjs` on the product's page data against the reference's answers from the batch file, the states of `tests/test_decision_page.py::parity_cases` (`parity113.py`; {parity['node']}, {parity['platform']}). Every value is compared; tolerance {parity['runs']['clean']['tolerance']['absolute']:g} absolute plus {parity['runs']['clean']['tolerance']['relative']:g} relative, indices and flags exactly.",
+        "",
+        "| Run | Cases | Values compared | Differences | Exit |",
+        "|---|---|---|---|---|",
+    ]
+    for name, run in parity["runs"].items():
+        lines.append(
+            f"| {name} | {run['cases']} | {run['compared']} | {run['differences']} | {run['exit']} |"
+        )
+    words = parity["runs"]["clean"]["words"]
+    lines += ["", "The words of REQ-U03 in the clean run:", ""]
+    for w in words:
+        text = w.get("text") or " / ".join(w.get("texts", []))
+        lines.append(f'- {w["check"]}: {"right" if w["ok"] else "wrong"}: "{text}"')
+    return lines
+
+
+def t4() -> list[str]:
+    lines = [
+        "## T4. The page in a browser, networking refused",
+        "",
+        "Chrome headless, every request sent to a closed local port and every host name unresolvable, driven over a pipe (`browser113.mjs`). Each control changed and changed back three times; the time runs from the change to the next frame painted.",
+        "",
+        "| Opened | Browser | Requests the page made | Slowest control (ms) | Every control's slowest (ms) |",
+        "|---|---|---|---|---|",
+    ]
+    for name in ("browser_file.json", "browser_served.json"):
+        r = load(name)
+        slowest = max(r["slowest"].items(), key=lambda kv: kv[1])
+        lines.append(
+            f"| {r['url']} | {r['browser']} | {'<br>'.join(r['requests'])} | {slowest[0]}, {slowest[1]:.0f} | "
+            + ", ".join(f"{k} {v:.0f}" for k, v in r["slowest"].items())
+            + " |"
+        )
+    return lines
+
+
+def t5() -> list[str]:
+    ref = load("default_state.json")
+    shown = load("browser_file.json")["sentences"]
+    return [
+        "## T5. The default state: the page's sentences and the reference's values",
+        "",
+        "The sentences as the browser showed them (`browser_file.json`) beside the reference's values for the same state (`default113.py`). The screenshot is `default_state.png`.",
+        "",
+        "| Answer | The page's sentence | The reference's values |",
+        "|---|---|---|",
+        f"| Placement | {shown['placement']} | best 4: {pct(ref['greedy_4'])} |",
+        f"| Coverage | {shown['coverage']} | configured four: {pct(ref['coverage_configured'])}; missed {ref['missed_configured']} of {ref['spots']} |",
+        f"| Tracing | {shown['backtrack']} | release {ref['release_spot']} at ({ref['release_centre'][0]:.2f}, {ref['release_centre'][1]:.2f}) m, size {ref['demonstration_size']:.3f}, {ref['fired']} sensor(s) fire; consistent {ref['consistent']}; true spot consistent: {ref['true_spot_consistent']} |",
+        f"| Clean time | {shown['clean']} | at the release spot {ref['clean_at_release_spot']:.1f} s; median {ref['clean_median']:.1f} s; longer than the run: {ref['clean_longer_than_the_run']}; cap {ref['cap_minutes']:g} minutes |",
+    ]
+
+
+def t6() -> list[str]:
+    score = load("score.json")
+    b, c, d = score["b"], score["c"], score["d"]
+    lines = [
+        "## T6. Prompt 112's predictions (b) to (d), scored",
+        "",
+        f"From the product records with the reference (`score113.py`), against the text of {score['predictions']}.",
+        "",
+        "| Prediction | Stated | Measured |",
+        "|---|---|---|",
+        f"| (b) configured four's coverage | 15 to 35% | {pct(b['configured'])} |",
+        f"| (b) searched layout's coverage | 8 to 25% | {pct(b['searched'])} |",
+        f"| (b) configured more than searched | yes | {'yes' if b['configured'] > b['searched'] else 'no'} |",
+        f"| (c) capped spots, by region (size {c['size']:g}) | above the bench, then the upper corners | "
+        + ", ".join(f"{k}: {v}" for k, v in sorted(c["capped_by_region"].items()))
+        + " |",
+        f"| (c) the {len(c['longest_uncapped'])} longest clean times not capped, by region | above the bench, then the upper corners | "
+        + ", ".join(
+            f"{k}: {v}" for k, v in sorted(c["longest_uncapped_by_region"].items())
+        )
+        + " |",
+        f"| (d) share of spots capped | 3 to 15% | {pct(d['share'])} ({d['capped']} of {d['spots']}) |",
+        "",
+        "Prompt 110's searched layout at the record's nearest points: "
+        + "; ".join(
+            f"{s['name']} point {s['point']} ({s['distance'] * 1000:.0f} mm away)"
+            for s in b["searched_points"]
+        )
+        + ".",
+        "",
+        "The ten longest clean times not capped: "
+        + "; ".join(
+            f"{r['spot']} {r['clean_seconds']:.0f} s ({r['region']})"
+            for r in c["longest_uncapped"][:10]
+        )
+        + ".",
+    ]
+    return lines
+
+
+def t7() -> list[str]:
+    lines = [
+        "## T7. Counts and preamble plants",
+        "",
+        "| Platform | Base | Head | Collected before | After | Added |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name in ("counts_windows.json", "counts_wsl.json"):
+        if (RECORDS / name).is_file():
+            r = load(name)
+            lines.append(
+                f"| {r['platform']} | {r['base']} | {r['head']} | {r['before']} | {r['after']} | {r['added']} |"
+            )
+    plants = load("preamble_plants.json")
+    lines += [
+        "",
+        f"Preamble b's plants (`plants113.py`, head {plants['head']}, {plants['platform']}), the guard class run in an archive copy each:",
+        "",
+        "| Plant | What | Result | Failing tests |",
+        "|---|---|---|---|",
+    ]
+    for p in plants["plants"]:
+        failed = "<br>".join(f.split("::", 1)[-1] for f in p["failed"]) or "none"
+        lines.append(f"| {p['id']} | {p['what']} | {p['summary']} | {failed} |")
+    return lines
+
+
+def render() -> str:
+    parts = [
+        "<!-- GENERATED by docs/reports/probe113/tables113.py from records/. Do not edit by hand. -->",
+        "# Prompt 113's tables",
+        "",
+    ]
+    for table in (t1, t2, t3, t4, t5, t6, t7):
+        parts += [*table(), ""]
+    return "\n".join(parts)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    text = render()
+    if args.check:
+        current = OUT.read_text(encoding="utf-8") if OUT.is_file() else ""
+        if current != text:
+            print("tables113.md is stale", file=sys.stderr)
+            return 1
+        return 0
+    OUT.write_text(text, encoding="utf-8", newline="\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

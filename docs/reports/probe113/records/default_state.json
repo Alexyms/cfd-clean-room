@@ -1,0 +1,21 @@
+{
+ "floor": 706.7132814747127,
+ "size": 1.0,
+ "coverage_configured": 0.2037914691943128,
+ "missed_configured": 336,
+ "greedy_4": 0.5924170616113744,
+ "release_spot": "dust_x160_y200",
+ "release_centre": [
+  1.6500000000000001,
+  2.05
+ ],
+ "demonstration_size": 0.9424173072410013,
+ "fired": 1,
+ "consistent": 68,
+ "true_spot_consistent": true,
+ "clean_at_release_spot": 84.66790594564955,
+ "clean_median": 41.862237768331816,
+ "clean_longer_than_the_run": 19,
+ "cap_minutes": 10.0,
+ "spots": 422
+}
