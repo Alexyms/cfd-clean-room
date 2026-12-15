@@ -877,6 +877,10 @@ NO_SEARCH = (
     "No release size from {low} to {high} units is held by the records at this "
     "noise floor, so these detections cannot be traced."
 )
+UNTIMED = (
+    "{n} sensor{s} marked as fired {verb} no time; give each a time it fired to "
+    "trace the release."
+)
 
 
 # The page's number formats, written again from JavaScript's rules.
@@ -1328,6 +1332,15 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
         texts["backtrack"] = f"{LADDER}, where it came from is {OUTSIDE}."
     elif not demonstration and not dr.ladder_sizes(r, floor, (low, high)):
         texts["backtrack"] = NO_SEARCH.format(low=js_number(low), high=js_number(high))
+    elif not demonstration and (
+        untimed := sum(not math.isfinite(t) for t in state["detections"].values())
+    ):
+        # Prompt 114, preamble b: no time is assumed for a sensor marked as fired.
+        texts["backtrack"] = UNTIMED.format(
+            n=untimed,
+            s="" if untimed == 1 else "s",
+            verb="has" if untimed == 1 else "have",
+        )
     else:
         texts["backtrack"], fired, fits = tracing(shown, state, texts)
         drawn.update(fired=fired, quiet=n - fired)
@@ -2161,3 +2174,102 @@ class TestTracingBelowTheRecords:
         assert_shows(views[0], shown, {**state, "floor": floor})
         assert_shows(views[1], shown, {**state, "floor": float(typed)})
         assert views[1]["texts"]["answer-backtrack"].startswith("These detections fit")
+
+
+@pytest.mark.integration
+class TestFiredSensorsNeedTimes:
+    """Prompt 114, preamble b: a sensor marked as fired with no time refuses the tracing.
+
+    Reached in "Detections I enter" with the demonstration's detections
+    carried over. Once a box changes, every detection is read again from
+    the table's boxes, which show each carried time to a tenth of a second.
+    """
+
+    def test_a_fired_time_emptied_then_given(self, shown: Shown) -> None:
+        state = carried(shown)
+        shown_times = {p: float(js_fixed(t, 1)) for p, t in state["detections"].items()}
+        p = min(shown_times)
+        box = f'input.fired-time[data-point="{p}"]'
+        views = drive(
+            shown,
+            [
+                ENTER,
+                {"do": "set", "selector": box, "value": ""},
+                snap("empty"),
+                {"do": "set", "selector": box, "value": js_number(shown_times[p])},
+                snap("given"),
+            ],
+        )["snapshots"]
+        assert_shows(
+            views[0], shown, {**state, "detections": {**shown_times, p: math.nan}}
+        )
+        assert views[0]["texts"]["answer-backtrack"] == UNTIMED.format(
+            n=1, s="", verb="has"
+        )
+        assert views[0]["texts"]["backtrack-detail"] == ""
+        assert_shows(views[1], shown, {**state, "detections": shown_times})
+        assert views[1]["texts"]["answer-backtrack"].startswith("These detections fit")
+
+    def test_a_quiet_sensor_ticked_with_no_time(self, shown: Shown) -> None:
+        """Two sensors ticked without a time: refused, naming two; a time each: traced."""
+        r = shown.records
+        state = carried(shown)
+        quiet = [p for p in state["sensors"] if p not in state["detections"]]
+        layout = list(state["sensors"])
+        if len(quiet) < 2:
+            # Two candidates no release of the demonstration reaches, added.
+            reach = np.isfinite(r.first_reach[state["release_spot"], :, 0])
+            extra = [
+                int(p)
+                for p in np.nonzero(~reach & ~r.point_configured)[0]
+                if int(p) not in layout
+            ][: 2 - len(quiet)]
+            layout += extra
+            quiet += extra
+        quiet = quiet[:2]
+        # What makes it bite: two quiet sensors to tick, so a page that took
+        # an empty box as 0 s would trace and count spots.
+        assert len(quiet) == 2
+        added = layout[len(state["sensors"]) :]
+        steps: list[dict] = [
+            {"do": "point", "map": "map-placement", "point": p} for p in added
+        ]
+        steps.append(ENTER)
+        for q in quiet:
+            steps.append(
+                {
+                    "do": "check",
+                    "selector": f'input.fired[data-point="{q}"]',
+                    "value": True,
+                }
+            )
+        steps.append(snap("ticked"))
+        for n, q in enumerate(quiet):
+            steps.append(
+                {
+                    "do": "set",
+                    "selector": f'input.fired-time[data-point="{q}"]',
+                    "value": js_number(50.0 + n),
+                }
+            )
+        steps.append(snap("timed"))
+        ticked, timed = drive(shown, steps)["snapshots"]
+        k, _ = demonstration_size(shown, shown.floor, 1.0, shown.size_range)
+        spot = state["release_spot"]
+        simulated = {
+            p: float(js_fixed(float(r.first_reach[spot, p, k]), 1))
+            for p in layout
+            if math.isfinite(r.first_reach[spot, p, k])
+        }
+        mine = {**state, "sensors": layout}
+        assert ticked["texts"]["answer-backtrack"] == UNTIMED.format(
+            n=2, s="s", verb="have"
+        )
+        assert_shows(
+            ticked,
+            shown,
+            {**mine, "detections": {**simulated, **{q: math.nan for q in quiet}}},
+        )
+        given = {**simulated, **{q: 50.0 + n for n, q in enumerate(quiet)}}
+        assert_shows(timed, shown, {**mine, "detections": given})
+        assert timed["texts"]["answer-backtrack"].startswith("These detections fit")

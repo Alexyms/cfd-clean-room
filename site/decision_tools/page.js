@@ -415,8 +415,9 @@
           if (!tick.checked) continue;
           const p = Number(tick.dataset.point);
           const time = body.querySelector(`input.fired-time[data-point="${p}"]`);
-          const t = Number(time.value);
-          next.set(p, Number.isFinite(t) && time.value !== "" ? t : 0);
+          // An empty or unreadable time stays unknown (NaN), never 0 s: the
+          // tracing refuses until every sensor marked as fired has a time.
+          next.set(p, D.boxNumber(time.value));
         }
         update("detections", { detections: next });
       });

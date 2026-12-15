@@ -764,7 +764,9 @@
    * - entered detections are traced whatever the release size, since they
    *   rest on the floor and the traced range alone, but where no ladder size
    *   lies in the traced range at this floor nothing is searched, and a
-   *   count of spots would claim a search that was not made (prompt 113c).
+   *   count of spots would claim a search that was not made (prompt 113c);
+   * - a sensor marked as fired with no time it fired is not a detection the
+   *   tracing can use, and none is assumed for it (prompt 114).
    * A refusal states no count, leaves the detail line empty and draws no
    * spot as fitting or ruled out.
    */
@@ -782,10 +784,22 @@
       words =
         `No release size from ${low} to ${high} units is held by the records at this noise floor, ` +
         `so these detections cannot be traced.`;
+    } else if (!demonstration && untimed(state.detections) > 0) {
+      const n = untimed(state.detections);
+      words =
+        `${n} sensor${n === 1 ? "" : "s"} marked as fired ${n === 1 ? "has" : "have"} no time; ` +
+        `give each a time it fired to trace the release.`;
     }
     if (words === null) return backtrackWords(R, state, out);
     out.refused.backtrack = true;
     return words;
+  }
+
+  /** How many of the entered detections hold no time: a box left empty or not a number. */
+  function untimed(detections) {
+    let n = 0;
+    if (detections) for (const t of detections.values()) if (!Number.isFinite(t)) n++;
+    return n;
   }
 
   function backtrackWords(R, state, out) {
