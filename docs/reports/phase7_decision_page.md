@@ -448,3 +448,85 @@ detail line, and the sensors grey with no spot drawn on the tracing map.
 
 The records of this round: `plants113c.py`, `browser113c.mjs`, and `parity113.py` and
 `counts113.py` with the arguments T14 and T15 name, in `docs/reports/probe113/`.
+
+## Round 3 fix (prompt 113d)
+
+CI on this branch failed ten page tests on Linux, each a `JSONDecodeError` near character 65536
+(the run's log, `results/ci_fail_113.txt`). The page harnesses ended with `process.exit` right
+after printing their JSON, and on Linux a write to a pipe is asynchronous in Node, so what did not
+fit the 64 KB pipe buffer was still queued when the process ended. Only the harnesses changed: no
+file the page loads, so its data file's sha256 is still `eee70995...6970d6f5`
+(`site/decision_tools/data/records.sha256`) and the page was not run again in Chrome. Table T16 is
+in `probe113/tables113.md`.
+
+### What changed (`32d8529`)
+
+- `tests/js/page.mjs` and `tests/js/parity.mjs` set `process.exitCode`, with the values their
+  `process.exit` calls carried, and Node ends once the write is done. No other `process.exit` is in
+  either file (`grep -n "process.exit" tests/js/*.mjs` finds only the two `exitCode` lines). Nothing
+  keeps either alive after its last line: neither the harnesses nor the page's scripts start a
+  timer of Node's that outlives the run (the page's frames are the stand-in's own queue, and
+  `settle` awaits each `setTimeout` it makes), and neither reads stdin. Each ended on its own on
+  the trial's data and on the product's, into a file and through a pipe (T16).
+- `test_the_page_output_above_a_pipe_buffer_arrives_whole` runs page.mjs on the trial's data
+  through eight snapshots of the default state. It first runs it into a file, where Node's write
+  is synchronous on every platform, and asserts the length written is above 65536 bytes; then runs
+  it through a pipe, as `drive` does, and asserts the last line parses with all eight snapshots
+  and no error, and the exit is 0. `drive`'s command is built by a new `page_command`; what
+  `drive` runs and returns is unchanged.
+- parity.mjs gets no test of its own: its summary is a few hundred bytes on both data sets (T16).
+
+### Where it ran
+
+- **Windows:** the new test passes on the head, and also on an archive of the head whose page.mjs
+  ends with `process.exit(0)` again (T16), because a pipe write is synchronous there. That run
+  shows the test drives output past the buffer; it does not show the test failing.
+- **Linux: not run.** WSL has no Node (`which node` finds nothing, T16), and no Docker image on
+  this machine has one; none was installed. The new test has not been shown failing on Linux. The
+  failing record of the cause is CI's own log of the ten tests, and the CI run of this push is the
+  Linux run that will show the new test and the ten passing.
+
+### Decisions made in this round
+
+1. **The precondition is read from a run into a file, not from the piped run.** A truncated pipe
+   gives exactly 65536 bytes, which a precondition on the piped length would report as output too
+   short. Read from a file, the length is what the harness wrote, and the loss on Linux shows as
+   the parse failing, the error CI saw.
+2. **Eight snapshots.** One default-state snapshot on the trial is about 25 KB, not nearly the
+   buffer as the prompt supposed (the single-snapshot default test passed in CI); eight write
+   about three buffers (T16).
+3. **The model is unchanged.** VC-U03 and VC-D07 name what the page's tests cover; one harness test
+   makes neither untrue.
+4. **An empty micromamba pid file was moved aside.** The laptop crashed during this round's WSL2
+   run; it left `~/.cache/mamba/proc/25621.json` empty (no such process), and micromamba refused
+   to start, so the kernel tests could not find the SysML environment. The file is in
+   `~/scratch113d/stale/` under WSL2; the rerun is the one below.
+
+### The definition of done
+
+| Item | Method | Where |
+|---|---|---|
+| 1. Both harnesses end with `process.exitCode` and run to their end on their own | inspection; demonstration | grep above; T16 |
+| 2. The new test passes on Windows; its output is above 65536 bytes | test | `test_the_page_output_above_a_pipe_buffer_arrives_whole`; T16 |
+| 3. Linux evidence | none here | not run on Linux (above); CI's log and the push's CI stand in |
+| 4. Parity 0 differences on both data sets; the page tests still pass | test; demonstration | `TestParity`, `test_the_product_data_is_the_references`; T16 |
+| 5. Fetches nothing | test | `TestNoNetwork`; Chrome not rerun, no page file changed |
+| 6. The model | inspection | unchanged (decision 3) |
+| 7. Suites, ruff, map, CI workflow test | test | below |
+| 8. Collected counts | test | T16: one test added on each platform |
+| 9. Files changed | inspection | `git diff --name-only 3c98d3b HEAD`: the two harnesses, the test file, `docs/reports/` |
+
+### Checks run
+
+- `tests/test_decision_page.py` on Windows with `CFD_REQUIRE_NODE=1` at `32d8529`: 92 passed,
+  the product's data included.
+- The whole Windows suite at `32d8529` with `CFD_REQUIRE_NODE=1`: 3,875 passed, 85 skipped, none
+  failed (32 min); `tests/test_ci_workflow.py` 6 of 6 and `TestNoNetwork` 6 of 6 among them.
+- Under WSL2 with `CFD_REQUIRE_SYSML=1`: `tests/test_decision_page.py` and
+  `tests/test_sysml_tool.py`, 220 passed and 76 skipped. The 76 are the tests that run Node, the
+  new one among them.
+- `ruff format --check .` and `ruff check .` clean; `gen_system_map.py --check` reports SYSTEM.md
+  current; `tables113.py --check` clean.
+
+The records of this round: `pipe113d.py`, and `counts113.py --base 3c98d3b --name counts113d`, in
+`docs/reports/probe113/`.

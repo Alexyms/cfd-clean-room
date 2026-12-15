@@ -316,3 +316,30 @@ Then "Detections I enter" (1 detection carried over) and a noise floor of 5e-05:
 |---|---|---|---|---|---|
 | windows | 8b13e92 | 8c0d900 | 3934 | 3946 | 12 |
 | wsl | 8b13e92 | 8c0d900 | 11897 | 11909 | 12 |
+
+## T16. Round 3: the harnesses' output through a pipe and into a file
+
+At `32d8529` on Windows 11, v24.13.0 (`pipe113d.py`). page.mjs runs the new test's steps, 8 snapshots of the default state; parity.mjs runs the test's states. "exit restored" is a copy outside the checkout ending with `process.exit` as at `3c98d3b`. Each run was given 120 s; a pipe's first write takes 65536 bytes on Linux.
+
+| Harness | Data | Output to | Ended on its own | Seconds | Bytes | Last line parses | Snapshots | Errors | Differences | Exit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| page.mjs | trial | file | yes | 0.39 | 198897 | yes | 8 | 0 |  | 0 |
+| page.mjs | trial | pipe | yes | 0.36 | 198897 | yes | 8 | 0 |  | 0 |
+| page.mjs, exit restored | trial | file | yes | 0.37 | 198905 | yes | 8 | 0 |  | 0 |
+| page.mjs, exit restored | trial | pipe | yes | 0.35 | 198897 | yes | 8 | 0 |  | 0 |
+| parity.mjs | trial | file | yes | 0.23 | 577 | yes |  |  | 0 | 0 |
+| parity.mjs | trial | pipe | yes | 0.19 | 577 | yes |  |  | 0 | 0 |
+| parity.mjs, exit restored | trial | file | yes | 0.20 | 577 | yes |  |  | 0 | 0 |
+| parity.mjs, exit restored | trial | pipe | yes | 0.30 | 577 | yes |  |  | 0 | 0 |
+| parity.mjs | product | file | yes | 3.38 | 579 | yes |  |  | 0 | 0 |
+| parity.mjs | product | pipe | yes | 3.01 | 579 | yes |  |  | 0 | 0 |
+
+| Check | Result |
+|---|---|
+| The new test on this platform, page.mjs ending with `process.exit(0)` (an archive of the head) | exit 0: 1 passed, 91 deselected in 145.40s (0:02:25) |
+| `wsl -e bash -lc "which node"` | exit 1, nothing found |
+
+| Platform | Base | Head | Collected before | After | Added |
+|---|---|---|---|---|---|
+| windows | 3c98d3b | 32d8529 | 3946 | 3947 | 1 |
+| wsl | 3c98d3b | 32d8529 | 11909 | 11910 | 1 |

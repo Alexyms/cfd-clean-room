@@ -1,0 +1,148 @@
+{
+ "head": "32d8529",
+ "platform": "Windows 11",
+ "node": "v24.13.0",
+ "pipe_buffer": 65536,
+ "snapshots": 8,
+ "limit_s": 120.0,
+ "runs": [
+  {
+   "harness": "page.mjs",
+   "sink": "file",
+   "ended": true,
+   "seconds": 0.39,
+   "bytes": 198897,
+   "parses": true,
+   "snapshots": 8,
+   "errors": 0,
+   "differences": null,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "page.mjs",
+   "sink": "pipe",
+   "ended": true,
+   "seconds": 0.36,
+   "bytes": 198897,
+   "parses": true,
+   "snapshots": 8,
+   "errors": 0,
+   "differences": null,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "page.mjs, exit restored",
+   "sink": "file",
+   "ended": true,
+   "seconds": 0.37,
+   "bytes": 198905,
+   "parses": true,
+   "snapshots": 8,
+   "errors": 0,
+   "differences": null,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "page.mjs, exit restored",
+   "sink": "pipe",
+   "ended": true,
+   "seconds": 0.35,
+   "bytes": 198897,
+   "parses": true,
+   "snapshots": 8,
+   "errors": 0,
+   "differences": null,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "parity.mjs",
+   "sink": "file",
+   "ended": true,
+   "seconds": 0.23,
+   "bytes": 577,
+   "parses": true,
+   "snapshots": null,
+   "errors": null,
+   "differences": 0,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "parity.mjs",
+   "sink": "pipe",
+   "ended": true,
+   "seconds": 0.19,
+   "bytes": 577,
+   "parses": true,
+   "snapshots": null,
+   "errors": null,
+   "differences": 0,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "parity.mjs, exit restored",
+   "sink": "file",
+   "ended": true,
+   "seconds": 0.2,
+   "bytes": 577,
+   "parses": true,
+   "snapshots": null,
+   "errors": null,
+   "differences": 0,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "parity.mjs, exit restored",
+   "sink": "pipe",
+   "ended": true,
+   "seconds": 0.3,
+   "bytes": 577,
+   "parses": true,
+   "snapshots": null,
+   "errors": null,
+   "differences": 0,
+   "exit": 0,
+   "data": "trial"
+  },
+  {
+   "harness": "parity.mjs",
+   "sink": "file",
+   "ended": true,
+   "seconds": 3.38,
+   "bytes": 579,
+   "parses": true,
+   "snapshots": null,
+   "errors": null,
+   "differences": 0,
+   "exit": 0,
+   "data": "product"
+  },
+  {
+   "harness": "parity.mjs",
+   "sink": "pipe",
+   "ended": true,
+   "seconds": 3.01,
+   "bytes": 579,
+   "parses": true,
+   "snapshots": null,
+   "errors": null,
+   "differences": 0,
+   "exit": 0,
+   "data": "product"
+  }
+ ],
+ "new_test_with_old_exit": {
+  "exit": 0,
+  "summary": "1 passed, 91 deselected in 145.40s (0:02:25)"
+ },
+ "wsl_node": {
+  "exit": 1,
+  "found": ""
+ }
+}
