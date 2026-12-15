@@ -1,0 +1,32 @@
+{
+ "url": "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html",
+ "browser": "Chrome/159.0.8154.59",
+ "networking": "refused: proxy 127.0.0.1:9 for every request, every host name unresolvable",
+ "requests": [
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/style.css",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/data/records.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/decision.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/page.js"
+ ],
+ "errors": [],
+ "sentences": {
+  "placement": "The best 4 places for sensors, marked on the map, detect 59.2% of likely releases.",
+  "coverage": "These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen.",
+  "backtrack": "These detections fit 68 of 422 release spots; the true release, at 1.65 m along, 2.05 m up, is among them.",
+  "clean": "After a release at 1.65 m along, 2.05 m up, the whole room is clean after 85 s; half of all release spots clear within 42 s, and 19 of 422 take longer than 10 minutes."
+ },
+ "detections_carried": 1,
+ "floor_low": {
+  "floor": 0.00005,
+  "mode": "detections",
+  "detections_carried": 1,
+  "sentence": "For a release of this size at this noise floor, where it came from is outside the range the runs cover.",
+  "lead": "For a release of this size at this noise floor, where it came from is outside the range the runs cover.",
+  "detail": "",
+  "refused": true,
+  "traced": false,
+  "status_hidden": true
+ },
+ "when": "2026-12-15T06:18:47.978Z"
+}

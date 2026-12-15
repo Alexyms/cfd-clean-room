@@ -1336,17 +1336,110 @@ package CFD_Verification {
 
     verification def <'VC-D07'> VC_D07_Page {
         doc /*
-         * The page's parity with the reference in Node on the shipped records, and no network
-         * reference in the page; built with the page in prompt 113.
+         * The page's parity with the reference in Node: every answer of a fixed set of states equal
+         * within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, time budgets taken
+         * from the records among them, each of six plants in the page (a weight dropped, the
+         * silent sensors ignored, the hold ignored, a level one rung off, the budget ignored in
+         * coverage and in greedy) and one in the converter failing; and no network address in the
+         * page's files. The product's data, the same states, is recorded in docs/reports/probe113.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            pendingOn = "prompt 113";
+            tests = (
+                "tests/test_decision_page.py::TestParity",
+                "tests/test_decision_page.py::TestNoNetwork"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
             verify d07;
+        }
+    }
+
+    verification def <'VC-U01'> VC_U01_Reader {
+        doc /*
+         * Each answer's sentence read against the reference's value for the page's default state, by
+         * a reader who did not build the page: the sentences as a browser showed them, and the
+         * screenshot of the default state.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/reports/probe113/records/browser_file.json",
+                "docs/reports/probe113/default_state.png"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u01;
+        }
+    }
+
+    verification def <'VC-U02'> VC_U02_Assumptions {
+        doc /*
+         * Every input that sets an answer shown beside the answers with its value, its default and
+         * the default's source, in the screenshot of the default state.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = "docs/reports/probe113/default_state.png";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u02;
+        }
+    }
+
+    verification def <'VC-U03'> VC_U03_Limits {
+        doc /*
+         * The words the page shows, read from the page running in a stand-in for the browser's
+         * document (tests/js/page.mjs) and compared with text made from the batch file and the
+         * configuration files: a capped spot "longer than" the run and never a number; a release
+         * size outside the records' range, a traced range reaching outside it, and a level below
+         * the ladder each refused in words with no number from the records; and an input no
+         * answer can use shown as no answer, with a visible message naming it. Each test of the
+         * three classes runs on the 80x30 trial in CI and on the product's records on the machine
+         * of record ([trial] and [product]); the product runs skip in CI, so the case is marked as
+         * run on the machine of record, where the reconciliation reads a failure of any run and
+         * the report holds the product's results.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_decision_page.py::TestWhatThePageShows",
+                "tests/test_decision_page.py::TestSizesOutsideTheRecords",
+                "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse",
+                "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
+            );
+            records = "docs/reports/phase7_decision_page.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u03;
+        }
+    }
+
+    verification def <'VC-U04'> VC_U04_OpensAndAnswers {
+        doc /*
+         * The page opened in Chrome with its networking refused, double-clicked from its folder and
+         * served from a local static server, and every control timed from its change to the next
+         * frame painted, on Alex's machine.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Demonstration;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/reports/probe113/records/browser_file.json",
+                "docs/reports/probe113/records/browser_served.json"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u04;
         }
     }
 }

@@ -1,0 +1,37 @@
+{
+ "records": "results/decision/release_records.h5",
+ "records_sha256": "9edc0cb4859fa940bdef73e4f4d08797a5eed16107760184405936575e0619fd",
+ "spots": 422,
+ "capped_runs": 33,
+ "size_range": [
+  0.01,
+  100.0
+ ],
+ "rows": [
+  {
+   "size": 0.01,
+   "inside": true,
+   "longer_than_the_run": 1,
+   "of_which_the_run_stopped_early": 0
+  },
+  {
+   "size": 1.0,
+   "inside": true,
+   "longer_than_the_run": 19,
+   "of_which_the_run_stopped_early": 0
+  },
+  {
+   "size": 100.0,
+   "inside": true,
+   "longer_than_the_run": 33,
+   "of_which_the_run_stopped_early": 0
+  },
+  {
+   "size": 500.0,
+   "inside": false,
+   "longer_than_the_run": 80,
+   "of_which_the_run_stopped_early": 47
+  }
+ ],
+ "holds": true
+}

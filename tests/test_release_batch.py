@@ -418,8 +418,43 @@ def check_levels(batch: dict, done: rb.BatchSetup) -> None:
     assert np.allclose(steps, 1.0)
 
 
+def opening_segments(base: Path) -> list[tuple[float, float, float, float]]:
+    """Every inlet and outlet face of the room, (x0, y0, x1, y1), read from its YAML here.
+
+    An opening is a boundary segment whose type is not a wall, on the edge its
+    ``location`` names, over its stated span.
+    """
+    raw = yaml.safe_load(base.read_text(encoding="utf-8"))
+    width, height = float(raw["domain"]["width"]), float(raw["domain"]["height"])
+    found = []
+    for segment in raw["boundaries"].values():
+        if segment["type"] == "wall":
+            continue
+        edge = segment["location"]
+        if edge in ("top", "bottom"):
+            y = height if edge == "top" else 0.0
+            found.append((segment["x_start"], y, segment["x_end"], y))
+        else:
+            x = width if edge == "right" else 0.0
+            found.append((x, segment["y_start"], x, segment["y_end"]))
+    return found
+
+
+def distance_to_segment(
+    x: float, y: float, segment: tuple[float, float, float, float]
+) -> float:
+    """The distance from (x, y) to the nearest point of an axis-aligned segment."""
+    x0, y0, x1, y1 = segment
+    dx = max(min(x0, x1) - x, 0.0, x - max(x0, x1))
+    dy = max(min(y0, y1) - y, 0.0, y - max(y0, y1))
+    return float(np.hypot(dx, dy))
+
+
 def check_spots(batch: dict, done: rb.BatchSetup) -> None:
     mesh = done.mesh
+    standoff = done.config.placement.standoff
+    openings = opening_segments(done.spec.base)
+    assert openings, "the room has inlets and outlets"
     for (x0, x1, y0, y1), (cx, cy) in zip(
         batch["spot_box"], batch["spot_centre"], strict=True
     ):
@@ -427,6 +462,12 @@ def check_spots(batch: dict, done: rb.BatchSetup) -> None:
             (y0 <= mesh.yc) & (mesh.yc <= y1), (x0 <= mesh.xc) & (mesh.xc <= x1)
         )
         assert inside.any() and not (mesh.cell_type[inside] == SOLID).any()
+        for j, i in np.argwhere(inside):
+            nearest = min(
+                distance_to_segment(mesh.xc[i], mesh.yc[j], s) for s in openings
+            )
+            # The placement's own margin on the standoff (STANDOFF_RTOL, 1e-9).
+            assert nearest > standoff * (1.0 + 1e-9), (x0, y0, nearest)
         assert (cx, cy) == ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
 
 
@@ -549,6 +590,11 @@ class TestTheRecordContract:
                 lambda v: np.vstack([[3.5, 3.6, 1.0, 1.1], v[1:]]),
                 "spotsAreInTheAir",
             ),
+            (
+                "spot_box",
+                lambda v: np.vstack([[3.0, 3.1, 2.9, 3.0], v[1:]]),
+                "spotsAreInTheAir",
+            ),
             ("spot_capped", lambda v: ~v, "cappedRunsReachTheCap"),
             (
                 "room_last_above",
@@ -562,6 +608,7 @@ class TestTheRecordContract:
             "never_as_minus_one",
             "peak_halved",
             "spot_in_a_tool",
+            "spot_under_the_supply",
             "capped_flags_flipped",
             "room_past_the_run",
             "points_reversed",

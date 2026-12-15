@@ -109,7 +109,7 @@ LOCAL_API_BASE_PATH = "http://127.0.0.1:9"
 # the tool re-runs itself inside one and marks that it has with NAMESPACE_MARK.
 # NAMESPACE_ENV reading "off" opts out, honoured only where CI_ENV reads "true"
 # (GitHub Actions, whose hosted runner refuses the namespace) and announced on
-# stderr; anywhere else it is refused (Alex, 2026-12-12, prompt 112d).
+# stderr on Linux; anywhere else it is refused (Alex, 2026-12-12, prompt 112d).
 NAMESPACE_ENV = "CFD_SYSML_NETWORK_NAMESPACE"
 NAMESPACE_MARK = "CFD_SYSML_IN_NAMESPACE"
 CI_ENV = "GITHUB_ACTIONS"
@@ -144,6 +144,9 @@ VIZ_SPECS: tuple[tuple[str, str], ...] = tuple(
 INCOMPLETE_MARK = "EXCEEDS THE LIMIT"
 
 ROLE_MODELLED = "modelled"
+# The browser pages' folder: a part's module may be one of its scripts
+# (prompt 113: the decision page's arithmetic, site/decision_tools/decision.js).
+PAGES_DIR = "site"
 ROLE_EXTERNAL = "external"
 # A part named before it is built (prompt 112: the decision page of prompt 113):
 # it has no module yet, and names the prompt that builds it.
@@ -1837,10 +1840,16 @@ def check_views(facts: ModelFacts) -> list[Finding]:
 
 @dataclass(frozen=True)
 class SourceGraph:
-    """The modules under ``src/`` and which imports which, from their text."""
+    """The modules under ``src/`` and which imports which, from their text.
+
+    ``pages`` are the browser scripts under ``site/`` (prompt 113: the
+    decision page), which a part may name as its module; they import nothing
+    of ``src/``, so they have no edges.
+    """
 
     modules: tuple[str, ...]
     edges: frozenset[tuple[str, str]]
+    pages: tuple[str, ...] = ()
 
     @classmethod
     def read(cls, source_root: Path, repo_root: Path) -> SourceGraph:
@@ -1859,7 +1868,18 @@ class SourceGraph:
             for importer, targets in gen_system_map.internal_edges(described).items()
             for imported in targets
         }
-        return cls(modules=tuple(sorted(by_dotted.values())), edges=frozenset(edges))
+        pages = tuple(
+            sorted(
+                path.relative_to(repo_root).as_posix()
+                for path in (repo_root / PAGES_DIR).rglob("*.js")
+                if path.is_file()
+            )
+        )
+        return cls(
+            modules=tuple(sorted(by_dotted.values())),
+            edges=frozenset(edges),
+            pages=pages,
+        )
 
 
 def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
@@ -1905,11 +1925,12 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
                     CHECK_STRUCTURE, f"part {part.usage} has the role {part.role!r}"
                 )
             )
-        if part.module not in modules:
+        if part.module not in modules and part.module not in source.pages:
             findings.append(
                 Finding(
                     CHECK_STRUCTURE,
-                    f"part {part.usage} names the module {part.module}, which is not under src/",
+                    f"part {part.usage} names the module {part.module}, which is not "
+                    f"under src/ or a script of the pages under {PAGES_DIR}/",
                 )
             )
         if part.module in by_module:
@@ -2275,8 +2296,10 @@ def check_verification(
     result each. A case run on the machine of record names a record that
     exists, and its tests need only be collected: present in the file,
     whatever their outcome short of a failure. A case settled at review is
-    not a test and names the rule the reviewer applies. Without a JUnit file only
-    existence is checked, which is all a generated view may depend on.
+    not a test and names the rule the reviewer applies. A case pending on the
+    prompt that builds its part names no test and no record until that prompt
+    gives them (prompt 113: the page's usability cases). Without a JUnit file
+    only existence is checked, which is all a generated view may depend on.
     """
     findings: list[Finding] = []
     harness_rows: set[str] | None = None
@@ -2305,7 +2328,15 @@ def check_verification(
                     "runs in CI or on the machine of record, anything else is settled at review",
                 )
             )
-        if case.runs_on != RUNS_ON_CI and not case.records:
+        if case.pending_on and case.records:
+            findings.append(
+                Finding(
+                    CHECK_VERIFICATION,
+                    f"case {case.id} is pending on {case.pending_on} and names records: "
+                    "a case whose record exists is not pending",
+                )
+            )
+        if case.runs_on != RUNS_ON_CI and not case.records and not case.pending_on:
             findings.append(
                 Finding(
                     CHECK_VERIFICATION,
@@ -3176,9 +3207,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         # unshare's own exit before the child reads a file (prompt 112d).
         scan_local_only(model_files(paths.model_dir))
         # The opt-out is ruled on next, whatever the command: refused off
-        # GitHub Actions, and said aloud where it is honoured, so a log shows
-        # the kernel ran without the namespace.
-        if not namespace_required():
+        # GitHub Actions, and said aloud where it is honoured on Linux, so a
+        # log shows the kernel ran without the namespace. Off Linux the tool
+        # never makes a namespace, so there is nothing to announce.
+        if not namespace_required() and sys.platform.startswith("linux"):
             print(NAMESPACE_OFF_NOTICE, file=sys.stderr)
         if args.command == "pin-address":
             return pin_address(check_only=args.check)

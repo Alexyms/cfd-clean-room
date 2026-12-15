@@ -49,7 +49,11 @@ SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
 # The decision tools' requirements (Alex, 2026-12-11; prompt 112): the model alone.
 DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 8)]
-MODEL_ONLY_REQUIREMENTS = RAISED_REQUIREMENTS + DECISION_REQUIREMENTS
+# The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
+USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
+MODEL_ONLY_REQUIREMENTS = (
+    RAISED_REQUIREMENTS + DECISION_REQUIREMENTS + USABILITY_REQUIREMENTS
+)
 
 
 # ---------------------------------------------------------------------------
@@ -565,13 +569,15 @@ class TestKernelGuardInTheEnvironment:
         assert st.main(["--repo-root", str(tmp_path), *command]) == 3
         assert self.REFUSED in capsys.readouterr().err
 
-    def test_the_honoured_opt_out_is_announced_once(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+    @staticmethod
+    def _honoured_opt_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
     ) -> None:
-        """One line on stderr, before the command's work; no re-run."""
+        """A model without a URL, the opt-out on GitHub Actions, every route stood in.
+
+        The kernel, the cache read and the environment's kernel setting each
+        refuse with one marker, so a command ends at its first work.
+        """
         (tmp_path / "System-model").mkdir()
         (tmp_path / "System-model" / "00.sysml").write_text(
             "package P { }\n", encoding="utf-8"
@@ -579,19 +585,56 @@ class TestKernelGuardInTheEnvironment:
         monkeypatch.setenv(st.NAMESPACE_ENV, "off")
         monkeypatch.setenv(st.CI_ENV, "true")
         monkeypatch.delenv(st.NAMESPACE_MARK, raising=False)
-        monkeypatch.setattr(st.sys, "platform", "linux")
+        monkeypatch.setattr(st.sys, "platform", platform)
         monkeypatch.setattr(
             st.subprocess, "run", lambda *a, **k: pytest.fail("re-run in a namespace")
         )
 
-        def refuse() -> None:
-            raise st.ToolError("STAND-IN KERNEL REFUSED")
+        def refuse(*args: object, **kwargs: object) -> None:
+            raise st.ToolError("STAND-IN REFUSED")
 
-        monkeypatch.setattr(st, "start_kernel", refuse)
-        assert st.main(["--repo-root", str(tmp_path), "validate"]) == 3
+        for name in ("start_kernel", "load_ast", "pin_address"):
+            monkeypatch.setattr(st, name, refuse)
+
+    COMMANDS = pytest.mark.parametrize(
+        "command",
+        [["validate"], ["views", "--check"], ["pin-address"]],
+        ids=["validate", "views_check", "pin_address"],
+    )
+
+    @COMMANDS
+    def test_the_honoured_opt_out_is_announced_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: list[str],
+    ) -> None:
+        """One line on stderr, before the command's work, whatever the command; no re-run.
+
+        ``views --check`` starts no kernel and ``pin-address`` only writes a
+        setting: the rule is applied to every command, so each says it.
+        """
+        self._honoured_opt_out(tmp_path, monkeypatch, "linux")
+        assert st.main(["--repo-root", str(tmp_path), *command]) == 3
         err = capsys.readouterr().err
         assert err.count(st.NAMESPACE_OFF_NOTICE) == 1
-        assert err.index(st.NAMESPACE_OFF_NOTICE) < err.index("STAND-IN KERNEL REFUSED")
+        assert err.index(st.NAMESPACE_OFF_NOTICE) < err.index("STAND-IN REFUSED")
+
+    @COMMANDS
+    def test_off_linux_the_honoured_opt_out_says_nothing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: list[str],
+    ) -> None:
+        """Off Linux the tool never makes a namespace, so there is nothing to announce."""
+        self._honoured_opt_out(tmp_path, monkeypatch, "win32")
+        assert st.main(["--repo-root", str(tmp_path), *command]) == 3
+        err = capsys.readouterr().err
+        assert "STAND-IN REFUSED" in err
+        assert st.NAMESPACE_ENV not in err
 
     @pytest.mark.parametrize("value", ["on", None], ids=["on", "unset"])
     def test_no_announcement_when_the_namespace_is_required(
@@ -823,8 +866,35 @@ class TestStructure:
             st.check_structure(model(), graph(modules=("solver",))), st.CHECK_STRUCTURE
         )
         assert gone == [
-            "part scheme names the module src/scheme.py, which is not under src/"
+            "part scheme names the module src/scheme.py, which is not under src/ "
+            "or a script of the pages under site/"
         ]
+
+    def test_a_part_may_name_a_page_script(self) -> None:
+        """The decision page's arithmetic is a browser script, not a module of src/."""
+        page = part("page", module="site/tools/decision.js")
+        facts = model(parts=(part("solver"), part("scheme"), page))
+        scripts = replace(
+            graph(("solver", "scheme")), pages=("site/tools/decision.js",)
+        )
+        assert st.check_structure(facts, scripts) == []
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            "part page names the module site/tools/decision.js, which is not under "
+            "src/ or a script of the pages under site/"
+        ]
+
+    def test_the_graph_reads_the_pages_scripts(self, tmp_path: Path) -> None:
+        """Every .js file under site/, as a path from the repository's root."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "solver.py").write_text('"""Solver."""\n', encoding="utf-8")
+        (tmp_path / "site" / "tools").mkdir(parents=True)
+        (tmp_path / "site" / "tools" / "decision.js").write_text("", encoding="utf-8")
+        (tmp_path / "site" / "tools" / "index.html").write_text("", encoding="utf-8")
+        source = st.SourceGraph.read(tmp_path / "src", tmp_path)
+        assert source.pages == ("site/tools/decision.js",)
 
     def test_a_stale_pending_entry_fails(self) -> None:
         """A module listed as pending that has a part, or that is not there."""
@@ -1706,6 +1776,48 @@ class TestPlannedAndPending:
             "exist is not pending"
         ]
 
+    def test_a_pending_review_case_may_name_no_record(self, tmp_path: Path) -> None:
+        """The control: an inspection pending on the prompt that builds what it inspects."""
+        root = repo(tmp_path)
+        pending = case(
+            method="Inspection",
+            runs_on=st.RUNS_ON_REVIEW,
+            tests=(),
+            pending_on="prompt 113",
+        )
+        assert st.check_verification(model(cases=(pending,)), root, None) == []
+        settled = replace(pending, pending_on="")
+        assert messages(
+            st.check_verification(model(cases=(settled,)), root, None),
+            st.CHECK_VERIFICATION,
+        ) == [
+            "case VC-1 names no record: a case not settled by a CI test names the "
+            "report that holds its result"
+        ]
+
+    def test_a_pending_case_that_names_records_fails(self, tmp_path: Path) -> None:
+        """Once its record exists the case is no longer pending: the mark must go."""
+        root = repo(tmp_path)
+        (root / "docs").mkdir(exist_ok=True)
+        (root / "docs" / "report.md").write_text("x\n", encoding="utf-8")
+        facts = model(
+            cases=(
+                case(
+                    method="Inspection",
+                    runs_on=st.RUNS_ON_REVIEW,
+                    tests=(),
+                    records=("docs/report.md",),
+                    pending_on="prompt 113",
+                ),
+            )
+        )
+        assert messages(
+            st.check_verification(facts, root, None), st.CHECK_VERIFICATION
+        ) == [
+            "case VC-1 is pending on prompt 113 and names records: a case whose "
+            "record exists is not pending"
+        ]
+
 
 @pytest.mark.unit
 class TestRecordsView:
@@ -2474,6 +2586,7 @@ class TestThroughTheKernel:
         modelled = sorted(p.usage for p in facts.parts if p.role == st.ROLE_MODELLED)
         assert modelled == [
             "boundary_concentration",
+            "decision_page",
             "decision_reference",
             "io_manager",
             "monitor",
@@ -2483,11 +2596,16 @@ class TestThroughTheKernel:
             "solver_transport",
             "time_integration",
         ]
-        planned = [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED]
-        assert planned == ["decision_page"]
-        assert facts.part("decision_page").planned_in == "prompt 113"
+        # The page was planned in prompt 112 and built in prompt 113: no part
+        # is planned and no case pending now.
+        assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
+        assert facts.part("decision_page").module == "site/decision_tools/decision.js"
+        assert [c.id for c in facts.cases if c.pending_on] == []
         page_case = next(c for c in facts.cases if c.id == "VC-D07")
-        assert (page_case.pending_on, page_case.tests) == ("prompt 113", ())
+        assert page_case.tests == (
+            "tests/test_decision_page.py::TestParity",
+            "tests/test_decision_page.py::TestNoNetwork",
+        )
         register = [r.id for r in facts.requirements if not r.is_obligation]
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         scheme = next(c for c in facts.connections if c.name == "schemeToTransport")

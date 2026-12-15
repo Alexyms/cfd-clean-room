@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 66bed6f81c3a4c2c). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 0fa4f0114478cc16). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `66bed6f81c3a4c2c`
+- Model hash: `0fa4f0114478cc16`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -14,7 +14,7 @@
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `propertiesIn` | `~ParticlePropertiesPort` | in `ParticleProperties`, read-only |
 | `config` | `src/config.py` | external | `configOut` | `ConfigurationPort` | out `Configuration`, read-only |
-| `decision_page` | `` | planned | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
+| `decision_page` | `site/decision_tools/decision.js` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `decision_reference` | `src/decision_reference.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `arrivalIn` | `~ArrivalRecordPort` | in `ArrivalRecord` |
 | `io_manager` | `src/io_manager.py` | modelled | `budgetIn` | `~BudgetPort` | in `MassBudget`, read-only |

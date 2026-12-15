@@ -1,0 +1,24 @@
+# The decision page's data (prompt 113; REQ-D07, REQ-U01 to REQ-U04).
+#
+# scripts/page_data.py reads the release batch's file (REQ-D01) and writes
+# what site/decision_tools/index.html loads from its own folder. This file sits
+# outside the configs/*.yaml glob, as release_batch.yaml does.
+page:
+  # The batch configuration the records were made under: the room's geometry
+  # and the release are read from its base and scenario, and their hashes are
+  # checked against the records' own.
+  batch: release_batch.yaml
+  # Metres between the candidate sensor points kept along each mounting
+  # surface and, in both directions, for stands. null keeps every candidate:
+  # the whole record fits the page's 20 MB (docs/reports/phase7_decision_page.md,
+  # table T1), so nothing is thinned.
+  spacing: null
+  # The regions a reader can weight up. Each spot's weight is the weight of
+  # the last region listed whose box holds its centre, edges included, and 1
+  # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes
+  # are made from the room's own geometry: one over each obstacle's top, this
+  # many metres high, and one along the floor.
+  regions:
+    above_obstacles: 0.3
+    floor_air: 0.3
+    default_weight: 1.0

@@ -1,0 +1,390 @@
+{
+ "url": "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html",
+ "browser": "Chrome/159.0.8154.59",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "networking": "refused: proxy 127.0.0.1:9 for every request, every host name unresolvable",
+ "requests": [
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/style.css",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/data/records.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/decision.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/page.js"
+ ],
+ "errors": [],
+ "sentences": {
+  "placement": "The best 4 places for sensors, marked on the map, detect 59.2% of likely releases.",
+  "coverage": "These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen.",
+  "backtrack": "These detections fit 68 of 422 release spots; the true release, at 1.65 m along, 2.05 m up, is among them.",
+  "clean": "After a release at 1.65 m along, 2.05 m up, the whole room is clean after 85 s; half of all release spots clear within 42 s, and 19 of 422 take longer than 10 minutes."
+ },
+ "slowest": {
+  "size": 123.69999998807907,
+  "floor": 179.1000000089407,
+  "budget": 96.90000000596046,
+  "weights": 91.79999999701977,
+  "tolerance": 87.8999999910593,
+  "sizeRange": 98.19999998807907,
+  "count": 162.5,
+  "sensors": 145.20000000298023,
+  "mode": 89.79999999701977,
+  "releaseSpot": 85,
+  "cleanSpot": 144.40000000596046
+ },
+ "timings": [
+  {
+   "control": "size",
+   "round": 0,
+   "ms": 94.8999999910593
+  },
+  {
+   "control": "size",
+   "round": 0,
+   "ms": 95
+  },
+  {
+   "control": "floor",
+   "round": 0,
+   "ms": 159.20000000298023
+  },
+  {
+   "control": "floor",
+   "round": 0,
+   "ms": 99.70000000298023
+  },
+  {
+   "control": "budget",
+   "round": 0,
+   "ms": 96.90000000596046
+  },
+  {
+   "control": "budget",
+   "round": 0,
+   "ms": 91
+  },
+  {
+   "control": "weights",
+   "round": 0,
+   "ms": 88.79999999701977
+  },
+  {
+   "control": "weights",
+   "round": 0,
+   "ms": 91.79999999701977
+  },
+  {
+   "control": "tolerance",
+   "round": 0,
+   "ms": 87.8999999910593
+  },
+  {
+   "control": "tolerance",
+   "round": 0,
+   "ms": 82.79999999701977
+  },
+  {
+   "control": "sizeRange",
+   "round": 0,
+   "ms": 94.29999999701977
+  },
+  {
+   "control": "sizeRange",
+   "round": 0,
+   "ms": 86.59999999403954
+  },
+  {
+   "control": "count",
+   "round": 0,
+   "ms": 162.5
+  },
+  {
+   "control": "count",
+   "round": 0,
+   "ms": 91.5
+  },
+  {
+   "control": "sensors",
+   "round": 0,
+   "ms": 76.8999999910593
+  },
+  {
+   "control": "sensors",
+   "round": 0,
+   "ms": 79.6000000089407
+  },
+  {
+   "control": "mode",
+   "round": 0,
+   "ms": 87.8999999910593
+  },
+  {
+   "control": "mode",
+   "round": 0,
+   "ms": 86.40000000596046
+  },
+  {
+   "control": "releaseSpot",
+   "round": 0,
+   "ms": 83.70000000298023
+  },
+  {
+   "control": "releaseSpot",
+   "round": 0,
+   "ms": 80.20000000298023
+  },
+  {
+   "control": "cleanSpot",
+   "round": 0,
+   "ms": 89.09999999403954
+  },
+  {
+   "control": "cleanSpot",
+   "round": 0,
+   "ms": 83.3999999910593
+  },
+  {
+   "control": "size",
+   "round": 1,
+   "ms": 123.69999998807907
+  },
+  {
+   "control": "size",
+   "round": 1,
+   "ms": 88.80000001192093
+  },
+  {
+   "control": "floor",
+   "round": 1,
+   "ms": 89.29999999701977
+  },
+  {
+   "control": "floor",
+   "round": 1,
+   "ms": 179.1000000089407
+  },
+  {
+   "control": "budget",
+   "round": 1,
+   "ms": 84.90000000596046
+  },
+  {
+   "control": "budget",
+   "round": 1,
+   "ms": 86.8999999910593
+  },
+  {
+   "control": "weights",
+   "round": 1,
+   "ms": 81.6000000089407
+  },
+  {
+   "control": "weights",
+   "round": 1,
+   "ms": 82.59999999403954
+  },
+  {
+   "control": "tolerance",
+   "round": 1,
+   "ms": 80.90000000596046
+  },
+  {
+   "control": "tolerance",
+   "round": 1,
+   "ms": 84.09999999403954
+  },
+  {
+   "control": "sizeRange",
+   "round": 1,
+   "ms": 82.6000000089407
+  },
+  {
+   "control": "sizeRange",
+   "round": 1,
+   "ms": 84.6000000089407
+  },
+  {
+   "control": "count",
+   "round": 1,
+   "ms": 85.5
+  },
+  {
+   "control": "count",
+   "round": 1,
+   "ms": 130.8999999910593
+  },
+  {
+   "control": "sensors",
+   "round": 1,
+   "ms": 85.5
+  },
+  {
+   "control": "sensors",
+   "round": 1,
+   "ms": 84.40000000596046
+  },
+  {
+   "control": "mode",
+   "round": 1,
+   "ms": 89.79999999701977
+  },
+  {
+   "control": "mode",
+   "round": 1,
+   "ms": 81.79999999701977
+  },
+  {
+   "control": "releaseSpot",
+   "round": 1,
+   "ms": 81.70000000298023
+  },
+  {
+   "control": "releaseSpot",
+   "round": 1,
+   "ms": 79.40000000596046
+  },
+  {
+   "control": "cleanSpot",
+   "round": 1,
+   "ms": 95.69999998807907
+  },
+  {
+   "control": "cleanSpot",
+   "round": 1,
+   "ms": 110.40000000596046
+  },
+  {
+   "control": "size",
+   "round": 2,
+   "ms": 88.5
+  },
+  {
+   "control": "size",
+   "round": 2,
+   "ms": 77.70000000298023
+  },
+  {
+   "control": "floor",
+   "round": 2,
+   "ms": 90.09999999403954
+  },
+  {
+   "control": "floor",
+   "round": 2,
+   "ms": 113.6000000089407
+  },
+  {
+   "control": "budget",
+   "round": 2,
+   "ms": 95.79999999701977
+  },
+  {
+   "control": "budget",
+   "round": 2,
+   "ms": 77.20000000298023
+  },
+  {
+   "control": "weights",
+   "round": 2,
+   "ms": 73.59999999403954
+  },
+  {
+   "control": "weights",
+   "round": 2,
+   "ms": 83.59999999403954
+  },
+  {
+   "control": "tolerance",
+   "round": 2,
+   "ms": 80.6000000089407
+  },
+  {
+   "control": "tolerance",
+   "round": 2,
+   "ms": 78.09999999403954
+  },
+  {
+   "control": "sizeRange",
+   "round": 2,
+   "ms": 98.19999998807907
+  },
+  {
+   "control": "sizeRange",
+   "round": 2,
+   "ms": 95
+  },
+  {
+   "control": "count",
+   "round": 2,
+   "ms": 93.30000001192093
+  },
+  {
+   "control": "count",
+   "round": 2,
+   "ms": 78.79999999701977
+  },
+  {
+   "control": "sensors",
+   "round": 2,
+   "ms": 145.20000000298023
+  },
+  {
+   "control": "sensors",
+   "round": 2,
+   "ms": 87.29999999701977
+  },
+  {
+   "control": "mode",
+   "round": 2,
+   "ms": 82.70000000298023
+  },
+  {
+   "control": "mode",
+   "round": 2,
+   "ms": 76.29999999701977
+  },
+  {
+   "control": "releaseSpot",
+   "round": 2,
+   "ms": 75.79999999701977
+  },
+  {
+   "control": "releaseSpot",
+   "round": 2,
+   "ms": 85
+  },
+  {
+   "control": "cleanSpot",
+   "round": 2,
+   "ms": 144.40000000596046
+  },
+  {
+   "control": "cleanSpot",
+   "round": 2,
+   "ms": 79.29999999701977
+  }
+ ],
+ "probes": {
+  "count_empty": {
+   "what": "The count box emptied",
+   "status": "Best layout's sensors must be a whole number from 1 to 8286.",
+   "status_shown": true,
+   "sentences": {
+    "placement": "No answer: Best layout's sensors must be a whole number from 1 to 8286.",
+    "coverage": "No answer: Best layout's sensors must be a whole number from 1 to 8286.",
+    "backtrack": "No answer: Best layout's sensors must be a whole number from 1 to 8286.",
+    "clean": "No answer: Best layout's sensors must be a whole number from 1 to 8286."
+   }
+  },
+  "size_500": {
+   "what": "A release size of 500",
+   "status": "",
+   "status_shown": false,
+   "sentences": {
+    "placement": "For a release of 500 units, where sensors should go is outside the range the runs cover, 0.01 to 100 units.",
+    "coverage": "For a release of 500 units, what a layout detects is outside the range the runs cover, 0.01 to 100 units.",
+    "backtrack": "For a release of 500 units, where it came from is outside the range the runs cover, 0.01 to 100 units.",
+    "clean": "For a release of 500 units, how long the room takes to clean is outside the range the runs cover, 0.01 to 100 units."
+   }
+  }
+ },
+ "when": "2026-12-15T02:49:39.034Z"
+}

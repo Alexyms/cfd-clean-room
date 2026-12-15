@@ -1,0 +1,30 @@
+{
+ "head": "eb09796",
+ "platform": "win32",
+ "plants": [
+  {
+   "id": "clean",
+   "what": "no plant",
+   "summary": "34 passed, 170 deselected in 1.30s",
+   "failed": []
+  },
+  {
+   "id": "P8",
+   "what": "the notice only for a command that starts a kernel (prompt 112d's survivor)",
+   "summary": "1 failed, 33 passed, 170 deselected in 1.22s",
+   "failed": [
+    "tests/test_sysml_tool.py::TestKernelGuardInTheEnvironment::test_the_honoured_opt_out_is_announced_once[views_check]"
+   ]
+  },
+  {
+   "id": "B2",
+   "what": "the notice printed on every platform (the platform condition dropped)",
+   "summary": "3 failed, 31 passed, 170 deselected in 1.27s",
+   "failed": [
+    "tests/test_sysml_tool.py::TestKernelGuardInTheEnvironment::test_off_linux_the_honoured_opt_out_says_nothing[pin_address]",
+    "tests/test_sysml_tool.py::TestKernelGuardInTheEnvironment::test_off_linux_the_honoured_opt_out_says_nothing[validate]",
+    "tests/test_sysml_tool.py::TestKernelGuardInTheEnvironment::test_off_linux_the_honoured_opt_out_says_nothing[views_check]"
+   ]
+  }
+ ]
+}

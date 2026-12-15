@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where sensors go, and what a release costs: a clean room's decision tools</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="container">
+  <header class="intro">
+    <p class="kicker">Clean room decision tools</p>
+    <h1>Where should particle sensors go, and what does a release cost?</h1>
+    <p class="lede">
+      A dust release was simulated at each of the room's release spots, one at a time, under normal
+      operation. From those runs this page answers four questions for any layout of sensors you
+      choose. Move a sensor, change a setting, and the answers below change with it. Every number
+      is computed here, in your browser, from the simulation's records; nothing is sent anywhere.
+    </p>
+    <p id="status" class="status">Loading...</p>
+  </header>
+
+  <section class="summary" aria-labelledby="answers-title">
+    <div class="answers">
+      <h2 id="answers-title">The answers</h2>
+      <ol class="sentences">
+        <li><span class="q">Where should sensors go?</span> <span id="answer-placement"></span></li>
+        <li><span class="q">What share of likely releases does this layout detect?</span> <span id="answer-coverage"></span></li>
+        <li><span class="q">Given the detections, where could the release have been?</span> <span id="answer-backtrack"></span></li>
+        <li><span class="q">How long until the whole room is clean?</span> <span id="answer-clean"></span></li>
+      </ol>
+      <p id="timing" class="note"></p>
+    </div>
+
+    <div class="assumptions">
+      <h2>What the answers assume</h2>
+      <table class="inputs">
+        <thead><tr><th>Input</th><th>Value</th><th>Default, and where it comes from</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><label for="size">Release size (units)</label></td>
+            <td><input id="size" type="number" min="0.01" max="100" step="any"></td>
+            <td id="size-default"></td>
+          </tr>
+          <tr>
+            <td><label for="floor">Noise floor (particles per m3)</label></td>
+            <td><input id="floor" type="number" min="0" step="any"></td>
+            <td id="floor-default"></td>
+          </tr>
+          <tr>
+            <td><label for="budget-on">Time budget (s)</label></td>
+            <td><input id="budget-on" type="checkbox"> <input id="budget" type="number" min="1" step="any" value="60" disabled></td>
+            <td>none: a release counts as detected whenever a sensor sees it</td>
+          </tr>
+          <tr>
+            <td>Weight of each region</td>
+            <td colspan="2"><div id="weights"></div><p class="note">Default 1 everywhere: every release spot equally likely. A weight of 3 makes releases there three times as likely.</p></td>
+          </tr>
+          <tr>
+            <td><label for="tolerance">Timing tolerance (s)</label></td>
+            <td><input id="tolerance" type="number" min="0" step="any"></td>
+            <td id="tolerance-default"></td>
+          </tr>
+          <tr>
+            <td><label for="size-low">Release sizes traced (units)</label></td>
+            <td><input id="size-low" type="number" step="any"> to <input id="size-high" type="number" step="any"></td>
+            <td id="range-default"></td>
+          </tr>
+          <tr>
+            <td><label for="count">Best layout's sensors</label></td>
+            <td><input id="count" type="number" min="1" max="8" step="1" value="4"></td>
+            <td>4: the room's configured layout has four</td>
+          </tr>
+        </tbody>
+        <tbody id="fixed-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="placement-title">
+    <h2 id="placement-title">Placement and coverage</h2>
+    <p class="lead" id="lead-placement"></p>
+    <p class="lead" id="lead-coverage"></p>
+    <p class="note">
+      Click a grey sensor point to place a sensor there; click a sensor to remove it.
+      Black circles: your sensors. Green diamonds: the best layout for the count chosen
+      (a greedy choice, one sensor at a time, not a proven optimum).
+    </p>
+    <p class="buttons">
+      <button id="use-configured" type="button">The room's configured four</button>
+      <button id="use-best" type="button">Use the best layout</button>
+      <button id="clear-sensors" type="button">Remove every sensor</button>
+    </p>
+    <canvas id="map-placement" class="map" aria-label="Map of release spots, coloured by when this layout detects them"></canvas>
+    <div class="legend"><canvas id="scale-placement"></canvas> <span id="scale-placement-label"></span></div>
+    <p class="note" id="placement-detail"></p>
+  </section>
+
+  <section aria-labelledby="backtrack-title">
+    <h2 id="backtrack-title">Tracing a release</h2>
+    <p class="lead" id="lead-backtrack"></p>
+    <fieldset class="modes">
+      <legend>What to trace</legend>
+      <label><input type="radio" name="mode" id="mode-spot" value="spot" checked> A release I pick on the map (the page works out which sensors fire, and when)</label>
+      <label><input type="radio" name="mode" id="mode-detections" value="detections"> Detections I enter</label>
+    </fieldset>
+    <div id="detections" hidden>
+      <table class="inputs">
+        <thead><tr><th>Sensor</th><th>Fired</th><th>Time it fired (s, any clock)</th></tr></thead>
+        <tbody id="detections-body"></tbody>
+      </table>
+    </div>
+    <canvas id="map-backtrack" class="map" aria-label="Map of the release spots consistent with the detections"></canvas>
+    <p class="note">
+      Blue: release spots consistent with the detections. Hollow: ruled out. Filled circles: sensors
+      that fired; hollow circles: sensors that stayed quiet. The ringed spot is the release you picked.
+    </p>
+    <p class="note" id="backtrack-detail"></p>
+  </section>
+
+  <section aria-labelledby="clean-title">
+    <h2 id="clean-title">Clean time</h2>
+    <p class="lead" id="lead-clean"></p>
+    <canvas id="map-clean" class="map" aria-label="Map of the time until the whole room is clean after a release at each spot"></canvas>
+    <div class="legend"><canvas id="scale-clean"></canvas> <span id="scale-clean-label"></span></div>
+    <p class="note">Click a release spot to read its clean time. Clean means every air cell of the room below the class limit, not only at the sensors.</p>
+    <p class="note" id="clean-detail"></p>
+  </section>
+
+  <footer>
+    <p class="note" id="provenance"></p>
+  </footer>
+</main>
+<script src="data/records.js"></script>
+<script src="decision.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
