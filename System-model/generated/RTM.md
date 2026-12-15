@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash c4ab27102b172ee2). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 31c7a31719f7702a). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `c4ab27102b172ee2`
+- Model hash: `31c7a31719f7702a`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -61,7 +61,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-T24 | io_manager, time_integration | VC-D18-1 | Test | ci | `tests/test_io_manager.py::TestSweepCounts`<br>`tests/test_time_integration.py::TestSweepCounts` | - |
 | REQ-U01 | decision_page | VC-U01 | Inspection | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/default_state.png` |
 | REQ-U02 | decision_page | VC-U02 | Inspection | review | - | `docs/reports/probe113/default_state.png` |
-| REQ-U03 | decision_page | VC-U03 | Test | ci | `tests/test_decision_page.py::TestParity::test_every_answer_is_the_references` | - |
+| REQ-U03 | decision_page | VC-U03 | Test | ci | `tests/test_decision_page.py::TestWhatThePageShows`<br>`tests/test_decision_page.py::TestSizesOutsideTheRecords`<br>`tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse`<br>`tests/test_decision_page.py::TestParity::test_every_answer_is_the_references` | - |
 | REQ-U04 | decision_page | VC-U04 | Demonstration | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/records/browser_served.json` |
 | OBL-A01-1 | monitor | VC-A01-1 | Test | ci | `tests/test_alert_latency.py::TestPlantedSeries`<br>`tests/test_monitor.py::TestUpdate` | - |
 | OBL-A01-2 | monitor | VC-A01-2 | Test | ci | `tests/test_monitor.py::TestUpdateFromReadings`<br>`tests/test_monitor.py::TestUpdateFromChunk` | - |
@@ -131,7 +131,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-D04 | The greedy against every addition scored by brute force, and its tie to the lowest index. | REQ-D04 |
 | VC-D05 | A known release recovered in the consistent set, the set against a search over release times, and the plant that ignores the silent sensors. | REQ-D05 |
 | VC-D06 | The clean time against an independent scan of a stored room maximum series, with the hold. | REQ-D06 |
-| VC-D07 | The page's parity with the reference in Node: every answer of a fixed set of states equal within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, each of four plants in the page and one in the converter failing; and no network address in the page's files. The product's data, the same states, is recorded in docs/reports/probe113. | REQ-D07 |
+| VC-D07 | The page's parity with the reference in Node: every answer of a fixed set of states equal within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, time budgets taken from the records among them, each of six plants in the page (a weight dropped, the silent sensors ignored, the hold ignored, a level one rung off, the budget ignored in coverage and in greedy) and one in the converter failing; and no network address in the page's files. The product's data, the same states, is recorded in docs/reports/probe113. | REQ-D07 |
 | VC-D14-1 | The tests that pin REQ-T15. | REQ-T15 |
 | VC-D14-2 | The tests that pin REQ-T16. | REQ-T16 |
 | VC-D14-3 | The tests that pin REQ-T17. | REQ-T17 |
@@ -174,6 +174,6 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-T13 | The face diffusivity with an eddy viscosity field: a dense solve with a piecewise diffusivity, the face rule by hand, the refusals, positivity, and the path without a field. | REQ-T01, REQ-T13 |
 | VC-U01 | Each answer's sentence read against the reference's value for the page's default state, by a reader who did not build the page: the sentences as a browser showed them, and the screenshot of the default state. | REQ-U01 |
 | VC-U02 | Every input that sets an answer shown beside the answers with its value, its default and the default's source, in the screenshot of the default state. | REQ-U02 |
-| VC-U03 | The page's words for a capped spot and for a level outside the records' range, read from decision.js in the parity run. | REQ-U03 |
+| VC-U03 | The words the page shows, read from the page running in a stand-in for the browser's document (tests/js/page.mjs) and compared with text made from the batch file and the configuration files: a capped spot "longer than" the run and never a number; a release size outside the records' range, a traced range reaching outside it, and a level below the ladder each refused in words with no number from the records; and an input no answer can use shown as no answer, with a visible message naming it. | REQ-U03 |
 | VC-U04 | The page opened in Chrome with its networking refused, double-clicked from its folder and served from a local static server, and every control timed from its change to the next frame painted, on Alex's machine. | REQ-U04 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |

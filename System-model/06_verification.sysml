@@ -1337,9 +1337,11 @@ package CFD_Verification {
     verification def <'VC-D07'> VC_D07_Page {
         doc /*
          * The page's parity with the reference in Node: every answer of a fixed set of states equal
-         * within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, each of four plants in
-         * the page and one in the converter failing; and no network address in the page's files.
-         * The product's data, the same states, is recorded in docs/reports/probe113.
+         * within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, time budgets taken
+         * from the records among them, each of six plants in the page (a weight dropped, the
+         * silent sensors ignored, the hold ignored, a level one rung off, the budget ignored in
+         * coverage and in greedy) and one in the converter failing; and no network address in the
+         * page's files. The product's data, the same states, is recorded in docs/reports/probe113.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1393,13 +1395,22 @@ package CFD_Verification {
 
     verification def <'VC-U03'> VC_U03_Limits {
         doc /*
-         * The page's words for a capped spot and for a level outside the records' range, read from
-         * decision.js in the parity run.
+         * The words the page shows, read from the page running in a stand-in for the browser's
+         * document (tests/js/page.mjs) and compared with text made from the batch file and the
+         * configuration files: a capped spot "longer than" the run and never a number; a release
+         * size outside the records' range, a traced range reaching outside it, and a level below
+         * the ladder each refused in words with no number from the records; and an input no
+         * answer can use shown as no answer, with a visible message naming it.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            tests = "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references";
+            tests = (
+                "tests/test_decision_page.py::TestWhatThePageShows",
+                "tests/test_decision_page.py::TestSizesOutsideTheRecords",
+                "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse",
+                "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
