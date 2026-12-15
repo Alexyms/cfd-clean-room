@@ -236,3 +236,130 @@ Then open `site/decision_tools/index.html`.
 The records of this report: `loss113.py`, `parity113.py`, `score113.py`, `default113.py`,
 `plants113.py`, `counts113.py` and `browser113.mjs` in `docs/reports/probe113/`, each with its
 command in its docstring; `tables113.py` writes the tables.
+
+## Round 1 fixes (prompt 113b)
+
+Review 113 and test 113 found four blocking findings. This round closes them and changes nothing
+else: no file under `src/`, `core/`, `configs/` or `benchmarks/`, nor `scripts/page_data.py`. The
+page's data is the same file (T10's data hash is T2's). Tables T8 to T12 are in
+`probe113/tables113.md`.
+
+### What changed
+
+- **Finding 1, an input the page cannot use (`e202f1c`).** `checkInputs` in `decision.js` names
+  each input no answer can use and what it takes: size and floor empty, not a number, zero or
+  negative; tolerance empty, not a number or negative (zero is used); either end of the traced
+  sizes empty or not positive, or the high end below the low; the count not a whole number from 1
+  to the number of candidates; a ticked budget empty, not a number, zero or negative. `page.js`
+  calls it before `answer`. While it names anything, the message shows above the answers, every
+  sentence and lead reads "No answer:" and the message, the three detail lines are empty and the
+  maps draw the room, the candidates and the reader's sensors with no result. Every box's value now
+  goes into the state as typed (`boxNumber`, empty as NaN), so the boxes and the answers cannot
+  disagree, and a later good value brings every answer back. No control reads the last answer
+  while there is none. `answer` itself checks no input.
+- **Finding 4, what the page says (`e202f1c`, with finding 1).** `tests/js/page.mjs` is a stand-in
+  for the browser's document: it builds the document from `index.html`'s own elements and
+  attributes, runs `data/records.js`, `decision.js` and `page.js` unchanged as classic scripts in
+  index.html's order, fires the events a reader's typing and clicking fire, and returns every
+  element's text, every input's value and flags, what is hidden, and what each map drew, counted
+  by kind and colour. An id that neither `index.html` nor the page's own `innerHTML` provides is
+  not found; an error in a script, a listener, a timer or a promise, a selector it does not model
+  or a style rule that hides is recorded and fails the test. The tests in
+  `tests/test_decision_page.py` (`TestWhatThePageShows`) compare the default state, the defaults
+  and their stated sources, weighted regions, a budget that removes a detection, a capped and an
+  uncapped clean-time spot, layouts the reader changes, entered detections and the true release
+  ruled out, on the 80x30 trial and on the product's records. The expected text is made in the
+  test: the numbers from `src/decision_reference.py`, the defaults from the configuration files,
+  and the words and number formats written again there. Each state asserts what makes it bite.
+- **Finding 2, sizes the records do not cover (`5cdc0fe`).** `answer` refuses a release size
+  outside the records' range, its ends answered: placement, coverage, clean time and the tracing
+  demonstration say "outside the range the runs cover, 0.01 to 100 units", their details are
+  empty, their maps draw no result, and `cleanTimes` is not called. A traced range reaching
+  outside it refuses the tracing. Entered detections do not rest on the release size and are
+  traced at any size. The ladder's refusal is unchanged and is now tested at one unit with half
+  the ladder's lowest level as the floor (`TestSizesOutsideTheRecords`, and the parity's refused
+  case). T9: inside the range, every spot the reference calls longer than the run is a run that
+  reached the cap, at both ends and at one unit.
+- **Finding 3, the budget (`e91e505`).** The parity cases take budgets from the records, strictly
+  between the two earliest detection times a layout shows, asserted on the reference's answers to
+  remove a detection and keep one; greedy's budget is the first such that changes its sensors or
+  shares. Two plants join `JS_PLANTS`: the budget ignored in coverage and in greedy. Both fail on
+  the trial (the committed test) and on the product (T10).
+- **The model (`cc74865`).** VC-U03 names the three new test classes; VC-D07 states the six page
+  plants. `sysml_tool.py all` and `views --check` clean under WSL2.
+
+### Decisions made in this round
+
+1. **Every sentence carries the message**, after "No answer:", as well as the line above the
+   answers: a reader editing a box far down the page sees why there is no answer where the answer
+   was.
+2. **No tracing drawn where there is none.** With no answer, or a refused tracing, the tracing map
+   draws the sensors grey, neither fired nor quiet, and no spot. Where a release sets off none of
+   the sensors, or no detection is entered, the map no longer draws every spot "ruled out" (the old
+   page did; four of the base row's failures in T8 are this).
+3. **Entered detections are traced at any size, the level below the ladder included.** Before,
+   the ladder's refusal took the tracing in both modes. Entered detections use the floor and the
+   traced range, not the release size, so only the demonstration is refused now.
+4. **The count's upper bound is the number of candidates**, which the message names (8,286 on the
+   product); `index.html`'s `max="8"` is left as it was.
+5. **A last guard.** Should `answer` throw anyway, the page shows no answer with the error's
+   message rather than the last answer. No path found reaches it.
+6. **The trial's hold is 1.5 s, not 3.** With 3 s no trial spot was clean at one unit and only
+   one at 0.01, so the clean sentence's two forms and a finite median could not be shown on the
+   data CI runs. The runs are unchanged (the cap ends each after one segment).
+7. **`CFD_DECISION_RECORDS`** names the product records for a planted tree outside the checkout.
+8. **The stand-in, not Chrome, carries the tests** (the prompt's first rank): `page.js` runs in it
+   unchanged.
+
+### Plants and the base
+
+T8. On 7850f3d's page the new tests fail as listed there: the tests of unusable inputs and of
+sizes outside the range (a tolerance of zero and the range's ends on one data set each excepted, which the old page also answered), and the four that draw a tracing where there is none (decision 2). On the
+fixed code each plant of the prompt's list fails. One survives on the trial: the floor-air
+region's width wrong. The 80x30 trial has a single floor-level spot, at 0.05 m, inside both the
+right box and the wrong one, so no input can tell them apart there; the product's weighted-regions
+test catches it.
+
+### Screenshots
+
+The default state, the count box emptied, and a release size of 500, in Chrome, double-clicked:
+
+![The default state](probe113/default_state_113b.png)
+![The count box emptied](probe113/count_empty_113b.png)
+![A release size of 500](probe113/size_500_113b.png)
+
+### The definition of done
+
+| Item | Method | Where |
+|---|---|---|
+| 1. Findings 1 and 2: fail on 7850f3d's page, pass on the head, fail under each plant | test | T8 |
+| 2. Finding 3: budget cases bite on both data sets, both plants fail on both | test; demonstration | `TestParity`; T8, T10 |
+| 3. Finding 4: sentence and default tests pass on both data sets, fail under each plant | test; demonstration | `TestWhatThePageShows`; T8 |
+| 4. Parity still 0 differences on both | test; demonstration | `TestParity`; T10 |
+| 5. Chrome: default sentences equal 7850f3d's record, screenshots, every control timed | demonstration | T11; `default_state_113b.png`, `count_empty_113b.png`, `size_500_113b.png`. The served case was not run again. |
+| 6. The model | test | `cc74865`; `System-model/generated/` |
+| 7. Fetches nothing | test; demonstration | `TestNoNetwork`; T11's requests |
+| 8. Suites, ruff, map, CI workflow test | test | below |
+| 9. Collected counts | test | T12: the difference is the 58 new tests (28 page tests on each data set and the two budget plants) |
+| 10. Files changed | inspection | `git diff --name-only 7850f3d HEAD`: `site/decision_tools/`, `tests/`, `System-model/`, `docs/reports/` |
+
+### Checks run
+
+- The whole Windows suite at `cc74865`: 3,862 passed, 85 skipped, none failed (42 min),
+  `tests/test_ci_workflow.py` among them.
+- Under WSL2 with `CFD_REQUIRE_SYSML=1`: `tests/test_decision_page.py` and
+  `tests/test_sysml_tool.py`, 220 passed and 63 skipped. The 63 are the tests that run Node, which
+  is not installed under WSL2; they run on Windows and in CI, where `CFD_REQUIRE_NODE=1` makes a
+  missing Node a failure.
+- `ruff format --check .` and `ruff check .` clean; `gen_system_map.py --check` reports
+  SYSTEM.md current; `tables113.py --check` clean.
+
+### For Alex
+
+1. **The empty time beside a ticked sensor** is still read as 0 s (review S3), as the prompt left
+   it.
+2. **"Longer than 10 minutes"** is still REQ-U03's wording against the 530 s a run can show
+   (review S1); test 113 found every capped spot still above the limit at the run's end.
+
+The records of this round: `plants113b.py`, `capped113b.py`, `browser113b.mjs`, and
+`parity113.py` and `counts113.py` with the arguments T10 and T12 name, in `docs/reports/probe113/`.

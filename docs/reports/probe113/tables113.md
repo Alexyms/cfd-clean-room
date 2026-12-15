@@ -95,3 +95,140 @@ Preamble b's plants (`plants113.py`, head eb09796, win32), the guard class run i
 | clean | no plant | 34 passed, 170 deselected in 1.30s | none |
 | P8 | the notice only for a command that starts a kernel (prompt 112d's survivor) | 1 failed, 33 passed, 170 deselected in 1.22s | TestKernelGuardInTheEnvironment::test_the_honoured_opt_out_is_announced_once[views_check] |
 | B2 | the notice printed on every platform (the platform condition dropped) | 3 failed, 31 passed, 170 deselected in 1.27s | TestKernelGuardInTheEnvironment::test_off_linux_the_honoured_opt_out_says_nothing[pin_address]<br>TestKernelGuardInTheEnvironment::test_off_linux_the_honoured_opt_out_says_nothing[validate]<br>TestKernelGuardInTheEnvironment::test_off_linux_the_honoured_opt_out_says_nothing[views_check] |
+
+## T8. Round 1 (prompt 113b): the new tests against 7850f3d's page, and each plant
+
+`plants113b.py` at head cc74865: each row a `git archive` copy of HEAD with one change, `tests/test_decision_page.py` run there on the 80x30 trial and the product's records, Node required. `base` is the page's four files as they were at 7850f3d; `head` is no change. A plant is caught on a data set when a test of that data set fails.
+
+| Run | Finding | What | Tests run | Failed | Caught on the trial | Caught on the product |
+|---|---|---|---|---|---|---|
+| base |  | the page's four files at 7850f3d | 56 | 39 | yes | yes |
+| head |  | no plant | 65 | 0 | no | no |
+| F1-hidden | 1 | the message stays hidden | 56 | 24 | yes | yes |
+| F1-sentences | 1 | the old sentences stay | 56 | 24 | yes | yes |
+| F1-maps | 1 | the old map results stay | 56 | 24 | yes | yes |
+| F1-dropped | 1 | a handler again drops a value it does not like | 56 | 13 | yes | yes |
+| F1-sticky | 1 | a good value after a bad one does not bring the answers back | 56 | 24 | yes | yes |
+| F2-size | 2 | the size check removed | 56 | 4 | yes | yes |
+| F2-end | 2 | an end of the range refused | 56 | 48 | yes | yes |
+| F2-traced | 2 | the traced-range check removed | 56 | 4 | yes | yes |
+| F2-clean | 2 | the clean sentence still computed at a size outside the range | 56 | 4 | yes | yes |
+| F2-ladder | 2 | the ladder branch removed | 56 | 2 | yes | yes |
+| F3-coverage | 3 | coverage ignores the budget | 9 | 3 | yes | yes |
+| F3-greedy | 3 | greedy ignores the budget | 9 | 3 | yes | yes |
+| F4-weights-budget | 4 | weights and budget dropped from the coverage sentence | 56 | 4 | yes | yes |
+| F4-590 | 4 | a capped spot printed as "after 590 s" | 56 | 24 | yes | yes |
+| F4-missed | 4 | detected spots counted as missed | 56 | 44 | yes | yes |
+| F4-minutes | 4 | wrong minutes in "longer than N minutes" | 56 | 48 | yes | yes |
+| F4-among | 4 | "is among them" always | 56 | 2 | yes | yes |
+| F4-median | 4 | the median replaced by the maximum | 56 | 25 | yes | yes |
+| F4-capped | 4 | the capped count forced to 0 | 56 | 46 | yes | yes |
+| F4-size | 4 | the demonstration's size chosen wrongly (the farthest) | 56 | 38 | yes | yes |
+| F4-spot | 4 | the demonstration's release spot chosen wrongly (any spot, not an extra one) | 56 | 50 | yes | yes |
+| F4-count | 4 | the default count changed (page.js) | 56 | 38 | yes | yes |
+| F4-default-size | 4 | the default size changed (page.js) | 56 | 34 | yes | yes |
+| F4-budget | 4 | the default budget changed (index.html) | 56 | 4 | yes | yes |
+| F4-floor | 4 | the default noise floor doubled (converter) | 56 | 42 | yes | yes |
+| F4-cap | 4 | the cap a tenth (converter) | 56 | 48 | yes | yes |
+| F4-floor-air | 4 | the floor-air region's width wrong (converter) | 56 | 1 | no | yes |
+
+The tests that fail on 7850f3d's page (39):
+
+- `TestNoAnswerFromAnInputItCannotUse::test_a_tolerance_of_zero_is_used[product]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_below_low]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_empty]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_negative]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_empty]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_zero]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_below_low]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_empty]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_negative]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_empty]`
+- `TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_zero]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-budget]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-count]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-floor]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-size]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-tolerance]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-budget]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-count]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-floor]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-size]`
+- `TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-tolerance]`
+- `TestNoAnswerFromAnInputItCannotUse::test_no_control_brings_back_an_old_answer[product]`
+- `TestNoAnswerFromAnInputItCannotUse::test_no_control_brings_back_an_old_answer[trial]`
+- `TestNoAnswerFromAnInputItCannotUse::test_two_bad_inputs_name_both_and_one_fixed_still_shows_none[product]`
+- `TestNoAnswerFromAnInputItCannotUse::test_two_bad_inputs_name_both_and_one_fixed_still_shows_none[trial]`
+- `TestSizesOutsideTheRecords::test_a_level_below_the_ladder_inside_the_range[product]`
+- `TestSizesOutsideTheRecords::test_a_level_below_the_ladder_inside_the_range[trial]`
+- `TestSizesOutsideTheRecords::test_a_size_outside_is_refused[product]`
+- `TestSizesOutsideTheRecords::test_a_size_outside_is_refused[trial]`
+- `TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-high]`
+- `TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-low]`
+- `TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-high]`
+- `TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-low]`
+- `TestSizesOutsideTheRecords::test_entered_detections_are_traced_at_any_size[product]`
+- `TestSizesOutsideTheRecords::test_entered_detections_are_traced_at_any_size[trial]`
+- `TestSizesOutsideTheRecords::test_the_ends_of_the_range_are_answered[trial]`
+- `TestWhatThePageShows::test_a_layout_the_reader_changes[product]`
+- `TestWhatThePageShows::test_a_layout_the_reader_changes[trial]`
+- `TestWhatThePageShows::test_the_clean_time_of_a_capped_spot_and_of_a_clean_one[trial]`
+
+## T9. Spots called longer than the run, and their runs
+
+From the product records (`capped113b.py`; 422 spots, 33 runs reached the cap). A spot is called longer than the run where the reference's clean time is infinite; the claim holds only where that spot's run reached the cap. The page refuses a size outside 0.01 to 100 units; 500 is shown for contrast.
+
+| Release size (units) | Inside the records' range | Called longer than the run | Of which the run stopped before the cap |
+|---|---|---|---|
+| 0.01 | yes | 1 | 0 |
+| 1 | yes | 19 | 0 |
+| 100 | yes | 33 | 0 |
+| 500 | no | 80 | 47 |
+
+## T10. Round 1: parity on the product's data, budgets from the records
+
+As T3, with the budget cases and the two budget plants of prompt 113b (`parity113.py --out records/parity_product_113b.json`; v24.13.0).
+
+| Run | Cases | Values compared | Differences | Exit |
+|---|---|---|---|---|
+| clean | 151 | 10635925 | 0 | 0 |
+| coverage_budget_ignored | 151 | 10635925 | 1150 | 1 |
+| greedy_budget_ignored | 151 | 10635925 | 86 | 1 |
+| hold_ignored | 151 | 10635925 | 326 | 1 |
+| level_one_off | 151 | 10635925 | 88212 | 1 |
+| silent_ignored | 151 | 10635925 | 2 | 1 |
+| weight_dropped | 151 | 10635925 | 27 | 1 |
+
+## T11. Round 1: the page in Chrome, networking refused
+
+Double-clicked from its folder, as T4 (`browser113b.mjs`); the served case was not run again. The default state's sentences beside 7850f3d's record (`browser_file.json`), then the slowest time of each control.
+
+| Answer | Same as 7850f3d's record | The sentence now |
+|---|---|---|
+| placement | yes | The best 4 places for sensors, marked on the map, detect 59.2% of likely releases. |
+| coverage | yes | These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen. |
+| backtrack | yes | These detections fit 68 of 422 release spots; the true release, at 1.65 m along, 2.05 m up, is among them. |
+| clean | yes | After a release at 1.65 m along, 2.05 m up, the whole room is clean after 85 s; half of all release spots clear within 42 s, and 19 of 422 take longer than 10 minutes. |
+
+Requests: file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/style.css, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/data/records.js, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/decision.js, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/page.js. Slowest control: floor, 179 ms. Every control's slowest (ms): size 124, floor 179, budget 97, weights 92, tolerance 88, sizeRange 98, count 162, sensors 145, mode 90, releaseSpot 85, cleanSpot 144.
+
+The count box emptied: message shown: yes; status text "Best layout's sensors must be a whole number from 1 to 8286."; sentences:
+
+- placement: No answer: Best layout's sensors must be a whole number from 1 to 8286.
+- coverage: No answer: Best layout's sensors must be a whole number from 1 to 8286.
+- backtrack: No answer: Best layout's sensors must be a whole number from 1 to 8286.
+- clean: No answer: Best layout's sensors must be a whole number from 1 to 8286.
+
+A release size of 500: message shown: no; status text ""; sentences:
+
+- placement: For a release of 500 units, where sensors should go is outside the range the runs cover, 0.01 to 100 units.
+- coverage: For a release of 500 units, what a layout detects is outside the range the runs cover, 0.01 to 100 units.
+- backtrack: For a release of 500 units, where it came from is outside the range the runs cover, 0.01 to 100 units.
+- clean: For a release of 500 units, how long the room takes to clean is outside the range the runs cover, 0.01 to 100 units.
+
+## T12. Round 1 counts
+
+| Platform | Base | Head | Collected before | After | Added |
+|---|---|---|---|---|---|
+| windows | 7850f3d | cc74865 | 3876 | 3934 | 58 |
+| wsl | 7850f3d | cc74865 | 11839 | 11897 | 58 |

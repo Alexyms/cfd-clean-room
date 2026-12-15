@@ -198,13 +198,122 @@ def t7() -> list[str]:
     return lines
 
 
+def t8() -> list[str]:
+    record = load("plants113b.json")
+    lines = [
+        "## T8. Round 1 (prompt 113b): the new tests against 7850f3d's page, and each plant",
+        "",
+        f"`plants113b.py` at head {record['head']}: each row a `git archive` copy of HEAD with one change, `tests/test_decision_page.py` run there on the 80x30 trial and the product's records, Node required. `base` is the page's four files as they were at {record['base']}; `head` is no change. A plant is caught on a data set when a test of that data set fails.",
+        "",
+        "| Run | Finding | What | Tests run | Failed | Caught on the trial | Caught on the product |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for row in record["rows"]:
+        finding = row["finding"] or ""
+        lines.append(
+            f"| {row['id']} | {finding} | {row['what']} | {row['tests']} | {len(row['failed'])} | "
+            f"{'yes' if row['caught_trial'] else 'no'} | {'yes' if row['caught_product'] else 'no'} |"
+        )
+    base = next(r for r in record["rows"] if r["id"] == "base")
+    lines += [
+        "",
+        f"The tests that fail on {record['base']}'s page ({len(base['failed'])}):",
+        "",
+    ]
+    lines += [f"- `{name}`" for name in base["failed"]]
+    return lines
+
+
+def t9() -> list[str]:
+    record = load("capped.json")
+    lines = [
+        "## T9. Spots called longer than the run, and their runs",
+        "",
+        f"From the product records (`capped113b.py`; {record['spots']} spots, {record['capped_runs']} runs reached the cap). A spot is called longer than the run where the reference's clean time is infinite; the claim holds only where that spot's run reached the cap. The page refuses a size outside {record['size_range'][0]:g} to {record['size_range'][1]:g} units; 500 is shown for contrast.",
+        "",
+        "| Release size (units) | Inside the records' range | Called longer than the run | Of which the run stopped before the cap |",
+        "|---|---|---|---|",
+    ]
+    for row in record["rows"]:
+        lines.append(
+            f"| {row['size']:g} | {'yes' if row['inside'] else 'no'} | {row['longer_than_the_run']} | {row['of_which_the_run_stopped_early']} |"
+        )
+    return lines
+
+
+def t10() -> list[str]:
+    parity = load("parity_product_113b.json")
+    lines = [
+        "## T10. Round 1: parity on the product's data, budgets from the records",
+        "",
+        f"As T3, with the budget cases and the two budget plants of prompt 113b (`parity113.py --out records/parity_product_113b.json`; {parity['node']}).",
+        "",
+        "| Run | Cases | Values compared | Differences | Exit |",
+        "|---|---|---|---|---|",
+    ]
+    for name, run in parity["runs"].items():
+        lines.append(
+            f"| {name} | {run['cases']} | {run['compared']} | {run['differences']} | {run['exit']} |"
+        )
+    return lines
+
+
+def t11() -> list[str]:
+    old = load("browser_file.json")
+    new = load("browser_file_113b.json")
+    lines = [
+        "## T11. Round 1: the page in Chrome, networking refused",
+        "",
+        "Double-clicked from its folder, as T4 (`browser113b.mjs`); the served case was not run again. The default state's sentences beside 7850f3d's record (`browser_file.json`), then the slowest time of each control.",
+        "",
+        "| Answer | Same as 7850f3d's record | The sentence now |",
+        "|---|---|---|",
+    ]
+    for key in ("placement", "coverage", "backtrack", "clean"):
+        same = old["sentences"][key] == new["sentences"][key]
+        lines.append(f"| {key} | {'yes' if same else 'no'} | {new['sentences'][key]} |")
+    slowest = max(new["slowest"].items(), key=lambda kv: kv[1])
+    lines += [
+        "",
+        f"Requests: {', '.join(new['requests'])}. Slowest control: {slowest[0]}, {slowest[1]:.0f} ms. Every control's slowest (ms): "
+        + ", ".join(f"{k} {v:.0f}" for k, v in new["slowest"].items())
+        + ".",
+    ]
+    for name in ("count_empty", "size_500"):
+        probe = new.get("probes", {}).get(name)
+        if probe:
+            lines += [
+                "",
+                f'{probe["what"]}: message shown: {"yes" if probe["status_shown"] else "no"}; status text "{probe["status"]}"; sentences:',
+                "",
+            ]
+            lines += [f"- {key}: {text}" for key, text in probe["sentences"].items()]
+    return lines
+
+
+def t12() -> list[str]:
+    lines = [
+        "## T12. Round 1 counts",
+        "",
+        "| Platform | Base | Head | Collected before | After | Added |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name in ("counts113b_windows.json", "counts113b_wsl.json"):
+        if (RECORDS / name).is_file():
+            r = load(name)
+            lines.append(
+                f"| {r['platform']} | {r['base']} | {r['head']} | {r['before']} | {r['after']} | {r['added']} |"
+            )
+    return lines
+
+
 def render() -> str:
     parts = [
         "<!-- GENERATED by docs/reports/probe113/tables113.py from records/. Do not edit by hand. -->",
         "# Prompt 113's tables",
         "",
     ]
-    for table in (t1, t2, t3, t4, t5, t6, t7):
+    for table in (t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12):
         parts += [*table(), ""]
     return "\n".join(parts)
 
