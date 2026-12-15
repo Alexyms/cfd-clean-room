@@ -962,6 +962,7 @@ class Shown:
     emission: list[float]
     release_duration: float
     lowest_floor: float
+    max_count: int
 
     @property
     def lowest_floor_text(self) -> str:
@@ -978,6 +979,11 @@ class Shown:
     @property
     def candidates(self) -> int:
         return int((~self.records.point_configured).sum())
+
+    @property
+    def count_limit(self) -> int:
+        """The most sensors the best layout takes: page.yaml's cap, or every candidate if fewer."""
+        return min(self.max_count, self.candidates)
 
     def at_least(self, seconds: float) -> str:
         """A lower bound, never rounded up: whole seconds, or tenths of a minute from two."""
@@ -1034,7 +1040,8 @@ def read_shown(
     scenario = yaml.safe_load(
         (batch_path.parent / batch["scenario"]).read_text(encoding="utf-8")
     )["scenario"]
-    page = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]["regions"]
+    page_section = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]
+    page = page_section["regions"]
     counter = batch["counter"]
     flow, sample, count = (
         float(counter["flow_rate"]),
@@ -1100,6 +1107,7 @@ def read_shown(
         emission=[float(e) for e in event["source"]["emission"]],
         release_duration=float(event["duration"]),
         lowest_floor=float(batch["ladder"]["lowest_floor"]),
+        max_count=int(page_section["max_count"]),
     )
 
 
@@ -1836,13 +1844,13 @@ class TestNoAnswerFromAnInputItCannotUse:
         state = default_state(shown)
         if box == "floor":
             state["floor"] = float(good)
-        message = MESSAGES[control].format(n=shown.candidates)
+        message = MESSAGES[control].format(n=shown.count_limit)
         steps: list[dict] = []
         if control == "budget":
             steps.append({"do": "check", "id": "budget-on", "value": True})
             state["budget"] = float(good)
         for value in values:
-            value = value.format(over=shown.candidates + 1)
+            value = value.format(over=shown.count_limit + 1)
             steps += [
                 set_box(box, value),
                 snap(f"bad {value!r}"),
@@ -1853,6 +1861,24 @@ class TestNoAnswerFromAnInputItCannotUse:
         for bad, back in zip(views[::2], views[1::2], strict=True):
             assert_no_answer(bad, message)
             assert_shows(back, shown, state)
+
+    def test_the_count_is_capped(self, shown: Shown) -> None:
+        """Prompt 114, preamble d: the cap is answered, one more is refused."""
+        limit = shown.count_limit
+        # What makes it bite: the cap binds below the number of candidates.
+        assert shown.max_count == 50 and limit == 50 < shown.candidates
+        views = drive(
+            shown,
+            [
+                set_box("count", str(limit + 1)),
+                snap("over"),
+                set_box("count", str(limit)),
+                snap("cap"),
+            ],
+        )["snapshots"]
+        assert_no_answer(views[0], MESSAGES["count"].format(n=limit))
+        assert_shows(views[1], shown, {**default_state(shown), "count": limit})
+        assert views[1]["inputs"]["count"]["value"] == str(limit)
 
     def test_a_floor_below_the_records_is_refused(self, shown: Shown) -> None:
         """Prompt 114, preamble c: below the records' lowest floor the box refuses; at it, answered."""
@@ -1912,7 +1938,7 @@ class TestNoAnswerFromAnInputItCannotUse:
                 snap("none"),
             ],
         )["snapshots"]
-        count = MESSAGES["count"].format(n=shown.candidates)
+        count = MESSAGES["count"].format(n=shown.count_limit)
         assert_no_answer(views[0], f"{MESSAGES['size']} {count}")
         assert_no_answer(views[1], count)
         assert_shows(views[2], shown, default_state(shown))
@@ -1924,7 +1950,7 @@ class TestNoAnswerFromAnInputItCannotUse:
         reach[r.point_configured] = -1
         added = int(np.argmax(reach))
         release, cleaned = 1 % shown.spots, (shown.spots - 1)
-        message = MESSAGES["count"].format(n=shown.candidates)
+        message = MESSAGES["count"].format(n=shown.count_limit)
         actions = [
             {"do": "point", "map": "map-placement", "point": added},
             {"do": "click", "id": "use-best"},

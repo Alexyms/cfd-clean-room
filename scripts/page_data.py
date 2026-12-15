@@ -105,6 +105,8 @@ class PageSpec:
         The height of the region along the floor, metres.
     default_weight : float
         Each region's weight before the reader changes it.
+    max_count : int
+        The most sensors the page's best layout may be asked for.
     """
 
     path: Path
@@ -113,6 +115,7 @@ class PageSpec:
     above_obstacles: float
     floor_air: float
     default_weight: float
+    max_count: int
 
 
 def _positive(value: object, where: str) -> float:
@@ -132,7 +135,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("batch", "spacing", "regions"):
+    for key in ("batch", "spacing", "regions", "max_count"):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -142,6 +145,9 @@ def load_page_spec(path: str | Path) -> PageSpec:
         if key not in regions:
             raise PageDataError(f"{path}: page.regions.{key} is missing")
     spacing = page["spacing"]
+    max_count = page["max_count"]
+    if isinstance(max_count, bool) or not isinstance(max_count, int) or max_count < 1:
+        raise PageDataError(f"{path}: page.max_count must be a positive int")
     return PageSpec(
         path=path,
         batch=(path.parent / str(page["batch"])).resolve(),
@@ -153,6 +159,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
         default_weight=_positive(
             regions["default_weight"], "page.regions.default_weight"
         ),
+        max_count=max_count,
     )
 
 
@@ -451,6 +458,7 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
         "surfaces": {name: bit for name, (bit, _) in SURFACES.items()}
         | {"configured": CONFIGURED_BIT},
         "regions": regions(config, spec),
+        "page": {"max_count": spec.max_count},
         "room": geometry(config),
         "release": {
             "unit": (

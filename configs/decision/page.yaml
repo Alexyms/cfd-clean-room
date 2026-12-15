@@ -13,6 +13,10 @@ page:
   # the whole record fits the page's 20 MB (docs/reports/phase7_decision_page.md,
   # table T1), so nothing is thinned.
   spacing: null
+  # The most sensors the page's best layout is asked for (prompt 114): greedy
+  # over every candidate took more than REQ-U04's second at the product's
+  # 8,286 candidates (test 113b, S2).
+  max_count: 50
   # The regions a reader can weight up. Each spot's weight is the weight of
   # the last region listed whose box holds its centre, edges included, and 1
   # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes

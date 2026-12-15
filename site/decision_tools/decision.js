@@ -140,6 +140,7 @@
       hold: attrs.hold,
       defaultFloor: attrs.default_floor,
       lowestFloor: attrs.lowest_floor,
+      maxCount: meta.page.max_count,
       tolerance: attrs.tolerance,
       sizeRange: [attrs.size_range[0], attrs.size_range[1]],
       cap: attrs.cap,
@@ -633,6 +634,13 @@
    * state: as `answer` reads it, with each box's number from `boxNumber`
    * (NaN for an empty box) and `budget` null when the budget is not ticked.
    */
+  /** The most sensors the best layout may be asked for: the page's cap, or every candidate if fewer. */
+  function countLimit(R) {
+    let candidates = 0;
+    for (let p = 0; p < R.nPoints; p++) if (!R.pointConfigured[p]) candidates++;
+    return Math.min(R.maxCount, candidates);
+  }
+
   function checkInputs(R, state) {
     const problems = [];
     const positive = (value) => Number.isFinite(value) && value > 0;
@@ -657,10 +665,9 @@
         "Release sizes traced (units) must be two positive numbers, the second at least the first."
       );
     }
-    let candidates = 0;
-    for (let p = 0; p < R.nPoints; p++) if (!R.pointConfigured[p]) candidates++;
-    if (!(Number.isInteger(state.count) && state.count >= 1 && state.count <= candidates)) {
-      problems.push(`Best layout's sensors must be a whole number from 1 to ${candidates}.`);
+    const most = countLimit(R);
+    if (!(Number.isInteger(state.count) && state.count >= 1 && state.count <= most)) {
+      problems.push(`Best layout's sensors must be a whole number from 1 to ${most}.`);
     }
     if (state.budget !== null && !positive(state.budget)) {
       problems.push("Time budget (s) must be a positive number when it is ticked.");
@@ -872,6 +879,7 @@
     percent,
     boxNumber,
     checkInputs,
+    countLimit,
     noAnswer,
     insideSizes,
     answer,
