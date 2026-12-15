@@ -1400,17 +1400,22 @@ package CFD_Verification {
          * configuration files: a capped spot "longer than" the run and never a number; a release
          * size outside the records' range, a traced range reaching outside it, and a level below
          * the ladder each refused in words with no number from the records; and an input no
-         * answer can use shown as no answer, with a visible message naming it.
+         * answer can use shown as no answer, with a visible message naming it. Each test of the
+         * three classes runs on the 80x30 trial in CI and on the product's records on the machine
+         * of record ([trial] and [product]); the product runs skip in CI, so the case is marked as
+         * run on the machine of record, where the reconciliation reads a failure of any run and
+         * the report holds the product's results.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
-            runsOn = RunsOn::ci;
+            runsOn = RunsOn::machineOfRecord;
             tests = (
                 "tests/test_decision_page.py::TestWhatThePageShows",
                 "tests/test_decision_page.py::TestSizesOutsideTheRecords",
                 "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse",
                 "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
             );
+            records = "docs/reports/phase7_decision_page.md";
         }
         subject system : CleanRoomSimulation;
         objective {
