@@ -2481,3 +2481,134 @@ class TestFiredSensorsNeedTimes:
         given = {**simulated, **{q: 50.0 + n for n, q in enumerate(quiet)}}
         assert_shows(timed, shown, {**mine, "detections": given})
         assert timed["texts"]["answer-backtrack"].startswith("These detections fit")
+
+
+@pytest.mark.integration
+class TestTheEdgesOfTheRules:
+    """Prompt 114, preamble f: prompt 113's surviving plants, each with a state that kills it.
+
+    Test 113c's S1 to S4: the level rule at equality, a traced range holding
+    one ladder size, the no-search rule with no detection entered, and the
+    level rule at a size other than one unit.
+    """
+
+    def test_a_level_equal_to_the_lowest_rung_is_answered(self, shown: Shown) -> None:
+        """The records' lowest floor over the largest size: the ladder's lowest level, answered."""
+        r = shown.records
+        floor, size = shown.lowest_floor, shown.size_range[1]
+        # What makes it bite: the level is the ladder's lowest exactly, so a
+        # rule that refused at equality would refuse it.
+        assert floor / size == r.levels[0]
+        steps = [
+            set_box("floor", js_number(floor)),
+            set_box("size", js_number(size)),
+            snap("spot"),
+            ENTER,
+            snap("entered"),
+        ]
+        spot_view, entered = drive(shown, steps)["snapshots"]
+        state = {**default_state(shown), "floor": floor, "size": size}
+        assert_shows(spot_view, shown, state)
+        # Carried as the demonstration found them; no box was edited.
+        detections = tracing_detections(shown, state)
+        assert detections
+        assert_shows(
+            entered, shown, {**state, "mode": "detections", "detections": detections}
+        )
+        for view in (spot_view, entered):
+            for key in ("placement", "coverage", "backtrack"):
+                assert not view["texts"][f"answer-{key}"].startswith(LADDER), key
+
+    def test_a_traced_range_holding_one_ladder_size(self, shown: Shown) -> None:
+        """At the default floor, a range around the ladder size nearest one unit: traced, counted."""
+        r = shown.records
+        sizes = [s for _, s in dr.ladder_sizes(r, shown.floor, shown.size_range)]
+        n = min(range(len(sizes)), key=lambda i: abs(math.log(sizes[i])))
+        low = float(f"{sizes[n] * 0.98:.4g}")
+        high = float(f"{sizes[n] * 1.02:.4g}")
+        # What makes it bite: exactly one ladder size is searched.
+        assert len(dr.ladder_sizes(r, shown.floor, (low, high))) == 1
+        view = drive(
+            shown,
+            [
+                ENTER,
+                set_box("size-low", js_number(low)),
+                set_box("size-high", js_number(high)),
+                snap("one"),
+            ],
+        )["snapshots"][0]
+        assert_shows(view, shown, {**carried(shown), "size_range": (low, high)})
+        assert view["texts"]["answer-backtrack"].startswith("These detections fit")
+
+    def test_no_detection_and_no_size_searched(self, shown: Shown) -> None:
+        """Every fired box unticked, then a range holding no ladder size: the no-search words."""
+        r = shown.records
+        state = carried(shown)
+        sizes = [s for _, s in dr.ladder_sizes(r, shown.floor, shown.size_range)]
+        n = min(range(len(sizes) - 1), key=lambda i: abs(math.log(sizes[i])))
+        low = float(f"{sizes[n] * 1.05:.3g}")
+        high = float(f"{sizes[n + 1] * 0.95:.3g}")
+        assert not dr.ladder_sizes(r, shown.floor, (low, high))
+        steps: list[dict] = [ENTER]
+        steps += [
+            {
+                "do": "check",
+                "selector": f'input.fired[data-point="{p}"]',
+                "value": False,
+            }
+            for p in state["detections"]
+        ]
+        steps += [snap("none"), set_box("size-low", js_number(low))]
+        steps += [set_box("size-high", js_number(high)), snap("unsearched")]
+        none, unsearched = drive(shown, steps)["snapshots"]
+        assert_shows(none, shown, {**state, "detections": {}})
+        assert none["texts"]["answer-backtrack"].startswith("Mark at least one sensor")
+        # What makes it bite: no detection is held, so a rule that asked for
+        # detections before the search would say "Mark at least one sensor".
+        empty = {**state, "detections": {}, "size_range": (low, high)}
+        assert_shows(unsearched, shown, empty)
+        assert unsearched["texts"]["answer-backtrack"] == NO_SEARCH.format(
+            low=js_number(low), high=js_number(high)
+        )
+
+    @pytest.mark.parametrize(
+        ("floor_rung", "size"),
+        [(0.5, 0.1), (2.0, 4.0)],
+        ids=["floor_below_level_above", "floor_above_level_below"],
+    )
+    def test_the_level_rule_reads_floor_over_size(
+        self, shown: Shown, floor_rung: float, size: float
+    ) -> None:
+        """The level rule at a size other than one unit, as ``answer`` gives it.
+
+        A floor below the ladder's lowest level whose level at 0.1 units is
+        above it is answered; a floor above it whose level at 4 units is
+        below it is refused. No floor the box accepts reaches either (preamble
+        c), so the page's arithmetic is asked directly.
+        """
+        r = shown.records
+        floor = floor_rung * float(r.levels[0])
+        level = floor / size
+        assert shown.size_range[0] <= size <= shown.size_range[1]
+        # What makes it bite: the floor and the level lie on opposite sides of
+        # the ladder's lowest, so a rule that read the floor alone would err.
+        assert (floor < r.levels[0]) != (level < r.levels[0])
+        state = {**carried(shown), "floor": floor, "size": size}
+        got = assert_answers(shown, state)
+        refused = level < r.levels[0]
+        assert got["backtrack"].startswith(LADDER) == refused
+        assert got["placement"].startswith(LADDER) == refused
+
+
+def tracing_detections(shown: Shown, state: dict) -> dict[int, float]:
+    """The demonstration's detections in ``state``, carried into "Detections I enter"."""
+    r = shown.records
+    pick = demonstration_size(shown, state["floor"], state["size"], state["size_range"])
+    assert pick is not None
+    k, _ = pick
+    spot = state["release_spot"]
+    return {
+        p: float(r.first_reach[spot, p, k])
+        for p in state["sensors"]
+        if math.isfinite(r.first_reach[spot, p, k])
+    }
