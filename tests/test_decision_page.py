@@ -873,6 +873,10 @@ ANSWERS = ("placement", "coverage", "backtrack", "clean")
 DETAILS = ("placement-detail", "backtrack-detail", "clean-detail")
 OUTSIDE = "outside the range the runs cover"
 LADDER = "For a release of this size at this noise floor"
+NO_SEARCH = (
+    "No release size from {low} to {high} units is held by the records at this "
+    "noise floor, so these detections cannot be traced."
+)
 
 
 # The page's number formats, written again from JavaScript's rules.
@@ -1218,6 +1222,9 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
         drawn.update(detected=every - missed, missed=missed, best=state["count"])
     demonstration = state["mode"] == "spot"
     traced_inside = lo <= low <= hi and lo <= high <= hi
+    # Prompt 113c's two rules: a size the records cover whose level is below
+    # the ladder refuses the tracing in both modes; entered detections with no
+    # ladder size in the traced range are refused, never counted.
     if demonstration and not sized:
         texts["backtrack"] = (
             f"{release}, where it came from is {shown.outside_sizes()}."
@@ -1227,8 +1234,10 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             f"Release sizes traced from {js_number(low)} to {js_number(high)} units "
             f"reach {shown.outside_sizes()}."
         )
-    elif demonstration and level < r.levels[0]:
+    elif sized and level < r.levels[0]:
         texts["backtrack"] = f"{LADDER}, where it came from is {OUTSIDE}."
+    elif not demonstration and not dr.ladder_sizes(r, floor, (low, high)):
+        texts["backtrack"] = NO_SEARCH.format(low=js_number(low), high=js_number(high))
     else:
         texts["backtrack"], fired, fits = tracing(shown, state, texts)
         drawn.update(fired=fired, quiet=n - fired)
@@ -1851,3 +1860,150 @@ class TestSizesOutsideTheRecords:
         for key in ("placement", "coverage", "backtrack"):
             assert view["texts"][f"answer-{key}"].startswith(LADDER)
         assert view["texts"]["answer-clean"].startswith("After a release at")
+
+
+def carried(shown: Shown) -> dict:
+    """The default state in "Detections I enter", the demonstration's detections carried over."""
+    base = default_state(shown)
+    k, _ = demonstration_size(shown, shown.floor, 1.0, shown.size_range)
+    spot = base["release_spot"]
+    reach = shown.records.first_reach
+    simulated = {
+        p: float(reach[spot, p, k])
+        for p in shown.configured
+        if math.isfinite(reach[spot, p, k])
+    }
+    # What makes each state below bite: detections to count, so a page that
+    # traced where it should refuse would state a number of spots.
+    assert simulated
+    return {**base, "mode": "detections", "detections": simulated}
+
+
+ENTER = {"do": "click", "id": "mode-detections"}
+
+
+@pytest.mark.integration
+class TestTracingBelowTheRecords:
+    """Prompt 113c: no count of spots where the records were not searched (REQ-U03).
+
+    Each state is reached in "Detections I enter" with the demonstration's
+    detections carried over, and its sentence, detail line and map compared
+    with ``expect``, which states the two rules from the reference's
+    ``ladder_sizes``. Each asserts the facts that make it separate a page
+    obeying the rules from one that does not.
+    """
+
+    def test_a_level_below_the_ladder_some_size_searched(self, shown: Shown) -> None:
+        """One unit at half the ladder's lowest level: refused, though a traced size is searched."""
+        r = shown.records
+        floor = 0.5 * float(r.levels[0])
+        assert floor / 1.0 < r.levels[0]
+        assert dr.ladder_sizes(r, floor, shown.size_range)
+        view = drive(shown, [ENTER, set_box("floor", js_number(floor)), snap("low")])[
+            "snapshots"
+        ][0]
+        assert_shows(view, shown, {**carried(shown), "floor": floor})
+        assert view["texts"]["answer-backtrack"].startswith(LADDER)
+
+    def test_a_level_below_the_ladder_no_size_searched(self, shown: Shown) -> None:
+        """One unit at a floor so low that no traced size is on the ladder: refused."""
+        r = shown.records
+        floor = 0.5 * float(r.levels[0]) * shown.size_range[0]
+        assert floor / 1.0 < r.levels[0]
+        assert not dr.ladder_sizes(r, floor, shown.size_range)
+        view = drive(shown, [ENTER, set_box("floor", js_number(floor)), snap("lower")])[
+            "snapshots"
+        ][0]
+        assert_shows(view, shown, {**carried(shown), "floor": floor})
+        assert view["texts"]["answer-backtrack"].startswith(LADDER)
+
+    def test_a_traced_range_between_two_ladder_sizes(self, shown: Shown) -> None:
+        """At the default floor, a range strictly between the two ladder sizes nearest one unit."""
+        r = shown.records
+        sizes = [s for _, s in dr.ladder_sizes(r, shown.floor, shown.size_range)]
+        n = min(range(len(sizes) - 1), key=lambda i: abs(math.log(sizes[i])))
+        low = float(f"{sizes[n] * 1.05:.3g}")
+        high = float(f"{sizes[n + 1] * 0.95:.3g}")
+        # What makes it bite: the range is the records' own, the level is on
+        # the ladder, and no ladder size lies in it.
+        assert sizes[n] < low < high < sizes[n + 1]
+        assert shown.floor / 1.0 >= r.levels[0]
+        assert not dr.ladder_sizes(r, shown.floor, (low, high))
+        view = drive(
+            shown,
+            [
+                ENTER,
+                set_box("size-low", js_number(low)),
+                set_box("size-high", js_number(high)),
+                snap("between"),
+            ],
+        )["snapshots"][0]
+        assert_shows(view, shown, {**carried(shown), "size_range": (low, high)})
+        assert view["texts"]["answer-backtrack"] == NO_SEARCH.format(
+            low=js_number(low), high=js_number(high)
+        )
+        assert view["texts"]["backtrack-detail"] == ""
+
+    def test_a_size_outside_the_range_below_the_ladder_is_answered(
+        self, shown: Shown
+    ) -> None:
+        """Five times the largest size at a floor below the ladder for it: traced, and counted."""
+        r = shown.records
+        size = shown.size_range[1] * 5.0
+        floor = 0.5 * float(r.levels[0])
+        assert floor / size < r.levels[0]
+        assert dr.ladder_sizes(r, floor, shown.size_range)
+        view = drive(
+            shown,
+            [
+                ENTER,
+                set_box("size", js_number(size)),
+                set_box("floor", js_number(floor)),
+                snap("outside"),
+            ],
+        )["snapshots"][0]
+        assert_shows(view, shown, {**carried(shown), "size": size, "floor": floor})
+        assert view["texts"]["answer-backtrack"].startswith("These detections fit")
+
+    def test_a_size_outside_the_range_no_size_searched(self, shown: Shown) -> None:
+        """Below the range at a level on the ladder, and above it below the ladder: refused."""
+        r = shown.records
+        low, high = shown.size_range
+        floor = 0.5 * float(r.levels[0]) * low
+        cases = [(low / 10.0, floor), (high * 5.0, floor)]
+        # What makes it bite: no traced size is searched; the first size's
+        # level is on the ladder, so only the rule of no search refuses it,
+        # and the second's is below, which refuses only a size the records
+        # cover.
+        assert not dr.ladder_sizes(r, floor, shown.size_range)
+        assert cases[0][1] / cases[0][0] >= r.levels[0]
+        assert cases[1][1] / cases[1][0] < r.levels[0]
+        steps: list[dict] = [ENTER, set_box("floor", js_number(floor))]
+        for size, _ in cases:
+            steps += [set_box("size", js_number(size)), snap(js_number(size))]
+        views = drive(shown, steps)["snapshots"]
+        words = NO_SEARCH.format(low=js_number(low), high=js_number(high))
+        for (size, floor), view in zip(cases, views, strict=True):
+            state = {**carried(shown), "size": size, "floor": floor}
+            assert_shows(view, shown, state)
+            assert view["texts"]["answer-backtrack"] == words
+
+    def test_a_usable_floor_after_a_refused_one(self, shown: Shown) -> None:
+        """The count returns when the floor goes back to the default."""
+        r = shown.records
+        floor = 0.5 * float(r.levels[0]) * shown.size_range[0]
+        typed = js_fixed(shown.floor, 1)
+        views = drive(
+            shown,
+            [
+                ENTER,
+                set_box("floor", js_number(floor)),
+                snap("refused"),
+                set_box("floor", typed),
+                snap("back"),
+            ],
+        )["snapshots"]
+        state = carried(shown)
+        assert_shows(views[0], shown, {**state, "floor": floor})
+        assert_shows(views[1], shown, {**state, "floor": float(typed)})
+        assert views[1]["texts"]["answer-backtrack"].startswith("These detections fit")

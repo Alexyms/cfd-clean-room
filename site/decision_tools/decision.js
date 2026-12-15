@@ -657,8 +657,10 @@
    * cover is said in words, never computed (REQ-U03): a release size outside
    * the records' range refuses placement, coverage, clean time and the
    * tracing demonstration; a traced range reaching outside it refuses the
-   * tracing; a level below the ladder refuses placement, coverage and the
-   * demonstration. `refused` says which answers were refused.
+   * tracing; for a size inside it, a level below the ladder refuses
+   * placement, coverage and the tracing in both modes; entered detections
+   * with no ladder size in the traced range are refused, not counted
+   * (`tracingWords`). `refused` says which answers were refused.
    *
    * state: {sensors, count, floor, size, budget, regions, tolerance,
    *         sizeRange, mode: "spot" | "detections", releaseSpot, detections,
@@ -720,10 +722,19 @@
   }
 
   /**
-   * The tracing sentence, or its refusal. The demonstration rests on the
-   * release size, so a size the records do not cover refuses it; entered
-   * detections do not, and are traced whatever the size. Either rests on
-   * the traced range, which must lie within the records' range.
+   * The tracing sentence, or its refusal, in this order:
+   * - the demonstration rests on the release size, so a size the records do
+   *   not cover refuses it;
+   * - either mode rests on the traced range, which must lie within the
+   *   records' range;
+   * - a size the records cover whose level is below the ladder refuses
+   *   either mode (prompt 113c);
+   * - entered detections are traced whatever the release size, since they
+   *   rest on the floor and the traced range alone, but where no ladder size
+   *   lies in the traced range at this floor nothing is searched, and a
+   *   count of spots would claim a search that was not made (prompt 113c).
+   * A refusal states no count, leaves the detail line empty and draws no
+   * spot as fitting or ruled out.
    */
   function tracingWords(R, state, out, sized, level) {
     const [low, high] = state.sizeRange;
@@ -733,8 +744,12 @@
       words = `For a release of ${state.size} units, where it came from is ${outsideSizes(R)}.`;
     } else if (!(insideSizes(R, low) && insideSizes(R, high))) {
       words = `Release sizes traced from ${low} to ${high} units reach ${outsideSizes(R)}.`;
-    } else if (demonstration && level < R.levels[0]) {
+    } else if (sized && level < R.levels[0]) {
       words = `For a release of this size at this noise floor, where it came from is ${OUTSIDE}.`;
+    } else if (!demonstration && ladderSizes(R, state.floor, state.sizeRange).length === 0) {
+      words =
+        `No release size from ${low} to ${high} units is held by the records at this noise floor, ` +
+        `so these detections cannot be traced.`;
     }
     if (words === null) return backtrackWords(R, state, out);
     out.refused.backtrack = true;
