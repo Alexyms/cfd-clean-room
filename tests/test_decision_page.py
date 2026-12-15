@@ -176,6 +176,43 @@ def dense(meta: dict, arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {"first_reach": first, "peak": peak, "peak_time": peak_time}
 
 
+def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndarray:
+    """[points] bool: the points left out as stands below the lowest (prompt 114, preamble e).
+
+    Found here from the placement's own surfaces: a point among the stand
+    candidates and no other surface's, whose cell centre is below page.yaml's
+    lowest stand, and no configured sensor.
+    """
+    config = rb.room_config(rb.load_spec(batch_path))
+    mesh = Mesh(config)
+    placement = config.placement
+    lowest = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"][
+        "candidates"
+    ]["lowest_stand"]
+    surfaces = {
+        name: {
+            (int(j), int(i))
+            for j, i in candidates(
+                mesh,
+                config,
+                [name],
+                placement.standoff,
+                stand_height=placement.stand_height,
+            )
+        }
+        for name in placement.mount
+    }
+    with h5py.File(records_path, "r") as handle:
+        cells = handle["point_cell"][()]
+        configured = handle["point_configured"][()].astype(bool)
+    out = np.zeros(len(cells), dtype=bool)
+    for n, (j, i) in enumerate(cells):
+        key = (int(j), int(i))
+        on = {name for name, cells_ in surfaces.items() if key in cells_}
+        out[n] = on == {"stand"} and mesh.yc[j] < lowest and not configured[n]
+    return out
+
+
 def converted(records: Path, spec: page_data.PageSpec, out: Path) -> Path:
     """Run the converter into ``out``; the data file."""
     meta, blob = page_data.build(records, spec)
@@ -192,8 +229,13 @@ class TestTheConverter:
         path = converted(trial["records"], trial["page"], trial["folder"] / "data")
         meta, arrays = page_data.read(path)
         keep = arrays["point_record_index"].astype(np.int64)
+        low = low_stands(
+            trial["records"],
+            trial["folder"] / "batch.yaml",
+            trial["folder"] / "page.yaml",
+        )
         with h5py.File(trial["records"], "r") as handle:
-            assert np.array_equal(keep, np.arange(handle["point_cell"].shape[0]))
+            assert np.array_equal(keep, np.nonzero(~low)[0])
             for name in (
                 "levels",
                 "spot_centre",
@@ -309,7 +351,12 @@ class TestTheConverter:
                     (j, i)[axis] % step == 0 for axis in along[name]
                 ):
                     on_lattice[n] = True
-        want = set(np.nonzero(configured | on_lattice)[0].tolist())
+        low = low_stands(
+            trial["records"],
+            trial["folder"] / "batch.yaml",
+            trial["folder"] / "page.yaml",
+        )
+        want = set(np.nonzero((configured | on_lattice) & ~low)[0].tolist())
         assert keep == want
         assert configured.sum() < len(keep) < len(cells), "the control: some thinned"
         assert meta["thinning"]["kept"] == len(keep)
@@ -327,7 +374,68 @@ def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
     path = converted(PRODUCT, spec, tmp_path)
     assert path.stat().st_size <= 20.0e6
     meta, _ = page_data.read(path)
-    assert meta["thinning"]["candidates_kept"] == meta["thinning"]["candidates"]
+    low = low_stands(
+        PRODUCT,
+        CONFIGS / "decision" / "release_batch.yaml",
+        CONFIGS / "decision" / "page.yaml",
+    )
+    assert (
+        meta["thinning"]["candidates_kept"]
+        == meta["thinning"]["candidates"] - low.sum()
+    )
+
+
+@pytest.mark.integration
+class TestTheLowestStand:
+    """Prompt 114, preamble e: no stand below 0.5 m among the candidates, in the page and the reference."""
+
+    def test_the_page_and_the_reference_leave_out_the_same_points(
+        self, trial: dict
+    ) -> None:
+        batch, page = trial["folder"] / "batch.yaml", trial["folder"] / "page.yaml"
+        low = low_stands(trial["records"], batch, page)
+        records = dr.read_records(trial["records"])
+        config = trial["done"].config
+        with h5py.File(trial["records"], "r") as handle:
+            cells = handle["point_cell"][()]
+        usable = dr.usable_candidates(
+            records, rb.stand_only(config, Mesh(config), cells), dr.lowest_stand(page)
+        )
+        assert (
+            usable.tolist() == np.nonzero(~low & ~records.point_configured)[0].tolist()
+        )
+        meta, arrays = page_data.read(
+            converted(trial["records"], trial["page"], trial["folder"] / "low")
+        )
+        kept = arrays["point_record_index"].astype(np.int64)
+        assert (
+            kept[~arrays["point_configured"].astype(bool)].tolist() == usable.tolist()
+        )
+        assert meta["thinning"]["low_stands"] == int(low.sum())
+        # What makes it bite: some stand points are left out, and points
+        # below the bound on a surface stay, as do stands above it.
+        heights = records.point_centre[:, 1]
+        assert low.any()
+        assert ((heights < 0.5) & ~low & ~records.point_configured).any()
+        assert ((heights >= 0.5) & np.isin(np.arange(len(low)), usable)).any()
+
+    def test_the_bound_is_read_from_the_one_configuration(self, tmp_path: Path) -> None:
+        text = (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
+        assert dr.lowest_stand(CONFIGS / "decision" / "page.yaml") == 0.5
+        assert text.count("lowest_stand") == 1
+        for bad in ("0", "-0.5", "true", "'high'"):
+            planted = tmp_path / "page.yaml"
+            planted.write_text(
+                text.replace("lowest_stand: 0.5", f"lowest_stand: {bad}"),
+                encoding="utf-8",
+            )
+            with pytest.raises(ValueError, match="lowest_stand"):
+                dr.lowest_stand(planted)
+        planted.write_text(
+            text.replace("lowest_stand: 0.5", "highest: 1"), encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="missing"):
+            dr.lowest_stand(planted)
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +465,7 @@ def cut(records: dr.ReleaseRecords, keep: np.ndarray) -> dr.ReleaseRecords:
         peak=records.peak[:, keep],
         peak_time=records.peak_time[:, keep],
         point_configured=records.point_configured[keep],
+        point_centre=records.point_centre[keep],
     )
 
 
@@ -534,6 +643,7 @@ def parity_cases(
         key=lambda pair: abs(math.log(pair[1])),
     )[0]
     plays = []
+    silent_bites = 0
     for layout in (configured, mix, busiest[:6]):
         # The spot that sets off the most of the layout's sensors, beside the
         # fixed ones, so a silent sensor can rule a spot out.
@@ -557,10 +667,22 @@ def parity_cases(
             sets.append({p: t for p, t in seen.items() if p != earliest})
         for detections in sets:
             for size_range in ranges:
-                for tolerance in (records.tolerance, 5.0):
+                # A tolerance of zero too (prompt 114): on a short trial's
+                # runs every time lies within 5 s, and only a tolerance below
+                # that lets a silent sensor rule a spot out.
+                for tolerance in (records.tolerance, 5.0, 0.0):
                     got = dr.backtrack(
                         records, layout, detections, floor0, size_range, tolerance
                     )
+                    heard = dr.backtrack(
+                        records,
+                        sorted(detections),
+                        detections,
+                        floor0,
+                        size_range,
+                        tolerance,
+                    )
+                    silent_bites += int((heard.consistent & ~got.consistent).any())
                     cases.append(
                         {
                             "kind": "backtrack",
@@ -577,6 +699,9 @@ def parity_cases(
                             },
                         }
                     )
+    # What makes the silent sensors' plant bite: some case where a silent
+    # sensor rules out a spot the detections alone would fit.
+    assert silent_bites > 0, "no case of the records lets a silent sensor rule out"
     for size in (1.0, 0.3, 40.0, 100.0):
         for limit in (None, records.class_limit * 7.0):
             for hold in (None, 0.0, 1.0):
@@ -963,6 +1088,8 @@ class Shown:
     release_duration: float
     lowest_floor: float
     max_count: int
+    lowest_stand: float
+    low_stands: int
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1022,7 +1149,10 @@ def read_shown(
     name: str, data: Path, records_path: Path, batch_path: Path, page_path: Path
 ) -> Shown:
     """The data set's records and the defaults its configuration files give."""
-    records = dr.read_records(records_path)
+    # The page's points: every point but the stands below the lowest
+    # (prompt 114, preamble e), found here, so a point's index is the page's.
+    low = low_stands(records_path, batch_path, page_path)
+    records = cut(dr.read_records(records_path), np.nonzero(~low)[0])
     with h5py.File(records_path, "r") as handle:
         spot_names = [
             n.decode() if isinstance(n, bytes) else str(n)
@@ -1108,6 +1238,8 @@ def read_shown(
         release_duration=float(event["duration"]),
         lowest_floor=float(batch["ladder"]["lowest_floor"]),
         max_count=int(page_section["max_count"]),
+        lowest_stand=float(page_section["candidates"]["lowest_stand"]),
+        low_stands=int(low.sum()),
     )
 
 
@@ -1486,6 +1618,14 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
             f"shows a room clean only up to {js_number(confirmed)} s after the release, "
             f'and beyond it the page says "{shown.not_shown(confirmed)}"',
             "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
+        ],
+        [
+            "Sensor candidates",
+            "every point the runs read on a wall, the ceiling or furniture, and on a stand "
+            f"from {js_number(shown.lowest_stand)} m up: the {shown.low_stands} stand points "
+            f"below {js_number(shown.lowest_stand)} m are left out, a counter at floor level "
+            "being impractical",
+            "configs/decision/page.yaml (Alex, 2026-12-15)",
         ],
         [
             "What is counted",

@@ -629,6 +629,14 @@
         "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
       ],
       [
+        "Sensor candidates",
+        `every point the runs read on a wall, the ceiling or furniture, and on a stand from ` +
+          `${R.meta.thinning.lowest_stand} m up: the ${R.meta.thinning.low_stands} stand points ` +
+          `below ${R.meta.thinning.lowest_stand} m are left out, a counter at floor level being ` +
+          `impractical`,
+        "configs/decision/page.yaml (Alex, 2026-12-15)",
+      ],
+      [
         "What is counted",
         `particles of ${a.channel_diameter * 1e6} um and larger, counted cumulatively; the class ` +
           `limit is ${a.class_limit.toLocaleString("en-GB")} per m3 (ISO 14644-1 class 5)`,

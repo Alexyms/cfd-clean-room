@@ -33,6 +33,7 @@ from pathlib import Path
 
 import h5py
 import numpy as np
+import yaml
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,9 @@ class ReleaseRecords:
         Backtracking's default timing tolerance, seconds.
     size_range : tuple[float, float]
         The smallest and largest release size the records serve.
+    point_centre : np.ndarray or None
+        [points, 2] float64, metres: each point's cell centre; None where a
+        test builds records without it.
     """
 
     levels: np.ndarray
@@ -90,6 +94,7 @@ class ReleaseRecords:
     default_floor: float
     tolerance: float
     size_range: tuple[float, float]
+    point_centre: np.ndarray | None = None
 
 
 def read_records(path: str | Path) -> ReleaseRecords:
@@ -113,6 +118,7 @@ def read_records(path: str | Path) -> ReleaseRecords:
             default_floor=float(attrs["default_floor"]),
             tolerance=float(attrs["tolerance"]),
             size_range=(float(size_range[0]), float(size_range[1])),
+            point_centre=handle["point_centre"][()],
         )
 
 
@@ -366,6 +372,62 @@ class Placement:
 
     sensors: tuple[int, ...]
     shares: tuple[float, ...]
+
+
+def lowest_stand(path: str | Path) -> float:
+    """The lowest stand the decision tools place a sensor on, metres (prompt 114).
+
+    Read from the page's configuration (``configs/decision/page.yaml``,
+    ``page.candidates.lowest_stand``), the one place the value is held: the
+    page's data converter reads it there too.
+
+    Raises
+    ------
+    ValueError
+        If the key is missing or not a positive finite number.
+    """
+    document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    try:
+        value = document["page"]["candidates"]["lowest_stand"]
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{path}: page.candidates.lowest_stand is missing") from error
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{path}: page.candidates.lowest_stand must be a number")
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f"{path}: page.candidates.lowest_stand must be positive")
+    return float(value)
+
+
+def usable_candidates(
+    records: ReleaseRecords, stand_only: np.ndarray, lowest: float
+) -> np.ndarray:
+    """The candidates a layout may use: every one but a stand below ``lowest`` (prompt 114).
+
+    A sensor at the floor is impractical in a real room (Alex, 2026-12-15),
+    so a point that only a stand can hold is left out below ``lowest``
+    metres; a point on a wall, the ceiling or furniture is kept at any
+    height. The records keep every point; only the choice of candidates
+    changes.
+
+    Parameters
+    ----------
+    records : ReleaseRecords
+        With ``point_centre``.
+    stand_only : np.ndarray
+        [points] bool: a point no surface but a stand can hold
+        (``release_batch.stand_only``).
+    lowest : float
+        Metres, ``lowest_stand``.
+
+    Returns
+    -------
+    np.ndarray
+        Point indices, ascending.
+    """
+    if records.point_centre is None:
+        raise ValueError("the records carry no point centres")
+    low = np.asarray(stand_only, dtype=bool) & (records.point_centre[:, 1] < lowest)
+    return np.nonzero(~records.point_configured & ~low)[0]
 
 
 def greedy(

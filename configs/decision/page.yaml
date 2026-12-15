@@ -17,6 +17,13 @@ page:
   # over every candidate took more than REQ-U04's second at the product's
   # 8,286 candidates (test 113b, S2).
   max_count: 50
+  # The candidates a layout may use (prompt 114, Alex, 2026-12-15): a sensor
+  # at floor level is impractical in a real room, so a point only a stand can
+  # hold is left out below this height, metres, by the page's data converter
+  # and by the reference (src/decision_reference.py, usable_candidates). The
+  # records keep every point. The base's stand band starts at 0.1 m.
+  candidates:
+    lowest_stand: 0.5
   # The regions a reader can weight up. Each spot's weight is the weight of
   # the last region listed whose box holds its centre, edges included, and 1
   # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes
