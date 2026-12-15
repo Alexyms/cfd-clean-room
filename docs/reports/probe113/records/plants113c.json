@@ -1,0 +1,410 @@
+{
+ "head": "8c0d900",
+ "base": "8b13e92",
+ "node_required": true,
+ "rows": [
+  {
+   "id": "base",
+   "finding": 0,
+   "what": "the page's four files at 8b13e92",
+   "file": "site/decision_tools/",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[product]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[trial]",
+    "TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[product]",
+    "TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "10 failed, 58 passed, 23 deselected in 270.18s (0:04:30)"
+  },
+  {
+   "id": "head",
+   "finding": 0,
+   "what": "no plant",
+   "file": "",
+   "tree": "HEAD",
+   "exit": 0,
+   "tests": 77,
+   "failed": [],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": false,
+   "tail": "77 passed, 14 deselected in 319.04s (0:05:19)"
+  },
+  {
+   "id": "F1-demonstration-only",
+   "finding": 1,
+   "what": "the level rule back to the demonstration only",
+   "file": "site/decision_tools/decision.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[product]",
+    "TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "6 failed, 62 passed, 23 deselected in 269.85s (0:04:29)"
+  },
+  {
+   "id": "F1-outside-too",
+   "finding": 1,
+   "what": "the level rule applied to sizes outside the range too",
+   "file": "site/decision_tools/decision.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_below_the_ladder_is_answered[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_below_the_ladder_is_answered[trial]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 255.09s (0:04:15)"
+  },
+  {
+   "id": "F1-level-removed",
+   "finding": 1,
+   "what": "the level rule removed",
+   "file": "site/decision_tools/decision.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestSizesOutsideTheRecords::test_a_level_below_the_ladder_inside_the_range[product]",
+    "TestSizesOutsideTheRecords::test_a_level_below_the_ladder_inside_the_range[trial]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[product]",
+    "TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "8 failed, 60 passed, 23 deselected in 253.56s (0:04:13)"
+  },
+  {
+   "id": "F1-no-search-removed",
+   "finding": 1,
+   "what": "the no-search rule removed",
+   "file": "site/decision_tools/decision.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[product]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 248.05s (0:04:08)"
+  },
+  {
+   "id": "F1-count-left",
+   "finding": 1,
+   "what": "the no-search refusal leaving the count",
+   "file": "site/decision_tools/decision.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[product]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 239.39s (0:03:59)"
+  },
+  {
+   "id": "F1-detail-left",
+   "finding": 1,
+   "what": "the no-search refusal leaving the detail line (page.js)",
+   "file": "site/decision_tools/page.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[product]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 238.41s (0:03:58)"
+  },
+  {
+   "id": "F1-ruled-out-left",
+   "finding": 1,
+   "what": "the no-search refusal leaving the ruled-out spots",
+   "file": "site/decision_tools/decision.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]",
+    "TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[product]",
+    "TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 237.54s (0:03:57)"
+  },
+  {
+   "id": "F2-fingerprint",
+   "finding": 2,
+   "what": "the fingerprint cut to 8 characters (page.js)",
+   "file": "site/decision_tools/page.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "2 failed, 66 passed, 23 deselected in 241.44s (0:04:01)"
+  },
+  {
+   "id": "F2-grid",
+   "finding": 2,
+   "what": "the grid written backwards (page.js)",
+   "file": "site/decision_tools/page.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "2 failed, 66 passed, 23 deselected in 241.74s (0:04:01)"
+  },
+  {
+   "id": "F2-class-limit",
+   "finding": 2,
+   "what": "the class limit a tenth (page.js)",
+   "file": "site/decision_tools/page.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "2 failed, 66 passed, 23 deselected in 243.79s (0:04:03)"
+  },
+  {
+   "id": "F2-counted-size",
+   "finding": 2,
+   "what": "the counted size a tenth (page.js)",
+   "file": "site/decision_tools/page.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "2 failed, 66 passed, 23 deselected in 262.26s (0:04:22)"
+  },
+  {
+   "id": "F2-unit",
+   "finding": 2,
+   "what": "size-default cut after the unit's fifth character (page.js)",
+   "file": "site/decision_tools/page.js",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "2 failed, 66 passed, 23 deselected in 262.73s (0:04:22)"
+  },
+  {
+   "id": "F2-floor-air-tall",
+   "finding": 2,
+   "what": "the floor-air region twice as tall (converter)",
+   "file": "scripts/page_data.py",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]",
+    "TestWhatThePageShows::test_weighted_regions[product]",
+    "TestWhatThePageShows::test_weighted_regions[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 261.72s (0:04:21)"
+  },
+  {
+   "id": "F2-floor-air-width",
+   "finding": 2,
+   "what": "the floor-air region's width wrong (converter)",
+   "file": "scripts/page_data.py",
+   "tree": "HEAD",
+   "exit": 1,
+   "tests": 68,
+   "failed": [
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[product]",
+    "TestWhatThePageShows::test_the_defaults_come_from_the_configuration[trial]",
+    "TestWhatThePageShows::test_weighted_regions[product]",
+    "TestWhatThePageShows::test_weighted_regions[trial]"
+   ],
+   "skipped": [],
+   "caught_trial": true,
+   "caught_product": true,
+   "tail": "4 failed, 64 passed, 23 deselected in 262.02s (0:04:22)"
+  },
+  {
+   "id": "F2-fingerprint@8b13e92",
+   "finding": 2,
+   "what": "the fingerprint cut to 8 characters (page.js), tests as at 8b13e92",
+   "file": "site/decision_tools/page.js",
+   "tree": "8b13e92",
+   "exit": 0,
+   "tests": 56,
+   "failed": [],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": false,
+   "tail": "56 passed, 23 deselected in 248.94s (0:04:08)"
+  },
+  {
+   "id": "F2-grid@8b13e92",
+   "finding": 2,
+   "what": "the grid written backwards (page.js), tests as at 8b13e92",
+   "file": "site/decision_tools/page.js",
+   "tree": "8b13e92",
+   "exit": 0,
+   "tests": 56,
+   "failed": [],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": false,
+   "tail": "56 passed, 23 deselected in 247.11s (0:04:07)"
+  },
+  {
+   "id": "F2-class-limit@8b13e92",
+   "finding": 2,
+   "what": "the class limit a tenth (page.js), tests as at 8b13e92",
+   "file": "site/decision_tools/page.js",
+   "tree": "8b13e92",
+   "exit": 0,
+   "tests": 56,
+   "failed": [],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": false,
+   "tail": "56 passed, 23 deselected in 249.00s (0:04:08)"
+  },
+  {
+   "id": "F2-counted-size@8b13e92",
+   "finding": 2,
+   "what": "the counted size a tenth (page.js), tests as at 8b13e92",
+   "file": "site/decision_tools/page.js",
+   "tree": "8b13e92",
+   "exit": 0,
+   "tests": 56,
+   "failed": [],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": false,
+   "tail": "56 passed, 23 deselected in 250.09s (0:04:10)"
+  },
+  {
+   "id": "F2-unit@8b13e92",
+   "finding": 2,
+   "what": "size-default cut after the unit's fifth character (page.js), tests as at 8b13e92",
+   "file": "site/decision_tools/page.js",
+   "tree": "8b13e92",
+   "exit": 0,
+   "tests": 56,
+   "failed": [],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": false,
+   "tail": "56 passed, 23 deselected in 247.87s (0:04:07)"
+  },
+  {
+   "id": "F2-floor-air-tall@8b13e92",
+   "finding": 2,
+   "what": "the floor-air region twice as tall (converter), tests as at 8b13e92",
+   "file": "scripts/page_data.py",
+   "tree": "8b13e92",
+   "exit": 1,
+   "tests": 56,
+   "failed": [
+    "TestWhatThePageShows::test_weighted_regions[product]"
+   ],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": true,
+   "tail": "1 failed, 55 passed, 23 deselected in 246.73s (0:04:06)"
+  },
+  {
+   "id": "F2-floor-air-width@8b13e92",
+   "finding": 2,
+   "what": "the floor-air region's width wrong (converter), tests as at 8b13e92",
+   "file": "scripts/page_data.py",
+   "tree": "8b13e92",
+   "exit": 1,
+   "tests": 56,
+   "failed": [
+    "TestWhatThePageShows::test_weighted_regions[product]"
+   ],
+   "skipped": [],
+   "caught_trial": false,
+   "caught_product": true,
+   "tail": "1 failed, 55 passed, 23 deselected in 245.47s (0:04:05)"
+  }
+ ]
+}

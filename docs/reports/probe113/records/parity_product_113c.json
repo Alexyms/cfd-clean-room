@@ -1,0 +1,635 @@
+{
+ "records": "results/decision/release_records.h5",
+ "records_sha256": "10aa34622bd606c23639cd80d46f8819c466bebcf8c4c600442d5488b9bff113",
+ "data_sha256": "eee70995b30a02cdecff6f110cd5cf0b56ac5b58364b522f329591166970d6f5",
+ "data_bytes": 7459324,
+ "node": "v24.13.0",
+ "platform": "Windows-11-10.0.26300-SP0",
+ "runs": {
+  "clean": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 0,
+   "first": [],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "longer than 10 minutes",
+     "ok": true
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 0
+  },
+  "coverage_budget_ignored": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 1150,
+   "first": [
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.2037914691943128",
+     "want": "0.061611374407582936"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 2,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 11,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 12,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 13,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 31,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 32,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 33,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 51,
+     "got": "1",
+     "want": "0"
+    },
+    {
+     "case": 52,
+     "kind": "coverage",
+     "field": "detected",
+     "index": 52,
+     "got": "1",
+     "want": "0"
+    }
+   ],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "longer than 10 minutes",
+     "ok": true
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 1
+  },
+  "greedy_budget_ignored": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 86,
+   "first": [
+    {
+     "case": 72,
+     "kind": "greedy",
+     "field": "sensors",
+     "index": 4,
+     "got": "5903",
+     "want": "217"
+    },
+    {
+     "case": 72,
+     "kind": "greedy",
+     "field": "sensors",
+     "index": 6,
+     "got": "217",
+     "want": "5743"
+    },
+    {
+     "case": 72,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 4,
+     "got": "0.6895734597156398",
+     "want": "0.6872037914691943"
+    },
+    {
+     "case": 72,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 5,
+     "got": "0.7772511848341233",
+     "want": "0.7748815165876777"
+    },
+    {
+     "case": 72,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 6,
+     "got": "0.8388625592417062",
+     "want": "0.8364928909952607"
+    },
+    {
+     "case": 72,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 7,
+     "got": "0.8791469194312796",
+     "want": "0.8767772511848341"
+    },
+    {
+     "case": 73,
+     "kind": "greedy",
+     "field": "sensors",
+     "index": 4,
+     "got": "5903",
+     "want": "5743"
+    },
+    {
+     "case": 73,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 4,
+     "got": "0.7009345794392523",
+     "want": "0.6990654205607477"
+    },
+    {
+     "case": 73,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 5,
+     "got": "0.7757009345794392",
+     "want": "0.7738317757009345"
+    },
+    {
+     "case": 73,
+     "kind": "greedy",
+     "field": "shares",
+     "index": 6,
+     "got": "0.8392523364485981",
+     "want": "0.8373831775700935"
+    }
+   ],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "longer than 10 minutes",
+     "ok": true
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 1
+  },
+  "hold_ignored": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 326,
+   "first": [
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 4,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 5,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 24,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 25,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 44,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 45,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 64,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 65,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 84,
+     "got": "590",
+     "want": "Infinity"
+    },
+    {
+     "case": 126,
+     "kind": "clean",
+     "field": "time",
+     "index": 85,
+     "got": "590",
+     "want": "Infinity"
+    }
+   ],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "9.8 minutes",
+     "ok": false
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 1
+  },
+  "level_one_off": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 88212,
+   "first": [
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 95,
+     "got": "4.492753505706787",
+     "want": "4.119467360330287"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 97,
+     "got": "6.304347991943359",
+     "want": "5.931061748312667"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 98,
+     "got": "8.115942001342773",
+     "want": "7.742655855966273"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 99,
+     "got": "10.619271190995333",
+     "want": "11.365843874765101"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 258,
+     "got": "4.119467262076094",
+     "want": "4.492753505706787"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 260,
+     "got": "7.742655855966273",
+     "want": "8.115942001342773"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 261,
+     "got": "2.681159496307373",
+     "want": "28.304001316230064"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 419,
+     "got": "4.492753505706787",
+     "want": "4.119467360330287"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 422,
+     "got": "9.927536010742188",
+     "want": "9.554249865365687"
+    },
+    {
+     "case": 1,
+     "kind": "detection",
+     "field": "time",
+     "index": 583,
+     "got": "6.304347991943359",
+     "want": "5.931061748312667"
+    }
+   ],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "longer than 10 minutes",
+     "ok": true
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 1
+  },
+  "silent_ignored": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 2,
+   "first": [
+    {
+     "case": 91,
+     "kind": "backtrack",
+     "field": "size",
+     "index": 355,
+     "got": "3.9741408323411016",
+     "want": "7.0671328147471275"
+    },
+    {
+     "case": 91,
+     "kind": "backtrack",
+     "field": "release_time",
+     "index": 355,
+     "got": "-28.985666751861572",
+     "want": "0"
+    }
+   ],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "longer than 10 minutes",
+     "ok": true
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 1
+  },
+  "weight_dropped": {
+   "decision": "decision.js",
+   "cases": 151,
+   "compared": 10635925,
+   "differences": 27,
+   "first": [
+    {
+     "case": 5,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.2037914691943128",
+     "want": "0.22429906542056074"
+    },
+    {
+     "case": 7,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.2037914691943128",
+     "want": "0.22429906542056074"
+    },
+    {
+     "case": 9,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.2132701421800948",
+     "want": "0.23177570093457944"
+    },
+    {
+     "case": 11,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.2132701421800948",
+     "want": "0.23177570093457944"
+    },
+    {
+     "case": 13,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.21800947867298578",
+     "want": "0.23551401869158878"
+    },
+    {
+     "case": 15,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.21800947867298578",
+     "want": "0.23551401869158878"
+    },
+    {
+     "case": 29,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.12085308056872038",
+     "want": "0.11775700934579439"
+    },
+    {
+     "case": 31,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.12085308056872038",
+     "want": "0.11775700934579439"
+    },
+    {
+     "case": 33,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.13270142180094788",
+     "want": "0.1308411214953271"
+    },
+    {
+     "case": 35,
+     "kind": "coverage",
+     "field": "share",
+     "index": 0,
+     "got": "0.13270142180094788",
+     "want": "0.1308411214953271"
+    }
+   ],
+   "words": [
+    {
+     "check": "capped",
+     "spot": 4,
+     "text": "longer than 10 minutes",
+     "ok": true
+    },
+    {
+     "check": "outside",
+     "texts": [
+      "For a release of this size at this noise floor, where sensors should go is outside the range the runs cover.",
+      "For a release of this size at this noise floor, what a layout detects is outside the range the runs cover.",
+      "For a release of this size at this noise floor, where it came from is outside the range the runs cover."
+     ],
+     "ok": true
+    }
+   ],
+   "tolerance": {
+    "absolute": 1e-09,
+    "relative": 1e-12
+   },
+   "exit": 1
+  }
+ }
+}

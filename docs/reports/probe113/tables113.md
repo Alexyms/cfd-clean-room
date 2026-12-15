@@ -232,3 +232,87 @@ A release size of 500: message shown: no; status text ""; sentences:
 |---|---|---|---|---|---|
 | windows | 7850f3d | cc74865 | 3876 | 3934 | 58 |
 | wsl | 7850f3d | cc74865 | 11839 | 11897 | 58 |
+
+## T13. Round 2 (prompt 113c): the new tests against 8b13e92's page, and each plant
+
+`plants113c.py` at head 8c0d900: each row a `git archive` copy with one change, the page tests of `tests/test_decision_page.py` run there on the 80x30 trial and the product's records, Node required. `base` is HEAD with the page's four files as they were at 8b13e92; `head` is no change, the parity tests included. A plant's row is on HEAD; a row ending `@8b13e92` is the same plant on 8b13e92, with that commit's tests. A plant is caught on a data set when a test of that data set fails.
+
+| Run | Finding | What | Tests run | Failed | Caught on the trial | Caught on the product |
+|---|---|---|---|---|---|---|
+| base |  | the page's four files at 8b13e92 | 68 | 10 | yes | yes |
+| head |  | no plant | 77 | 0 | no | no |
+| F1-demonstration-only | 1 | the level rule back to the demonstration only | 68 | 6 | yes | yes |
+| F1-outside-too | 1 | the level rule applied to sizes outside the range too | 68 | 4 | yes | yes |
+| F1-level-removed | 1 | the level rule removed | 68 | 8 | yes | yes |
+| F1-no-search-removed | 1 | the no-search rule removed | 68 | 4 | yes | yes |
+| F1-count-left | 1 | the no-search refusal leaving the count | 68 | 4 | yes | yes |
+| F1-detail-left | 1 | the no-search refusal leaving the detail line (page.js) | 68 | 4 | yes | yes |
+| F1-ruled-out-left | 1 | the no-search refusal leaving the ruled-out spots | 68 | 4 | yes | yes |
+| F2-fingerprint | 2 | the fingerprint cut to 8 characters (page.js) | 68 | 2 | yes | yes |
+| F2-grid | 2 | the grid written backwards (page.js) | 68 | 2 | yes | yes |
+| F2-class-limit | 2 | the class limit a tenth (page.js) | 68 | 2 | yes | yes |
+| F2-counted-size | 2 | the counted size a tenth (page.js) | 68 | 2 | yes | yes |
+| F2-unit | 2 | size-default cut after the unit's fifth character (page.js) | 68 | 2 | yes | yes |
+| F2-floor-air-tall | 2 | the floor-air region twice as tall (converter) | 68 | 4 | yes | yes |
+| F2-floor-air-width | 2 | the floor-air region's width wrong (converter) | 68 | 4 | yes | yes |
+| F2-fingerprint@8b13e92 | 2 | the fingerprint cut to 8 characters (page.js), tests as at 8b13e92 | 56 | 0 | no | no |
+| F2-grid@8b13e92 | 2 | the grid written backwards (page.js), tests as at 8b13e92 | 56 | 0 | no | no |
+| F2-class-limit@8b13e92 | 2 | the class limit a tenth (page.js), tests as at 8b13e92 | 56 | 0 | no | no |
+| F2-counted-size@8b13e92 | 2 | the counted size a tenth (page.js), tests as at 8b13e92 | 56 | 0 | no | no |
+| F2-unit@8b13e92 | 2 | size-default cut after the unit's fifth character (page.js), tests as at 8b13e92 | 56 | 0 | no | no |
+| F2-floor-air-tall@8b13e92 | 2 | the floor-air region twice as tall (converter), tests as at 8b13e92 | 56 | 1 | no | yes |
+| F2-floor-air-width@8b13e92 | 2 | the floor-air region's width wrong (converter), tests as at 8b13e92 | 56 | 1 | no | yes |
+
+The tests that fail on 8b13e92's page (10):
+
+- `TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[product]`
+- `TestTracingBelowTheRecords::test_a_level_below_the_ladder_no_size_searched[trial]`
+- `TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[product]`
+- `TestTracingBelowTheRecords::test_a_level_below_the_ladder_some_size_searched[trial]`
+- `TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[product]`
+- `TestTracingBelowTheRecords::test_a_size_outside_the_range_no_size_searched[trial]`
+- `TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[product]`
+- `TestTracingBelowTheRecords::test_a_traced_range_between_two_ladder_sizes[trial]`
+- `TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[product]`
+- `TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[trial]`
+
+## T14. Round 2: parity on the product's data, and the page in Chrome
+
+Parity as T10, at round 2's head (`parity113.py --out records/parity_product_113c.json`; v24.13.0; data sha256 `eee70995b30a02cdecff6f110cd5cf0b56ac5b58364b522f329591166970d6f5`).
+
+| Run | Cases | Values compared | Differences | Exit |
+|---|---|---|---|---|
+| clean | 151 | 10635925 | 0 | 0 |
+| coverage_budget_ignored | 151 | 10635925 | 1150 | 1 |
+| greedy_budget_ignored | 151 | 10635925 | 86 | 1 |
+| hold_ignored | 151 | 10635925 | 326 | 1 |
+| level_one_off | 151 | 10635925 | 88212 | 1 |
+| silent_ignored | 151 | 10635925 | 2 | 1 |
+| weight_dropped | 151 | 10635925 | 27 | 1 |
+
+The page double-clicked from its folder in Chrome, networking refused (`browser113c.mjs`); the controls were not timed again and the served case was not run. The default state's sentences beside round 1's record (`browser_file_113b.json`):
+
+| Answer | Same as round 1's record | The sentence now |
+|---|---|---|
+| placement | yes | The best 4 places for sensors, marked on the map, detect 59.2% of likely releases. |
+| coverage | yes | These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen. |
+| backtrack | yes | These detections fit 68 of 422 release spots; the true release, at 1.65 m along, 2.05 m up, is among them. |
+| clean | yes | After a release at 1.65 m along, 2.05 m up, the whole room is clean after 85 s; half of all release spots clear within 42 s, and 19 of 422 take longer than 10 minutes. |
+
+Then "Detections I enter" (1 detection carried over) and a noise floor of 5e-05:
+
+| Quantity | Value |
+|---|---|
+| Tracing sentence | For a release of this size at this noise floor, where it came from is outside the range the runs cover. |
+| Detail line | (empty) |
+| Tracing refused | yes |
+| A tracing computed (spots drawn as fitting or ruled out) | no |
+| Requests | file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/style.css, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/data/records.js, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/decision.js, file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/page.js |
+| Errors | 0 |
+
+## T15. Round 2 counts
+
+| Platform | Base | Head | Collected before | After | Added |
+|---|---|---|---|---|---|
+| windows | 8b13e92 | 8c0d900 | 3934 | 3946 | 12 |
+| wsl | 8b13e92 | 8c0d900 | 11897 | 11909 | 12 |

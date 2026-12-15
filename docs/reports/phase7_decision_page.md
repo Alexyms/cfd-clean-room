@@ -363,3 +363,88 @@ The default state, the count box emptied, and a release size of 500, in Chrome, 
 
 The records of this round: `plants113b.py`, `capped113b.py`, `browser113b.mjs`, and
 `parity113.py` and `counts113.py` with the arguments T10 and T12 name, in `docs/reports/probe113/`.
+
+## Round 2 fixes (prompt 113c)
+
+Review 113b and test 113b found two blocking findings. This round closes them and changes nothing
+else: no file under `src/`, `core/`, `configs/`, `benchmarks/` or `scripts/`, so the page's data is
+the same file (T14's data hash is T2's). **Decision 3 of round 1 is withdrawn:** a level below the
+ladder again refuses the tracing in both modes. Tables T13 to T15 are in `probe113/tables113.md`.
+
+### What changed
+
+- **Finding 1, a count with no size searched (`37ab256`).** `tracingWords` in `decision.js` now
+  refuses, in this order: a size outside the records' range in the demonstration; a traced range
+  reaching outside them; a size inside them whose level `floor / size` is below the ladder, in
+  either mode ("For a release of this size at this noise floor, where it came from is outside the
+  range the runs cover."); and, in "Detections I enter", a traced range holding no ladder size at
+  the floor ("No release size from {low} to {high} units is held by the records at this noise
+  floor, so these detections cannot be traced."). A refusal states no count, leaves the detail
+  line empty and draws no spot. A size outside the range is still traced when some size is
+  searched. `ladderSizes`, `backtrack` and the other functions the parity compares are unchanged,
+  and so are the demonstration's sentences. `expect` in `tests/test_decision_page.py` states the
+  two rules from the reference's `ladder_sizes`; `TestTracingBelowTheRecords` drives the six
+  states of the prompt through the page on the trial and the product, each asserting what makes
+  it bite.
+- **Finding 2, the stated assumptions (`8c0d900`).** `test_the_defaults_come_from_the_configuration`
+  compares every cell of the fixed assumptions' table, the release unit's text in full, and each
+  region's box and weight as the page hands them to its answers (`regions` in the stand-in's
+  snapshot, read from `page.state`). `test_weighted_regions` compares the boxes again after the
+  sliders move. The expected values come from the configuration files the records were made under
+  (the base's domain with the batch's overrides, obstacles and thresholds; the batch's
+  `channel_diameter`; the scenario's emission and duration; `page.yaml`'s two heights) and the
+  batch file's `flow_fingerprint` read with h5py. Only tests changed.
+
+### Decisions made in this round
+
+1. **The no-search refusal applies whether or not a detection is entered.** With no traced size
+   there is nothing to trace, so the reader sees why rather than "Mark at least one sensor".
+2. **The level rule comes before the no-search rule.** A size the records cover at a floor below
+   the ladder and with nothing searched gets the level's words, as 7850f3d gave.
+3. **VC-U03 and VC-D07 are unchanged.** VC-U03 states that a level below the ladder is refused in
+   words, which is true again; it does not name `TestTracingBelowTheRecords` among its tests, a
+   gap of record keeping left for the orchestrator to batch.
+4. **The "leaving" plants are three:** the count left in the sentence, the detail line left
+   (`page.js`), and the ruled-out spots left (a tracing computed and drawn under the refusal).
+
+### Plants and the base
+
+T13. On 8b13e92's page the new tests fail as listed there; the one state the page must still
+answer (a size outside the range with some size searched) passes there by design, and fails under
+the plant that would refuse it. Each plant of the prompt fails on
+the trial and on the product. Finding 2's plants pass the tests as they stood at 8b13e92, apart
+from the two converter plants, which those tests caught on the product only (test 113b's T2).
+
+### Screenshot
+
+"Detections I enter" at a noise floor of 0.00005 in Chrome, double-clicked: the refusal, no
+detail line, and the sensors grey with no spot drawn on the tracing map.
+
+![Detections I enter at floor 0.00005](probe113/floor_low_113c.png)
+
+### The definition of done
+
+| Item | Method | Where |
+|---|---|---|
+| 1. Finding 1: fail on 8b13e92's page, pass on the head, fail under each plant on both data sets | test; demonstration | `TestTracingBelowTheRecords`; T13 |
+| 2. Finding 2: pass on both data sets, fail under each plant on both | test; demonstration | `TestWhatThePageShows`; T13 |
+| 3. Parity still 0 differences on both | test; demonstration | `TestParity` (T13's head row); T14 |
+| 4. Chrome: default sentences equal 113b's record; floor 0.00005 refused, no spot drawn | demonstration | T14; `floor_low_113c.png`. The controls were not timed again and the served case was not run. |
+| 5. The model | inspection | unchanged (decision 3) |
+| 6. Fetches nothing | test; demonstration | `TestNoNetwork`; T14's requests |
+| 7. Suites, ruff, map, CI workflow test | test | below |
+| 8. Collected counts | test | T15: the difference is the new tests, six on each data set |
+| 9. Files changed | inspection | `git diff --name-only 8b13e92 HEAD`: `site/decision_tools/`, `tests/`, `docs/reports/` |
+
+### Checks run
+
+- The whole Windows suite at `8c0d900` with `CFD_REQUIRE_NODE=1`: 3,874 passed, 85 skipped, none
+  failed (38 min); `tests/test_ci_workflow.py` 6 of 6 and `TestNoNetwork` 6 of 6 among them.
+- Under WSL2 with `CFD_REQUIRE_SYSML=1`: `tests/test_decision_page.py` and
+  `tests/test_sysml_tool.py`, 220 passed and 75 skipped. The 75 are the tests that run Node, which
+  is not installed under WSL2; they run on Windows and in CI.
+- `ruff format --check .` and `ruff check .` clean; `gen_system_map.py --check` reports
+  SYSTEM.md current; `tables113.py --check` clean.
+
+The records of this round: `plants113c.py`, `browser113c.mjs`, and `parity113.py` and
+`counts113.py` with the arguments T14 and T15 name, in `docs/reports/probe113/`.
