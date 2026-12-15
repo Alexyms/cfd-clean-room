@@ -1,0 +1,30 @@
+# The equipment dust release in the adapted room (prompt 114)
+#
+# The reference scenario's release (scenario_equipment_dust.yaml: its 0.1 m
+# square, its emission of 1.0e4 particles per second per metre of depth in
+# each class, its onset at 10 s and its 30 s duration, all unchanged), so a
+# unit release means the same in both rooms. Its named spot in this room is
+# bench A's top (Alex, 2026-12-15): the square [1.65, 1.75] x [0.90, 1.00] m,
+# centred on the bench's middle as the reference's square is on the litho
+# tool's, its edges on cell faces on 320x120 (sixteen cells). The run keys
+# are the reference scenario's.
+
+scenario:
+  base: clean_room_adapted.yaml
+  events:
+    - name: bench_a_dust
+      start: 10.0
+      duration: 30.0
+      source:
+        x_start: 1.65
+        x_end: 1.75
+        y_start: 0.90
+        y_end: 1.00
+        emission: [1.0e+4, 1.0e+4, 1.0e+4, 1.0e+4, 1.0e+4]
+
+solver:
+  t_end: 120.0
+  output_interval: 100
+
+transport:
+  cfl_number: 0.4

@@ -1,0 +1,52 @@
+# The release batch of the adapted room (prompt 114; REQ-D01, REQ-D08).
+#
+# The purpose-built room's batch (release_batch.yaml), every key unchanged but
+# the room, its release's named spot, the extra spots, the cap and the
+# spacing: for the adapted room's normal operation (base), the equipment dust
+# release (scenario: the reference's square, emission, onset and duration,
+# named on bench A's top) is moved to each spot of a lattice over the air and
+# run forward, one release per run, on the flow state of a stored run file.
+# This file sits outside the configs/*.yaml glob, as release_batch.yaml does.
+batch:
+  base: ../clean_room_adapted.yaml
+  scenario: ../scenario_equipment_dust_adapted.yaml
+  backend: cuda
+  # Metres between the lower-left corners of the lattice's boxes. Set by the
+  # gate of prompt 114 (docs/reports/phase7_adapted_room.md, "The gate").
+  spacing: 0.2
+  # The gate's two timed spots, the lower-left corners of their boxes: bench
+  # A's top, the scenario's own square; and the spot against the storage
+  # cabinet's left face (x 7.0 m) at 1.5 m.
+  extra_spots:
+    - [1.65, 0.9]
+    - [6.9, 1.5]
+  # The recorded channel: the cumulative 0.5 um channel, ISO 14644-1's
+  # counting (ADR-015 C); its class limit is the base's class 7 limit for
+  # 0.5 um, 352,000 per m^3.
+  channel_diameter: 0.5e-6
+  # The ladder of levels per unit release, as the purpose-built room's: from
+  # the lowest floor over the largest size to the class limit over the
+  # smallest, eight levels a decade.
+  ladder:
+    lowest_floor: 1.0
+    sizes: [0.01, 100.0]
+    levels_per_decade: 8
+  # REQ-D02's default floor, the ISO counting rule's, unchanged: it depends on
+  # the counter, not the room.
+  counter:
+    flow_rate: 4.71667e-4
+    sample_time: 60.0
+    count: 20
+  # A run's length, as the purpose-built room's but for the cap: 1800 s of
+  # room time (Alex, 2026-12-15), since this room's air turns over about every
+  # 90 s, not every 8.
+  run:
+    first_end: 120.0
+    extension: 120.0
+    cap: 1800.0
+    hold: 60.0
+    output_interval: 500
+    release_size: 1.0
+  backtracking:
+    tolerance: 60.0
+  device_retries: 2
