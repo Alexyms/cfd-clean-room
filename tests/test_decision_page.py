@@ -12,7 +12,7 @@ on a plant:
   a surface they belong to, found here from the placement's own surfaces.
 
 - The page's arithmetic (``site/decision_tools/decision.js``) gives the
-  reference's every answer (``tests/js/parity.mjs``).
+  reference's every answer (``tests/js/parity.mjs``), time budgets included.
 - What the page shows (prompt 113b): the page runs unchanged in a stand-in
   for the browser's document (``tests/js/page.mjs``), driven as a reader
   drives it, and its sentences, detail lines, defaults and maps are compared
@@ -30,6 +30,7 @@ import base64
 import gzip
 import hashlib
 import importlib.util
+import itertools
 import json
 import math
 import os
@@ -455,9 +456,55 @@ def parity_cases(
                             },
                         }
                     )
+    # Budgets taken from the records (prompt 113b): strictly between the two
+    # earliest detection times a layout shows, so each removes a detection
+    # and keeps one. Asserted here on the reference's answers, so a change of
+    # data that stops a budget biting fails instead of passing.
+    biting = 0
+    for layout in layouts:
+        for floor, size in pairs:
+            budget = budget_between(dr.coverage(records, layout, floor, size).time)
+            if budget is None:
+                continue
+            for given in weightings:
+                free = dr.coverage(records, layout, floor, size, weights_of(given))
+                got = dr.coverage(
+                    records, layout, floor, size, weights_of(given), budget
+                )
+                assert 1 <= got.detected.sum() < free.detected.sum(), budget
+                biting += 1
+                cases.append(
+                    {
+                        "kind": "coverage",
+                        "sensors": layout,
+                        "floor": floor,
+                        "size": size,
+                        "budget": budget,
+                        "regions": given,
+                        "expected": {
+                            "share": expected.slot([got.share]),
+                            "time": expected.slot(got.time),
+                            "detected": expected.slot(got.detected),
+                        },
+                    }
+                )
+    assert biting > 0, "no layout of the cases shows two detection times"
     count = min(8, int((~records.point_configured).sum()))
+    budgets: list[float | None] = [None, 30.0]
+    free = dr.greedy(records, count, pairs[0][0], pairs[0][1])
+    seen = dr.coverage(records, free.sensors, *pairs[0]).time
+    found = np.unique(seen[np.isfinite(seen)])
+    # The first budget between two of the free layout's detection times that
+    # changes greedy's sensors or shares.
+    for low, high in itertools.pairwise(found):
+        budget = float((low + high) / 2.0)
+        held = dr.greedy(records, count, pairs[0][0], pairs[0][1], None, budget)
+        if held.sensors != free.sensors or held.shares != free.shares:
+            budgets.append(budget)
+            break
+    assert len(budgets) == 3, "no budget from the records changes greedy's answer"
     for floor, size in pairs[:2]:
-        for budget in (None, 30.0):
+        for budget in budgets:
             for given in weightings:
                 got = dr.greedy(records, count, floor, size, weights_of(given), budget)
                 cases.append(
@@ -632,6 +679,15 @@ JS_PLANTS = {
     "level_one_off": (
         "    return lo - 1;\n  }",
         "    return Math.min(lo, levels.length - 1);\n  }",
+    ),
+    # Prompt 113b: the time budget ignored, in coverage and in greedy.
+    "coverage_budget_ignored": (
+        "detected[s] = Number.isFinite(time[s]) && (budget == null || time[s] <= budget) ? 1 : 0;",
+        "detected[s] = Number.isFinite(time[s]) ? 1 : 0;",
+    ),
+    "greedy_budget_ignored": (
+        "if (Number.isFinite(t) && (budget == null || t <= budget)) hitList.push(R.pairSpot[n]);",
+        "if (Number.isFinite(t)) hitList.push(R.pairSpot[n]);",
     ),
 }
 # The converter: one candidate's times shifted by one level's row.
