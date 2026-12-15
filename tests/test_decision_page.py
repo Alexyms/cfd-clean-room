@@ -1101,16 +1101,24 @@ def shown(
     )
 
 
-def drive(shown: Shown, steps: list[dict]) -> dict:
-    """Run the page in tests/js/page.mjs through ``steps``; what it showed, with no error."""
+def page_command(data: Path, folder: Path, steps: list[dict]) -> list[str]:
+    """The command that runs the page in tests/js/page.mjs on ``data`` through ``steps``.
+
+    The steps are written to a file in ``folder``, named by their hash.
+    """
     node = node_or_skip()
     path = (
-        shown.folder
+        folder
         / f"steps_{hashlib.sha256(json.dumps(steps).encode()).hexdigest()[:16]}.json"
     )
     path.write_text(json.dumps(steps), encoding="utf-8")
+    return [node, str(PAGE_JS), str(PAGE), str(data), str(path)]
+
+
+def drive(shown: Shown, steps: list[dict]) -> dict:
+    """Run the page in tests/js/page.mjs through ``steps``; what it showed, with no error."""
     done = subprocess.run(
-        [node, str(PAGE_JS), str(PAGE), str(shown.data), str(path)],
+        page_command(shown.data, shown.folder, steps),
         capture_output=True,
         text=True,
         check=False,
@@ -1125,6 +1133,45 @@ def drive(shown: Shown, steps: list[dict]) -> dict:
 
 def snap(name: str) -> dict:
     return {"do": "snapshot", "name": name}
+
+
+# Linux's pipe capacity: the bytes a first write to a pipe can take at once.
+PIPE_BUFFER = 65536
+# Eight snapshots of the default state write about three pipe buffers on the
+# 80x30 trial (one is about 25 KB), so the output passes the buffer by a
+# clear margin.
+PIPE_SNAPSHOTS = 8
+
+
+@pytest.mark.integration
+def test_the_page_output_above_a_pipe_buffer_arrives_whole(trial: dict) -> None:
+    """The page harness's output, longer than a pipe buffer, reaches a pipe whole (prompt 113d).
+
+    On Linux a write to a pipe is asynchronous in Node, and a harness that
+    ended with ``process.exit`` lost everything after the first 65536 bytes.
+    The length the harness writes is read from a run into a file, where its
+    write is synchronous on every platform, so a change that shrinks the
+    output fails here instead of passing without testing the pipe. The run
+    that is checked reads its output through a pipe, as ``drive`` does.
+    """
+    folder = trial["folder"] / "pipe"
+    folder.mkdir(exist_ok=True)
+    data = converted(trial["records"], trial["page"], folder / "data")
+    command = page_command(
+        data, folder, [snap(f"default {n}") for n in range(PIPE_SNAPSHOTS)]
+    )
+    written = folder / "written.json"
+    with written.open("wb") as sink:
+        subprocess.run(command, stdout=sink, check=True, timeout=900)
+    assert written.stat().st_size > PIPE_BUFFER, written.stat().st_size
+
+    done = subprocess.run(command, capture_output=True, check=False, timeout=900)
+    out = json.loads(done.stdout.decode("utf-8").strip().splitlines()[-1])
+    assert [s["name"] for s in out["snapshots"]] == [
+        f"default {n}" for n in range(PIPE_SNAPSHOTS)
+    ]
+    assert out["errors"] == [], out["errors"]
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-3000:]
 
 
 def set_box(box: str, value: str) -> dict:

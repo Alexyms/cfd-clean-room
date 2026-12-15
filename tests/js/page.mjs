@@ -555,4 +555,5 @@ for (const step of steps) {
   if (step.do === "snapshot") snapshots.push(snapshot(step.name));
 }
 console.log(JSON.stringify({ snapshots, answers, errors }));
-process.exit(0);
+// exitCode, not exit(): a pipe write is asynchronous on Linux, and exit() drops what is still queued.
+process.exitCode = 0;

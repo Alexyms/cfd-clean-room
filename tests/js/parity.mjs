@@ -176,4 +176,5 @@ const summary = {
   tolerance: { absolute: ABSOLUTE, relative: RELATIVE },
 };
 console.log(JSON.stringify(summary));
-process.exit(summary.differences === 0 ? 0 : 1);
+// exitCode, not exit(): a pipe write is asynchronous on Linux, and exit() drops what is still queued.
+process.exitCode = summary.differences === 0 ? 0 : 1;
