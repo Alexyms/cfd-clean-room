@@ -260,7 +260,7 @@
         else spotSquare(v, s, null, "#D8D6CF");
       }
     }
-    if (res && !res.outside) {
+    if (res && !res.refused.backtrack) {
       const fired = page.state.mode === "spot" && res.simulated ? res.simulated.detections : page.state.detections;
       for (const p of page.state.sensors) {
         if (fired && fired.has(p)) marker(v, p, "circle", INK, "#FFFFFF", 6);
@@ -359,7 +359,7 @@
     const bt = res.simulated;
     setText(
       "backtrack-detail",
-      res.outside
+      res.refused.backtrack
         ? ""
         : page.state.mode === "spot" && bt
           ? `The demonstration's release is ${trimmedSize(bt.size)} units, the size nearest your ` +

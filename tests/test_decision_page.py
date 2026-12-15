@@ -19,7 +19,7 @@ on a plant:
   with text made here from the batch file and the configuration files: the
   numbers from ``src/decision_reference.py``, the words and their number
   formats written here. An input no answer can use shows no answer and says
-  why.
+  why; a size outside the records' range is refused in words.
 
 The batch is made here on 80x30 under the reference backend, from the product
 batch's configuration with prompt 110's release positions as its extra spots,
@@ -550,14 +550,17 @@ def parity_cases(
                     case["capped_spot"] = capped_spot
                 cases.append(case)
     # A level below the ladder: the reference refuses it, and so must the page.
-    size = 2.0 * floor0 / lowest
+    # The size is one unit, inside the records' range, and the floor half the
+    # ladder's lowest level: a size outside the range is refused first.
+    floor, size = 0.5 * lowest, 1.0
+    assert records.size_range[0] <= size <= records.size_range[1]
     with pytest.raises(ValueError, match="below the ladder"):
-        dr.coverage(records, configured, floor0, size)
+        dr.coverage(records, configured, floor, size)
     cases.append(
         {
             "kind": "coverage",
             "sensors": configured,
-            "floor": floor0,
+            "floor": floor,
             "size": size,
             "budget": None,
             "regions": None,
@@ -1688,3 +1691,107 @@ class TestNoAnswerFromAnInputItCannotUse:
             shown,
             {**default_state(shown), "release_spot": release, "clean_spot": cleaned},
         )
+
+
+@pytest.mark.integration
+class TestSizesOutsideTheRecords:
+    """Finding 2: a size the records do not cover is refused in words (REQ-U03)."""
+
+    def test_no_spot_is_called_longer_than_its_run(self, shown: Shown) -> None:
+        """At both ends of the range and at one unit, each spot never clean is a capped run."""
+        for size in (*shown.size_range, 1.0):
+            clean = dr.clean_times(shown.records, size)
+            assert not (np.isinf(clean) & ~shown.capped).any(), size
+
+    def test_a_size_outside_is_refused(self, shown: Shown) -> None:
+        low, high = shown.size_range
+        sizes = [high * 5.0, high * 1.01, low * 0.99]
+        steps: list[dict] = []
+        for size in sizes:
+            steps += [set_box("size", js_number(size)), snap(js_number(size))]
+        views = drive(shown, steps)["snapshots"]
+        for size, view in zip(sizes, views, strict=True):
+            state = {**default_state(shown), "size": size}
+            assert_shows(view, shown, state)
+            for key in ("placement", "coverage", "backtrack", "clean"):
+                text = view["texts"][f"answer-{key}"]
+                assert text.endswith(f"{shown.outside_sizes()}."), text
+                assert not re.search(r"\d%|\d s\b|minutes", text), text
+
+    def test_the_ends_of_the_range_are_answered(self, shown: Shown) -> None:
+        low, high = shown.size_range
+        views = drive(
+            shown,
+            [
+                set_box("size", js_number(low)),
+                snap("low"),
+                set_box("size", js_number(high)),
+                snap("high"),
+            ],
+        )["snapshots"]
+        for size, view in zip((low, high), views, strict=True):
+            assert_shows(view, shown, {**default_state(shown), "size": size})
+            assert OUTSIDE not in " ".join(
+                view["texts"][f"answer-{k}"] for k in ANSWERS
+            )
+
+    def test_entered_detections_are_traced_at_any_size(self, shown: Shown) -> None:
+        size = shown.size_range[1] * 5.0
+        base = default_state(shown)
+        k, _ = demonstration_size(shown, shown.floor, 1.0, shown.size_range)
+        spot = base["release_spot"]
+        r = shown.records
+        simulated = {
+            p: float(r.first_reach[spot, p, k])
+            for p in shown.configured
+            if math.isfinite(r.first_reach[spot, p, k])
+        }
+        view = drive(
+            shown,
+            [
+                {"do": "click", "id": "mode-detections"},
+                set_box("size", js_number(size)),
+                snap("big"),
+            ],
+        )["snapshots"][0]
+        state = {**base, "size": size, "mode": "detections", "detections": simulated}
+        assert_shows(view, shown, state)
+        assert view["texts"]["answer-backtrack"].startswith("These detections fit")
+
+    @pytest.mark.parametrize("end", ["low", "high"])
+    def test_a_traced_range_reaching_outside_is_refused(
+        self, shown: Shown, end: str
+    ) -> None:
+        low, high = shown.size_range
+        box, value = (
+            ("size-low", low / 10.0) if end == "low" else ("size-high", high * 10.0)
+        )
+        traced = (value, high) if end == "low" else (low, value)
+        views = drive(
+            shown,
+            [
+                set_box(box, js_number(value)),
+                snap("spot"),
+                {"do": "click", "id": "mode-detections"},
+                snap("detections"),
+            ],
+        )["snapshots"]
+        base = {**default_state(shown), "size_range": traced}
+        assert_shows(views[0], shown, base)
+        assert_shows(views[1], shown, {**base, "mode": "detections"})
+        for view in views:
+            assert view["texts"]["answer-backtrack"].startswith(
+                "Release sizes traced from"
+            )
+
+    def test_a_level_below_the_ladder_inside_the_range(self, shown: Shown) -> None:
+        """One unit at half the ladder's lowest level: placement, coverage and tracing refused."""
+        floor = 0.5 * float(shown.records.levels[0])
+        view = drive(shown, [set_box("floor", js_number(floor)), snap("low floor")])[
+            "snapshots"
+        ][0]
+        state = {**default_state(shown), "floor": floor}
+        assert_shows(view, shown, state)
+        for key in ("placement", "coverage", "backtrack"):
+            assert view["texts"][f"answer-{key}"].startswith(LADDER)
+        assert view["texts"]["answer-clean"].startswith("After a release at")

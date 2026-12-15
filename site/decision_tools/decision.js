@@ -641,10 +641,24 @@
     return `No answer: ${problems.join(" ")}`;
   }
 
+  /** Whether the records cover a release size: their range, its ends included (REQ-U03). */
+  function insideSizes(R, size) {
+    return R.sizeRange[0] <= size && size <= R.sizeRange[1];
+  }
+
+  /** The words for an answer the records do not cover, naming the range they do. */
+  function outsideSizes(R) {
+    return `${OUTSIDE}, ${R.sizeRange[0]} to ${R.sizeRange[1]} units`;
+  }
+
   /**
    * Everything the page shows for one state of its controls: the four
-   * answers' arithmetic and their sentences. A level outside the ladder is
-   * said in words, never computed.
+   * answers' arithmetic and their sentences. An answer the records do not
+   * cover is said in words, never computed (REQ-U03): a release size outside
+   * the records' range refuses placement, coverage, clean time and the
+   * tracing demonstration; a traced range reaching outside it refuses the
+   * tracing; a level below the ladder refuses placement, coverage and the
+   * demonstration. `refused` says which answers were refused.
    *
    * state: {sensors, count, floor, size, budget, regions, tolerance,
    *         sizeRange, mode: "spot" | "detections", releaseSpot, detections,
@@ -652,15 +666,22 @@
    */
   function answer(R, state) {
     const weights = regionWeights(R, state.regions || []);
-    const out = { weights, outside: false };
+    const refused = { placement: false, coverage: false, backtrack: false, clean: false };
+    const out = { weights, outside: false, refused, sentences: {} };
+    const sized = insideSizes(R, state.size);
     const level = state.floor / state.size;
-    if (level < R.levels[0]) {
+    const release = `For a release of ${state.size} units`;
+    if (!sized) {
+      refused.placement = true;
+      refused.coverage = true;
+      out.sentences.placement = `${release}, where sensors should go is ${outsideSizes(R)}.`;
+      out.sentences.coverage = `${release}, what a layout detects is ${outsideSizes(R)}.`;
+    } else if (level < R.levels[0]) {
       out.outside = true;
-      out.sentences = {
-        placement: `For a release of this size at this noise floor, where sensors should go is ${OUTSIDE}.`,
-        coverage: `For a release of this size at this noise floor, what a layout detects is ${OUTSIDE}.`,
-        backtrack: `For a release of this size at this noise floor, where it came from is ${OUTSIDE}.`,
-      };
+      refused.placement = true;
+      refused.coverage = true;
+      out.sentences.placement = `For a release of this size at this noise floor, where sensors should go is ${OUTSIDE}.`;
+      out.sentences.coverage = `For a release of this size at this noise floor, what a layout detects is ${OUTSIDE}.`;
     } else {
       out.coverage = coverage(R, state.sensors, state.floor, state.size, weights, state.budget);
       out.greedy = greedy(R, state.count, state.floor, state.size, weights, state.budget);
@@ -669,15 +690,20 @@
       for (let s = 0; s < R.nSpots; s++) if (!out.coverage.detected[s]) missed++;
       const within = state.budget == null ? "" : ` within ${Math.round(state.budget)} s`;
       const n = state.sensors.length;
-      out.sentences = {
-        placement:
-          `The best ${state.count} places for sensors, marked on the map, detect ` +
-          `${percent(out.greedy.shares[state.count - 1])} of likely releases${within}.`,
-        coverage:
-          `These ${n} sensor${n === 1 ? "" : "s"} detect ${percent(out.coverage.share)} ` +
-          `of likely releases${within}; ${missed} of ${R.nSpots} release spots go unseen.`,
-      };
-      out.sentences.backtrack = backtrackWords(R, state, out);
+      out.sentences.placement =
+        `The best ${state.count} places for sensors, marked on the map, detect ` +
+        `${percent(out.greedy.shares[state.count - 1])} of likely releases${within}.`;
+      out.sentences.coverage =
+        `These ${n} sensor${n === 1 ? "" : "s"} detect ${percent(out.coverage.share)} ` +
+        `of likely releases${within}; ${missed} of ${R.nSpots} release spots go unseen.`;
+    }
+    out.sentences.backtrack = tracingWords(R, state, out, sized, level);
+    if (!sized) {
+      // No clean time is computed: above the range the run may have stopped
+      // before the level asked, and "longer than" would claim past its end.
+      refused.clean = true;
+      out.sentences.clean = `${release}, how long the room takes to clean is ${outsideSizes(R)}.`;
+      return out;
     }
     out.clean = cleanTimes(R, state.size);
     let capped = 0;
@@ -691,6 +717,28 @@
       `; half of all release spots clear within ${duration(R, median(out.clean))}, ` +
       `and ${capped} of ${R.nSpots} take ${capWords(R)}.`;
     return out;
+  }
+
+  /**
+   * The tracing sentence, or its refusal. The demonstration rests on the
+   * release size, so a size the records do not cover refuses it; entered
+   * detections do not, and are traced whatever the size. Either rests on
+   * the traced range, which must lie within the records' range.
+   */
+  function tracingWords(R, state, out, sized, level) {
+    const [low, high] = state.sizeRange;
+    const demonstration = state.mode === "spot";
+    let words = null;
+    if (demonstration && !sized) {
+      words = `For a release of ${state.size} units, where it came from is ${outsideSizes(R)}.`;
+    } else if (!(insideSizes(R, low) && insideSizes(R, high))) {
+      words = `Release sizes traced from ${low} to ${high} units reach ${outsideSizes(R)}.`;
+    } else if (demonstration && level < R.levels[0]) {
+      words = `For a release of this size at this noise floor, where it came from is ${OUTSIDE}.`;
+    }
+    if (words === null) return backtrackWords(R, state, out);
+    out.refused.backtrack = true;
+    return words;
   }
 
   function backtrackWords(R, state, out) {
@@ -754,6 +802,7 @@
     boxNumber,
     checkInputs,
     noAnswer,
+    insideSizes,
     answer,
   };
 });
