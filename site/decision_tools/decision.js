@@ -560,9 +560,35 @@
     return Number(value.toFixed(digits)).toString();
   }
 
-  /** The run's cap in minutes, as the words "longer than N minutes" use it. */
-  function capWords(R) {
-    return `longer than ${trimmed(R.cap / 60, 2)} minutes`;
+  /**
+   * The time from the release's start up to which spot s's run confirms the
+   * room clean: its last reading less the hold, since a room is clean only
+   * once it has stayed below the limit for the hold (prompt 114).
+   */
+  function confirmedUpTo(R, s) {
+    return R.runEnd[s] - R.hold;
+  }
+
+  /** A lower bound in words, never rounded up: whole seconds below two minutes, tenths of a minute above. */
+  function atLeast(seconds) {
+    if (seconds < 120) return `${Math.floor(seconds)} s`;
+    return `${Math.floor(seconds / 6) / 10} minutes`;
+  }
+
+  /**
+   * The words for a room its run does not show clean (REQ-U03, prompt 114):
+   * a run confirms clean only up to its end less the hold, so beyond that the
+   * page states that bound and never a time past it.
+   */
+  function notShownWords(seconds) {
+    return `not shown clean within the run, at least ${atLeast(seconds)}`;
+  }
+
+  /** Spot s's clean time in words: "clean after" its time, or not shown clean and its bound. */
+  function cleanWords(R, s, seconds) {
+    return Number.isFinite(seconds)
+      ? `clean after ${duration(seconds)}`
+      : notShownWords(confirmedUpTo(R, s));
   }
 
   /** A share as a percentage, one decimal. */
@@ -570,9 +596,8 @@
     return `${(100 * share).toFixed(1)}%`;
   }
 
-  /** A time from the release's start in words; a time past the run is never a number (REQ-U03). */
-  function duration(R, seconds) {
-    if (!Number.isFinite(seconds)) return capWords(R);
+  /** A finite time from the release's start in words. */
+  function duration(seconds) {
     if (seconds < 120) return `${Math.round(seconds)} s`;
     return `${trimmed(seconds / 60, 1)} minutes`;
   }
@@ -708,16 +733,23 @@
       return out;
     }
     out.clean = cleanTimes(R, state.size);
+    // The spots no run shows clean, and the least time any of them confirms:
+    // the bound the sentence states for them together.
     let capped = 0;
-    for (let s = 0; s < R.nSpots; s++) if (!Number.isFinite(out.clean[s])) capped++;
+    let least = Infinity;
+    for (let s = 0; s < R.nSpots; s++) {
+      if (Number.isFinite(out.clean[s])) continue;
+      capped++;
+      least = Math.min(least, confirmedUpTo(R, s));
+    }
     const spot = state.cleanSpot;
+    const middle = median(out.clean);
     out.sentences.clean =
-      `After a release at ${spotWords(R, spot)}, the whole room is clean ` +
-      (Number.isFinite(out.clean[spot])
-        ? `after ${duration(R, out.clean[spot])}`
-        : `only after ${capWords(R)}`) +
-      `; half of all release spots clear within ${duration(R, median(out.clean))}, ` +
-      `and ${capped} of ${R.nSpots} take ${capWords(R)}.`;
+      `After a release at ${spotWords(R, spot)}, the whole room is ` +
+      `${cleanWords(R, spot, out.clean[spot])}; half of all release spots ` +
+      (Number.isFinite(middle) ? `clear within ${duration(middle)}` : `are ${notShownWords(least)}`) +
+      `, and ${capped} of ${R.nSpots} ${capped === 1 ? "is" : "are"} not shown clean within the run` +
+      (capped ? `, at least ${atLeast(least)}.` : ".");
     return out;
   }
 
@@ -811,7 +843,10 @@
     simulateDetections,
     defaultReleaseSpot,
     cleanTimes,
-    capWords,
+    confirmedUpTo,
+    atLeast,
+    notShownWords,
+    cleanWords,
     duration,
     percent,
     boxNumber,

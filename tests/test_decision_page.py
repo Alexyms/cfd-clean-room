@@ -966,12 +966,26 @@ class Shown:
     def candidates(self) -> int:
         return int((~self.records.point_configured).sum())
 
-    def cap_words(self) -> str:
-        return f"longer than {trimmed(self.cap / 60.0, 2)} minutes"
+    def at_least(self, seconds: float) -> str:
+        """A lower bound, never rounded up: whole seconds, or tenths of a minute from two."""
+        if seconds < 120.0:
+            return f"{math.floor(seconds)} s"
+        return f"{js_number(math.floor(seconds / 6.0) / 10.0)} minutes"
+
+    def not_shown(self, seconds: float) -> str:
+        return f"not shown clean within the run, at least {self.at_least(seconds)}"
+
+    def confirmed(self, s: int) -> float:
+        """What spot s's run confirms: its last reading, from the record, less the hold."""
+        return float(self.records.run_end[s]) - self.hold
+
+    def clean_words(self, s: int, seconds: float) -> str:
+        if math.isfinite(seconds):
+            return f"clean after {self.duration(seconds)}"
+        return self.not_shown(self.confirmed(s))
 
     def duration(self, seconds: float) -> str:
-        if not math.isfinite(seconds):
-            return self.cap_words()
+        assert math.isfinite(seconds), seconds
         if seconds < 120.0:
             return f"{js_round(seconds)} s"
         return f"{trimmed(seconds / 60.0, 1)} minutes"
@@ -1326,20 +1340,28 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
     else:
         clean = dr.clean_times(r, size)
         s = state["clean_spot"]
-        capped = int(np.isinf(clean).sum())
-        middle = float(np.sort(clean)[(every - 1) // 2])
-        where = (
-            f"after {shown.duration(clean[s])}"
-            if math.isfinite(clean[s])
-            else f"only after {shown.cap_words()}"
+        never = np.isinf(clean)
+        capped = int(never.sum())
+        least = (
+            min(shown.confirmed(int(q)) for q in np.nonzero(never)[0])
+            if capped
+            else math.inf
         )
+        middle = float(np.sort(clean)[(every - 1) // 2])
+        half = (
+            f"clear within {shown.duration(middle)}"
+            if math.isfinite(middle)
+            else f"are {shown.not_shown(least)}"
+        )
+        tail = f", at least {shown.at_least(least)}." if capped else "."
         texts["clean"] = (
-            f"After a release at {shown.spot_words(s)}, the whole room is clean {where}; "
-            f"half of all release spots clear within {shown.duration(middle)}, "
-            f"and {capped} of {every} take {shown.cap_words()}."
+            f"After a release at {shown.spot_words(s)}, the whole room is "
+            f"{shown.clean_words(s, clean[s])}; half of all release spots {half}, and "
+            f"{capped} of {every} {'is' if capped == 1 else 'are'} not shown clean "
+            f"within the run{tail}"
         )
         texts["clean-detail"] = (
-            f"Selected spot: {shown.spot_names[s]}, clean after {shown.duration(clean[s])}."
+            f"Selected spot: {shown.spot_names[s]}, {shown.clean_words(s, clean[s])}."
         )
         drawn.update(clean=every - capped, capped=capped)
     for key in ANSWERS:
@@ -1411,6 +1433,7 @@ def en_gb(value: float) -> str:
 def fixed_rows(shown: Shown) -> list[list[str]]:
     """The fixed assumptions' table: name, value and source of each row, from the configuration."""
     width, height, nx, ny = shown.room
+    confirmed = shown.cap - shown.onset - shown.hold
     return [
         [
             "Flow state",
@@ -1428,8 +1451,9 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
             "Cap",
             f"each run ends {js_number(shown.cap / 60.0)} minutes after its start "
             f"({js_number(shown.cap - shown.onset)} s after the release); a room must stay "
-            f"clean for the {js_number(shown.hold)} s hold before the run ends, or its "
-            f'clean time is "{shown.cap_words()}"',
+            f"clean for the {js_number(shown.hold)} s hold before the run ends, so a run "
+            f"shows a room clean only up to {js_number(confirmed)} s after the release, "
+            f'and beyond it the page says "{shown.not_shown(confirmed)}"',
             "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
         ],
         [
@@ -1652,7 +1676,11 @@ class TestWhatThePageShows:
         )
         first, second = out["snapshots"]
         assert_shows(first, shown, {**state, "clean_spot": int(capped[0])})
-        assert "only after longer than" in first["texts"]["answer-clean"]
+        # Prompt 114, preamble a: the bound the run confirms, its last reading
+        # less the hold, never "longer than" the cap.
+        bound = shown.not_shown(shown.confirmed(int(capped[0])))
+        assert f"the whole room is {bound};" in first["texts"]["answer-clean"]
+        assert "longer than" not in first["texts"]["answer-clean"]
         assert_shows(second, shown, {**state, "clean_spot": int(finite[0])})
 
     def test_a_layout_the_reader_changes(self, shown: Shown) -> None:

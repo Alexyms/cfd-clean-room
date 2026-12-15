@@ -371,7 +371,7 @@
     const s = page.state.cleanSpot;
     setText(
       "clean-detail",
-      res.clean ? `Selected spot: ${page.R.meta.spots.names[s]}, clean after ${D.duration(page.R, res.clean[s])}.` : ""
+      res.clean ? `Selected spot: ${page.R.meta.spots.names[s]}, ${D.cleanWords(page.R, s, res.clean[s])}.` : ""
     );
   }
 
@@ -622,8 +622,9 @@
       [
         "Cap",
         `each run ends ${a.cap / 60} minutes after its start (${a.cap - a.release_onset} s after ` +
-          `the release); a room must stay clean for the ${a.hold} s hold before the run ends, or ` +
-          `its clean time is "${D.capWords(R)}"`,
+          `the release); a room must stay clean for the ${a.hold} s hold before the run ends, so ` +
+          `a run shows a room clean only up to ${a.cap - a.release_onset - a.hold} s after the ` +
+          `release, and beyond it the page says "${D.notShownWords(a.cap - a.release_onset - a.hold)}"`,
         "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
       ],
       [
@@ -705,7 +706,7 @@
     page.state = defaultState();
     assumptions();
     scaleBar("scale-placement", DETECT_SCALE, "scale-placement-label", "Detection time, s after the release (hollow: not detected)");
-    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", `Clean time, s after the release (crossed: ${D.capWords(page.R)})`);
+    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", "Clean time, s after the release (crossed: not shown clean within the run)");
     wire();
     await update("load", {});
     detectionTable();
