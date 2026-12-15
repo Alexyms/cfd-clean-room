@@ -27,7 +27,8 @@
   const BLUE = "#0072B2";
   const ACCENT = "#2B5C3A";
   const DETECT_SCALE = 120; // seconds at the top of the detection map's scale
-  const page = { R: null, state: null, result: null, timings: [], greedyCache: null };
+  // `result` is null while an input cannot be used; `problems` then says which.
+  const page = { R: null, state: null, result: null, problems: [], timings: [] };
 
   function $(id) {
     return document.getElementById(id);
@@ -228,21 +229,22 @@
   // The three maps
   // ---------------------------------------------------------------------
 
+  // Each map draws its results only from an answer: with no answer, or one
+  // refused, it shows the room, the candidates and the reader's own choices.
+
   function drawPlacement() {
     const R = page.R;
     const res = page.result;
     const v = frame($("map-placement"));
     drawRoom(v);
-    if (!res.outside) {
+    if (res && res.coverage) {
       for (let s = 0; s < R.nSpots; s++) {
         if (res.coverage.detected[s]) spotSquare(v, s, viridis(res.coverage.time[s] / DETECT_SCALE), null);
         else spotSquare(v, s, null, INK);
       }
-    } else {
-      for (let s = 0; s < R.nSpots; s++) spotSquare(v, s, null, MUTED);
     }
     candidates(v);
-    if (!res.outside) for (const p of res.greedy.sensors) marker(v, p, "diamond", null, ACCENT, 5);
+    if (res && res.greedy) for (const p of res.greedy.sensors) marker(v, p, "diamond", null, ACCENT, 5);
     for (const p of page.state.sensors) marker(v, p, "circle", INK, "#FFFFFF", 5);
   }
 
@@ -251,15 +253,22 @@
     const res = page.result;
     const v = frame($("map-backtrack"));
     drawRoom(v);
-    const fit = res.backtrack ? res.backtrack.consistent : null;
-    for (let s = 0; s < R.nSpots; s++) {
-      if (fit && fit[s]) spotSquare(v, s, BLUE, null);
-      else spotSquare(v, s, null, "#D8D6CF");
+    const fit = res && res.backtrack ? res.backtrack.consistent : null;
+    if (fit) {
+      for (let s = 0; s < R.nSpots; s++) {
+        if (fit[s]) spotSquare(v, s, BLUE, null);
+        else spotSquare(v, s, null, "#D8D6CF");
+      }
     }
-    const fired = page.state.mode === "spot" && res.simulated ? res.simulated.detections : page.state.detections;
-    for (const p of page.state.sensors) {
-      if (fired && fired.has(p)) marker(v, p, "circle", INK, "#FFFFFF", 6);
-      else marker(v, p, "circle", "#FFFFFF", INK, 6);
+    if (res && !res.outside) {
+      const fired = page.state.mode === "spot" && res.simulated ? res.simulated.detections : page.state.detections;
+      for (const p of page.state.sensors) {
+        if (fired && fired.has(p)) marker(v, p, "circle", INK, "#FFFFFF", 6);
+        else marker(v, p, "circle", "#FFFFFF", INK, 6);
+      }
+    } else {
+      // Neither fired nor quiet: with no tracing there is nothing to say of them.
+      for (const p of page.state.sensors) marker(v, p, "circle", MUTED, null, 6);
     }
     if (page.state.mode === "spot") {
       const s = page.state.releaseSpot;
@@ -279,8 +288,9 @@
     const v = frame($("map-clean"));
     drawRoom(v);
     const top = cleanScaleTop();
-    for (let s = 0; s < R.nSpots; s++) {
-      const t = res.clean[s];
+    const clean = res && res.clean ? res.clean : [];
+    for (let s = 0; s < clean.length; s++) {
+      const t = clean[s];
       if (Number.isFinite(t)) {
         spotSquare(v, s, viridis(t / top), null);
       } else {
@@ -319,38 +329,64 @@
     if (node) node.textContent = text;
   }
 
+  const ANSWERS = ["placement", "coverage", "backtrack", "clean"];
+  const DETAILS = ["placement-detail", "backtrack-detail", "clean-detail"];
+
   function writeSentences() {
-    const sentences = page.result.sentences;
-    for (const key of ["placement", "coverage", "backtrack", "clean"]) {
-      setText(`answer-${key}`, sentences[key]);
-      setText(`lead-${key}`, sentences[key]);
+    const res = page.result;
+    if (!res) {
+      // No answer: the old numbers go, every sentence says why.
+      const words = D.noAnswer(page.problems);
+      for (const key of ANSWERS) {
+        setText(`answer-${key}`, words);
+        setText(`lead-${key}`, words);
+      }
+      for (const id of DETAILS) setText(id, "");
+      return;
     }
-    if (!page.result.outside) {
-      const n = page.state.sensors.length;
-      setText(
-        "placement-detail",
-        `Your layout: ${n} sensor${n === 1 ? "" : "s"}. The best ${page.state.count} ` +
-          `detect, as each is added: ${page.result.greedy.shares.map(D.percent).join(", ")}.`
-      );
-      const bt = page.result.simulated;
-      setText(
-        "backtrack-detail",
-        page.state.mode === "spot" && bt
+    for (const key of ANSWERS) {
+      setText(`answer-${key}`, res.sentences[key]);
+      setText(`lead-${key}`, res.sentences[key]);
+    }
+    const n = page.state.sensors.length;
+    setText(
+      "placement-detail",
+      res.greedy
+        ? `Your layout: ${n} sensor${n === 1 ? "" : "s"}. The best ${page.state.count} ` +
+            `detect, as each is added: ${res.greedy.shares.map(D.percent).join(", ")}.`
+        : ""
+    );
+    const bt = res.simulated;
+    setText(
+      "backtrack-detail",
+      res.outside
+        ? ""
+        : page.state.mode === "spot" && bt
           ? `The demonstration's release is ${trimmedSize(bt.size)} units, the size nearest your ` +
               `choice whose detections the records hold exactly; ${bt.detections.size} of ` +
               `${n} sensors fire.`
           : `Release sizes considered: ${page.state.sizeRange[0]} to ${page.state.sizeRange[1]} units; ` +
               `tolerance ${page.state.tolerance} s.`
-      );
-    } else {
-      setText("placement-detail", "");
-      setText("backtrack-detail", "");
-    }
+    );
     const s = page.state.cleanSpot;
     setText(
       "clean-detail",
-      `Selected spot: ${page.R.meta.spots.names[s]}, clean after ${D.duration(page.R, page.result.clean[s])}.`
+      res.clean ? `Selected spot: ${page.R.meta.spots.names[s]}, clean after ${D.duration(page.R, res.clean[s])}.` : ""
     );
+  }
+
+  /** The message above the answers: shown, naming each input that cannot be used, or hidden. */
+  function writeStatus() {
+    const status = $("status");
+    if (page.problems.length) {
+      status.textContent = page.problems.join(" ");
+      status.className = "status problem";
+      status.hidden = false;
+    } else {
+      status.textContent = "";
+      status.className = "status";
+      status.hidden = true;
+    }
   }
 
   function trimmedSize(value) {
@@ -392,11 +428,25 @@
   // State and timing
   // ---------------------------------------------------------------------
 
+  /**
+   * The answers of the inputs in the boxes, or none: an input no answer can
+   * use leaves `result` null and names itself in `problems`.
+   */
   function compute() {
-    page.result = D.answer(page.R, page.state);
+    page.problems = D.checkInputs(page.R, page.state);
+    page.result = null;
+    if (page.problems.length) return;
+    try {
+      page.result = D.answer(page.R, page.state);
+    } catch (error) {
+      // The checks above should leave no way here; if one is found, the
+      // page still shows no answer rather than the last one.
+      page.problems = [`The answers could not be computed: ${error.message}.`];
+    }
   }
 
   function render() {
+    writeStatus();
     writeSentences();
     drawPlacement();
     drawBacktrack();
@@ -410,19 +460,14 @@
   function update(control, changes) {
     const start = performance.now();
     Object.assign(page.state, changes);
-    try {
-      compute();
-    } catch (error) {
-      setText("status", `Could not compute: ${error.message}`);
-      throw error;
-    }
+    compute();
     render();
     if (control === "sensors" || control === "mode") detectionTable();
     return new Promise((resolve) => {
       requestAnimationFrame(() => {
         const elapsed = performance.now() - start;
         page.timings.push({ control, ms: elapsed });
-        setText("timing", `Answers updated in ${Math.round(elapsed)} ms.`);
+        setText("timing", page.result ? `Answers updated in ${Math.round(elapsed)} ms.` : "");
         resolve(elapsed);
       });
     });
@@ -486,27 +531,25 @@
   function wire() {
     const R = page.R;
     const st = page.state;
-    const number = (id, key, parse = Number) =>
-      $(id).addEventListener("change", (e) => {
-        const value = parse(e.target.value);
-        if (Number.isFinite(value) && value > 0) update(key, { [key]: value });
-      });
+    // Every box's value goes into the state as it is, a bad one included:
+    // the check before the answers decides, never the handler.
+    const number = (id, key) =>
+      $(id).addEventListener("change", (e) => update(key, { [key]: D.boxNumber(e.target.value) }));
     number("size", "size");
     number("floor", "floor");
     number("tolerance", "tolerance");
-    $("count").addEventListener("change", (e) => update("count", { count: Number(e.target.value) }));
+    number("count", "count");
     const budget = () => {
       const on = $("budget-on").checked;
-      const value = Number($("budget").value);
       $("budget").disabled = !on;
-      update("budget", { budget: on && Number.isFinite(value) && value > 0 ? value : null });
+      update("budget", { budget: on ? D.boxNumber($("budget").value) : null });
     };
     $("budget-on").addEventListener("change", budget);
     $("budget").addEventListener("change", budget);
     const range = () => {
-      const low = Number($("size-low").value);
-      const high = Number($("size-high").value);
-      if (low > 0 && high >= low) update("sizeRange", { sizeRange: [low, high] });
+      const low = D.boxNumber($("size-low").value);
+      const high = D.boxNumber($("size-high").value);
+      update("sizeRange", { sizeRange: [low, high] });
     };
     $("size-low").addEventListener("change", range);
     $("size-high").addEventListener("change", range);
@@ -527,7 +570,7 @@
       update("sensors", { sensors: configuredSensors(), detections: new Map() })
     );
     $("use-best").addEventListener("click", () => {
-      if (page.result.greedy) {
+      if (page.result && page.result.greedy) {
         update("sensors", { sensors: [...page.result.greedy.sensors], detections: new Map() });
       }
     });
@@ -535,7 +578,7 @@
     for (const radio of document.querySelectorAll("input[name=mode]")) {
       radio.addEventListener("change", (e) => {
         const changes = { mode: e.target.value };
-        if (e.target.value === "detections" && page.result.simulated) {
+        if (e.target.value === "detections" && page.result && page.result.simulated) {
           changes.detections = new Map(page.result.simulated.detections);
         }
         update("mode", changes);
@@ -666,7 +709,6 @@
     wire();
     await update("load", {});
     detectionTable();
-    $("status").hidden = true;
     document.body.dataset.ready = "true";
     if (location.hash === "#time-controls") {
       // REQ-U04's timing, written into the page for a browser run without a person.

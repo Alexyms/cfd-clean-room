@@ -588,6 +588,59 @@
     return `${x.toFixed(2)} m along, ${y.toFixed(2)} m up`;
   }
 
+  // ---------------------------------------------------------------------
+  // The reader's inputs (prompt 113b)
+  // ---------------------------------------------------------------------
+
+  /** A number box's text as a number: NaN when it is empty or not a number. */
+  function boxNumber(text) {
+    const trimmed = String(text).trim();
+    return trimmed === "" ? NaN : Number(trimmed);
+  }
+
+  /**
+   * The inputs a state holds that no answer can use, each named with what it
+   * takes: an empty list when every input can be used. The page calls this
+   * before `answer` and shows no answer while the list is not empty; `answer`
+   * checks none of it, so a test can reach its every branch.
+   *
+   * state: as `answer` reads it, with each box's number from `boxNumber`
+   * (NaN for an empty box) and `budget` null when the budget is not ticked.
+   */
+  function checkInputs(R, state) {
+    const problems = [];
+    const positive = (value) => Number.isFinite(value) && value > 0;
+    if (!positive(state.size)) {
+      problems.push("Release size (units) must be a positive number.");
+    }
+    if (!positive(state.floor)) {
+      problems.push("Noise floor (particles per m3) must be a positive number.");
+    }
+    if (!(Number.isFinite(state.tolerance) && state.tolerance >= 0)) {
+      problems.push("Timing tolerance (s) must be zero or a positive number.");
+    }
+    const [low, high] = state.sizeRange;
+    if (!(positive(low) && positive(high) && high >= low)) {
+      problems.push(
+        "Release sizes traced (units) must be two positive numbers, the second at least the first."
+      );
+    }
+    let candidates = 0;
+    for (let p = 0; p < R.nPoints; p++) if (!R.pointConfigured[p]) candidates++;
+    if (!(Number.isInteger(state.count) && state.count >= 1 && state.count <= candidates)) {
+      problems.push(`Best layout's sensors must be a whole number from 1 to ${candidates}.`);
+    }
+    if (state.budget !== null && !positive(state.budget)) {
+      problems.push("Time budget (s) must be a positive number when it is ticked.");
+    }
+    return problems;
+  }
+
+  /** What each answer says while an input cannot be used: no answer, and why. */
+  function noAnswer(problems) {
+    return `No answer: ${problems.join(" ")}`;
+  }
+
   /**
    * Everything the page shows for one state of its controls: the four
    * answers' arithmetic and their sentences. A level outside the ladder is
@@ -698,6 +751,9 @@
     capWords,
     duration,
     percent,
+    boxNumber,
+    checkInputs,
+    noAnswer,
     answer,
   };
 });
