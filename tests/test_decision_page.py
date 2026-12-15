@@ -947,6 +947,12 @@ class Shown:
     sensor_names: list[str]
     regions: list[tuple[str, list[float], float]]
     counter: tuple[float, float, float]
+    fingerprint: str
+    room: tuple[float, float, int, int]
+    channel_diameter: float
+    class_limit: float
+    emission: list[float]
+    release_duration: float
 
     @property
     def spots(self) -> int:
@@ -991,6 +997,9 @@ def read_shown(
         ]
         extra = handle["spot_extra"][()].astype(bool)
         capped = handle["spot_capped"][()].astype(bool)
+        fingerprint = handle.attrs["flow_fingerprint"]
+        if isinstance(fingerprint, bytes):
+            fingerprint = fingerprint.decode()
     batch = yaml.safe_load(batch_path.read_text(encoding="utf-8"))["batch"]
     base = yaml.safe_load(
         (batch_path.parent / batch["base"]).read_text(encoding="utf-8")
@@ -1026,6 +1035,15 @@ def read_shown(
         )
     )
     (event,) = scenario["events"]
+    # The room the records were made in: the base's domain with the batch's
+    # overrides (the trial's 80x30 grid).
+    domain = {**base["domain"], **(batch.get("overrides") or {}).get("domain", {})}
+    diameter = float(batch["channel_diameter"])
+    (limit,) = [
+        float(value)
+        for key, value in base["thresholds"].items()
+        if float(key) == diameter
+    ]
     return Shown(
         name=name,
         data=data,
@@ -1043,6 +1061,17 @@ def read_shown(
         sensor_names=[s["name"] for s in base["sensors"]],
         regions=regions,
         counter=(flow, sample, count),
+        fingerprint=str(fingerprint),
+        room=(
+            float(domain["width"]),
+            float(domain["height"]),
+            int(domain["nx"]),
+            int(domain["ny"]),
+        ),
+        channel_diameter=diameter,
+        class_limit=limit,
+        emission=[float(e) for e in event["source"]["emission"]],
+        release_duration=float(event["duration"]),
     )
 
 
@@ -1326,6 +1355,46 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
     return words, len(detections), fits
 
 
+def en_gb(value: float) -> str:
+    """``Number.prototype.toLocaleString("en-GB")``: thousands by commas, at most three decimals."""
+    text = f"{Decimal(value).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP):,f}"
+    return text.rstrip("0").rstrip(".")
+
+
+def fixed_rows(shown: Shown) -> list[list[str]]:
+    """The fixed assumptions' table: name, value and source of each row, from the configuration."""
+    width, height, nx, ny = shown.room
+    return [
+        [
+            "Flow state",
+            "normal operation: the ceiling's HEPA supply, the four floor returns and the "
+            "hood exhaust running",
+            f"the batch's stored flow, fingerprint {shown.fingerprint[:12]}",
+        ],
+        [
+            "2D slice",
+            f"a vertical section of the room, {js_number(width)} m by {js_number(height)} m, "
+            f"per metre of depth, on {nx} by {ny} cells",
+            "configs/clean_room_default.yaml",
+        ],
+        [
+            "Cap",
+            f"each run ends {js_number(shown.cap / 60.0)} minutes after its start "
+            f"({js_number(shown.cap - shown.onset)} s after the release); a room must stay "
+            f"clean for the {js_number(shown.hold)} s hold before the run ends, or its "
+            f'clean time is "{shown.cap_words()}"',
+            "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
+        ],
+        [
+            "What is counted",
+            f"particles of {js_number(shown.channel_diameter * 1e6)} um and larger, counted "
+            f"cumulatively; the class limit is {en_gb(shown.class_limit)} per m3 "
+            "(ISO 14644-1 class 5)",
+            "ISO 14644-1; configs/clean_room_default.yaml",
+        ],
+    ]
+
+
 def drawn_results(snapshot: dict) -> dict[str, int]:
     """The results each map drew, counted from what was drawn on it."""
     maps = snapshot["maps"]
@@ -1426,14 +1495,19 @@ class TestWhatThePageShows:
         assert texts["range-default"] == (
             f"{js_number(low)} to {js_number(high)} units: the sizes the records cover"
         )
-        assert texts["size-default"].startswith("1 unit: ")
-        cap_row = next(row for row in default["rows"]["fixed-body"] if row[0] == "Cap")
-        assert cap_row[1] == (
-            f"each run ends {js_number(shown.cap / 60.0)} minutes after its start "
-            f"({js_number(shown.cap - shown.onset)} s after the release); a room must stay "
-            f"clean for the {js_number(shown.hold)} s hold before the run ends, or its "
-            f'clean time is "{shown.cap_words()}"'
+        # The release unit and the fixed assumptions, every cell in full
+        # (prompt 113c, finding 2).
+        (emission,) = set(shown.emission)
+        assert texts["size-default"] == (
+            f"1 unit: the equipment dust scenario's release: {emission:g} particles per "
+            f"second per metre of depth in each of the {len(shown.emission)} sizes for "
+            f"{shown.release_duration:g} s"
         )
+        assert default["rows"]["fixed-body"] == fixed_rows(shown)
+        # Each region's box and weight as the page hands them to the answers.
+        assert default["regions"] == [
+            [*box, weight] for _, box, weight in shown.regions
+        ]
         # The configured sensors: the layout drawn, and named in the table.
         assert default["maps"]["map-placement"][f"arc-fill:{INK}"] == len(
             shown.sensor_names
@@ -1473,6 +1547,11 @@ class TestWhatThePageShows:
         inside = (centre[:, 0] >= x0) & (centre[:, 0] <= x1) & (centre[:, 1] >= y0)
         assert (inside & (centre[:, 1] <= y1)).any()
         assert_shows(out["snapshots"][0], shown, state)
+        # The boxes stay as configured; only the weights moved.
+        assert out["snapshots"][0]["regions"] == [
+            [*box, weight]
+            for (_, box, _), weight in zip(shown.regions, weights, strict=True)
+        ]
 
     def test_a_budget_that_removes_a_detection(self, shown: Shown) -> None:
         """Ticked, the box's 60 s applies; then a budget between two of the layout's detection times."""

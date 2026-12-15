@@ -23,7 +23,8 @@
 // next. A snapshot holds every element's text by id, every input's value,
 // checked and disabled flags, whether each element with an id is hidden
 // (itself or an ancestor), the labels' text and, for each canvas, what was
-// drawn on it since it was last cleared, counted by kind and colour.
+// drawn on it since it was last cleared, counted by kind and colour, and the
+// region boxes and weights in the page's state, which no element shows.
 //
 // The stand-in fails closed. An id that neither index.html nor the page's own
 // innerHTML provides is not found (getElementById returns null). An error
@@ -492,7 +493,11 @@ function snapshot(name) {
   for (const body of document.querySelectorAll("tbody")) {
     if (body.id) rows[body.id] = body.children.map((row) => row.children.map((cell) => cell.textContent));
   }
-  return { name, texts, hidden, maps, inputs, labels, rows, errors: errors.slice() };
+  // The region boxes and weights the page hands to its answers (prompt 113c):
+  // no element shows a box, so the state is read where the answers read it.
+  const state = globalThis.decisionPage && globalThis.decisionPage.page.state;
+  const regions = state ? state.regions : null;
+  return { name, texts, hidden, maps, inputs, labels, rows, regions, errors: errors.slice() };
 }
 
 const steps = JSON.parse(fs.readFileSync(stepsPath, "utf8"));
