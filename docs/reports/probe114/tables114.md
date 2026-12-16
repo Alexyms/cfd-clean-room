@@ -61,40 +61,35 @@ At the default floor and one unit. Heights are the cell centres of the best four
 
 ## T8. Each plant against its tests (`plants114.py`)
 
-HEAD ebfafe4, each run a `git archive` copy with one change, Node required, both rooms' trials and the product's records.
+HEAD ef9c4f1, each run a `git archive` copy with one change, Node required, both rooms' trials and the product's records.
 
 | Run | Item | What | Tests run | Failed | Outcome |
 |---|---|---|---|---|---|
-| a-longer-than | a | the words back to "longer than" the cap | 3 | 3 | caught |
-| a-no-hold | a | the bound a run confirms taken as its end, the hold ignored | 6 | 6 | caught |
-| b-empty-as-zero | b | an empty time read as 0 s | 6 | 6 | caught |
-| c-no-floor-bound | c | the floor's lower bound removed | 6 | 6 | caught |
-| d-no-cap | d | the count's cap ignored | 18 | 6 | caught |
+| a-longer-than | a | the words back to "longer than" the cap | 2 | 2 | caught |
+| a-no-hold | a | the bound a run confirms taken as its end, the hold ignored | 4 | 4 | caught |
+| b-empty-as-zero | b | an empty time read as 0 s | 4 | 4 | caught |
+| c-no-floor-bound | c | the floor's lower bound removed | 4 | 4 | caught |
+| d-no-cap | d | the count's cap ignored | 12 | 4 | caught |
 | e-converter-keeps-low-stands | e | the converter keeps the stands below the bound | 8 | 3 | caught |
 | e-reference-keeps-low-stands | e | the reference keeps the stands below the bound | 2 | 1 | caught |
-| f-floor-alone | f | the level rule reading the floor alone | 15 | 6 | caught |
-| f-lowest-rung | f | the level rule refusing at the lowest rung | 15 | 3 | caught |
-| f-needs-detections | f | the no-search rule only where detections are held | 15 | 3 | caught |
-| f-one-size | f | the no-search rule refusing one searched size | 15 | 3 | caught |
+| f-floor-alone | f | the level rule reading the floor alone | 10 | 4 | caught |
+| f-lowest-rung | f | the level rule refusing at the lowest rung | 10 | 2 | caught |
+| f-needs-detections | f | the no-search rule only where detections are held | 10 | 2 | caught |
+| f-one-size | f | the no-search rule refusing one searched size | 10 | 2 | caught |
 | f-standoff-clause-removed | f | the record checker's standoff clause removed | 1 | 1 | caught |
 | room-iso-6 | room | the class 6, not 7 | 1 | 1 | caught |
 | room-velocity | room | the diffusers' velocity for 45 air changes, not 40 | 1 | 1 | caught |
-| rooms-columns-swapped | page | the comparison's coverage rows with their rooms swapped | 3 | 3 | caught |
-| rooms-never-swapped | page | the comparison's never-above row with its rooms swapped (equal in every data set) | 3 | 3 | caught |
-| rooms-state-lost | page | a room's state dropped when the reader leaves it | 3 | 3 | caught |
-| head-0e2f3f7a | control | HEAD, no change | 6 | 0 | clean |
+| head-0e2f3f7a | control | HEAD, no change | 4 | 0 | clean |
 | head-19e4695a | control | HEAD, no change | 1 | 0 | clean |
-| head-23215763 | control | HEAD, no change | 1 | 0 | clean |
-| head-596f9ec0 | control | HEAD, no change | 1 | 0 | clean |
-| head-65733bfc | control | HEAD, no change | 15 | 0 | clean |
-| head-669d6dd5 | control | HEAD, no change | 3 | 0 | clean |
-| head-85f7dc0a | control | HEAD, no change | 3 | 0 | clean |
-| head-b38b37c8 | control | HEAD, no change | 6 | 0 | clean |
-| head-c889411e | control | HEAD, no change | 6 | 0 | clean |
-| head-cc06ccd5 | control | HEAD, no change | 18 | 0 | clean |
-| head-cd41609f | control | HEAD, no change | 3 | 0 | clean |
+| head-5f1e66a4 | control | HEAD, no change | 1 | 0 | clean |
+| head-65733bfc | control | HEAD, no change | 10 | 0 | clean |
+| head-669d6dd5 | control | HEAD, no change | 2 | 0 | clean |
+| head-b38b37c8 | control | HEAD, no change | 4 | 0 | clean |
+| head-c889411e | control | HEAD, no change | 4 | 0 | clean |
+| head-cc06ccd5 | control | HEAD, no change | 12 | 0 | clean |
 | head-d60c64eb | control | HEAD, no change | 8 | 0 | clean |
 | head-deb6f1db | control | HEAD, no change | 2 | 0 | clean |
+| head-fd68d534 | control | HEAD, no change | 1 | 0 | clean |
 
 ## T10. The grid check: the same steady solve on 160x60 (`grid114.py`)
 
@@ -120,5 +115,5 @@ Half the range over the last cycle of each velocity component, m/s, sampled ever
 
 | Platform | Base | Head | Before | After | Added | Removed |
 |---|---|---|---|---|---|---|
-| windows | b184abe | 2de974b | 3947 | 4039 | 100 | 8 |
-| wsl | b184abe | 2de974b | 11910 | 12002 | 100 | 8 |
+| windows | b184abe | ef9c4f1 | 3947 | 3978 | 31 | 0 |
+| wsl | b184abe | ef9c4f1 | 11910 | 11941 | 31 | 0 |

@@ -2598,10 +2598,13 @@ class TestThroughTheKernel:
             "time_integration",
         ]
         # The page was planned in prompt 112 and built in prompt 113: no part
-        # is planned and no case pending now.
+        # is planned. One case is pending: REQ-D08's, on a second room (Alex,
+        # 2026-12-16, prompt 114).
         assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
         assert facts.part("decision_page").module == "site/decision_tools/decision.js"
-        assert [c.id for c in facts.cases if c.pending_on] == []
+        assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
+            ("VC-D08", "a second room (Phase 8, in 3D)")
+        ]
         page_case = next(c for c in facts.cases if c.id == "VC-D07")
         assert page_case.tests == (
             "tests/test_decision_page.py::TestParity",
