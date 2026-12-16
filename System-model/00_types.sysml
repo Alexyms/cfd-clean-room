@@ -86,9 +86,29 @@ package CFD_Types {
         attribute modules : String[0..*];
     }
 
+    enum def RequirementKind {
+        doc /*
+         * What a requirement constrains (two-layer model, Alex 2026-12-15).
+         * A capability says what the system must achieve and is satisfied by
+         * a logical function of CFD_Logical; it survives a change of the code
+         * that implements it (2D to 3D). A design constraint says how this
+         * implementation achieves it (a scheme, a grid arrangement, an
+         * implementation language) and is satisfied by a physical part of
+         * CFD_Architecture. Changing either is Alex's decision (charter
+         * section 5).
+         */
+        enum capability;
+        enum designConstraint;
+    }
+
     metadata def ReqMeta {
-        doc /* The status of a requirement of the register. */
+        doc /*
+         * The status of a requirement of the register, and its kind. The kind
+         * is optional while the migration to the two-layer model is under way
+         * (prompt 115); every requirement carries one when it ends.
+         */
         attribute status : RequirementStatus;
+        attribute kind : RequirementKind[0..1];
     }
 
     metadata def ObligationMeta {
