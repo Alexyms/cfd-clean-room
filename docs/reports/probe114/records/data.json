@@ -1,0 +1,14 @@
+{
+ "purpose_built": {
+  "file": "site/decision_tools/data/room_purpose_built.js",
+  "megabytes": 5.087041,
+  "sha256": "2f1039528352fdcb851eeeed16f2cad220ea46627f983700381641e161d779c3",
+  "stated": "2f1039528352fdcb851eeeed16f2cad220ea46627f983700381641e161d779c3"
+ },
+ "adapted": {
+  "file": "site/decision_tools/data/room_adapted.js",
+  "megabytes": 0.495072,
+  "sha256": "d88c8e8957e3315bb7d3b60bdc5c9f08fd746927e9860bf0d732a4a23f90a7de",
+  "stated": "d88c8e8957e3315bb7d3b60bdc5c9f08fd746927e9860bf0d732a4a23f90a7de"
+ }
+}

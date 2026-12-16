@@ -1,0 +1,50 @@
+{
+ "purpose_built": {
+  "source": "product, 320x120",
+  "candidates": 8286,
+  "left_out": 2304,
+  "lowest_stand": 0.5,
+  "best4_every_candidate": {
+   "share": 0.5924170616113744,
+   "heights": [
+    0.1125,
+    0.1125,
+    0.1125,
+    0.1125
+   ]
+  },
+  "best4_without_low_stands": {
+   "share": 0.5023696682464455,
+   "heights": [
+    0.5125,
+    0.5125,
+    0.5125,
+    0.5125
+   ]
+  }
+ },
+ "adapted": {
+  "source": "trial, 80x30, 30 s runs",
+  "candidates": 582,
+  "left_out": 120,
+  "lowest_stand": 0.5,
+  "best4_every_candidate": {
+   "share": 0.8918918918918919,
+   "heights": [
+    0.25,
+    0.8500000000000001,
+    1.85,
+    2.95
+   ]
+  },
+  "best4_without_low_stands": {
+   "share": 0.8783783783783784,
+   "heights": [
+    0.55,
+    0.8500000000000001,
+    2.95,
+    1.85
+   ]
+  }
+ }
+}

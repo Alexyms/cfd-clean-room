@@ -188,6 +188,17 @@ The decision tools in 2D began with their first step (prompt 112, 2026-12-11, `d
 
 The second step (prompt 113, 2026-12-14, `docs/reports/phase7_decision_page.md`) built the page. From the overnight batch's records (422 release spots, every sensor point kept, 7.5 MB as page data) it states the four answers first for any layout a reader places, with every assumption beside them, and computes them in the browser, nothing fetched; it opens double-clicked or served and answers any change within a tenth of a second. Its arithmetic equals the Python reference's on every value of a fixed set of states, on the product's data and on a small batch in CI, and each of five planted defects breaks that. At the default floor the room's four configured sensors detect 20% of likely releases and the best four 59%; the best layout puts its sensors at stand height beside the floor returns. Of prompt 112's predictions, (b) and (d) hold and (c) holds in part: ten of the 33 spots the room does not clear within the run lie in the slot between the hood bench and the right wall, a place it did not name. Placing the page on the website is a later prompt, and publishing is Alex's.
 
+The third step (prompt 114, 2026-12-15, `docs/reports/phase7_adapted_room.md`) adds a second
+room, an ordinary room converted to ISO 7: two ceiling diffusers mixing the air at 40 air changes
+an hour, one return low on a wall, benches and a cabinet. The page now shows either room, each
+judged against its own class, and compares the two only on measures that mean the same in both
+(REQ-D08, in the model): the share of likely releases the best layout detects, and how long each
+room takes to fall back below its own limit. It carries prompt 113's fixes, among them no sensor
+stand below 0.5 m, which moves the purpose-built room's best four up from the floor returns. The
+adapted room's steady flow did not settle: on the product grid and on one twice as coarse the solve cycles at its cap
+instead of meeting its stopping rule. The step stopped there for the strategy chat's decision on the room, and the page runs
+on a coarse trial of that room until a product batch exists.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the
