@@ -669,7 +669,9 @@ package CFD_Requirements {
         doc rationale /*
          * Most clean rooms are ordinary rooms converted, with mixing supply and wall returns, not
          * purpose-built unidirectional rooms (Alex, 2026-12-15). A comparison on raw concentrations
-         * across rooms of different classes would mislead. Added 2026-12-15 (Alex).
+         * across rooms of different classes would mislead. Added 2026-12-15 (Alex). Waiting on
+         * a second room: the adapted room is parked until 3D (Alex, 2026-12-16), and its case
+         * VC-D08 is pending on it.
          */
         doc verifiedBy /*
          * test (records of two rooms read by the reference and the page; the comparison's measures
