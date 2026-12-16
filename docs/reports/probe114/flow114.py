@@ -8,6 +8,7 @@ Usage, from the repository root:
     # on either platform, from the copied run file
     python docs/reports/probe114/flow114.py draw      # the two pictures
     python docs/reports/probe114/flow114.py describe  # the numbers the words rest on
+    python docs/reports/probe114/flow114.py trial     # the 80x30 trial's record (T12)
 
 ``run`` runs the adapted room's release scenario (bench A's top, 120 s) under
 ``cuda`` through ``scripts/run_scenario.py`` in a working directory on the
@@ -509,8 +510,61 @@ def two_states() -> int:
     return 0
 
 
+def trial() -> int:
+    """The record of the 80x30 trial's steady solve, which met its stopping rule.
+
+    Reads the trial's run file (``CFD_FLOW114_TRIAL``, default
+    ``results/builder114/trial/flow.h5``, a CPU run of the adapted room under
+    the reference backend, made while the page had two rooms) and writes
+    ``records/steady_80x30.json``: the outer iterations to the stop, the stop's
+    reason, the stopping rule's readings at the stop, the tolerances the
+    configuration sets, the configuration's hash and the commit the run file
+    names. The table T12 reads it.
+    """
+    import h5py
+    import yaml
+
+    path = Path(
+        os.environ.get(
+            "CFD_FLOW114_TRIAL", ROOT / "results" / "builder114" / "trial" / "flow.h5"
+        )
+    )
+    with h5py.File(path, "r") as handle:
+        (key,) = list(handle["flow"].keys())
+        group = handle["flow"][key]
+        attrs = dict(group.attrs)
+        readings = {name: float(v) for name, v in group["rule_readings"].attrs.items()}
+        stages = {name: float(v) for name, v in group["stage_seconds"].attrs.items()}
+        config = dict(handle["config"].attrs)
+        text = handle["config/yaml"][()]
+    parsed = yaml.safe_load(text.decode() if isinstance(text, bytes) else text)
+    solver = parsed["solver"]
+    record = {
+        "fingerprint": key,
+        "outer": int(attrs["outer"]),
+        "stop_reason": str(attrs["stop_reason"]),
+        "wall_seconds": float(attrs["wall_seconds"]),
+        "stage_seconds": stages,
+        "rule_readings": readings,
+        "grid": [int(parsed["domain"]["nx"]), int(parsed["domain"]["ny"])],
+        "backend": str(solver["backend"]),
+        "stopping_rule": str(solver["stopping_rule"]),
+        "iteration_error_tol": float(solver["iteration_error_tol"]),
+        "mass_imbalance_tol": float(solver["mass_imbalance_tol"]),
+        "max_simple_iter": int(solver["max_simple_iter"]),
+        "config_sha256": str(config["sha256"]),
+        "commit": str(config["commit"]),
+        "started": str(config["started"]),
+        "machine": str(config["machine"]),
+    }
+    write("steady_80x30.json", record)
+    print(json.dumps(record, indent=1))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     stages = {
+        "trial": trial,
         "run": run,
         "draw": draw,
         "describe": describe,

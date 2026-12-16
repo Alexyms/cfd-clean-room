@@ -111,6 +111,24 @@ Half the range over the last cycle of each velocity component, m/s, sampled ever
 | d2 | relaxation halved (0.25, 0.15, 0.35) | max_simple_iter | 15000 | 164 | 309 | 1.07e-04 to 1.70e-04 | 0.0074, 0.0354 | - | 0.0018, 0.0075 |
 | d3 | jet 1 moved to x 3.1 to 3.7 m | max_simple_iter | 15000 | 169 | 111 | 1.14e-03 to 2.53e-03 | 0.0429, 0.0323 | 0.0340, 0.0843 | 0.0050, 0.0099 |
 
+## T12. The 80x30 steady solve that converges (`flow114.py trial`)
+
+| Grid | Backend | Stopping rule | Outer iterations | Stop | Cap | Solve, s |
+|---|---|---|---|---|---|---|
+| 80x30 | reference | error_estimate | 4664 | error_estimate_and_continuity | 15000 | 112.0 |
+
+The stopping rule's readings at the stop, against the tolerances the configuration sets.
+
+| Reading | At the stop | Tolerance |
+|---|---|---|
+| SIMPLE residual | 9.58e-11 | - |
+| Iteration error tolerance | not stored in the run file | iteration_error_tol 1e-06 |
+| Worst per-cell mass imbalance | 3.16e-15 | mass_imbalance_tol 2.0e-08 |
+| Signed domain mass imbalance | 2.76e-17 | - |
+| Pressure solves at their cap | 0 | - |
+
+Configuration hash 54bac56e5019a8e2cc7b6a056a28e93bd1176fe25c380c3ef8954a943e84e972, run at commit 44573dc on AI_Laptop, started 2026-12-15T15:39:26. Flow state 9f60c5156c07.
+
 ## T9. Collected tests, before and after (`counts114.py`)
 
 | Platform | Base | Head | Before | After | Added | Removed |

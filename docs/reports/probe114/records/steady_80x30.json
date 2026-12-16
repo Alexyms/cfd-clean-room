@@ -1,0 +1,31 @@
+{
+ "fingerprint": "9f60c5156c077460be7fa2c92da77959823cdd17aad59c97ea128c84018a317d",
+ "outer": 4664,
+ "stop_reason": "error_estimate_and_continuity",
+ "wall_seconds": 111.96485120000216,
+ "stage_seconds": {
+  "correct": 0.49988940007824567,
+  "momentum": 32.084291300128825,
+  "pressure": 49.96347239995157,
+  "turbulence": 28.759331800039945
+ },
+ "rule_readings": {
+  "pressure_cap_hits": 0.0,
+  "residual": 9.579499693490583e-11,
+  "signed_imbalance": 2.7599939660180717e-17,
+  "worst_imbalance": 3.158671241232369e-15
+ },
+ "grid": [
+  80,
+  30
+ ],
+ "backend": "reference",
+ "stopping_rule": "error_estimate",
+ "iteration_error_tol": 1e-06,
+ "mass_imbalance_tol": 2.0000000000000007e-08,
+ "max_simple_iter": 15000,
+ "config_sha256": "54bac56e5019a8e2cc7b6a056a28e93bd1176fe25c380c3ef8954a943e84e972",
+ "commit": "44573dc",
+ "started": "2026-12-15T15:39:26",
+ "machine": "AI_Laptop"
+}

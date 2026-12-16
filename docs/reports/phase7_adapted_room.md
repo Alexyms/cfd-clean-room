@@ -19,8 +19,9 @@ solver the project does not have (sections below). Alex parked the room until 3D
   time-accurate alike: a ceiling diffuser's jet in a real room spreads in three dimensions,
   and the slice forces it into a sheet. ADR-014 decision 1 (tier 2, the time-accurate solve, is
   laminar) stands. Adapted rooms go to Phase 8, in 3D, with a time-accurate k-epsilon solver.
-- **The evidence** (T1, T10, T11): the steady solve cycles on 320x120 (273 iterations a cycle)
-  and on 160x60 (114), and converges only on 80x30; with the eddy viscosity frozen at a cycle's
+- **The evidence** (T1, T10, T11, T12): the steady solve cycles on 320x120 (273 iterations a cycle)
+  and on 160x60 (114), and converges only on 80x30 (4,664 iterations, T12 of
+  `probe114/tables114.md`); with the eddy viscosity frozen at a cycle's
   mean the swing falls to a thirteenth and keeps falling (a run without the wall functions);
   with the relaxation factors halved the cycle stretches 2.7 times and keeps 58% of its swing;
   moving jet 1 into the open does not remove it.
@@ -168,7 +169,7 @@ the benches, and one stream, not two cells, carries the air.
 ![The last iterate: eddy viscosity](probe114/flow_eddy_viscosity.png)
 
 For comparison: the same solve on 80x30 on the CPU (the trials made while the page had two rooms)
-meets the rule in 4,664 iterations, and the purpose-built room's on 320x120 in 4,389.
+meets the rule in 4,664 iterations (T12), and the purpose-built room's on 320x120 in 4,389.
 
 ### The choice for Alex
 
