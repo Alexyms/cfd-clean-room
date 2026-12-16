@@ -1,0 +1,22 @@
+scenario:
+  base: ../../../configs/clean_room_adapted.yaml
+  events:
+  - name: bench_a_dust
+    start: 1.0
+    duration: 2.0
+    source:
+      x_start: 1.65
+      x_end: 1.75
+      y_start: 0.9
+      y_end: 1.0
+      emission:
+      - 10000.0
+      - 10000.0
+      - 10000.0
+      - 10000.0
+      - 10000.0
+solver:
+  t_end: 120.0
+  output_interval: 100
+transport:
+  cfl_number: 0.4

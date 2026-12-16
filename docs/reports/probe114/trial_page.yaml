@@ -1,0 +1,28 @@
+page:
+  rooms:
+  - name: purpose_built
+    title: purpose-built room
+    batch: ../../../configs/decision/release_batch.yaml
+    flow: 'normal operation: the ceiling''s HEPA supply, the four floor returns and
+      the hood exhaust running'
+    decided: Alex, 2026-12-11
+  - name: adapted
+    title: adapted room
+    batch: trial_adapted_80x30.yaml
+    flow: 'normal operation: the two ceiling diffusers and the wall return running,
+      the door closed'
+    decided: Alex, 2026-12-15
+  spacing: null
+  max_count: 50
+  candidates:
+    lowest_stand: 0.5
+  comparison:
+    counts: 8
+    within:
+    - 60
+    - 120
+    - 300
+  regions:
+    above_obstacles: 0.3
+    floor_air: 0.3
+    default_weight: 1.0

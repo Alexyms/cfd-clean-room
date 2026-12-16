@@ -661,3 +661,99 @@ def clean_times(
         last = _between(level, np.full(high.shape, levels[k]), a_low, high, a_high)
     clean = np.where(above, last, 0.0)
     return np.where(records.run_end - clean >= hold, clean, np.inf)
+
+
+@dataclass(frozen=True)
+class RoomMeasures:
+    """A room's answers on the measures that mean the same in any room (REQ-D08).
+
+    Parameters
+    ----------
+    shares : tuple[float, ...]
+        The share of likely releases (every spot equally likely) the best
+        layout detects, for each sensor count from 1, in order.
+    clean : np.ndarray
+        [spots] float64: each spot's clean time against the room's own class
+        limit (``clean_times``); inf where its run does not show it clean.
+    never : np.ndarray
+        [spots] bool: the room never reached its class limit after the release.
+    never_share, not_shown_share : float
+        The shares of the spots that never exceeded the limit, and that the
+        run does not show clean.
+    not_shown_bound : float
+        The least time from the release's start that a spot not shown clean
+        is confirmed above the limit up to: its run's last reading less the
+        hold; inf when every spot is shown clean.
+    median : float
+        The median spot's clean time, seconds; inf when more than half are not
+        shown clean.
+    within : tuple[float, ...]
+        The share of the spots clean within each of the times asked, seconds.
+    """
+
+    shares: tuple[float, ...]
+    clean: np.ndarray
+    never: np.ndarray
+    never_share: float
+    not_shown_share: float
+    not_shown_bound: float
+    median: float
+    within: tuple[float, ...]
+
+
+def room_measures(
+    records: ReleaseRecords,
+    floor: float,
+    size: float,
+    counts: int,
+    within: Sequence[float],
+    candidates: Sequence[int] | None = None,
+) -> RoomMeasures:
+    """One room's side of the comparison of two rooms (REQ-D08, prompt 114).
+
+    Only measures that mean the same in rooms of different classes: the share
+    of releases the best layout of each count detects, at a noise floor set by
+    the counter, not the room; and the clean time against the room's own
+    class limit, with the share of releases that never exceeded it. No
+    concentration is compared across rooms. Every spot weighs the same: a
+    region of one room is no region of the other.
+
+    Parameters
+    ----------
+    records : ReleaseRecords
+    floor : float
+        Particles per cubic metre.
+    size : float
+        Units of the release.
+    counts : int
+        The largest sensor count; greedy's shares from 1 to it.
+    within : Sequence[float]
+        Seconds from the release's start.
+    candidates : Sequence[int] or None
+        As ``greedy``'s.
+
+    Returns
+    -------
+    RoomMeasures
+    """
+    layout = greedy(records, counts, floor, size, candidates=candidates)
+    clean = clean_times(records, size)
+    never = records.room_peak < records.class_limit / size
+    spots = clean.size
+    ordered = np.sort(clean)
+    capped = np.isinf(clean)
+    bound = (
+        float((records.run_end[capped] - records.hold).min())
+        if capped.any()
+        else math.inf
+    )
+    return RoomMeasures(
+        shares=layout.shares,
+        clean=clean,
+        never=never,
+        never_share=float(never.sum() / spots),
+        not_shown_share=float(capped.sum() / spots),
+        not_shown_bound=bound,
+        median=float(ordered[(spots - 1) // 2]),
+        within=tuple(float((clean <= t).sum() / spots) for t in within),
+    )

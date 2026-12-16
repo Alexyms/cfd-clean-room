@@ -1,10 +1,10 @@
 // The decision page run unchanged in a stand-in for the browser's document (prompt 113b).
 //
-//   node tests/js/page.mjs PAGE_DIR DATA_JS STEPS_JSON
+//   node tests/js/page.mjs PAGE_DIR DATA_DIR STEPS_JSON
 //
 // PAGE_DIR holds the page as it ships (index.html, style.css and the scripts
-// index.html names); DATA_JS is the page data written by scripts/page_data.py,
-// read where index.html names data/records.js. The document is built from
+// index.html names); DATA_DIR holds the rooms' data written by
+// scripts/page_data.py, read where index.html names data/room_<name>.js. The document is built from
 // index.html's own elements, ids and initial attributes, and the page's
 // scripts run in it in index.html's order, as classic scripts in the global
 // scope, the way a browser runs them. STEPS_JSON lists what a reader does:
@@ -36,7 +36,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
-const [pageDir, dataPath, stepsPath] = process.argv.slice(2);
+const [pageDir, dataDir, stepsPath] = process.argv.slice(2);
 const errors = [];
 const record = (where, error) => errors.push(`${where}: ${error && error.stack ? error.stack.split("\n").slice(0, 3).join(" | ") : String(error)}`);
 process.on("unhandledRejection", (error) => record("unhandled rejection", error));
@@ -419,7 +419,7 @@ Object.defineProperty(globalThis, "navigator", { value: { userAgent: "tests/js/p
 for (const script of document.querySelectorAll("script")) {
   const src = script.getAttribute("src");
   if (!src) throw new Error("an inline script is not modelled");
-  const file = src === "data/records.js" ? dataPath : path.join(pageDir, src);
+  const file = src.startsWith("data/") ? path.join(dataDir, src.slice("data/".length)) : path.join(pageDir, src);
   try {
     vm.runInThisContext(fs.readFileSync(file, "utf8"), { filename: file });
   } catch (error) {

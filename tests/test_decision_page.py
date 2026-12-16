@@ -75,30 +75,58 @@ ONSET, DURATION = 1.0, 2.0
 EXTRA = [[3.8, 2.0], [5.1, 2.0], [6.5, 0.9], [7.4, 0.9]]
 
 
-def write_specs(folder: Path) -> tuple[Path, Path]:
-    """The 80x30 trial's batch configuration and a page configuration reading it."""
-    scenario = yaml.safe_load(
-        (CONFIGS / "scenario_equipment_dust.yaml").read_text(encoding="utf-8")
-    )
-    scenario["scenario"]["base"] = str(CONFIGS / "clean_room_default.yaml")
+# Each room's trial (prompt 114): its scenario, its base, its batch, the
+# files the trial writes and its run's length, by the room's name in
+# page.yaml. The purpose-built room's trial takes four of prompt 110's
+# positions as its extra spots; the adapted room's keeps its batch's own two,
+# the gate's. The adapted room's air is slower: in 6 s no layout of the
+# parity's cases detects two of its spots, so its runs go to 15 s, where some
+# do and two of its eight spots are still not shown clean at one unit.
+TRIAL_ROOMS = {
+    "purpose_built": (
+        "scenario_equipment_dust.yaml",
+        "clean_room_default.yaml",
+        "release_batch.yaml",
+        EXTRA,
+        "",
+        6.0,
+    ),
+    "adapted": (
+        "scenario_equipment_dust_adapted.yaml",
+        "clean_room_adapted.yaml",
+        "release_batch_adapted.yaml",
+        None,
+        "_adapted",
+        15.0,
+    ),
+}
+
+
+def write_room_spec(folder: Path, room: str) -> Path:
+    """One room's 80x30 trial batch configuration: the room's batch, coarse and short."""
+    scenario_name, base_name, batch_name, extra, suffix, end = TRIAL_ROOMS[room]
+    scenario = yaml.safe_load((CONFIGS / scenario_name).read_text(encoding="utf-8"))
+    scenario["scenario"]["base"] = str(CONFIGS / base_name)
     (event,) = scenario["scenario"]["events"]
     event["start"], event["duration"] = ONSET, DURATION
-    (folder / "scenario.yaml").write_text(yaml.safe_dump(scenario), encoding="utf-8")
+    scenario_path = folder / f"scenario{suffix}.yaml"
+    scenario_path.write_text(yaml.safe_dump(scenario), encoding="utf-8")
     document = yaml.safe_load(
-        (CONFIGS / "decision" / "release_batch.yaml").read_text(encoding="utf-8")
+        (CONFIGS / "decision" / batch_name).read_text(encoding="utf-8")
     )
     batch = document["batch"]
-    batch["base"] = str(CONFIGS / "clean_room_default.yaml")
-    batch["scenario"] = str(folder / "scenario.yaml")
+    batch["base"] = str(CONFIGS / base_name)
+    batch["scenario"] = str(scenario_path)
     batch["backend"] = "reference"
     batch["spacing"] = 2.0
-    batch["extra_spots"] = EXTRA
+    if extra is not None:
+        batch["extra_spots"] = extra
     batch["run"].update(
         {
-            "first_end": 6.0,
+            "first_end": end,
             "extension": 4.0,
             # One segment a spot: every spot is capped, which the page must say.
-            "cap": 6.0,
+            "cap": end,
             # Short enough that at the smallest size some spots are clean
             # within the run and the median spot is, while others are not:
             # the page's clean sentence then has both of its forms to show.
@@ -110,45 +138,65 @@ def write_specs(folder: Path) -> tuple[Path, Path]:
         "domain": dict(COARSE),
         "solver": {"mass_imbalance_tol": COARSE_MASS_IMBALANCE_TOL},
     }
-    spec_path = folder / "batch.yaml"
+    spec_path = folder / f"batch{suffix}.yaml"
     spec_path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    return spec_path
+
+
+def write_page(folder: Path, batches: dict[str, Path], name: str = "page.yaml") -> Path:
+    """The page's configuration with each room's batch replaced, written into ``folder``."""
     page = yaml.safe_load(
         (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
     )
-    page["page"]["batch"] = str(spec_path)
-    page_path = folder / "page.yaml"
+    for room in page["page"]["rooms"]:
+        room["batch"] = str(batches[room["name"]])
+    page_path = folder / name
     page_path.write_text(yaml.safe_dump(page), encoding="utf-8")
-    return spec_path, page_path
+    return page_path
 
 
-@pytest.fixture(scope="module")
-def trial(tmp_path_factory: pytest.TempPathFactory) -> dict:
-    """The 80x30 trial batch's file and the page's configuration for it."""
-    folder = tmp_path_factory.mktemp("trial")
-    spec_path, page_path = write_specs(folder)
+def run_trial(folder: Path, spec_path: Path, room: str) -> dict:
+    """One room's trial batch: its flow, its spots and its batch file."""
     spec = rb.load_spec(spec_path)
     done = rb.setup(spec)
-    flow_yaml = folder / "flow.yaml"
+    flow_yaml = folder / f"flow_{room}.yaml"
     flow_yaml.write_text(
         yaml.safe_dump(rb.spot_scenario(spec, done.spots, 0, spec.first_end)),
         encoding="utf-8",
     )
-    flow = folder / "flow.h5"
+    flow = folder / f"flow_{room}.h5"
     assert (
         rb.script_runner(
-            [str(flow_yaml), "--out", str(flow), "--quiet"], folder / "flow.log"
+            [str(flow_yaml), "--out", str(flow), "--quiet"], folder / f"flow_{room}.log"
         )
         == 0
     )
-    space = rb.Workspace(folder / "batch")
+    space = rb.Workspace(folder / f"batch_{room}")
     rb.run_batch(done, flow, space)
-    records = folder / "records.h5"
+    records = folder / f"records_{room}.h5"
     rb.write_batch(done, space, records, "test")
+    return {"records": records, "done": done, "batch": spec_path}
+
+
+@pytest.fixture(scope="module")
+def trial(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """Both rooms' 80x30 trial batch files and the page's configuration for them.
+
+    ``records``, ``done`` and the page's default room are the purpose-built
+    room's; ``rooms`` holds each room's.
+    """
+    folder = tmp_path_factory.mktemp("trial")
+    rooms = {
+        room: run_trial(folder, write_room_spec(folder, room), room)
+        for room in TRIAL_ROOMS
+    }
+    page_path = write_page(folder, {r: v["batch"] for r, v in rooms.items()})
     return {
         "folder": folder,
-        "records": records,
+        "records": rooms["purpose_built"]["records"],
         "page": page_data.load_page_spec(page_path),
-        "done": done,
+        "done": rooms["purpose_built"]["done"],
+        "rooms": rooms,
     }
 
 
@@ -213,11 +261,13 @@ def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndar
     return out
 
 
-def converted(records: Path, spec: page_data.PageSpec, out: Path) -> Path:
-    """Run the converter into ``out``; the data file."""
-    meta, blob = page_data.build(records, spec)
-    page_data.write(out, page_data.render(meta, blob))
-    return out / page_data.DATA_FILE
+def converted(
+    records: Path, spec: page_data.PageSpec, out: Path, room: str = "purpose_built"
+) -> Path:
+    """Run the converter for ``room`` into ``out``; the room's data file."""
+    meta, blob = page_data.build(records, spec, room)
+    page_data.write(out, page_data.render(meta, blob), room)
+    return out / page_data.data_file(room)
 
 
 @pytest.mark.integration
@@ -281,7 +331,9 @@ class TestTheConverter:
         second = converted(trial["records"], trial["page"], trial["folder"] / "b")
         assert first.read_bytes() == second.read_bytes()
         digest = hashlib.sha256(first.read_bytes()).hexdigest()
-        stated = (first.parent / page_data.HASH_FILE).read_text(encoding="utf-8")
+        stated = (first.parent / page_data.hash_file("purpose_built")).read_text(
+            encoding="utf-8"
+        )
         assert stated.split()[0] == digest
         changed = trial["folder"] / "changed.h5"
         shutil.copyfile(trial["records"], changed)
@@ -295,9 +347,9 @@ class TestTheConverter:
 
     def test_the_gzip_stream_carries_no_time(self, trial: dict) -> None:
         """The header's modification time is zero, so the bytes do not depend on the clock."""
-        meta, blob = page_data.build(trial["records"], trial["page"])
+        meta, blob = page_data.build(trial["records"], trial["page"], "purpose_built")
         text = page_data.render(meta, blob).decode("utf-8")
-        encoded = text[text.index('"blob": "') + 9 : text.rindex('"\n};')]
+        encoded = text[text.index('"blob": "') + 9 : text.rindex('"\n});')]
         packed = base64.b64decode(encoded)
         assert packed[:2] == b"\x1f\x8b" and packed[4:8] == b"\0\0\0\0"
         assert gzip.decompress(packed) == blob
@@ -309,7 +361,7 @@ class TestTheConverter:
         with h5py.File(other, "r+") as handle:
             handle.attrs["base_sha256"] = "0" * 64
         with pytest.raises(page_data.PageDataError, match="base_sha256"):
-            page_data.build(other, trial["page"])
+            page_data.build(other, trial["page"], "purpose_built")
 
     def test_thinning_keeps_the_sensors_and_the_lattice(self, trial: dict) -> None:
         """At 0.2 m: the configured sensors, and the candidates on the lattice of a surface of theirs."""
@@ -363,7 +415,9 @@ class TestTheConverter:
 
     def test_a_spacing_off_the_grid_is_refused(self, trial: dict) -> None:
         with pytest.raises(page_data.PageDataError, match="whole number of cells"):
-            page_data.build(trial["records"], replace(trial["page"], spacing=0.15))
+            page_data.build(
+                trial["records"], replace(trial["page"], spacing=0.15), "purpose_built"
+            )
 
 
 @pytest.mark.integration
@@ -721,17 +775,50 @@ def parity_cases(
                 ):
                     case["capped_spot"] = capped_spot
                 cases.append(case)
+    # The comparison of rooms (REQ-D08, prompt 114): each room's measures, at
+    # the page's counts and times, at two floors and sizes.
+    counts = min(meta["page"]["compare_counts"], int((~records.point_configured).sum()))
+    within = meta["page"]["compare_within"]
+    for floor, size in [(floor0, 1.0), (floor0 * 10.0, 3.0)]:
+        got = dr.room_measures(records, floor, size, counts, within)
+        cases.append(
+            {
+                "kind": "measures",
+                "floor": floor,
+                "size": size,
+                "counts": counts,
+                "within": within,
+                "expected": {
+                    "shares": expected.slot(got.shares),
+                    "clean": expected.slot(got.clean),
+                    "never": expected.slot(got.never),
+                    "never_share": expected.slot([got.never_share]),
+                    "not_shown_share": expected.slot([got.not_shown_share]),
+                    "not_shown_bound": expected.slot([got.not_shown_bound]),
+                    "median": expected.slot([got.median]),
+                    "within": expected.slot(got.within),
+                },
+            }
+        )
+    # What makes the comparison's plant bite: the hold changes some spot's
+    # clean time at one unit.
+    assert not np.array_equal(
+        dr.clean_times(records, 1.0), dr.clean_times(records, 1.0, None, 0.0)
+    )
     # A level below the ladder: the reference refuses it, and so must the page.
     # The size is one unit, inside the records' range, and the floor half the
     # ladder's lowest level: a size outside the range is refused first.
     floor, size = 0.5 * lowest, 1.0
     assert records.size_range[0] <= size <= records.size_range[1]
+    # A layout with a sensor: an empty one reads no level (the adapted room
+    # has no configured sensor).
+    refused_layout = configured or busiest[:1]
     with pytest.raises(ValueError, match="below the ladder"):
-        dr.coverage(records, configured, floor, size)
+        dr.coverage(records, refused_layout, floor, size)
     cases.append(
         {
             "kind": "coverage",
-            "sensors": configured,
+            "sensors": refused_layout,
             "floor": floor,
             "size": size,
             "budget": None,
@@ -814,6 +901,11 @@ JS_PLANTS = {
         "if (Number.isFinite(t) && (budget == null || t <= budget)) hitList.push(R.pairSpot[n]);",
         "if (Number.isFinite(t)) hitList.push(R.pairSpot[n]);",
     ),
+    # Prompt 114: the comparison's clean times with no hold.
+    "comparison_hold_ignored": (
+        "    const clean = cleanTimes(R, size);\n    const level = R.classLimit / size;",
+        "    const clean = cleanTimes(R, size, null, 0);\n    const level = R.classLimit / size;",
+    ),
 }
 # The converter: one candidate's times shifted by one level's row.
 CONVERTER_PLANT = (
@@ -831,14 +923,27 @@ CONVERTER_PLANT = (
 
 @pytest.mark.integration
 class TestParity:
-    """decision.js's every answer equals the reference's on the 80x30 trial's data."""
+    """decision.js's every answer equals the reference's on each room's 80x30 trial data."""
+
+    @pytest.fixture(scope="class", params=sorted(TRIAL_ROOMS))
+    def room(self, request: pytest.FixtureRequest) -> str:
+        return request.param
 
     @pytest.fixture(scope="class")
-    def data(self, trial: dict) -> Path:
-        return converted(trial["records"], trial["page"], trial["folder"] / "parity")
+    def data(self, trial: dict, room: str) -> Path:
+        return converted(
+            trial["rooms"][room]["records"],
+            trial["page"],
+            trial["folder"] / f"parity_{room}",
+            room,
+        )
 
-    def test_every_answer_is_the_references(self, trial: dict, data: Path) -> None:
-        summary = run_parity(data, trial["records"], trial["folder"] / "clean_run")
+    def test_every_answer_is_the_references(
+        self, trial: dict, data: Path, room: str
+    ) -> None:
+        summary = run_parity(
+            data, trial["rooms"][room]["records"], trial["folder"] / f"clean_run_{room}"
+        )
         assert summary["differences"] == 0, summary["first"]
         assert summary["exit"] == 0
         assert summary["compared"] > 10_000
@@ -847,27 +952,33 @@ class TestParity:
 
     @pytest.mark.parametrize("plant", sorted(JS_PLANTS))
     def test_each_plant_in_decision_js_fails(
-        self, trial: dict, data: Path, plant: str
+        self, trial: dict, data: Path, room: str, plant: str
     ) -> None:
         old, new = JS_PLANTS[plant]
-        copy = planted_copy(DECISION_JS, trial["folder"] / f"plant_{plant}", old, new)
+        copy = planted_copy(
+            DECISION_JS, trial["folder"] / f"plant_{room}_{plant}", old, new
+        )
         summary = run_parity(
-            data, trial["records"], trial["folder"] / f"run_{plant}", copy
+            data,
+            trial["rooms"][room]["records"],
+            trial["folder"] / f"run_{room}_{plant}",
+            copy,
         )
         assert summary["exit"] == 1
         assert summary["differences"] > 0
 
-    def test_the_converter_plant_fails(self, trial: dict) -> None:
+    def test_the_converter_plant_fails(self, trial: dict, room: str) -> None:
         """A candidate's times shifted by one level: the data no longer matches the record."""
-        folder = trial["folder"] / "plant_converter"
+        folder = trial["folder"] / f"plant_converter_{room}"
         copy = planted_copy(ROOT / "scripts" / "page_data.py", folder, *CONVERTER_PLANT)
         spec = importlib.util.spec_from_file_location("planted_page_data", copy)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        meta, blob = module.build(trial["records"], trial["page"])
-        module.write(folder / "data", module.render(meta, blob))
+        records = trial["rooms"][room]["records"]
+        meta, blob = module.build(records, trial["page"], room)
+        module.write(folder / "data", module.render(meta, blob), room)
         summary = run_parity(
-            folder / "data" / page_data.DATA_FILE, trial["records"], folder / "run"
+            folder / "data" / page_data.data_file(room), records, folder / "run"
         )
         assert summary["exit"] == 1
         assert summary["differences"] > 0
@@ -922,10 +1033,9 @@ def page_texts() -> dict[str, str]:
         for path in sorted(PAGE.iterdir())
         if path.is_file()
     }
-    data = PAGE / "data" / page_data.DATA_FILE
-    if data.is_file():
+    for data in sorted((PAGE / "data").glob("room_*.js")):
         text = data.read_text(encoding="utf-8")
-        texts["data/records.js"] = text[: text.index('"blob": "')]
+        texts[f"data/{data.name}"] = text[: text.index('"blob": "')]
     return texts
 
 
@@ -957,7 +1067,7 @@ class TestNoNetwork:
         """The control: a line comment and a relative path are not fetched."""
         assert (
             network_references(
-                '// GENERATED by scripts/page_data.py\n<script src="data/records.js">'
+                '// GENERATED by scripts/page_data.py\n<script src="data/room_adapted.js">'
             )
             == []
         )
@@ -1090,6 +1200,19 @@ class Shown:
     max_count: int
     lowest_stand: float
     low_stands: int
+    # The room (prompt 114): its name and words in page.yaml, its files, its
+    # ISO class, its placement count, and the steps that show it on the page.
+    room_name: str
+    title: str
+    flow: str
+    decided: str
+    base_file: str
+    batch_file: str
+    iso_class: int
+    count_default: int
+    before: list[dict]
+    # Both rooms in the page's order, this one among them, for the comparison.
+    pair: list["Shown"] | None = None
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1102,6 +1225,26 @@ class Shown:
     @property
     def configured(self) -> list[int]:
         return np.nonzero(self.records.point_configured)[0].tolist()
+
+    @property
+    def layout(self) -> list[int]:
+        """The layout the room starts with: its configured sensors, or the best of its count.
+
+        A room with no sensor installed starts with the best layout of its
+        placement count at the default floor and one unit (prompt 114).
+        """
+        if self.configured:
+            return self.configured
+        return list(
+            dr.greedy(self.records, self.count_default, self.floor, 1.0).sensors
+        )
+
+    @property
+    def layout_names(self) -> list[str]:
+        """How the detections' table names the starting layout's sensors."""
+        if self.configured:
+            return list(self.sensor_names)
+        return [f"point {p}" for p in self.layout]
 
     @property
     def candidates(self) -> int:
@@ -1145,8 +1288,34 @@ class Shown:
         return f"{OUTSIDE}, {js_number(low)} to {js_number(high)} units"
 
 
+def iso_class_of(thresholds: dict, diameter: float) -> tuple[int, float]:
+    """The room's ISO 14644-1 class and its limit at ``diameter``, from its thresholds.
+
+    The class a room states, or the one whose formula, rounded to three
+    significant figures, gives the stated limit; worked here from the
+    standard's formula.
+    """
+
+    def limit_of(n: int) -> float:
+        value = 10.0**n * (0.1e-6 / diameter) ** 2.08
+        return round(value, 2 - math.floor(math.log10(value)))
+
+    if "iso_class" in thresholds:
+        n = int(thresholds["iso_class"])
+        return n, limit_of(n)
+    (limit,) = [float(v) for k, v in thresholds.items() if float(k) == diameter]
+    (n,) = [n for n in range(1, 10) if math.isclose(limit_of(n), limit, rel_tol=1e-12)]
+    return n, limit
+
+
 def read_shown(
-    name: str, data: Path, records_path: Path, batch_path: Path, page_path: Path
+    name: str,
+    data: Path,
+    records_path: Path,
+    batch_path: Path,
+    page_path: Path,
+    room: str = "purpose_built",
+    before: list[dict] | None = None,
 ) -> Shown:
     """The data set's records and the defaults its configuration files give."""
     # The page's points: every point but the stands below the lowest
@@ -1172,6 +1341,7 @@ def read_shown(
     )["scenario"]
     page_section = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]
     page = page_section["regions"]
+    (room_section,) = [r for r in page_section["rooms"] if r["name"] == room]
     counter = batch["counter"]
     flow, sample, count = (
         float(counter["flow_rate"]),
@@ -1203,11 +1373,7 @@ def read_shown(
     # overrides (the trial's 80x30 grid).
     domain = {**base["domain"], **(batch.get("overrides") or {}).get("domain", {})}
     diameter = float(batch["channel_diameter"])
-    (limit,) = [
-        float(value)
-        for key, value in base["thresholds"].items()
-        if float(key) == diameter
-    ]
+    iso, limit = iso_class_of(base["thresholds"], diameter)
     return Shown(
         name=name,
         data=data,
@@ -1240,33 +1406,81 @@ def read_shown(
         max_count=int(page_section["max_count"]),
         lowest_stand=float(page_section["candidates"]["lowest_stand"]),
         low_stands=int(low.sum()),
+        room_name=room,
+        title=room_section["title"],
+        flow=room_section["flow"],
+        decided=room_section["decided"],
+        base_file=f"configs/{Path(batch['base']).name}",
+        batch_file=f"configs/decision/{batch_path.name}",
+        iso_class=iso,
+        count_default=int(base["placement"]["count"]),
+        before=list(before or []),
     )
 
 
-@pytest.fixture(scope="module", params=["trial", "product"])
+def both_rooms(
+    trial: dict, folder: Path, purpose_built: Path | None = None
+) -> tuple[Path, Path]:
+    """Both rooms' data in ``folder``, and the page configuration it was made under.
+
+    The adapted room's is its 80x30 trial's; the purpose-built room's is its
+    trial's, or the product's records when given.
+    """
+    rooms = trial["rooms"]
+    batches = {room: v["batch"] for room, v in rooms.items()}
+    records = {room: v["records"] for room, v in rooms.items()}
+    if purpose_built is not None:
+        batches["purpose_built"] = CONFIGS / "decision" / "release_batch.yaml"
+        records["purpose_built"] = purpose_built
+    folder.mkdir(parents=True, exist_ok=True)
+    page_path = write_page(folder, batches, "page_shown.yaml")
+    spec = page_data.load_page_spec(page_path)
+    for room, path in records.items():
+        converted(path, spec, folder, room)
+    return folder, page_path
+
+
+@pytest.fixture(scope="module", params=["trial", "product", "adapted"])
 def shown(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Shown:
-    """The page's data and what the configuration says, on the 80x30 trial and the product."""
-    if request.param == "trial":
-        trial = request.getfixturevalue("trial")
-        data = converted(trial["records"], trial["page"], trial["folder"] / "shown")
-        return read_shown(
-            "trial",
-            data,
-            trial["records"],
-            trial["folder"] / "batch.yaml",
-            trial["folder"] / "page.yaml",
-        )
-    if not PRODUCT.is_file():
+    """The page's data and what the configuration says, for the room the page shows.
+
+    "trial" and "product": the purpose-built room's 80x30 trial and its
+    product records, the page's first room; "adapted": the adapted room's
+    80x30 trial, shown by switching to it. The other room's data is always
+    loaded, so the page has two rooms and their comparison.
+    """
+    trial = request.getfixturevalue("trial")
+    folder = tmp_path_factory.mktemp(f"shown_{request.param}")
+    if request.param == "product" and not PRODUCT.is_file():
         pytest.skip("the product records are local")
-    page_path = CONFIGS / "decision" / "page.yaml"
-    data = converted(
-        PRODUCT, page_data.load_page_spec(page_path), tmp_path_factory.mktemp("shown")
-    )
-    return read_shown(
-        "product", data, PRODUCT, CONFIGS / "decision" / "release_batch.yaml", page_path
-    )
+    product = PRODUCT if request.param == "product" else None
+    data, page_path = both_rooms(trial, folder, product)
+    rooms = trial["rooms"]
+    pair = [
+        read_shown(
+            request.param,
+            data,
+            product or rooms["purpose_built"]["records"],
+            CONFIGS / "decision" / "release_batch.yaml"
+            if product
+            else rooms["purpose_built"]["batch"],
+            page_path,
+        ),
+        read_shown(
+            request.param,
+            data,
+            rooms["adapted"]["records"],
+            rooms["adapted"]["batch"],
+            page_path,
+            "adapted",
+            [{"do": "click", "id": "room-adapted"}],
+        ),
+    ]
+    for one in pair:
+        one.pair = pair
+    return pair[1] if request.param == "adapted" else pair[0]
 
 
 def page_command(data: Path, folder: Path, steps: list[dict]) -> list[str]:
@@ -1286,7 +1500,7 @@ def page_command(data: Path, folder: Path, steps: list[dict]) -> list[str]:
 def drive(shown: Shown, steps: list[dict]) -> dict:
     """Run the page in tests/js/page.mjs through ``steps``; what it showed, with no error."""
     done = subprocess.run(
-        page_command(shown.data, shown.folder, steps),
+        page_command(shown.data, shown.folder, [*shown.before, *steps]),
         capture_output=True,
         text=True,
         check=False,
@@ -1324,7 +1538,7 @@ def test_the_page_output_above_a_pipe_buffer_arrives_whole(trial: dict) -> None:
     """
     folder = trial["folder"] / "pipe"
     folder.mkdir(exist_ok=True)
-    data = converted(trial["records"], trial["page"], folder / "data")
+    data, _ = both_rooms(trial, folder / "data")
     command = page_command(
         data, folder, [snap(f"default {n}") for n in range(PIPE_SNAPSHOTS)]
     )
@@ -1362,7 +1576,7 @@ def demonstration_size(
 
 
 def demonstration_spot(shown: Shown) -> int:
-    """The tracing demonstration's release: the first extra spot setting off most of the configured four.
+    """The tracing demonstration's release: the first extra spot setting off most of the starting layout.
 
     At the ladder size nearest one unit at the default floor; the first spot
     when none is extra.
@@ -1371,9 +1585,7 @@ def demonstration_spot(shown: Shown) -> int:
     fired = {
         int(s): 0
         if pick is None
-        else int(
-            np.isfinite(shown.records.first_reach[s, shown.configured, pick[0]]).sum()
-        )
+        else int(np.isfinite(shown.records.first_reach[s, shown.layout, pick[0]]).sum())
         for s in np.nonzero(shown.extra)[0]
     }
     return max(fired, key=lambda s: (fired[s], -s)) if fired else 0
@@ -1383,8 +1595,8 @@ def default_state(shown: Shown) -> dict:
     """The page's state before the reader changes anything."""
     spot = demonstration_spot(shown)
     return {
-        "sensors": shown.configured,
-        "count": 4,
+        "sensors": shown.layout,
+        "count": shown.count_default,
         "floor": shown.floor,
         "size": 1.0,
         "budget": None,
@@ -1600,15 +1812,14 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
     return [
         [
             "Flow state",
-            "normal operation: the ceiling's HEPA supply, the four floor returns and the "
-            "hood exhaust running",
+            shown.flow,
             f"the batch's stored flow, fingerprint {shown.fingerprint[:12]}",
         ],
         [
             "2D slice",
             f"a vertical section of the room, {js_number(width)} m by {js_number(height)} m, "
             f"per metre of depth, on {nx} by {ny} cells",
-            "configs/clean_room_default.yaml",
+            shown.base_file,
         ],
         [
             "Cap",
@@ -1617,7 +1828,7 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
             f"clean for the {js_number(shown.hold)} s hold before the run ends, so a run "
             f"shows a room clean only up to {js_number(confirmed)} s after the release, "
             f'and beyond it the page says "{shown.not_shown(confirmed)}"',
-            "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
+            f"{shown.batch_file} ({shown.decided})",
         ],
         [
             "Sensor candidates",
@@ -1631,8 +1842,8 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
             "What is counted",
             f"particles of {js_number(shown.channel_diameter * 1e6)} um and larger, counted "
             f"cumulatively; the class limit is {en_gb(shown.class_limit)} per m3 "
-            "(ISO 14644-1 class 5)",
-            "ISO 14644-1; configs/clean_room_default.yaml",
+            f"(ISO 14644-1 class {shown.iso_class})",
+            f"ISO 14644-1; {shown.base_file}",
         ],
     ]
 
@@ -1706,7 +1917,7 @@ class TestWhatThePageShows:
         """Every input's default and its stated source, read from the configuration files."""
         boxes = default["inputs"]
         assert boxes["size"]["value"] == "1"
-        assert boxes["count"]["value"] == "4"
+        assert boxes["count"]["value"] == str(shown.count_default)
         assert boxes["budget-on"]["checked"] is False
         assert boxes["budget"] == {**boxes["budget"], "value": "60", "disabled": True}
         assert boxes["floor"]["value"] == js_fixed(shown.floor, 1)
@@ -1750,12 +1961,24 @@ class TestWhatThePageShows:
         assert default["regions"] == [
             [*box, weight] for _, box, weight in shown.regions
         ]
-        # The configured sensors: the layout drawn, and named in the table.
-        assert default["maps"]["map-placement"][f"arc-fill:{INK}"] == len(
-            shown.sensor_names
-        )
+        # The starting layout: drawn, and named in the table.
+        assert default["maps"]["map-placement"][f"arc-fill:{INK}"] == len(shown.layout)
         names = [row[0].split(" (")[0] for row in default["rows"]["detections-body"]]
-        assert names == shown.sensor_names
+        assert names == shown.layout_names
+        # The room and its class beside the answers, and the count's default
+        # (prompt 114).
+        assert texts["answers-room"] == (
+            f"Answers for the {shown.title}, judged against ISO 14644-1 class "
+            f"{shown.iso_class}: {en_gb(shown.class_limit)} particles of "
+            f"{js_number(shown.channel_diameter * 1e6)} um and larger per m3."
+        )
+        n = shown.count_default
+        assert texts["count-default"] == (
+            f"{n}: the room's configured layout has {len(shown.configured)}"
+            if shown.configured
+            else f"{n}: the room's placement count; no sensor is installed, so your "
+            f"layout starts as the best {n}"
+        )
         # The demonstration's release spot and the clean-time spot.
         spot = demonstration_spot(shown)
         assert texts["clean-detail"].startswith(
@@ -1777,9 +2000,9 @@ class TestWhatThePageShows:
         # floor-air region holds some spot.
         assert (
             dr.coverage(
-                r, shown.configured, shown.floor, 1.0, weights_of_state(shown, state)
+                r, shown.layout, shown.floor, 1.0, weights_of_state(shown, state)
             ).share
-            != dr.coverage(r, shown.configured, shown.floor, 1.0).share
+            != dr.coverage(r, shown.layout, shown.floor, 1.0).share
         )
         assert dr.greedy(
             r, 4, shown.floor, 1.0, weights_of_state(shown, state)
@@ -1798,10 +2021,10 @@ class TestWhatThePageShows:
     def test_a_budget_that_removes_a_detection(self, shown: Shown) -> None:
         """Ticked, the box's 60 s applies; then a budget between two of the layout's detection times."""
         r = shown.records
-        times = dr.coverage(r, shown.configured, shown.floor, 1.0).time
+        times = dr.coverage(r, shown.layout, shown.floor, 1.0).time
         budget = budget_between(times)
         assert budget is not None
-        held = dr.coverage(r, shown.configured, shown.floor, 1.0, None, budget)
+        held = dr.coverage(r, shown.layout, shown.floor, 1.0, None, budget)
         assert 1 <= held.detected.sum() < np.isfinite(times).sum()
         out = drive(
             shown,
@@ -1824,16 +2047,28 @@ class TestWhatThePageShows:
     def test_the_clean_time_of_a_capped_spot_and_of_a_clean_one(
         self, shown: Shown
     ) -> None:
-        """At the smallest size: a spot the run never shows clean, and one it does."""
-        low = shown.size_range[0]
+        """At the smallest size that shows both: a spot the run never shows clean, and one it does.
+
+        The smallest size of the records' range, one unit, then the largest:
+        the first whose clean times hold both kinds, the median spot clean
+        within the run and the last not.
+        """
+
+        def both(size: float) -> bool:
+            clean = dr.clean_times(shown.records, size)
+            return bool(
+                np.isinf(clean).any()
+                and (np.isfinite(clean) & (clean > 0.0)).any()
+                and math.isfinite(np.sort(clean)[(clean.size - 1) // 2])
+            )
+
+        sizes = [s for s in (shown.size_range[0], 1.0, shown.size_range[1]) if both(s)]
+        # What makes it bite: some size shows both kinds.
+        assert sizes
+        low = sizes[0]
         clean = dr.clean_times(shown.records, low)
-        # What makes it bite: both kinds exist, the median spot is clean
-        # within the run and the last is not.
         capped = np.nonzero(np.isinf(clean))[0]
         finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
-        assert capped.size and finite.size
-        assert math.isfinite(np.sort(clean)[(clean.size - 1) // 2])
-        assert np.isinf(clean.max())
         state = {**default_state(shown), "size": low}
         out = drive(
             shown,
@@ -1860,15 +2095,16 @@ class TestWhatThePageShows:
         reach = np.isfinite(r.first_reach[:, :, 0]).sum(axis=0)
         reach[r.point_configured] = -1
         added = int(np.argmax(reach))
-        removed = shown.configured[0]
-        changed = [*shown.configured[1:], added]
+        removed = shown.layout[0]
+        changed = [*shown.layout[1:], added]
         best = list(dr.greedy(r, 4, shown.floor, 1.0).sensors)
-        # What makes it bite: each layout detects a different share.
+        # What makes it bite: each layout detects a different share (in a room
+        # with no sensor installed the starting layout is the best).
         shares = {
             tuple(layout): dr.coverage(r, layout, shown.floor, 1.0).share
-            for layout in (shown.configured, changed, best)
+            for layout in (shown.layout, changed, best)
         }
-        assert len(set(shares.values())) == 3, shares
+        assert len(set(shares.values())) == (3 if shown.configured else 2), shares
         out = drive(
             shown,
             [
@@ -2165,7 +2401,7 @@ class TestSizesOutsideTheRecords:
         r = shown.records
         simulated = {
             p: float(r.first_reach[spot, p, k])
-            for p in shown.configured
+            for p in shown.layout
             if math.isfinite(r.first_reach[spot, p, k])
         }
         view = drive(
@@ -2230,7 +2466,7 @@ def carried(shown: Shown) -> dict:
     reach = shown.records.first_reach
     simulated = {
         p: float(reach[spot, p, k])
-        for p in shown.configured
+        for p in shown.layout
         if math.isfinite(reach[spot, p, k])
     }
     # What makes each state below bite: detections to count, so a page that
@@ -2612,3 +2848,143 @@ def tracing_detections(shown: Shown, state: dict) -> dict[int, float]:
         for p in state["sensors"]
         if math.isfinite(r.first_reach[spot, p, k])
     }
+
+
+def comparison_expected(
+    pair: list[Shown], size: float, floor: float
+) -> tuple[dict[str, list[list[str]]], str, list[str]]:
+    """The comparison's two tables, its sentence and its column heads, from the reference.
+
+    Each room's measures from ``dr.room_measures`` on its own records, at the
+    counts and times of page.yaml's comparison section, read here.
+    """
+    section = yaml.safe_load(
+        (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
+    )["page"]["comparison"]
+    counts, within = int(section["counts"]), [float(t) for t in section["within"]]
+    a, b = (dr.room_measures(s.records, floor, size, counts, within) for s in pair)
+    first, second = pair
+
+    def half(m: dr.RoomMeasures, s: Shown) -> str:
+        return (
+            s.duration(m.median)
+            if math.isfinite(m.median)
+            else s.not_shown(m.not_shown_bound)
+        )
+
+    def not_shown(m: dr.RoomMeasures, s: Shown) -> str:
+        bound = f", at least {s.at_least(m.not_shown_bound)}"
+        return percent(m.not_shown_share) + (bound if m.not_shown_share > 0 else "")
+
+    rows = {
+        "compare-coverage-body": [
+            [f"{i + 1} sensor{'' if i == 0 else 's'}", percent(x), percent(y)]
+            for i, (x, y) in enumerate(zip(a.shares, b.shares, strict=True))
+        ],
+        "compare-clean-body": [
+            [
+                "Never above its class limit",
+                percent(a.never_share),
+                percent(b.never_share),
+            ],
+            *[
+                [f"Clean within {first.duration(t)}", percent(x), percent(y)]
+                for t, x, y in zip(within, a.within, b.within, strict=True)
+            ],
+            ["Half of the releases clean within", half(a, first), half(b, second)],
+            [
+                "Not shown clean within the run",
+                not_shown(a, first),
+                not_shown(b, second),
+            ],
+        ],
+    }
+    count = min(first.count_default, counts)
+    words = (
+        f"For a release of {js_number(size)} unit{'' if size == 1.0 else 's'} at a "
+        f"noise floor of {js_number(floor)} per m3, the best {count} sensors detect "
+        f"{percent(a.shares[count - 1])} of likely releases in the {first.title} and "
+        f"{percent(b.shares[count - 1])} in the {second.title}; "
+        f"{percent(a.never_share)} and {percent(b.never_share)} of releases never "
+        f"exceed the room's own class limit, and half leave the room clean within "
+        f"{half(a, first)} and {half(b, second)}."
+    )
+    heads = [f"The {s.title} (ISO 14644-1 class {s.iso_class})" for s in pair]
+    return rows, words, heads
+
+
+@pytest.mark.integration
+class TestTheRooms:
+    """Prompt 114: the room switcher and the comparison of two rooms (REQ-D08)."""
+
+    def test_each_room_keeps_its_own_state(self, shown: Shown) -> None:
+        """A size typed in the room shown stays there; the other room shows its own defaults."""
+        (other,) = [s for s in shown.pair if s is not shown]
+        views = drive(
+            shown,
+            [
+                set_box("size", "2"),
+                snap("typed"),
+                {"do": "click", "id": f"room-{other.room_name}"},
+                snap("other"),
+                {"do": "click", "id": f"room-{shown.room_name}"},
+                snap("back"),
+            ],
+        )["snapshots"]
+        typed, away, back = views
+        mine = {**default_state(shown), "size": 2.0}
+        assert_shows(typed, shown, mine)
+        assert_shows(away, other, default_state(other))
+        assert away["inputs"]["size"]["value"] == "1"
+        assert away["inputs"][f"room-{other.room_name}"]["checked"]
+        assert not away["inputs"][f"room-{shown.room_name}"]["checked"]
+        assert away["rows"]["fixed-body"] == fixed_rows(other)
+        assert_shows(back, shown, mine)
+        assert back["inputs"]["size"]["value"] == "2"
+        # What makes it bite: the two rooms' answers differ.
+        assert typed["texts"]["answers-room"] != away["texts"]["answers-room"]
+        assert typed["texts"]["answer-clean"] != away["texts"]["answer-clean"]
+
+    def test_the_comparison(self, shown: Shown) -> None:
+        """The default comparison, another size and floor, and a size neither room covers."""
+        pair = shown.pair
+        floor0 = float(js_fixed(pair[0].floor, 1))
+        floor1 = 10.0 * floor0
+        views = drive(
+            shown,
+            [
+                snap("default"),
+                set_box("compare-size", "3"),
+                set_box("compare-floor", js_number(floor1)),
+                snap("changed"),
+                set_box("compare-size", "500"),
+                snap("refused"),
+            ],
+        )["snapshots"]
+        for view, size, floor in zip(
+            views[:2], (1.0, 3.0), (floor0, floor1), strict=False
+        ):
+            rows, words, heads = comparison_expected(pair, size, floor)
+            assert not view["hidden"]["compare"]
+            for key, want in rows.items():
+                assert view["rows"][key] == want, (view["name"], key)
+            assert view["texts"]["compare-words"] == words
+            assert [view["texts"][f"compare-head-{n}"] for n in (0, 1)] == heads
+            assert view["hidden"]["compare-status"]
+            # What makes it bite: the rooms' columns differ.
+            assert any(
+                r[1] != r[2]
+                for r in rows["compare-coverage-body"] + rows["compare-clean-body"]
+            )
+        refused = views[2]
+        low = max(s.size_range[0] for s in pair)
+        high = min(s.size_range[1] for s in pair)
+        message = (
+            f"Release size (units) must be from {js_number(low)} to {js_number(high)}, "
+            "the sizes both rooms' records cover."
+        )
+        assert not refused["hidden"]["compare-status"]
+        assert refused["texts"]["compare-status"] == message
+        assert refused["texts"]["compare-words"] == f"No comparison: {message}"
+        assert refused["rows"]["compare-coverage-body"] == []
+        assert refused["rows"]["compare-clean-body"] == []

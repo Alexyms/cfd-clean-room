@@ -18,12 +18,14 @@
       choose. Move a sensor, change a setting, and the answers below change with it. Every number
       is computed here, in your browser, from the simulation's records; nothing is sent anywhere.
     </p>
+    <fieldset id="rooms" class="modes" hidden></fieldset>
     <p id="status" class="status">Loading...</p>
   </header>
 
   <section class="summary" aria-labelledby="answers-title">
     <div class="answers">
       <h2 id="answers-title">The answers</h2>
+      <p id="answers-room" class="note"></p>
       <ol class="sentences">
         <li><span class="q">Where should sensors go?</span> <span id="answer-placement"></span></li>
         <li><span class="q">What share of likely releases does this layout detect?</span> <span id="answer-coverage"></span></li>
@@ -70,7 +72,7 @@
           <tr>
             <td><label for="count">Best layout's sensors</label></td>
             <td><input id="count" type="number" min="1" step="1" value="4"></td>
-            <td>4: the room's configured layout has four</td>
+            <td id="count-default"></td>
           </tr>
         </tbody>
         <tbody id="fixed-body"></tbody>
@@ -128,11 +130,46 @@
     <p class="note" id="clean-detail"></p>
   </section>
 
+  <section id="compare" aria-labelledby="compare-title" hidden>
+    <h2 id="compare-title">The two rooms side by side</h2>
+    <p class="lead" id="compare-words"></p>
+    <p class="note">
+      Only measures that mean the same in both rooms are compared: how much of each room's likely
+      releases its own best layout detects, at a noise floor set by the counter, not the room; and
+      how long each room takes to fall back below its own class limit. Particle counts are not
+      compared across rooms of different classes. Every release spot counts the same.
+    </p>
+    <table class="inputs">
+      <tbody>
+        <tr>
+          <td><label for="compare-size">Release size (units)</label></td>
+          <td><input id="compare-size" type="number" step="any"></td>
+        </tr>
+        <tr>
+          <td><label for="compare-floor">Noise floor (particles per m3)</label></td>
+          <td><input id="compare-floor" type="number" step="any"></td>
+        </tr>
+      </tbody>
+    </table>
+    <p id="compare-status" class="status problem" hidden></p>
+    <table class="inputs">
+      <thead><tr><th>Best layout's sensors</th><th id="compare-head-0"></th><th id="compare-head-1"></th></tr></thead>
+      <tbody id="compare-coverage-body"></tbody>
+    </table>
+    <table class="inputs">
+      <thead><tr><th>Clean time, against each room's own class limit</th><th id="compare-head-clean-0"></th><th id="compare-head-clean-1"></th></tr></thead>
+      <tbody id="compare-clean-body"></tbody>
+    </table>
+    <canvas id="compare-chart" class="map" aria-label="The share of releases after which each room is clean, by the time from the release"></canvas>
+    <p class="note" id="compare-chart-note"></p>
+  </section>
+
   <footer>
     <p class="note" id="provenance"></p>
   </footer>
 </main>
-<script src="data/records.js"></script>
+<script src="data/room_purpose_built.js"></script>
+<script src="data/room_adapted.js"></script>
 <script src="decision.js"></script>
 <script src="page.js"></script>
 </body>

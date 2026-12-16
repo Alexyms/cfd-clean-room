@@ -1,0 +1,223 @@
+{
+ "url": "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html",
+ "browser": "Chrome/159.0.8154.59",
+ "networking": "refused: proxy 127.0.0.1:9 for every request, every host name unresolvable",
+ "requests": [
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/index.html",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/style.css",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/data/room_purpose_built.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/data/room_adapted.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/decision.js",
+  "file:///C:/Users/tomat/Projects/cfd_clean_room/site/decision_tools/page.js"
+ ],
+ "errors": [],
+ "purpose_built": {
+  "room": "Answers for the purpose-built room, judged against ISO 14644-1 class 5: 3,520 particles of 0.5 um and larger per m3.",
+  "sentences": {
+   "placement": "The best 4 places for sensors, marked on the map, detect 50.2% of likely releases.",
+   "coverage": "These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen.",
+   "backtrack": "These detections fit 68 of 422 release spots; the true release, at 1.65 m along, 2.05 m up, is among them.",
+   "clean": "After a release at 1.65 m along, 2.05 m up, the whole room is clean after 85 s; half of all release spots clear within 42 s, and 19 of 422 are not shown clean within the run, at least 8.8 minutes."
+  },
+  "compare_words": "For a release of 1 unit at a noise floor of 706.7 per m3, the best 4 sensors detect 50.2% of likely releases in the purpose-built room and 87.8% in the adapted room; 0.0% and 1.4% of releases never exceed the room's own class limit, and half leave the room clean within 42 s and 6 s.",
+  "compare_rows": [
+   [
+    [
+     "1 sensor",
+     "15.6%",
+     "62.2%"
+    ],
+    [
+     "2 sensors",
+     "29.1%",
+     "75.7%"
+    ],
+    [
+     "3 sensors",
+     "40.3%",
+     "82.4%"
+    ],
+    [
+     "4 sensors",
+     "50.2%",
+     "87.8%"
+    ],
+    [
+     "5 sensors",
+     "59.7%",
+     "91.9%"
+    ],
+    [
+     "6 sensors",
+     "67.5%",
+     "94.6%"
+    ],
+    [
+     "7 sensors",
+     "73.7%",
+     "95.9%"
+    ],
+    [
+     "8 sensors",
+     "78.4%",
+     "97.3%"
+    ]
+   ],
+   [
+    [
+     "Never above its class limit",
+     "0.0%",
+     "1.4%"
+    ],
+    [
+     "Clean within 60 s",
+     "64.5%",
+     "90.5%"
+    ],
+    [
+     "Clean within 2 minutes",
+     "87.9%",
+     "90.5%"
+    ],
+    [
+     "Clean within 5 minutes",
+     "93.6%",
+     "90.5%"
+    ],
+    [
+     "Half of the releases clean within",
+     "42 s",
+     "6 s"
+    ],
+    [
+     "Not shown clean within the run",
+     "4.5%, at least 8.8 minutes",
+     "9.5%, at least 24 s"
+    ]
+   ]
+  ]
+ },
+ "adapted": {
+  "room": "Answers for the adapted room, judged against ISO 14644-1 class 7: 352,000 particles of 0.5 um and larger per m3.",
+  "sentences": {
+   "placement": "The best 4 places for sensors, marked on the map, detect 87.8% of likely releases.",
+   "coverage": "These 4 sensors detect 87.8% of likely releases; 9 of 74 release spots go unseen.",
+   "backtrack": "These detections fit 57 of 74 release spots; the true release, at 1.70 m along, 0.95 m up, is among them.",
+   "clean": "After a release at 1.70 m along, 0.95 m up, the whole room is clean after 5 s; half of all release spots clear within 6 s, and 7 of 74 are not shown clean within the run, at least 24 s."
+  },
+  "compare_words": "For a release of 1 unit at a noise floor of 706.7 per m3, the best 4 sensors detect 50.2% of likely releases in the purpose-built room and 87.8% in the adapted room; 0.0% and 1.4% of releases never exceed the room's own class limit, and half leave the room clean within 42 s and 6 s.",
+  "compare_rows": [
+   [
+    [
+     "1 sensor",
+     "15.6%",
+     "62.2%"
+    ],
+    [
+     "2 sensors",
+     "29.1%",
+     "75.7%"
+    ],
+    [
+     "3 sensors",
+     "40.3%",
+     "82.4%"
+    ],
+    [
+     "4 sensors",
+     "50.2%",
+     "87.8%"
+    ],
+    [
+     "5 sensors",
+     "59.7%",
+     "91.9%"
+    ],
+    [
+     "6 sensors",
+     "67.5%",
+     "94.6%"
+    ],
+    [
+     "7 sensors",
+     "73.7%",
+     "95.9%"
+    ],
+    [
+     "8 sensors",
+     "78.4%",
+     "97.3%"
+    ]
+   ],
+   [
+    [
+     "Never above its class limit",
+     "0.0%",
+     "1.4%"
+    ],
+    [
+     "Clean within 60 s",
+     "64.5%",
+     "90.5%"
+    ],
+    [
+     "Clean within 2 minutes",
+     "87.9%",
+     "90.5%"
+    ],
+    [
+     "Clean within 5 minutes",
+     "93.6%",
+     "90.5%"
+    ],
+    [
+     "Half of the releases clean within",
+     "42 s",
+     "6 s"
+    ],
+    [
+     "Not shown clean within the run",
+     "4.5%, at least 8.8 minutes",
+     "9.5%, at least 24 s"
+    ]
+   ]
+  ]
+ },
+ "timings_ms": {
+  "room_switch": [
+   11.5,
+   56.100000001490116,
+   9.700000002980232,
+   59.899999998509884,
+   8.199999999254942,
+   49.900000002235174
+  ],
+  "count_50": {
+   "adapted": [
+    5.600000001490116,
+    3.800000000745058,
+    7.199999999254942,
+    15.300000000745058,
+    14.900000002235174,
+    15
+   ],
+   "purpose_built": [
+    77.5,
+    50.600000001490116,
+    77.30000000074506,
+    48.899999998509884,
+    74.80000000074506,
+    49.69999999925494
+   ]
+  },
+  "comparison_size": [
+   53,
+   47.19999999925494,
+   57.69999999925494,
+   58.20000000298023,
+   52.899999998509884,
+   45.30000000074506
+  ]
+ },
+ "when": "2026-12-16T00:10:46.419Z"
+}

@@ -1,0 +1,37 @@
+batch:
+  base: ../../../configs/clean_room_adapted.yaml
+  scenario: trial_adapted_scenario.yaml
+  backend: reference
+  spacing: 0.5
+  extra_spots:
+  - - 1.65
+    - 0.9
+  - - 6.9
+    - 1.5
+  channel_diameter: 5.0e-07
+  ladder:
+    lowest_floor: 1.0
+    sizes:
+    - 0.01
+    - 100.0
+    levels_per_decade: 8
+  counter:
+    flow_rate: 0.000471667
+    sample_time: 60.0
+    count: 20
+  run:
+    first_end: 30.0
+    extension: 30.0
+    cap: 30.0
+    hold: 5.0
+    output_interval: 5
+    release_size: 1.0
+  backtracking:
+    tolerance: 60.0
+  device_retries: 2
+  overrides:
+    domain:
+      nx: 80
+      ny: 30
+    solver:
+      mass_imbalance_tol: 2.0000000000000007e-08
