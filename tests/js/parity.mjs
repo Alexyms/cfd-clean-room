@@ -129,14 +129,26 @@ for (const [n, c] of cases.entries()) {
 }
 
 // REQ-U03: the words for a capped spot and for a level outside the records' range.
+// A capped spot is "not shown clean within the run, at least" a bound that is
+// no later than what its run confirms, its last reading less the hold, read
+// here from the records, and within one step of the words' rounding of it.
+function boundOk(text, confirmed) {
+  const found = /^not shown clean within the run, at least (\d+(?:\.\d+)?) (s|minutes)$/.exec(text);
+  if (!found) return false;
+  const seconds = Number(found[1]) * (found[2] === "s" ? 1 : 60);
+  const step = found[2] === "s" ? 1 : 6;
+  return seconds <= confirmed && seconds > confirmed - step;
+}
 const words = [];
 for (const c of cases.filter((x) => x.kind === "clean" && x.capped_spot != null)) {
   const clean = D.cleanTimes(R, c.size, c.limit, c.hold);
+  const s = c.capped_spot;
+  const text = D.cleanWords(R, s, clean[s]);
   words.push({
     check: "capped",
-    spot: c.capped_spot,
-    text: D.duration(R, clean[c.capped_spot]),
-    ok: D.duration(R, clean[c.capped_spot]) === D.capWords(R) && /^longer than /.test(D.capWords(R)),
+    spot: s,
+    text,
+    ok: !Number.isFinite(clean[s]) && boundOk(text, R.runEnd[s] - R.hold),
   });
 }
 const outside = cases.find((x) => x.kind === "coverage" && x.refused);

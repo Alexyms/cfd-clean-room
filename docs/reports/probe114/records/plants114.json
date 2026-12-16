@@ -1,0 +1,379 @@
+{
+ "commit": "ef9c4f1",
+ "runs": [
+  {
+   "id": "head-5f1e66a4",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_adapted_downjets.py",
+   "selector": "test_the_class_is_iso_7_from_the_formula",
+   "ran": 1,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-fd68d534",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_adapted_downjets.py",
+   "selector": "test_two_ceiling_diffusers_give_40_air_changes",
+   "ran": 1,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-b38b37c8",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestFiredSensorsNeedTimes",
+   "ran": 4,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-65733bfc",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheEdgesOfTheRules",
+   "ran": 10,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-deb6f1db",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheLowestStand",
+   "ran": 2,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-d60c64eb",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheLowestStand or TestTheConverter",
+   "ran": 8,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-c889411e",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_a_floor_below_the_records_is_refused or test_a_usable_floor_after_a_refused_one",
+   "ran": 4,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-669d6dd5",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_clean_time_of_a_capped_spot_and_of_a_clean_one",
+   "ran": 2,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-0e2f3f7a",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_clean_time_of_a_capped_spot_and_of_a_clean_one or test_the_default_state",
+   "ran": 4,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-cc06ccd5",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_count_is_capped or test_each_bad_value_shows_no_answer_until_corrected",
+   "ran": 12,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-19e4695a",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_release_batch.py",
+   "selector": "test_a_spot_within_the_standoff_fails_on_the_standoff_alone",
+   "ran": 1,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "a-no-hold",
+   "item": "a",
+   "what": "the bound a run confirms taken as its end, the hold ignored",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_clean_time_of_a_capped_spot_and_of_a_clean_one or test_the_default_state",
+   "ran": 4,
+   "failed": [
+    "tests.test_decision_page.TestWhatThePageShows::test_the_clean_time_of_a_capped_spot_and_of_a_clean_one[product]",
+    "tests.test_decision_page.TestWhatThePageShows::test_the_clean_time_of_a_capped_spot_and_of_a_clean_one[trial]",
+    "tests.test_decision_page.TestWhatThePageShows::test_the_default_state[product]",
+    "tests.test_decision_page.TestWhatThePageShows::test_the_default_state[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "a-longer-than",
+   "item": "a",
+   "what": "the words back to \"longer than\" the cap",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_clean_time_of_a_capped_spot_and_of_a_clean_one",
+   "ran": 2,
+   "failed": [
+    "tests.test_decision_page.TestWhatThePageShows::test_the_clean_time_of_a_capped_spot_and_of_a_clean_one[product]",
+    "tests.test_decision_page.TestWhatThePageShows::test_the_clean_time_of_a_capped_spot_and_of_a_clean_one[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "b-empty-as-zero",
+   "item": "b",
+   "what": "an empty time read as 0 s",
+   "file": "site/decision_tools/page.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestFiredSensorsNeedTimes",
+   "ran": 4,
+   "failed": [
+    "tests.test_decision_page.TestFiredSensorsNeedTimes::test_a_fired_time_emptied_then_given[product]",
+    "tests.test_decision_page.TestFiredSensorsNeedTimes::test_a_fired_time_emptied_then_given[trial]",
+    "tests.test_decision_page.TestFiredSensorsNeedTimes::test_a_quiet_sensor_ticked_with_no_time[product]",
+    "tests.test_decision_page.TestFiredSensorsNeedTimes::test_a_quiet_sensor_ticked_with_no_time[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "c-no-floor-bound",
+   "item": "c",
+   "what": "the floor's lower bound removed",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_a_floor_below_the_records_is_refused or test_a_usable_floor_after_a_refused_one",
+   "ran": 4,
+   "failed": [
+    "tests.test_decision_page.TestNoAnswerFromAnInputItCannotUse::test_a_floor_below_the_records_is_refused[product]",
+    "tests.test_decision_page.TestNoAnswerFromAnInputItCannotUse::test_a_floor_below_the_records_is_refused[trial]",
+    "tests.test_decision_page.TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[product]",
+    "tests.test_decision_page.TestTracingBelowTheRecords::test_a_usable_floor_after_a_refused_one[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "d-no-cap",
+   "item": "d",
+   "what": "the count's cap ignored",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_count_is_capped or test_each_bad_value_shows_no_answer_until_corrected",
+   "ran": 12,
+   "failed": [
+    "tests.test_decision_page.TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-count]",
+    "tests.test_decision_page.TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-count]",
+    "tests.test_decision_page.TestNoAnswerFromAnInputItCannotUse::test_the_count_is_capped[product]",
+    "tests.test_decision_page.TestNoAnswerFromAnInputItCannotUse::test_the_count_is_capped[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "e-converter-keeps-low-stands",
+   "item": "e",
+   "what": "the converter keeps the stands below the bound",
+   "file": "scripts/page_data.py",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheLowestStand or TestTheConverter",
+   "ran": 8,
+   "failed": [
+    "tests.test_decision_page.TestTheConverter::test_the_data_is_the_records_own_values",
+    "tests.test_decision_page.TestTheConverter::test_thinning_keeps_the_sensors_and_the_lattice",
+    "tests.test_decision_page.TestTheLowestStand::test_the_page_and_the_reference_leave_out_the_same_points"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "e-reference-keeps-low-stands",
+   "item": "e",
+   "what": "the reference keeps the stands below the bound",
+   "file": "src/decision_reference.py",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheLowestStand",
+   "ran": 2,
+   "failed": [
+    "tests.test_decision_page.TestTheLowestStand::test_the_page_and_the_reference_leave_out_the_same_points"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "f-lowest-rung",
+   "item": "f",
+   "what": "the level rule refusing at the lowest rung",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheEdgesOfTheRules",
+   "ran": 10,
+   "failed": [
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_a_level_equal_to_the_lowest_rung_is_answered[product]",
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_a_level_equal_to_the_lowest_rung_is_answered[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "f-one-size",
+   "item": "f",
+   "what": "the no-search rule refusing one searched size",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheEdgesOfTheRules",
+   "ran": 10,
+   "failed": [
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_a_traced_range_holding_one_ladder_size[product]",
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_a_traced_range_holding_one_ladder_size[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "f-needs-detections",
+   "item": "f",
+   "what": "the no-search rule only where detections are held",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheEdgesOfTheRules",
+   "ran": 10,
+   "failed": [
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_no_detection_and_no_size_searched[product]",
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_no_detection_and_no_size_searched[trial]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "f-floor-alone",
+   "item": "f",
+   "what": "the level rule reading the floor alone",
+   "file": "site/decision_tools/decision.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "TestTheEdgesOfTheRules",
+   "ran": 10,
+   "failed": [
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_above_level_below]",
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_below_level_above]",
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_above_level_below]",
+    "tests.test_decision_page.TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_below_level_above]"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "f-standoff-clause-removed",
+   "item": "f",
+   "what": "the record checker's standoff clause removed",
+   "file": "tests/test_release_batch.py",
+   "tests": "tests/test_release_batch.py",
+   "selector": "test_a_spot_within_the_standoff_fails_on_the_standoff_alone",
+   "ran": 1,
+   "failed": [
+    "tests.test_release_batch.TestTheRecordContract::test_a_spot_within_the_standoff_fails_on_the_standoff_alone"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "room-velocity",
+   "item": "room",
+   "what": "the diffusers' velocity for 45 air changes, not 40",
+   "file": "configs/clean_room_adapted_downjets.yaml",
+   "tests": "tests/test_adapted_downjets.py",
+   "selector": "test_two_ceiling_diffusers_give_40_air_changes",
+   "ran": 1,
+   "failed": [
+    "tests.test_adapted_downjets.TestTheRoom::test_two_ceiling_diffusers_give_40_air_changes"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "room-iso-6",
+   "item": "room",
+   "what": "the class 6, not 7",
+   "file": "configs/clean_room_adapted_downjets.yaml",
+   "tests": "tests/test_adapted_downjets.py",
+   "selector": "test_the_class_is_iso_7_from_the_formula",
+   "ran": 1,
+   "failed": [
+    "tests.test_adapted_downjets.TestTheRoom::test_the_class_is_iso_7_from_the_formula"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  }
+ ]
+}

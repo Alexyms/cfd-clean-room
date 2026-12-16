@@ -1652,8 +1652,10 @@ class TestPressureKeys:
         Strouhal number at 1e-8 and 1e-4 differs by 1.4e-8 relative
         (docs/reports/val022/tables68.md, V8). The line source (VAL-024, prompt 71)
         carries the product setting, as the other turbulent validation cases do.
+        The adapted room and its release (prompt 114) carry the product setting.
         """
         turbulent = {
+            "clean_room_adapted_downjets.yaml": 1e-4,
             "clean_room_default.yaml": 1e-4,
             "clean_room_l1_return3_closed.yaml": 1e-4,
             "clean_room_l2_left_supply.yaml": 1e-4,
@@ -1661,6 +1663,7 @@ class TestPressureKeys:
             "scenario_clean_out.yaml": 1e-4,
             "scenario_door_leak.yaml": 1e-4,
             "scenario_equipment_dust.yaml": 1e-4,
+            "scenario_equipment_dust_downjets.yaml": 1e-4,
             "scenario_filter_breach.yaml": 1e-4,
             "scenario_seal_leak.yaml": 1e-4,
             "validation_annex20.yaml": 1e-4,

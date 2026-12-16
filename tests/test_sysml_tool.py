@@ -47,8 +47,9 @@ SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
-# The decision tools' requirements (Alex, 2026-12-11; prompt 112): the model alone.
-DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 8)]
+# The decision tools' requirements (Alex, 2026-12-11; prompt 112; REQ-D08
+# 2026-12-15, prompt 114): the model alone.
+DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 9)]
 # The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
 USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
 MODEL_ONLY_REQUIREMENTS = (
@@ -2597,10 +2598,13 @@ class TestThroughTheKernel:
             "time_integration",
         ]
         # The page was planned in prompt 112 and built in prompt 113: no part
-        # is planned and no case pending now.
+        # is planned. One case is pending: REQ-D08's, on a second room (Alex,
+        # 2026-12-16, prompt 114).
         assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
         assert facts.part("decision_page").module == "site/decision_tools/decision.js"
-        assert [c.id for c in facts.cases if c.pending_on] == []
+        assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
+            ("VC-D08", "a second room (Phase 8, in 3D)")
+        ]
         page_case = next(c for c in facts.cases if c.id == "VC-D07")
         assert page_case.tests == (
             "tests/test_decision_page.py::TestParity",

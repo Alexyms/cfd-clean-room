@@ -27,6 +27,7 @@ The release is the equipment dust scenario's source, rescheduled to start at
 """
 
 import json
+import re
 import shutil
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -621,6 +622,42 @@ class TestTheRecordContract:
         batch[dataset] = change(batch[dataset])
         with pytest.raises(AssertionError):
             CHECKERS[constraint](batch, coarse["done"])
+
+    def test_a_spot_within_the_standoff_fails_on_the_standoff_alone(
+        self, coarse: dict
+    ) -> None:
+        """Prompt 114, preamble f: the standoff clause, with every other clause met.
+
+        A spot moved under the supply with its centre moved too: its cells are
+        air and its centre is its box's, so only the clause that no cell lies
+        within the standoff of an opening can refuse it (test 113, T3: the
+        plant that moved the box alone was refused by the centre's clause).
+        """
+        batch = datasets(coarse["batch"])
+        box = np.array([3.0, 3.1, 2.9, 3.0])
+        batch["spot_box"] = np.vstack([box, batch["spot_box"][1:]])
+        batch["spot_centre"] = np.vstack(
+            [
+                [(box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0],
+                batch["spot_centre"][1:],
+            ]
+        )
+        mesh = coarse["done"].mesh
+        inside = np.outer(
+            (box[2] <= mesh.yc) & (mesh.yc <= box[3]),
+            (box[0] <= mesh.xc) & (mesh.xc <= box[1]),
+        )
+        # What makes it bite: the box holds air cells only.
+        assert inside.any() and not (mesh.cell_type[inside] == SOLID).any()
+        with pytest.raises(AssertionError) as raised:
+            check_spots(batch, coarse["done"])
+        # The standoff's own assertion, which names the spot's corner and the
+        # distance; the other clauses' assertions carry no such message.
+        corner = re.match(
+            r"\((?:np\.float64\()?3\.0\)?, (?:np\.float64\()?2\.9\)?, ",
+            str(raised.value),
+        )
+        assert corner, str(raised.value)
 
 
 # ---------------------------------------------------------------------------

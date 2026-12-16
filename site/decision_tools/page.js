@@ -371,7 +371,7 @@
     const s = page.state.cleanSpot;
     setText(
       "clean-detail",
-      res.clean ? `Selected spot: ${page.R.meta.spots.names[s]}, clean after ${D.duration(page.R, res.clean[s])}.` : ""
+      res.clean ? `Selected spot: ${page.R.meta.spots.names[s]}, ${D.cleanWords(page.R, s, res.clean[s])}.` : ""
     );
   }
 
@@ -415,8 +415,9 @@
           if (!tick.checked) continue;
           const p = Number(tick.dataset.point);
           const time = body.querySelector(`input.fired-time[data-point="${p}"]`);
-          const t = Number(time.value);
-          next.set(p, Number.isFinite(t) && time.value !== "" ? t : 0);
+          // An empty or unreadable time stays unknown (NaN), never 0 s: the
+          // tracing refuses until every sensor marked as fired has a time.
+          next.set(p, D.boxNumber(time.value));
         }
         update("detections", { detections: next });
       });
@@ -622,9 +623,18 @@
       [
         "Cap",
         `each run ends ${a.cap / 60} minutes after its start (${a.cap - a.release_onset} s after ` +
-          `the release); a room must stay clean for the ${a.hold} s hold before the run ends, or ` +
-          `its clean time is "${D.capWords(R)}"`,
+          `the release); a room must stay clean for the ${a.hold} s hold before the run ends, so ` +
+          `a run shows a room clean only up to ${a.cap - a.release_onset - a.hold} s after the ` +
+          `release, and beyond it the page says "${D.notShownWords(a.cap - a.release_onset - a.hold)}"`,
         "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
+      ],
+      [
+        "Sensor candidates",
+        `every point the runs read on a wall, the ceiling or furniture, and on a stand from ` +
+          `${R.meta.thinning.lowest_stand} m up: the ${R.meta.thinning.low_stands} stand points ` +
+          `below ${R.meta.thinning.lowest_stand} m are left out, a counter at floor level being ` +
+          `impractical`,
+        "configs/decision/page.yaml (Alex, 2026-12-15)",
       ],
       [
         "What is counted",
@@ -663,6 +673,8 @@
     });
     $("size").value = "1";
     $("floor").value = R.defaultFloor.toFixed(1);
+    $("floor").setAttribute("min", String(R.lowestFloor));
+    $("count").setAttribute("max", String(D.countLimit(R)));
     $("tolerance").value = String(R.tolerance);
     $("size-low").value = String(R.sizeRange[0]);
     $("size-high").value = String(R.sizeRange[1]);
@@ -705,7 +717,7 @@
     page.state = defaultState();
     assumptions();
     scaleBar("scale-placement", DETECT_SCALE, "scale-placement-label", "Detection time, s after the release (hollow: not detected)");
-    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", `Clean time, s after the release (crossed: ${D.capWords(page.R)})`);
+    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", "Clean time, s after the release (crossed: not shown clean within the run)");
     wire();
     await update("load", {});
     detectionTable();

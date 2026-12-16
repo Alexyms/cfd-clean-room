@@ -66,7 +66,7 @@ import h5py
 import numpy as np
 import yaml
 
-from src.config import MOUNT_FREE, SimConfig
+from src.config import MOUNT_FREE, MOUNT_STAND, SimConfig
 from src.mesh import SOLID, Mesh
 from src.monitor import channel_sum, sensor_cells
 from src.placement import candidates
@@ -559,6 +559,44 @@ def record_points(config: SimConfig, mesh: Mesh) -> Points:
     )
     centres = np.stack([mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]], axis=1)
     return Points(cells, names, configured, centres)
+
+
+def stand_only(config: SimConfig, mesh: Mesh, cells: np.ndarray) -> np.ndarray:
+    """[points] bool: the cells a sensor could be placed at only on a stand.
+
+    A cell among the placement section's stand candidates and among none of
+    its other surfaces' (walls, ceiling, furniture tops and sides), each
+    found by ``placement.candidates`` over that surface alone with the
+    section's standoff and stand heights.
+
+    Parameters
+    ----------
+    config : SimConfig
+        With a placement section.
+    mesh : Mesh
+    cells : np.ndarray
+        [points, 2] int, (j, i).
+    """
+    placement = config.placement
+    assert placement is not None
+
+    def found(names: list[str]) -> set[tuple[int, int]]:
+        if not names:
+            return set()
+        hits = candidates(
+            mesh,
+            config,
+            names,
+            placement.standoff,
+            stand_height=placement.stand_height,
+        )
+        return {(int(j), int(i)) for j, i in hits}
+
+    stands = found([MOUNT_STAND] if MOUNT_STAND in placement.mount else [])
+    others = found([name for name in placement.mount if name != MOUNT_STAND])
+    return np.array(
+        [(int(j), int(i)) in stands - others for j, i in cells], dtype=bool
+    ).reshape(len(cells))
 
 
 def channel_of(

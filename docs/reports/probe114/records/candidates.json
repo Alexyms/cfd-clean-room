@@ -1,0 +1,26 @@
+{
+ "purpose_built": {
+  "source": "product, 320x120",
+  "candidates": 8286,
+  "left_out": 2304,
+  "lowest_stand": 0.5,
+  "best4_every_candidate": {
+   "share": 0.5924170616113744,
+   "heights": [
+    0.1125,
+    0.1125,
+    0.1125,
+    0.1125
+   ]
+  },
+  "best4_without_low_stands": {
+   "share": 0.5023696682464455,
+   "heights": [
+    0.5125,
+    0.5125,
+    0.5125,
+    0.5125
+   ]
+  }
+ }
+}

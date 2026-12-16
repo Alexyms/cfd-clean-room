@@ -1,0 +1,164 @@
+# Clean Room CFD Simulation -- the adapted room with down-jets: a finding, not a product room
+#
+# Parked until 3D (Alex, 2026-12-16; docs/reports/phase7_adapted_room.md): its
+# steady flow does not converge on 320x120 or 160x60 (a limit cycle at the
+# 15,000 cap), only on 80x30, and the diagnosis tied the cycle to the k-epsilon
+# step's coupling with the momentum. A 2D slice is a weak stand-in for a mixing
+# room, steady or time-accurate alike; adapted rooms go to Phase 8 in 3D with a
+# time-accurate k-epsilon solver. Kept as the record of what was run. No batch,
+# page or product run reads it.
+#
+# An ordinary room converted to ISO 14644-1 class 7 (Alex, 2026-12-15): two
+# ceiling HEPA diffusers that mix the air, one return low on the left wall, two
+# benches and a storage cabinet. It stands beside the purpose-built room
+# (clean_room_default.yaml) so the decision tools are shown where most clean
+# rooms are. The section is the default's, 8.0 m by 3.0 m, so the two compare
+# directly. It is a mixing-ventilated room of IEA Annex 20's kind
+# (validation_annex20.yaml, VAL-017), the case the turbulence model was
+# validated on. All values in SI units.
+#
+# Every key but the room's own geometry, openings, sensors and class is the
+# default's, so the two rooms differ only in what the prompt states: the grid,
+# the fluid, the particles, the solver, transport and turbulence sections and
+# the placement section are copied from clean_room_default.yaml, where each
+# carries its source.
+
+domain:
+  width: 8.0        # room width, meters
+  height: 3.0       # room height, meters
+  # 320x120 (2.5 cm cells), the product grid. Every opening, obstacle edge
+  # below sits on a multiple of 0.1 m, so 80x30 and 320x120 both put them on
+  # cell faces.
+  nx: 320
+  ny: 120
+
+mesh:
+  x:
+    stretch_ratio: 1.0
+  y:
+    stretch_ratio: 1.0
+
+fluid:
+  density: 1.2
+  viscosity: 1.81e-5
+  temperature: 293.0
+
+particles:
+  density: 1000.0
+  sizes: [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6]
+  mean_free_path: 67.0e-9
+  boundary_layer_thickness: 1.0e-3
+  hepa_reference:
+    diameters: [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6]
+    efficiencies: [0.99999, 0.99970, 0.99990, 0.99999, 0.99999]
+
+solver:
+  dt: 0.01
+  t_end: 60.0
+  output_interval: 10
+  convergence_tol: 1.0e-6
+  stopping_rule: error_estimate
+  iteration_error_tol: 1.0e-6
+  # The default's L rho V_min / t_end on the same grid: 1e-4 x 1.2 x 6.25e-4 / 60.
+  mass_imbalance_tol: 1.25e-9
+  max_simple_iter: 15000
+  momentum_sweeps: 10
+  pressure_rtol: 1.0e-4
+  alpha_velocity: 0.5
+  alpha_pressure: 0.3
+  max_pressure_iter: 5000
+  pressure_preconditioner: multigrid
+
+transport:
+  cfl_number: 0.1
+  advection_scheme: umist
+  max_diffusion_iter: 200
+  diffusion_tol: 1.0e-8
+  conservation_limit: 1.0e-4
+  leftover_share: 0.1
+  turbulent_schmidt: 0.7
+
+turbulence:
+  model: k_epsilon
+  variant: standard
+  wall_treatment: scalable_wall_functions
+  cfl_number: 0.25
+  advection_scheme: upwind
+  alpha_turbulence: 0.7
+  max_iter: 500
+  tol: 1.0e-10
+
+boundaries:
+  # Two ceiling HEPA diffusers, 0.6 m wide, blowing down. Together they
+  # supply 40 air changes an hour on the room's volume per metre of depth:
+  # 40 x (8.0 x 3.0) / 3600 = 0.2667 m^2/s, 0.1333 m^2/s through each, which
+  # over 0.6 m is 0.2222 m/s. The inlet turbulence is the default's.
+  diffuser_1:
+    type: velocity_inlet
+    location: top
+    x_start: 1.7
+    x_end: 2.3
+    velocity: 0.22222222222222222   # 0.1333... m^2/s over 0.6 m, downward
+    hepa_filtered: true
+    turbulence_intensity: 0.05
+    dissipation_length: 0.1
+
+  diffuser_2:
+    type: velocity_inlet
+    location: top
+    x_start: 5.7
+    x_end: 6.3
+    velocity: 0.22222222222222222
+    hepa_filtered: true
+    turbulence_intensity: 0.05
+    dissipation_length: 0.1
+
+  # One fixed-flow return low on the left wall, ducted to a fan as the
+  # default's returns are (ADR-012 decision 1). It states no velocity, so it
+  # takes the whole supply, which balances the room exactly on any mesh. No
+  # floor returns and no hood. The door is closed in normal operation, so it
+  # is wall and no segment of its own.
+  wall_return:
+    type: fixed_flow_outlet
+    location: left
+    y_start: 0.1
+    y_end: 0.5
+
+obstacles:
+  - name: bench_a
+    x_start: 0.8
+    x_end: 2.6
+    y_start: 0.0
+    y_end: 0.9
+
+  - name: bench_b
+    x_start: 4.0
+    x_end: 5.8
+    y_start: 0.0
+    y_end: 0.9
+
+  - name: storage_cabinet
+    x_start: 7.0
+    x_end: 7.6
+    y_start: 0.0
+    y_end: 2.0
+
+# No counter is installed in the converted room: the layout is the decision
+# the tools are for.
+sensors: []
+
+# ISO 14644-1 class 7: each class's limit from the standard's formula,
+# C_n = 10^7 (0.1 um / D)^2.08 per cubic metre, rounded to three significant
+# figures (src/config.py, ISO_CLASS_KEY): 352,000 at 0.5 um.
+thresholds:
+  iso_class: 7
+
+# The default's placement section, unchanged: the same mounting surfaces,
+# standoff and stand heights, so the two rooms' candidates follow one rule.
+placement:
+  mount: [walls, ceiling, obstacle_tops, obstacle_sides, stand]
+  standoff: 0.05
+  stand_height: [0.1, 1.2]
+  count: 4
+  all_clear: 0
+  rule: worst_case

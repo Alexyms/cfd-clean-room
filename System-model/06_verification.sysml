@@ -1357,6 +1357,26 @@ package CFD_Verification {
         }
     }
 
+    verification def <'VC-D08'> VC_D08_Rooms {
+        doc /*
+         * Waiting on a second room (Alex, 2026-12-16): the adapted room is parked until 3D
+         * (docs/reports/phase7_adapted_room.md), and the page's switcher and comparison return
+         * with a second room. When they do: two rooms' records read by the reference and the
+         * page, each room's comparison measures equal to the reference's within VC-D07's
+         * tolerance with a plant in the comparison failing, and the page naming each room's
+         * class beside its answers.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            pendingOn = "a second room (Phase 8, in 3D)";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d08;
+        }
+    }
+
     verification def <'VC-U01'> VC_U01_Reader {
         doc /*
          * Each answer's sentence read against the reference's value for the page's default state, by
@@ -1397,14 +1417,15 @@ package CFD_Verification {
         doc /*
          * The words the page shows, read from the page running in a stand-in for the browser's
          * document (tests/js/page.mjs) and compared with text made from the batch file and the
-         * configuration files: a capped spot "longer than" the run and never a number; a release
+         * configuration files: a capped spot not shown clean within the run and only the bound its
+         * run confirms, its end less the hold (prompt 114, "longer than" before it); a release
          * size outside the records' range, a traced range reaching outside it, and a level below
          * the ladder each refused in words with no number from the records; and an input no
-         * answer can use shown as no answer, with a visible message naming it. Each test of the
-         * three classes runs on the 80x30 trial in CI and on the product's records on the machine
-         * of record ([trial] and [product]); the product runs skip in CI, so the case is marked as
-         * run on the machine of record, where the reconciliation reads a failure of any run and
-         * the report holds the product's results.
+         * answer can use shown as no answer, with a visible message naming it. Each test of these
+         * classes runs on the 80x30 trial in CI ([trial]) and on the product's records on the
+         * machine of record ([product]); the product runs skip in CI, so
+         * the case is marked as run on the machine of record, where the reconciliation reads a
+         * failure of any run and the report holds the product's results.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1413,6 +1434,9 @@ package CFD_Verification {
                 "tests/test_decision_page.py::TestWhatThePageShows",
                 "tests/test_decision_page.py::TestSizesOutsideTheRecords",
                 "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse",
+                "tests/test_decision_page.py::TestTracingBelowTheRecords",
+                "tests/test_decision_page.py::TestFiredSensorsNeedTimes",
+                "tests/test_decision_page.py::TestTheEdgesOfTheRules",
                 "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
             );
             records = "docs/reports/phase7_decision_page.md";

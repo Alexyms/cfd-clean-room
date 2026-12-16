@@ -52,6 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src import decision_reference as dr  # noqa: E402 -- follows sys.path.insert
 from src import release_batch as rb  # noqa: E402 -- follows sys.path.insert
 from src.config import (  # noqa: E402 -- follows sys.path.insert
     MOUNT_CEILING,
@@ -105,6 +106,10 @@ class PageSpec:
         The height of the region along the floor, metres.
     default_weight : float
         Each region's weight before the reader changes it.
+    max_count : int
+        The most sensors the page's best layout may be asked for.
+    lowest_stand : float
+        Metres: a point only a stand can hold is left out below it.
     """
 
     path: Path
@@ -113,6 +118,8 @@ class PageSpec:
     above_obstacles: float
     floor_air: float
     default_weight: float
+    max_count: int
+    lowest_stand: float
 
 
 def _positive(value: object, where: str) -> float:
@@ -132,7 +139,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("batch", "spacing", "regions"):
+    for key in ("batch", "spacing", "regions", "max_count"):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -142,6 +149,9 @@ def load_page_spec(path: str | Path) -> PageSpec:
         if key not in regions:
             raise PageDataError(f"{path}: page.regions.{key} is missing")
     spacing = page["spacing"]
+    max_count = page["max_count"]
+    if isinstance(max_count, bool) or not isinstance(max_count, int) or max_count < 1:
+        raise PageDataError(f"{path}: page.max_count must be a positive int")
     return PageSpec(
         path=path,
         batch=(path.parent / str(page["batch"])).resolve(),
@@ -153,6 +163,8 @@ def load_page_spec(path: str | Path) -> PageSpec:
         default_weight=_positive(
             regions["default_weight"], "page.regions.default_weight"
         ),
+        max_count=max_count,
+        lowest_stand=dr.lowest_stand(path),
     )
 
 
@@ -369,6 +381,15 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
         dx = float(mesh.x[1] - mesh.x[0])
         dy = float(mesh.y[1] - mesh.y[0])
         keep = kept_points(cells, configured, bits, spec.spacing, (dx, dy))
+        # Prompt 114: a point only a stand can hold is no candidate below the
+        # lowest stand; the records keep it.
+        centres = handle["point_centre"][()]
+        low = (
+            rb.stand_only(config, mesh, cells)
+            & (centres[:, 1] < spec.lowest_stand)
+            & ~configured
+        )
+        keep = keep[~low[keep]]
         levels = handle["levels"][()].astype(np.float64)
         spots = handle["spot_name"].shape[0]
         pair_start = np.zeros(spots + 1, dtype=np.uint32)
@@ -438,6 +459,8 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
             "points": len(cells),
             "candidates_kept": int((~configured[keep]).sum()),
             "candidates": int((~configured).sum()),
+            "lowest_stand": spec.lowest_stand,
+            "low_stands": int(low.sum()),
         },
         "counts": {
             "spots": int(spots),
@@ -451,6 +474,7 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
         "surfaces": {name: bit for name, (bit, _) in SURFACES.items()}
         | {"configured": CONFIGURED_BIT},
         "regions": regions(config, spec),
+        "page": {"max_count": spec.max_count},
         "room": geometry(config),
         "release": {
             "unit": (

@@ -139,6 +139,8 @@
       classLimit: attrs.class_limit,
       hold: attrs.hold,
       defaultFloor: attrs.default_floor,
+      lowestFloor: attrs.lowest_floor,
+      maxCount: meta.page.max_count,
       tolerance: attrs.tolerance,
       sizeRange: [attrs.size_range[0], attrs.size_range[1]],
       cap: attrs.cap,
@@ -560,9 +562,35 @@
     return Number(value.toFixed(digits)).toString();
   }
 
-  /** The run's cap in minutes, as the words "longer than N minutes" use it. */
-  function capWords(R) {
-    return `longer than ${trimmed(R.cap / 60, 2)} minutes`;
+  /**
+   * The time from the release's start up to which spot s's run confirms the
+   * room clean: its last reading less the hold, since a room is clean only
+   * once it has stayed below the limit for the hold (prompt 114).
+   */
+  function confirmedUpTo(R, s) {
+    return R.runEnd[s] - R.hold;
+  }
+
+  /** A lower bound in words, never rounded up: whole seconds below two minutes, tenths of a minute above. */
+  function atLeast(seconds) {
+    if (seconds < 120) return `${Math.floor(seconds)} s`;
+    return `${Math.floor(seconds / 6) / 10} minutes`;
+  }
+
+  /**
+   * The words for a room its run does not show clean (REQ-U03, prompt 114):
+   * a run confirms clean only up to its end less the hold, so beyond that the
+   * page states that bound and never a time past it.
+   */
+  function notShownWords(seconds) {
+    return `not shown clean within the run, at least ${atLeast(seconds)}`;
+  }
+
+  /** Spot s's clean time in words: "clean after" its time, or not shown clean and its bound. */
+  function cleanWords(R, s, seconds) {
+    return Number.isFinite(seconds)
+      ? `clean after ${duration(seconds)}`
+      : notShownWords(confirmedUpTo(R, s));
   }
 
   /** A share as a percentage, one decimal. */
@@ -570,9 +598,8 @@
     return `${(100 * share).toFixed(1)}%`;
   }
 
-  /** A time from the release's start in words; a time past the run is never a number (REQ-U03). */
-  function duration(R, seconds) {
-    if (!Number.isFinite(seconds)) return capWords(R);
+  /** A finite time from the release's start in words. */
+  function duration(seconds) {
     if (seconds < 120) return `${Math.round(seconds)} s`;
     return `${trimmed(seconds / 60, 1)} minutes`;
   }
@@ -607,6 +634,13 @@
    * state: as `answer` reads it, with each box's number from `boxNumber`
    * (NaN for an empty box) and `budget` null when the budget is not ticked.
    */
+  /** The most sensors the best layout may be asked for: the page's cap, or every candidate if fewer. */
+  function countLimit(R) {
+    let candidates = 0;
+    for (let p = 0; p < R.nPoints; p++) if (!R.pointConfigured[p]) candidates++;
+    return Math.min(R.maxCount, candidates);
+  }
+
   function checkInputs(R, state) {
     const problems = [];
     const positive = (value) => Number.isFinite(value) && value > 0;
@@ -615,6 +649,12 @@
     }
     if (!positive(state.floor)) {
       problems.push("Noise floor (particles per m3) must be a positive number.");
+    } else if (state.floor < R.lowestFloor) {
+      // Prompt 114: the records' ladder starts at the lowest floor over the
+      // largest size, so a floor below it is outside what the runs cover.
+      problems.push(
+        `Noise floor (particles per m3) must be at least ${R.lowestFloor}, the lowest the records cover.`
+      );
     }
     if (!(Number.isFinite(state.tolerance) && state.tolerance >= 0)) {
       problems.push("Timing tolerance (s) must be zero or a positive number.");
@@ -625,10 +665,9 @@
         "Release sizes traced (units) must be two positive numbers, the second at least the first."
       );
     }
-    let candidates = 0;
-    for (let p = 0; p < R.nPoints; p++) if (!R.pointConfigured[p]) candidates++;
-    if (!(Number.isInteger(state.count) && state.count >= 1 && state.count <= candidates)) {
-      problems.push(`Best layout's sensors must be a whole number from 1 to ${candidates}.`);
+    const most = countLimit(R);
+    if (!(Number.isInteger(state.count) && state.count >= 1 && state.count <= most)) {
+      problems.push(`Best layout's sensors must be a whole number from 1 to ${most}.`);
     }
     if (state.budget !== null && !positive(state.budget)) {
       problems.push("Time budget (s) must be a positive number when it is ticked.");
@@ -708,16 +747,23 @@
       return out;
     }
     out.clean = cleanTimes(R, state.size);
+    // The spots no run shows clean, and the least time any of them confirms:
+    // the bound the sentence states for them together.
     let capped = 0;
-    for (let s = 0; s < R.nSpots; s++) if (!Number.isFinite(out.clean[s])) capped++;
+    let least = Infinity;
+    for (let s = 0; s < R.nSpots; s++) {
+      if (Number.isFinite(out.clean[s])) continue;
+      capped++;
+      least = Math.min(least, confirmedUpTo(R, s));
+    }
     const spot = state.cleanSpot;
+    const middle = median(out.clean);
     out.sentences.clean =
-      `After a release at ${spotWords(R, spot)}, the whole room is clean ` +
-      (Number.isFinite(out.clean[spot])
-        ? `after ${duration(R, out.clean[spot])}`
-        : `only after ${capWords(R)}`) +
-      `; half of all release spots clear within ${duration(R, median(out.clean))}, ` +
-      `and ${capped} of ${R.nSpots} take ${capWords(R)}.`;
+      `After a release at ${spotWords(R, spot)}, the whole room is ` +
+      `${cleanWords(R, spot, out.clean[spot])}; half of all release spots ` +
+      (Number.isFinite(middle) ? `clear within ${duration(middle)}` : `are ${notShownWords(least)}`) +
+      `, and ${capped} of ${R.nSpots} ${capped === 1 ? "is" : "are"} not shown clean within the run` +
+      (capped ? `, at least ${atLeast(least)}.` : ".");
     return out;
   }
 
@@ -732,7 +778,9 @@
    * - entered detections are traced whatever the release size, since they
    *   rest on the floor and the traced range alone, but where no ladder size
    *   lies in the traced range at this floor nothing is searched, and a
-   *   count of spots would claim a search that was not made (prompt 113c).
+   *   count of spots would claim a search that was not made (prompt 113c);
+   * - a sensor marked as fired with no time it fired is not a detection the
+   *   tracing can use, and none is assumed for it (prompt 114).
    * A refusal states no count, leaves the detail line empty and draws no
    * spot as fitting or ruled out.
    */
@@ -750,10 +798,22 @@
       words =
         `No release size from ${low} to ${high} units is held by the records at this noise floor, ` +
         `so these detections cannot be traced.`;
+    } else if (!demonstration && untimed(state.detections) > 0) {
+      const n = untimed(state.detections);
+      words =
+        `${n} sensor${n === 1 ? "" : "s"} marked as fired ${n === 1 ? "has" : "have"} no time; ` +
+        `give each a time it fired to trace the release.`;
     }
     if (words === null) return backtrackWords(R, state, out);
     out.refused.backtrack = true;
     return words;
+  }
+
+  /** How many of the entered detections hold no time: a box left empty or not a number. */
+  function untimed(detections) {
+    let n = 0;
+    if (detections) for (const t of detections.values()) if (!Number.isFinite(t)) n++;
+    return n;
   }
 
   function backtrackWords(R, state, out) {
@@ -811,11 +871,15 @@
     simulateDetections,
     defaultReleaseSpot,
     cleanTimes,
-    capWords,
+    confirmedUpTo,
+    atLeast,
+    notShownWords,
+    cleanWords,
     duration,
     percent,
     boxNumber,
     checkInputs,
+    countLimit,
     noAnswer,
     insideSizes,
     answer,

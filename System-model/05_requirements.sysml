@@ -528,7 +528,7 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; }
     }
 
-    /* --- Decision tools (Alex, 2026-12-11): REQ-D01 to REQ-D07 --- */
+    /* --- Decision tools (Alex, 2026-12-11; REQ-D08 2026-12-15): REQ-D01 to REQ-D08 --- */
 
     requirement def <'REQ-D01'> REQ_D01 {
         doc /*
@@ -653,6 +653,29 @@ package CFD_Requirements {
         doc verifiedBy /*
          * test (parity in Node on the shipped records); inspection (no network reference in the
          * page). Built in prompt 113.
+         */
+        @ReqMeta { status = RequirementStatus::accepted; }
+    }
+
+    requirement def <'REQ-D08'> REQ_D08 {
+        doc /*
+         * The tool shall hold release records for each configured room, each judged against its own
+         * ISO 14644-1 class, and the page shall answer the four questions for any configured room
+         * and compare two rooms side by side only on measures that mean the same in both: the share
+         * of likely releases a layout of a given count detects, and the time for the whole room to
+         * fall back below its own class limit, with the share of releases that never exceeded it
+         * shown beside.
+         */
+        doc rationale /*
+         * Most clean rooms are ordinary rooms converted, with mixing supply and wall returns, not
+         * purpose-built unidirectional rooms (Alex, 2026-12-15). A comparison on raw concentrations
+         * across rooms of different classes would mislead. Added 2026-12-15 (Alex). Waiting on
+         * a second room: the adapted room is parked until 3D (Alex, 2026-12-16), and its case
+         * VC-D08 is pending on it.
+         */
+        doc verifiedBy /*
+         * test (records of two rooms read by the reference and the page; the comparison's measures
+         * equal the reference's for each room); inspection (the page names each room's class).
          */
         @ReqMeta { status = RequirementStatus::accepted; }
     }
@@ -1197,6 +1220,8 @@ package CFD_Requirements {
     satisfy requirement d05 : REQ_D05 by sim.decision_reference;
     satisfy requirement d06 : REQ_D06 by sim.decision_reference;
     satisfy requirement d07 : REQ_D07 by sim.decision_page;
+    satisfy requirement d08 : REQ_D08 by sim.decision_page;
+    satisfy requirement d08_by_decision_reference : REQ_D08 by sim.decision_reference;
 
     satisfy requirement u01 : REQ_U01 by sim.decision_page;
     satisfy requirement u02 : REQ_U02 by sim.decision_page;

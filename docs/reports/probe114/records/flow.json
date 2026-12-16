@@ -1,0 +1,40 @@
+{
+ "exit": 1,
+ "wall_seconds": 160.0,
+ "wall_from": "the run file's creation and the checkpoint's last write on the Linux file system",
+ "users_before": [],
+ "environment": {
+  "commit": "ebfafe4f10305ca2f760f0e67913ca04c55a101b"
+ },
+ "flow": {
+  "fingerprint": "9f60c5156c077460be7fa2c92da77959823cdd17aad59c97ea128c84018a317d",
+  "outer": 15000,
+  "stop_reason": "max_simple_iter",
+  "wall_seconds": 160.0
+ },
+ "residual": {
+  "first": 0.07828658660129899,
+  "min": 0.0001219392801725619,
+  "argmin": 2854,
+  "last_1000_min": 0.00015466849841913504,
+  "last_1000_max": 0.000688132195759506,
+  "last": 0.0006843245535072796
+ },
+ "velocity_steps_last_100": [
+  0.0017549853855848146,
+  0.007303851453833415
+ ],
+ "viscosity_steps_last_100": [
+  2.9230561760864703e-05,
+  7.643504626311673e-05
+ ],
+ "tolerance": 1e-06,
+ "two_states": {
+  "outer": [
+   14863,
+   15000
+  ],
+  "largest_change": 0.14109750386015565,
+  "median_change": 0.0023897910619573165
+ }
+}
