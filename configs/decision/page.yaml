@@ -4,27 +4,10 @@
 # what site/decision_tools/index.html loads from its own folder. This file sits
 # outside the configs/*.yaml glob, as release_batch.yaml does.
 page:
-  # The rooms the page shows, in order (prompt 114; REQ-D08). Each names the
-  # batch configuration its records were made under: the room's geometry and
-  # the release are read from its base and scenario, and their hashes are
-  # checked against the records' own. Its data file is data/room_<name>.js.
-  # The title names the room in the page's words; flow says what runs in its
-  # normal operation; decided is who set its batch's cap, and when.
-  rooms:
-    - name: purpose_built
-      title: purpose-built room
-      batch: release_batch.yaml
-      flow: >-
-        normal operation: the ceiling's HEPA supply, the four floor returns
-        and the hood exhaust running
-      decided: Alex, 2026-12-11
-    - name: adapted
-      title: adapted room
-      batch: release_batch_adapted.yaml
-      flow: >-
-        normal operation: the two ceiling diffusers and the wall return
-        running, the door closed
-      decided: Alex, 2026-12-15
+  # The batch configuration the records were made under: the room's geometry
+  # and the release are read from its base and scenario, and their hashes are
+  # checked against the records' own.
+  batch: release_batch.yaml
   # Metres between the candidate sensor points kept along each mounting
   # surface and, in both directions, for stands. null keeps every candidate:
   # the whole record fits the page's 20 MB (docs/reports/phase7_decision_page.md,
@@ -41,13 +24,6 @@ page:
   # records keep every point. The base's stand band starts at 0.1 m.
   candidates:
     lowest_stand: 0.5
-  # The comparison of two rooms (REQ-D08): the best layout's share for each
-  # sensor count from 1 to counts, and the share of releases clean within each
-  # of these times from the release's start, seconds, all inside the shorter
-  # of the two rooms' runs.
-  comparison:
-    counts: 8
-    within: [60, 120, 300]
   # The regions a reader can weight up. Each spot's weight is the weight of
   # the last region listed whose box holds its centre, edges included, and 1
   # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes

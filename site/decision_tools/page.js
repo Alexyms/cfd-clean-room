@@ -1,13 +1,10 @@
 /*
- * The decision page: its controls, its maps and its sentences (prompts 113, 114).
+ * The decision page: its controls, its maps and its sentences (prompt 113).
  *
  * Every number the page shows comes from decision.js, which holds all the
  * arithmetic; this file only reads the controls, calls `Decision.answer`
- * and draws. Nothing is fetched: each room's data is data/room_<name>.js,
- * included by the page as a script. The reader switches between the rooms;
- * each keeps its own state and boxes, and every answer, map, assumption and
- * default is the room's shown. With two rooms the comparison shows them side
- * by side on measures that mean the same in both (REQ-D08).
+ * and draws. Nothing is fetched: the data is data/records.js, included by
+ * the page as a script.
  */
 (function () {
   "use strict";
@@ -31,20 +28,7 @@
   const ACCENT = "#2B5C3A";
   const DETECT_SCALE = 120; // seconds at the top of the detection map's scale
   // `result` is null while an input cannot be used; `problems` then says which.
-  // `R` and `state` are the room shown's; each room keeps its own in `rooms`.
-  const page = {
-    rooms: [],
-    current: -1,
-    R: null,
-    state: null,
-    result: null,
-    problems: [],
-    timings: [],
-    comparison: null,
-    compareProblems: [],
-  };
-  // The boxes each room keeps the reader's text in, and the budget's tick.
-  const BOXES = ["size", "floor", "tolerance", "count", "budget", "size-low", "size-high"];
+  const page = { R: null, state: null, result: null, problems: [], timings: [] };
 
   function $(id) {
     return document.getElementById(id);
@@ -350,14 +334,6 @@
 
   function writeSentences() {
     const res = page.result;
-    const R = page.R;
-    const a = R.meta.source.attributes;
-    setText(
-      "answers-room",
-      `Answers for the ${R.room.title}, judged against ISO 14644-1 class ${R.room.iso_class}: ` +
-        `${a.class_limit.toLocaleString("en-GB")} particles of ${a.channel_diameter * 1e6} um and ` +
-        `larger per m3.`
-    );
     if (!res) {
       // No answer: the old numbers go, every sentence says why.
       const words = D.noAnswer(page.problems);
@@ -499,7 +475,6 @@
   }
 
   function regionList() {
-    if (!page.R.meta.regions.every((_, n) => $(`weight-${n}`))) return page.state.regions;
     return page.R.meta.regions.map((region, n) => {
       const input = $(`weight-${n}`);
       const weight = input ? Number(input.value) : region.weight;
@@ -554,21 +529,9 @@
     return out;
   }
 
-  /**
-   * The layout a room starts with: its configured sensors, or, in a room with
-   * none installed, the best layout of the room's placement count at the
-   * default floor and one unit, every spot equally likely.
-   */
-  function defaultSensors() {
-    const R = page.R;
-    const configured = configuredSensors();
-    if (configured.length) return configured;
-    return [...D.greedy(R, R.room.placement_count, R.defaultFloor, 1).sensors];
-  }
-
   function wire() {
-    // Wired once for every room: each handler reads the room shown's state
-    // when it runs, never one captured here.
+    const R = page.R;
+    const st = page.state;
     // Every box's value goes into the state as it is, a bad one included:
     // the check before the answers decides, never the handler.
     const number = (id, key) =>
@@ -591,23 +554,22 @@
     };
     $("size-low").addEventListener("change", range);
     $("size-high").addEventListener("change", range);
+    R.meta.regions.forEach((region, n) => {
+      $(`weight-${n}`).addEventListener("input", (e) => {
+        $(`weight-${n}-value`).textContent = e.target.value;
+        update("weights", { regions: regionList() });
+      });
+    });
     $("map-placement").addEventListener("click", (event) => {
       const p = nearestPoint($("map-placement"), event, true);
       if (p < 0) return;
-      const st = page.state;
       const sensors = st.sensors.includes(p) ? st.sensors.filter((q) => q !== p) : [...st.sensors, p];
       const detections = new Map([...st.detections].filter(([q]) => sensors.includes(q)));
       update("sensors", { sensors, detections });
     });
     $("use-configured").addEventListener("click", () =>
-      update("sensors", { sensors: defaultSensors(), detections: new Map() })
+      update("sensors", { sensors: configuredSensors(), detections: new Map() })
     );
-    for (const radio of document.querySelectorAll("input[name=room]")) {
-      radio.addEventListener("change", (e) => showRoom(Number(e.target.value), "room"));
-    }
-    for (const id of ["compare-size", "compare-floor"]) {
-      if ($(id)) $(id).addEventListener("change", () => compare());
-    }
     $("use-best").addEventListener("click", () => {
       if (page.result && page.result.greedy) {
         update("sensors", { sensors: [...page.result.greedy.sensors], detections: new Map() });
@@ -641,7 +603,6 @@
   // The assumptions, with their defaults and where each comes from (REQ-U02)
   // ---------------------------------------------------------------------
 
-  /** The room shown's assumptions, defaults and region sliders, written afresh. */
   function assumptions() {
     const R = page.R;
     const a = R.meta.source.attributes;
@@ -650,14 +611,14 @@
     const fixed = [
       [
         "Flow state",
-        room.flow,
+        "normal operation: the ceiling's HEPA supply, the four floor returns and the hood exhaust running",
         `the batch's stored flow, fingerprint ${a.flow_fingerprint.slice(0, 12)}`,
       ],
       [
         "2D slice",
         `a vertical section of the room, ${room.width} m by ${room.height} m, per metre of depth, ` +
           `on ${room.grid[0]} by ${room.grid[1]} cells`,
-        room.base,
+        "configs/clean_room_default.yaml",
       ],
       [
         "Cap",
@@ -665,7 +626,7 @@
           `the release); a room must stay clean for the ${a.hold} s hold before the run ends, so ` +
           `a run shows a room clean only up to ${a.cap - a.release_onset - a.hold} s after the ` +
           `release, and beyond it the page says "${D.notShownWords(a.cap - a.release_onset - a.hold)}"`,
-        `${room.batch} (${room.decided})`,
+        "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
       ],
       [
         "Sensor candidates",
@@ -678,12 +639,11 @@
       [
         "What is counted",
         `particles of ${a.channel_diameter * 1e6} um and larger, counted cumulatively; the class ` +
-          `limit is ${a.class_limit.toLocaleString("en-GB")} per m3 (ISO 14644-1 class ${room.iso_class})`,
-        `ISO 14644-1; ${room.base}`,
+          `limit is ${a.class_limit.toLocaleString("en-GB")} per m3 (ISO 14644-1 class 5)`,
+        "ISO 14644-1; configs/clean_room_default.yaml",
       ],
     ];
     const body = $("fixed-body");
-    body.textContent = "";
     for (const [name, value, source] of fixed) {
       const row = document.createElement("tr");
       for (const text of [name, value, source]) {
@@ -701,51 +661,23 @@
     );
     setText("tolerance-default", `${R.tolerance} s: one counting window`);
     setText("range-default", `${R.sizeRange[0]} to ${R.sizeRange[1]} units: the sizes the records cover`);
-    const configured = configuredSensors().length;
-    const count = room.placement_count;
-    setText(
-      "count-default",
-      configured
-        ? `${count}: the room's configured layout has ${configured}`
-        : `${count}: the room's placement count; no sensor is installed, so your layout starts ` +
-            `as the best ${count}`
-    );
-    setText(
-      "use-configured",
-      configured ? `The room's configured ${configured}` : `The best ${count} at the defaults`
-    );
-    // The sliders: one a region of this room, each set to the room's state.
     const weights = $("weights");
-    weights.textContent = "";
     R.meta.regions.forEach((region, n) => {
-      const weight = page.state.regions[n][4];
       const row = document.createElement("div");
       row.className = "weight";
       row.innerHTML =
         `<label for="weight-${n}">${region.name}</label>` +
-        `<input type="range" id="weight-${n}" min="0" max="10" step="1" value="${weight}">` +
-        `<span id="weight-${n}-value">${weight}</span>`;
+        `<input type="range" id="weight-${n}" min="0" max="10" step="1" value="${region.weight}">` +
+        `<span id="weight-${n}-value">${region.weight}</span>`;
       weights.appendChild(row);
-      $(`weight-${n}`).addEventListener("input", (e) => {
-        $(`weight-${n}-value`).textContent = e.target.value;
-        update("weights", { regions: regionList() });
-      });
     });
-    const boxes = page.rooms[page.current].boxes || {
-      size: "1",
-      floor: R.defaultFloor.toFixed(1),
-      tolerance: String(R.tolerance),
-      count: String(count),
-      budget: "60",
-      "size-low": String(R.sizeRange[0]),
-      "size-high": String(R.sizeRange[1]),
-      "budget-on": false,
-    };
-    for (const id of BOXES) $(id).value = boxes[id];
-    $("budget-on").checked = boxes["budget-on"];
-    $("budget").disabled = !boxes["budget-on"];
+    $("size").value = "1";
+    $("floor").value = R.defaultFloor.toFixed(1);
     $("floor").setAttribute("min", String(R.lowestFloor));
     $("count").setAttribute("max", String(D.countLimit(R)));
+    $("tolerance").value = String(R.tolerance);
+    $("size-low").value = String(R.sizeRange[0]);
+    $("size-high").value = String(R.sizeRange[1]);
     setText(
       "provenance",
       `Records: ${R.nSpots} release spots and ${R.nPoints} sensor points from the batch at commit ` +
@@ -757,11 +689,11 @@
 
   function defaultState() {
     const R = page.R;
-    const sensors = defaultSensors();
+    const sensors = configuredSensors();
     const spot = D.defaultReleaseSpot(R, sensors, R.defaultFloor, 1, R.sizeRange);
     return {
       sensors,
-      count: R.room.placement_count,
+      count: 4,
       floor: R.defaultFloor,
       size: 1,
       budget: null,
@@ -775,215 +707,20 @@
     };
   }
 
-  // ---------------------------------------------------------------------
-  // The rooms (prompt 114)
-  // ---------------------------------------------------------------------
-
-  /** The switcher: one radio a room, its class beside its name. */
-  function roomSwitcher() {
-    const holder = $("rooms");
-    holder.innerHTML =
-      `<legend>Room</legend>` +
-      page.rooms
-        .map(
-          ({ R }, n) =>
-            `<label><input type="radio" name="room" id="room-${R.room.name}" value="${n}"> ` +
-            `The ${R.room.title} (ISO 14644-1 class ${R.room.iso_class})</label>`
-        )
-        .join("");
-    holder.hidden = page.rooms.length < 2;
-  }
-
-  /**
-   * Show room n: the room left keeps its state and its boxes' text, and the
-   * room shown gets its own back, or its defaults the first time.
-   */
-  function showRoom(n, control) {
-    if (page.current >= 0) {
-      const left = page.rooms[page.current];
-      left.state = page.state;
-      left.boxes = {};
-      for (const id of BOXES) left.boxes[id] = $(id).value;
-      left.boxes["budget-on"] = $("budget-on").checked;
-    }
-    page.current = n;
-    page.R = page.rooms[n].R;
-    page.state = page.rooms[n].state || defaultState();
-    for (const radio of document.querySelectorAll("input[name=room]")) {
-      radio.checked = Number(radio.value) === n;
-    }
-    $(`mode-${page.state.mode}`).checked = true;
-    assumptions();
-    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", "Clean time, s after the release (crossed: not shown clean within the run)");
-    const done = update(control, {});
-    detectionTable();
-    return done;
-  }
-
-  // ---------------------------------------------------------------------
-  // The comparison of two rooms (REQ-D08)
-  // ---------------------------------------------------------------------
-
-  const COLOURS = [INK, BLUE];
-
-  /** Recompute and redraw the comparison from its two boxes. */
-  function compare() {
-    if (page.rooms.length < 2) return;
-    const rooms = page.rooms.slice(0, 2).map(({ R }) => R);
-    const size = D.boxNumber($("compare-size").value);
-    const floor = D.boxNumber($("compare-floor").value);
-    page.compareProblems = D.checkComparison(rooms, size, floor);
-    page.comparison = null;
-    if (!page.compareProblems.length) {
-      const { compare_counts: counts, compare_within: within } = rooms[0].meta.page;
-      page.comparison = {
-        size,
-        floor,
-        within,
-        measures: rooms.map((R) => D.roomMeasures(R, floor, size, counts, within)),
-      };
-    }
-    renderComparison(rooms);
-  }
-
-  /** The comparison's half time in words: a duration, or not shown clean and its bound. */
-  function halfWords(m) {
-    return Number.isFinite(m.median)
-      ? D.duration(m.median)
-      : D.notShownWords(m.notShownBound);
-  }
-
-  function renderComparison(rooms) {
-    const status = $("compare-status");
-    for (const [n, R] of rooms.entries()) {
-      const head = `The ${R.room.title} (ISO 14644-1 class ${R.room.iso_class})`;
-      setText(`compare-head-${n}`, head);
-      setText(`compare-head-clean-${n}`, head);
-    }
-    const coverage = $("compare-coverage-body");
-    const clean = $("compare-clean-body");
-    coverage.textContent = "";
-    clean.textContent = "";
-    const c = page.comparison;
-    if (!c) {
-      status.textContent = page.compareProblems.join(" ");
-      status.hidden = false;
-      setText("compare-words", `No comparison: ${page.compareProblems.join(" ")}`);
-      drawComparison(rooms);
-      return;
-    }
-    status.textContent = "";
-    status.hidden = true;
-    const row = (body, cells) => {
-      const tr = document.createElement("tr");
-      for (const text of cells) {
-        const td = document.createElement("td");
-        td.textContent = text;
-        tr.appendChild(td);
-      }
-      body.appendChild(tr);
-    };
-    const [a, b] = c.measures;
-    a.shares.forEach((share, i) => {
-      row(coverage, [`${i + 1} sensor${i === 0 ? "" : "s"}`, D.percent(share), D.percent(b.shares[i])]);
-    });
-    row(clean, ["Never above its class limit", D.percent(a.neverShare), D.percent(b.neverShare)]);
-    c.within.forEach((t, i) => {
-      row(clean, [`Clean within ${D.duration(t)}`, D.percent(a.within[i]), D.percent(b.within[i])]);
-    });
-    row(clean, ["Half of the releases clean within", halfWords(a), halfWords(b)]);
-    const notShown = (m) =>
-      D.percent(m.notShownShare) + (m.notShownShare > 0 ? `, at least ${D.atLeast(m.notShownBound)}` : "");
-    row(clean, ["Not shown clean within the run", notShown(a), notShown(b)]);
-    const count = Math.min(rooms[0].room.placement_count, a.shares.length);
-    const [ta, tb] = rooms.map((R) => R.room.title);
-    setText(
-      "compare-words",
-      `For a release of ${c.size} unit${c.size === 1 ? "" : "s"} at a noise floor of ${c.floor} per m3, the best ${count} ` +
-        `sensors detect ${D.percent(a.shares[count - 1])} of likely releases in the ${ta} and ` +
-        `${D.percent(b.shares[count - 1])} in the ${tb}; ${D.percent(a.neverShare)} and ` +
-        `${D.percent(b.neverShare)} of releases never exceed the room's own class limit, and half ` +
-        `leave the room clean within ${halfWords(a)} and ${halfWords(b)}.`
-    );
-    drawComparison(rooms);
-  }
-
-  /** The clean time's distribution: the share of releases clean within each time, a line a room. */
-  function drawComparison(rooms) {
-    const canvas = $("compare-chart");
-    const ratio = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth || 960;
-    const height = 260;
-    const margin = { left: 52, right: 16, top: 14, bottom: 40 };
-    canvas.style.height = `${height}px`;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    const c = page.comparison;
-    if (!c) return;
-    // Up to the longer room's confirmed time: past a room's own, its line stops.
-    const ends = rooms.map((R) => R.cap - R.onset - R.hold);
-    const top = Math.max(...ends);
-    const x = (t) => margin.left + (t / top) * (width - margin.left - margin.right);
-    const y = (share) => height - margin.bottom - share * (height - margin.top - margin.bottom);
-    ctx.strokeStyle = MUTED;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x(0), y(1), x(top) - x(0), y(0) - y(1));
-    ctx.fillStyle = INK;
-    ctx.font = "11px Outfit, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    const step = [60, 120, 300, 600].find((s) => top / s <= 7) || 600;
-    for (let t = 0; t <= top + 1e-9; t += step) ctx.fillText(`${t / 60}`, x(t), y(0) + 16);
-    ctx.fillText("minutes after the release", (x(0) + x(top)) / 2, y(0) + 32);
-    ctx.textAlign = "right";
-    for (const share of [0, 0.5, 1]) ctx.fillText(`${share * 100}%`, x(0) - 6, y(share) + 4);
-    c.measures.forEach((m, n) => {
-      const times = Array.from(m.clean).filter(Number.isFinite).sort((p, q) => p - q);
-      const total = m.clean.length;
-      ctx.strokeStyle = COLOURS[n];
-      ctx.lineWidth = 2;
-      ctx.setLineDash(n === 0 ? [] : [6, 3]);
-      ctx.beginPath();
-      ctx.moveTo(x(0), y(0));
-      let shown = 0;
-      for (const t of times) {
-        ctx.lineTo(x(t), y(shown / total));
-        shown++;
-        ctx.lineTo(x(t), y(shown / total));
-      }
-      ctx.lineTo(x(ends[n]), y(shown / total));
-      ctx.stroke();
-      ctx.setLineDash([]);
-    });
-    setText(
-      "compare-chart-note",
-      `Share of release spots after which the whole room is clean against its own class limit, ` +
-        `by the time from the release's start. Solid: the ${rooms[0].room.title}; dashed: the ` +
-        `${rooms[1].room.title}. Each line ends where its room's runs stop confirming, ` +
-        `${D.atLeast(ends[0])} and ${D.atLeast(ends[1])}.`
-    );
-  }
-
   async function start() {
-    const list = globalThis.DECISION_ROOMS;
-    if (!list || !list.length) {
-      setText("status", "No room's data is in data/: run scripts/page_data.py for each room.");
+    if (!globalThis.DECISION_DATA) {
+      setText("status", "The data file data/records.js is missing: run scripts/page_data.py.");
       return;
     }
     setText("status", "Reading the records...");
-    for (const data of list) page.rooms.push({ R: await D.loadRecords(data), state: null, boxes: null });
-    roomSwitcher();
+    page.R = await D.loadRecords(globalThis.DECISION_DATA);
+    page.state = defaultState();
+    assumptions();
     scaleBar("scale-placement", DETECT_SCALE, "scale-placement-label", "Detection time, s after the release (hollow: not detected)");
+    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", "Clean time, s after the release (crossed: not shown clean within the run)");
     wire();
-    if (page.rooms.length >= 2) {
-      $("compare").hidden = false;
-      $("compare-size").value = "1";
-      $("compare-floor").value = page.rooms[0].R.defaultFloor.toFixed(1);
-      compare();
-    }
-    await showRoom(0, "load");
+    await update("load", {});
+    detectionTable();
     document.body.dataset.ready = "true";
     if (location.hash === "#time-controls") {
       // REQ-U04's timing, written into the page for a browser run without a person.
@@ -1035,7 +772,7 @@
   }
 
   /** For timing each control in a real browser: the page's state and its update. */
-  globalThis.decisionPage = { page, update, defaultState, timeControls, showRoom, compare };
+  globalThis.decisionPage = { page, update, defaultState, timeControls };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

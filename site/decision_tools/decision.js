@@ -49,7 +49,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // The data: data/room_<name>.js, one a room, written by scripts/page_data.py
+  // The data: data/records.js, written by scripts/page_data.py
   // ---------------------------------------------------------------------
 
   const VIEWS = {
@@ -141,7 +141,6 @@
       defaultFloor: attrs.default_floor,
       lowestFloor: attrs.lowest_floor,
       maxCount: meta.page.max_count,
-      room: meta.room,
       tolerance: attrs.tolerance,
       sizeRange: [attrs.size_range[0], attrs.size_range[1]],
       cap: attrs.cap,
@@ -149,7 +148,7 @@
     };
   }
 
-  /** The records of one room's data object, `{meta, blob}`. */
+  /** The records of a data/records.js object, `{meta, blob}`. */
   async function loadRecords(data) {
     return makeRecords(data.meta, await unpack(data));
   }
@@ -556,71 +555,6 @@
   }
 
   // ---------------------------------------------------------------------
-  // Two rooms compared (REQ-D08, prompt 114)
-  // ---------------------------------------------------------------------
-
-  /**
-   * One room's side of the comparison (decision_reference.room_measures):
-   * only measures that mean the same in rooms of different classes. The
-   * share of releases the best layout of each count from 1 to `counts`
-   * detects, every spot equally likely; each spot's clean time against the
-   * room's own class limit; which spots never reached that limit; the
-   * shares never above it and not shown clean, the least time a spot not
-   * shown clean is confirmed for, the median spot's clean time, and the
-   * share clean within each of `within`, seconds.
-   */
-  function roomMeasures(R, floor, size, counts, within) {
-    const layout = greedy(R, counts, floor, size);
-    const clean = cleanTimes(R, size);
-    const level = R.classLimit / size;
-    const never = new Uint8Array(R.nSpots);
-    let nNever = 0;
-    let nNotShown = 0;
-    let bound = Infinity;
-    for (let s = 0; s < R.nSpots; s++) {
-      never[s] = R.roomPeak[s] < level ? 1 : 0;
-      nNever += never[s];
-      if (!Number.isFinite(clean[s])) {
-        nNotShown++;
-        bound = Math.min(bound, confirmedUpTo(R, s));
-      }
-    }
-    const shares = within.map((t) => {
-      let n = 0;
-      for (let s = 0; s < R.nSpots; s++) if (clean[s] <= t) n++;
-      return n / R.nSpots;
-    });
-    return {
-      shares: layout.shares,
-      clean,
-      never,
-      neverShare: nNever / R.nSpots,
-      notShownShare: nNotShown / R.nSpots,
-      notShownBound: bound,
-      median: median(clean),
-      within: shares,
-    };
-  }
-
-  /**
-   * What the comparison's two boxes hold that no answer can use, each named:
-   * a size outside either room's records, a floor below either's lowest.
-   */
-  function checkComparison(rooms, size, floor) {
-    const problems = [];
-    const low = Math.max(...rooms.map((R) => R.sizeRange[0]));
-    const high = Math.min(...rooms.map((R) => R.sizeRange[1]));
-    const lowest = Math.max(...rooms.map((R) => R.lowestFloor));
-    if (!(Number.isFinite(size) && size >= low && size <= high)) {
-      problems.push(`Release size (units) must be from ${low} to ${high}, the sizes both rooms' records cover.`);
-    }
-    if (!(Number.isFinite(floor) && floor >= lowest)) {
-      problems.push(`Noise floor (particles per m3) must be at least ${lowest}, the lowest both rooms' records cover.`);
-    }
-    return problems;
-  }
-
-  // ---------------------------------------------------------------------
   // The answers in words (REQ-U01, REQ-U03)
   // ---------------------------------------------------------------------
 
@@ -937,9 +871,6 @@
     simulateDetections,
     defaultReleaseSpot,
     cleanTimes,
-    roomMeasures,
-    checkComparison,
-    median,
     confirmedUpTo,
     atLeast,
     notShownWords,

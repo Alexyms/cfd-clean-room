@@ -1,21 +1,18 @@
 #!/usr/bin/env python
-"""Convert a room's release batch file into the decision page's data (prompts 113, 114).
+"""Convert the release batch's file into the decision page's data (prompt 113; REQ-D07).
 
-Run from the repository root with the project's interpreter, once per room
-(REQ-D07, REQ-D08):
+Run from the repository root with the project's interpreter:
 
     python scripts/page_data.py results/decision/release_records.h5 \\
-        --room purpose_built --config configs/decision/page.yaml \\
-        --out site/decision_tools/data
+        --config configs/decision/page.yaml --out site/decision_tools/data
 
-The page (``site/decision_tools/index.html``) loads each room's data as a
-script file from its own folder, ``data/room_<name>.js``, since a browser
-refuses ``fetch`` from a page opened from a folder (REQ-U04). The file adds
-to ``globalThis.DECISION_ROOMS`` a description of the data (``meta``, JSON)
+The page (``site/decision_tools/index.html``) loads its data as a script file
+from its own folder, ``data/records.js``, since a browser refuses ``fetch``
+from a page opened from a folder (REQ-U04). The file sets
+``globalThis.DECISION_DATA`` to a description of the data (``meta``, JSON)
 and its arrays (``blob``): one byte string, gzip-compressed and written in
 base64, which the page decompresses with the browser's own
-``DecompressionStream``. The page's configuration names the rooms, their
-order and the batch configuration each room's records were made under.
+``DecompressionStream``.
 
 What the arrays hold is the record's own values, bit for bit: times as the
 record's float32, readings, levels and the room's times as float64. Only the
@@ -71,10 +68,8 @@ from src.placement import candidates  # noqa: E402 -- follows sys.path.insert
 FORMAT = "decision_page/1"
 EXIT_DONE = 0
 EXIT_REFUSED = 2
-# A room's data file and its hash, by the room's name.
-DATA_FILE = "room_{name}.js"
-HASH_FILE = "room_{name}.sha256"
-ISO_CLASSES = range(1, 10)
+DATA_FILE = "records.js"
+HASH_FILE = "records.sha256"
 # Each surface's bit in ``point_surface``, and the direction its points are
 # thinned along: the cell index (j for a row, i for a column) that must sit on
 # the spacing's lattice. A stand's point is thinned in both.
@@ -95,39 +90,14 @@ class PageDataError(ValueError):
 
 
 @dataclass(frozen=True)
-class RoomSpec:
-    """One room of the page (``page.rooms``).
-
-    Parameters
-    ----------
-    name : str
-        Its data file's name, ``room_<name>.js``.
-    title : str
-        The room in the page's words.
-    batch : Path
-        The batch configuration its records were made under.
-    flow : str
-        What runs in its normal operation, as the page says it.
-    decided : str
-        Who set its batch's cap, and when.
-    """
-
-    name: str
-    title: str
-    batch: Path
-    flow: str
-    decided: str
-
-
-@dataclass(frozen=True)
 class PageSpec:
     """The page's configuration (``configs/decision/page.yaml``).
 
     Parameters
     ----------
     path : Path
-    rooms : tuple[RoomSpec, ...]
-        In the page's order.
+    batch : Path
+        The batch configuration the records were made under.
     spacing : float or None
         Metres between kept candidates; None keeps every candidate.
     above_obstacles : float
@@ -140,31 +110,16 @@ class PageSpec:
         The most sensors the page's best layout may be asked for.
     lowest_stand : float
         Metres: a point only a stand can hold is left out below it.
-    compare_counts : int
-        The comparison's largest sensor count.
-    compare_within : tuple[float, ...]
-        The comparison's times, seconds from the release's start.
     """
 
     path: Path
-    rooms: tuple[RoomSpec, ...]
+    batch: Path
     spacing: float | None
     above_obstacles: float
     floor_air: float
     default_weight: float
     max_count: int
     lowest_stand: float
-    compare_counts: int
-    compare_within: tuple[float, ...]
-
-    def room(self, name: str) -> RoomSpec:
-        """The room of this name, or refused."""
-        for room in self.rooms:
-            if room.name == name:
-                return room
-        raise PageDataError(
-            f"{self.path}: no room {name!r}; rooms: {[r.name for r in self.rooms]}"
-        )
 
 
 def _positive(value: object, where: str) -> float:
@@ -184,7 +139,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("rooms", "spacing", "regions", "max_count", "comparison"):
+    for key in ("batch", "spacing", "regions", "max_count"):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -193,49 +148,13 @@ def load_page_spec(path: str | Path) -> PageSpec:
     for key in ("above_obstacles", "floor_air", "default_weight"):
         if key not in regions:
             raise PageDataError(f"{path}: page.regions.{key} is missing")
-    rooms = page["rooms"]
-    if not isinstance(rooms, list) or not rooms:
-        raise PageDataError(f"{path}: page.rooms must be a non-empty list")
-    specs = []
-    for n, room in enumerate(rooms):
-        where = f"page.rooms[{n}]"
-        if not isinstance(room, dict):
-            raise PageDataError(f"{path}: {where} must be a mapping")
-        for key in ("name", "title", "batch", "flow", "decided"):
-            if not isinstance(room.get(key), str) or not room[key]:
-                raise PageDataError(f"{path}: {where}.{key} must be a non-empty string")
-        if not room["name"].replace("_", "").isalnum():
-            raise PageDataError(f"{path}: {where}.name must be letters, digits and _")
-        specs.append(
-            RoomSpec(
-                name=room["name"],
-                title=room["title"],
-                batch=(path.parent / room["batch"]).resolve(),
-                flow=room["flow"],
-                decided=room["decided"],
-            )
-        )
-    if len({r.name for r in specs}) != len(specs):
-        raise PageDataError(f"{path}: two rooms share a name")
-    comparison = page["comparison"]
-    if not isinstance(comparison, dict):
-        raise PageDataError(f"{path}: page.comparison must be a mapping")
-    counts = comparison.get("counts")
-    if isinstance(counts, bool) or not isinstance(counts, int) or counts < 1:
-        raise PageDataError(f"{path}: page.comparison.counts must be a positive int")
-    within = comparison.get("within")
-    if not isinstance(within, list) or not within:
-        raise PageDataError(f"{path}: page.comparison.within must be a list of seconds")
-    within = tuple(
-        _positive(t, f"page.comparison.within[{n}]") for n, t in enumerate(within)
-    )
     spacing = page["spacing"]
     max_count = page["max_count"]
     if isinstance(max_count, bool) or not isinstance(max_count, int) or max_count < 1:
         raise PageDataError(f"{path}: page.max_count must be a positive int")
     return PageSpec(
         path=path,
-        rooms=tuple(specs),
+        batch=(path.parent / str(page["batch"])).resolve(),
         spacing=None if spacing is None else _positive(spacing, "page.spacing"),
         above_obstacles=_positive(
             regions["above_obstacles"], "page.regions.above_obstacles"
@@ -246,8 +165,6 @@ def load_page_spec(path: str | Path) -> PageSpec:
         ),
         max_count=max_count,
         lowest_stand=dr.lowest_stand(path),
-        compare_counts=counts,
-        compare_within=within,
     )
 
 
@@ -431,28 +348,8 @@ def _sections(arrays: Sequence[tuple[str, np.ndarray]]) -> tuple[bytes, list[dic
     return b"".join(parts), table
 
 
-def iso_class(config: SimConfig, diameter: float, limit: float) -> int:
-    """The ISO 14644-1 class whose limit at ``diameter`` is ``limit``.
-
-    The class the configuration states (``thresholds.iso_class``), or the one
-    whose formula, C = 10^N (0.1 um / D)^2.08 rounded to three significant
-    figures, gives the configured limit.
-
-    Raises
-    ------
-    PageDataError
-        If no class from 1 to 9 gives it.
-    """
-    for n in ISO_CLASSES:
-        value = 10.0**n * (0.1e-6 / diameter) ** 2.08
-        rounded = round(value, 2 - math.floor(math.log10(value)))
-        if math.isclose(rounded, limit, rel_tol=1e-12):
-            return n
-    raise PageDataError(f"the class limit {limit} is no ISO 14644-1 class's")
-
-
-def build(records_path: Path, spec: PageSpec, room: str) -> tuple[dict, bytes]:
-    """A room's description and its arrays, from its batch file.
+def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
+    """The page's description and its arrays, from the batch file.
 
     Raises
     ------
@@ -461,8 +358,7 @@ def build(records_path: Path, spec: PageSpec, room: str) -> tuple[dict, bytes]:
         scenario (their SHA-256 differ from the records' attributes), or a
         point reaches a level above its peak.
     """
-    chosen = spec.room(room)
-    batch = rb.load_spec(chosen.batch)
+    batch = rb.load_spec(spec.batch)
     config = rb.room_config(batch)
     mesh = Mesh(config)
     with h5py.File(records_path, "r") as handle:
@@ -476,7 +372,7 @@ def build(records_path: Path, spec: PageSpec, room: str) -> tuple[dict, bytes]:
             if attrs.get(key) != value:
                 raise PageDataError(
                     f"the records' {key} is {attrs.get(key)}, the configuration's "
-                    f"{value}: the records were not made under {chosen.batch}"
+                    f"{value}: the records were not made under {spec.batch}"
                 )
         cells = handle["point_cell"][()]
         configured = handle["point_configured"][()].astype(bool)
@@ -578,24 +474,8 @@ def build(records_path: Path, spec: PageSpec, room: str) -> tuple[dict, bytes]:
         "surfaces": {name: bit for name, (bit, _) in SURFACES.items()}
         | {"configured": CONFIGURED_BIT},
         "regions": regions(config, spec),
-        "page": {
-            "max_count": spec.max_count,
-            "compare_counts": spec.compare_counts,
-            "compare_within": list(spec.compare_within),
-        },
-        "room": geometry(config)
-        | {
-            "name": chosen.name,
-            "title": chosen.title,
-            "flow": chosen.flow,
-            "decided": chosen.decided,
-            "base": f"configs/{batch.base.name}",
-            "batch": f"configs/decision/{batch.path.name}",
-            "iso_class": iso_class(
-                config, float(attrs["channel_diameter"]), float(attrs["class_limit"])
-            ),
-            "placement_count": config.placement.count,
-        },
+        "page": {"max_count": spec.max_count},
+        "room": geometry(config),
         "release": {
             "unit": (
                 "the equipment dust scenario's release: "
@@ -610,47 +490,37 @@ def build(records_path: Path, spec: PageSpec, room: str) -> tuple[dict, bytes]:
 
 
 def render(meta: dict, blob: bytes) -> bytes:
-    """``data/room_<name>.js``: the description and the gzip-compressed arrays in base64."""
+    """``data/records.js``: the description and the gzip-compressed arrays in base64."""
     packed = gzip.compress(blob, compresslevel=9, mtime=0)
     text = (
-        "// GENERATED by scripts/page_data.py from a room's release batch file. "
+        "// GENERATED by scripts/page_data.py from the release batch's file. "
         "Do not edit by hand.\n"
-        "(globalThis.DECISION_ROOMS = globalThis.DECISION_ROOMS || []).push({\n"
+        "globalThis.DECISION_DATA = {\n"
         f'"meta": {json.dumps(meta, sort_keys=True, allow_nan=False)},\n'
         f'"blob": "{base64.b64encode(packed).decode("ascii")}"\n'
-        "});\n"
+        "};\n"
     )
     return text.encode("utf-8")
 
 
-def data_file(name: str) -> str:
-    """A room's data file's name."""
-    return DATA_FILE.format(name=name)
-
-
-def hash_file(name: str) -> str:
-    """A room's data file's hash file's name."""
-    return HASH_FILE.format(name=name)
-
-
-def write(out: Path, content: bytes, name: str) -> str:
-    """Write room ``name``'s data file and its SHA-256 into ``out``; the SHA-256."""
+def write(out: Path, content: bytes) -> str:
+    """Write ``records.js`` and its SHA-256 into ``out``; the SHA-256."""
     out.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(content).hexdigest()
-    (out / data_file(name)).write_bytes(content)
-    (out / hash_file(name)).write_text(
-        f"{digest}  {data_file(name)}\n", encoding="utf-8", newline="\n"
+    (out / DATA_FILE).write_bytes(content)
+    (out / HASH_FILE).write_text(
+        f"{digest}  {DATA_FILE}\n", encoding="utf-8", newline="\n"
     )
     return digest
 
 
 def read(path: Path) -> tuple[dict, dict[str, np.ndarray]]:
-    """Read a room's data file back: its description and its arrays by name."""
+    """Read a ``records.js`` back: its description and its arrays by name."""
     text = path.read_text(encoding="utf-8")
     start = text.index('"meta": ') + len('"meta": ')
     end = text.index(',\n"blob": "')
     meta = json.loads(text[start:end])
-    encoded = text[end + len(',\n"blob": "') : text.rindex('"\n});')]
+    encoded = text[end + len(',\n"blob": "') : text.rindex('"\n};')]
     blob = gzip.decompress(base64.b64decode(encoded))
     arrays = {}
     for section in meta["sections"]:
@@ -664,10 +534,7 @@ def read(path: Path) -> tuple[dict, dict[str, np.ndarray]]:
 def main(argv: list[str] | None = None) -> int:
     """Convert the records; the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("records", type=Path, help="the room's release batch file")
-    parser.add_argument(
-        "--room", required=True, help="the room's name in the page's configuration"
-    )
+    parser.add_argument("records", type=Path, help="the release batch's file")
     parser.add_argument(
         "--config",
         type=Path,
@@ -683,14 +550,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         spec = load_page_spec(args.config)
-        meta, blob = build(args.records, spec, args.room)
+        meta, blob = build(args.records, spec)
     except (PageDataError, OSError, KeyError) as error:
         print(f"page_data: {error}", file=sys.stderr)
         return EXIT_REFUSED
     content = render(meta, blob)
-    digest = write(args.out, content, args.room)
+    digest = write(args.out, content)
     print(
-        f"Wrote {args.out / data_file(args.room)}: {len(content) / 1e6:.2f} MB, "
+        f"Wrote {args.out / DATA_FILE}: {len(content) / 1e6:.2f} MB, "
         f"{meta['thinning']['candidates_kept']} of {meta['thinning']['candidates']} "
         f"candidates, sha256 {digest}"
     )

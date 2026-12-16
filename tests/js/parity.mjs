@@ -2,7 +2,7 @@
 //
 //   node tests/js/parity.mjs DATA.js CASES.json EXPECTED.bin [DECISION.js]
 //
-// DATA.js is one room's page data (scripts/page_data.py); CASES.json and
+// DATA.js is the page's data (scripts/page_data.py); CASES.json and
 // EXPECTED.bin hold, for each case, its arguments and the reference's answers,
 // written by tests/test_decision_page.py from the batch file itself. Every
 // value of every answer is compared, none sampled: a number within the stated
@@ -28,12 +28,11 @@ const ABSOLUTE = 1e-9;
 const RELATIVE = 1e-12;
 
 function loadData(file) {
-  // The data file adds its room to globalThis.DECISION_ROOMS: in a context of
-  // its own, globalThis is the sandbox.
+  // The data file sets globalThis.DECISION_DATA: in a context of its own,
+  // globalThis is the sandbox.
   const sandbox = {};
   vm.runInNewContext(fs.readFileSync(file, "utf8"), sandbox);
-  if (sandbox.DECISION_ROOMS.length !== 1) throw new Error("a data file holds one room");
-  return sandbox.DECISION_ROOMS[0];
+  return sandbox.DECISION_DATA;
 }
 
 function same(got, want) {
@@ -82,19 +81,6 @@ function run(c) {
       return { time: D.cleanTimes(R, c.size, c.limit, c.hold) };
     case "weights":
       return { weights: D.regionWeights(R, c.regions) };
-    case "measures": {
-      const got = D.roomMeasures(R, c.floor, c.size, c.counts, c.within);
-      return {
-        shares: got.shares,
-        clean: got.clean,
-        never: got.never,
-        never_share: [got.neverShare],
-        not_shown_share: [got.notShownShare],
-        not_shown_bound: [got.notShownBound],
-        median: [got.median],
-        within: got.within,
-      };
-    }
     default:
       throw new Error(`unknown case ${c.kind}`);
   }
@@ -131,7 +117,7 @@ for (const [n, c] of cases.entries()) {
     }
     for (let i = 0; i < values.length; i++) {
       compared += 1;
-      const exact = field === "sensors" || field === "detected" || field === "consistent" || field === "never";
+      const exact = field === "sensors" || field === "detected" || field === "consistent";
       const ok = exact ? Number(mine[i]) === values[i] : same(Number(mine[i]), values[i]);
       if (!ok && differences.length < 50) {
         differences.push({ case: n, kind: c.kind, field, index: i, got: String(mine[i]), want: String(values[i]) });
