@@ -2873,8 +2873,9 @@ def comparison_expected(
         )
 
     def not_shown(m: dr.RoomMeasures, s: Shown) -> str:
-        bound = f", at least {s.at_least(m.not_shown_bound)}"
-        return percent(m.not_shown_share) + (bound if m.not_shown_share > 0 else "")
+        if m.not_shown_share == 0:
+            return percent(m.not_shown_share)
+        return f"{percent(m.not_shown_share)}, at least {s.at_least(m.not_shown_bound)}"
 
     rows = {
         "compare-coverage-body": [
@@ -2977,6 +2978,24 @@ class TestTheRooms:
                 for r in rows["compare-coverage-body"] + rows["compare-clean-body"]
             )
         refused = views[2]
+
+        # A size at which the rooms' shares never above their limits differ,
+        # so a row with its rooms swapped shows (plants114, rooms-never-swapped).
+        def never(size: float) -> list[float]:
+            return [
+                float((s.records.room_peak < s.records.class_limit / size).mean())
+                for s in pair
+            ]
+
+        split = [s for s in (0.01, 0.03, 0.1, 0.3, 3.0) if len(set(never(s))) == 2]
+        assert split, "no size separates the rooms' shares never above their limits"
+        size = split[0]
+        view = drive(
+            shown,
+            [set_box("compare-size", js_number(size)), snap("split")],
+        )["snapshots"][0]
+        rows, _, _ = comparison_expected(pair, size, floor0)
+        assert view["rows"]["compare-clean-body"] == rows["compare-clean-body"]
         low = max(s.size_range[0] for s in pair)
         high = min(s.size_range[1] for s in pair)
         message = (
