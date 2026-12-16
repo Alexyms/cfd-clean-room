@@ -1,4 +1,12 @@
-# Clean Room CFD Simulation -- the adapted room (prompt 114)
+# Clean Room CFD Simulation -- the adapted room with down-jets: a finding, not a product room
+#
+# Parked until 3D (Alex, 2026-12-16; docs/reports/phase7_adapted_room.md): its
+# steady flow does not converge on 320x120 or 160x60 (a limit cycle at the
+# 15,000 cap), only on 80x30, and the diagnosis tied the cycle to the k-epsilon
+# step's coupling with the momentum. A 2D slice is a weak stand-in for a mixing
+# room, steady or time-accurate alike; adapted rooms go to Phase 8 in 3D with a
+# time-accurate k-epsilon solver. Kept as the record of what was run. No batch,
+# page or product run reads it.
 #
 # An ordinary room converted to ISO 14644-1 class 7 (Alex, 2026-12-15): two
 # ceiling HEPA diffusers that mix the air, one return low on the left wall, two

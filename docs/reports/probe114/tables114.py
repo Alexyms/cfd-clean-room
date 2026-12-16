@@ -113,7 +113,10 @@ def description_table(record: dict | None) -> list[str]:
 
 
 def gate_table(record: dict | None) -> list[str]:
-    lines = ["## T3. The gate's two spots, 320x120 under cuda", ""]
+    lines = [
+        "## T3. The gate's two spots, 320x120 under cuda (not run: the room is parked)",
+        "",
+    ]
     if record is None:
         return [*lines, "No record yet (`gate114.py time`).", ""]
     lines += [
@@ -130,7 +133,7 @@ def gate_table(record: dict | None) -> list[str]:
 
 
 def projection_table(record: dict | None) -> list[str]:
-    lines = ["## T4. The batch projected per spacing", ""]
+    lines = ["## T4. The batch projected per spacing (not run: the room is parked)", ""]
     if record is None:
         return [*lines, "No record yet (`gate114.py project`).", ""]
     lines += [
@@ -173,90 +176,6 @@ def candidates_table(record: dict | None) -> list[str]:
             f"{', '.join(f'{h:.2f}' for h in b['heights'])} |"
         )
     return [*lines, ""]
-
-
-def comparison_table(record: dict | None) -> list[str]:
-    lines = [
-        "## T6. The comparison at the page's default (one unit, the default floor)",
-        "",
-    ]
-    if record is None:
-        return [*lines, "No record yet (`page114.py`).", ""]
-    rooms = record["rooms"]
-    names = list(rooms)
-    lines += [
-        "From the reference on the candidates the page uses. The adapted room's column is its 80x30 "
-        "trial until its product batch runs.",
-        "",
-        "| Measure | "
-        + " | ".join(f"{n} ({rooms[n]['source']})" for n in names)
-        + " |",
-        "|---|" + "---|" * len(names),
-    ]
-    count = len(rooms[names[0]]["shares"])
-    for i in range(count):
-        lines.append(
-            f"| Best {i + 1} detect | "
-            + " | ".join(pct(rooms[n]["shares"][i]) for n in names)
-            + " |"
-        )
-    lines.append(
-        "| Never above its own class limit | "
-        + " | ".join(pct(rooms[n]["never_share"]) for n in names)
-        + " |"
-    )
-    for t in rooms[names[0]]["within"]:
-        lines.append(
-            f"| Clean within {float(t):.0f} s | "
-            + " | ".join(pct(rooms[n]["within"][t]) for n in names)
-            + " |"
-        )
-    lines.append(
-        "| Median clean time | "
-        + " | ".join(seconds(rooms[n]["median"]) for n in names)
-        + " |"
-    )
-    lines.append(
-        "| Not shown clean (at least, s) | "
-        + " | ".join(
-            f"{pct(rooms[n]['not_shown_share'])} ({seconds(rooms[n]['not_shown_bound'])})"
-            for n in names
-        )
-        + " |"
-    )
-    return [*lines, ""]
-
-
-def data_table(record: dict | None, browser: dict | None) -> list[str]:
-    lines = ["## T7. The page's data and the page in Chrome", ""]
-    if record is not None:
-        lines += [
-            "| Room | File | MB | sha256 | Written beside it |",
-            "|---|---|---|---|---|",
-        ]
-        for room, r in record.items():
-            lines.append(
-                f"| {room} | `{r['file']}` | {r['megabytes']:.2f} | `{r['sha256'][:16]}...` | "
-                f"{'equal' if r['sha256'] == r['stated'] else 'DIFFERS'} |"
-            )
-        lines.append("")
-    if browser is not None:
-        t = browser["timings_ms"]
-        lines += [
-            f"{browser['browser']}, double-clicked, {browser['networking']}. Requests: "
-            f"{len(browser['requests'])}, every one a file of the page's own folder: "
-            f"{all(u.startswith('file:///') and '/site/decision_tools/' in u for u in browser['requests'])}. "
-            f"Script errors: {len(browser['errors'])}.",
-            "",
-            "| Control | Slowest, ms (from the change to the next frame painted) |",
-            "|---|---|",
-            f"| Switch rooms | {max(t['room_switch']):.0f} |",
-            f"| Best layout of 50, purpose-built | {max(t['count_50']['purpose_built']):.0f} |",
-            f"| Best layout of 50, adapted | {max(t['count_50']['adapted']):.0f} |",
-            f"| Comparison's release size | {max(t['comparison_size']):.0f} |",
-            "",
-        ]
-    return lines
 
 
 def plants_table(record: dict | None) -> list[str]:
@@ -383,8 +302,6 @@ def render() -> str:
     parts += gate_table(load("gate_times.json"))
     parts += projection_table(load("projection.json"))
     parts += candidates_table(load("candidates.json"))
-    parts += comparison_table(load("comparison.json"))
-    parts += data_table(load("data.json"), load("browser114.json"))
     parts += plants_table(load("plants114.json"))
     parts += grid_table(load("grid.json"))
     parts += diag_table()

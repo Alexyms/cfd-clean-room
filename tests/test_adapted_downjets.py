@@ -1,34 +1,34 @@
-"""The adapted room's configuration against prompt 114's statement of it (REQ-D08).
+"""The adapted room with down-jets against prompt 114's statement of it.
+
+A finding, not a product room: parked until 3D (Alex, 2026-12-16), since its
+steady flow cycles on 320x120 and 160x60 (docs/reports/phase7_adapted_room.md).
+The configuration is kept as the record of what was run, and this test keeps
+it the room the prompt stated.
 
 Every number is written here again from the prompt (Alex, 2026-12-15), not
 read from the files under test: the room's size, the two ceiling diffusers'
 spans and the velocity that gives 40 air changes an hour, the low return on
 the left wall, the furniture, the ISO 14644-1 class 7 limits from the
 standard's formula, the release (the equipment dust scenario's, named on
-bench A's top) and the batch's cap. The files are read twice: as YAML, so a
-key's literal value is checked, and through ``SimConfig`` and the batch's
-loader, so what a run uses is checked too.
+bench A's top). The files are read twice: as YAML, so a key's literal value
+is checked, and through ``SimConfig``, so what a run uses is checked too.
 """
 
 import math
 from pathlib import Path
 
-import numpy as np
 import pytest
 import yaml
 
-from src import release_batch as rb
 from src.config import SimConfig
 from src.mesh import Mesh
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = ROOT / "configs"
-ADAPTED = CONFIGS / "clean_room_adapted.yaml"
+ADAPTED = CONFIGS / "clean_room_adapted_downjets.yaml"
 DEFAULT = CONFIGS / "clean_room_default.yaml"
-SCENARIO = CONFIGS / "scenario_equipment_dust_adapted.yaml"
+SCENARIO = CONFIGS / "scenario_equipment_dust_downjets.yaml"
 DEFAULT_SCENARIO = CONFIGS / "scenario_equipment_dust.yaml"
-BATCH = CONFIGS / "decision" / "release_batch_adapted.yaml"
-DEFAULT_BATCH = CONFIGS / "decision" / "release_batch.yaml"
 
 # Prompt 114, section 1.
 WIDTH, HEIGHT = 8.0, 3.0
@@ -43,8 +43,6 @@ FURNITURE = {
 }
 ISO_CLASS = 7
 LIMIT_AT_HALF_MICRON = 352_000.0
-CAP = 1800.0
-CABINET_FACE_HEIGHT = 1.5
 
 
 def iso_limit(iso_class: int, diameter: float) -> float:
@@ -190,39 +188,3 @@ class TestTheRelease:
         assert box["y_start"] == top
         assert x0 <= box["x_start"] < box["x_end"] <= x1
         assert (box["x_start"] + box["x_end"]) / 2.0 == pytest.approx((x0 + x1) / 2.0)
-
-
-@pytest.mark.unit
-class TestTheBatch:
-    """The adapted room's batch: the default's but for the room, the spots and the cap."""
-
-    def test_the_cap_and_the_unchanged_keys(self) -> None:
-        mine, theirs = raw(BATCH)["batch"], raw(DEFAULT_BATCH)["batch"]
-        assert mine["run"]["cap"] == CAP
-        for key in (
-            "first_end",
-            "extension",
-            "hold",
-            "output_interval",
-            "release_size",
-        ):
-            assert mine["run"][key] == theirs["run"][key], key
-        for key in ("channel_diameter", "ladder", "counter", "backtracking", "backend"):
-            assert mine[key] == theirs[key], key
-        spec = rb.load_spec(BATCH)
-        assert spec.base == ADAPTED.resolve()
-        assert spec.scenario == SCENARIO.resolve()
-        # The noise floor is the counting rule's, the default's: ~707 per m^3.
-        assert spec.default_floor == rb.load_spec(DEFAULT_BATCH).default_floor
-
-    def test_the_gates_two_spots(self) -> None:
-        spec = rb.load_spec(BATCH)
-        (event,) = raw(SCENARIO)["scenario"]["events"]
-        bench_a = (event["source"]["x_start"], event["source"]["y_start"])
-        cabinet = (FURNITURE["storage_cabinet"][0] - 0.1, CABINET_FACE_HEIGHT)
-        assert list(spec.extra_spots) == [bench_a, cabinet]
-        done = rb.setup(spec)
-        boxes = done.spots.boxes[done.spots.extra]
-        # The cabinet's spot touches its left face; no spot lies nearer it at that height.
-        assert np.isclose(boxes[:, 1], FURNITURE["storage_cabinet"][0]).sum() == 1
-        assert done.class_limit == LIMIT_AT_HALF_MICRON

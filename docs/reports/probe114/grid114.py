@@ -48,8 +48,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
-SCENARIO = ROOT / "configs" / "scenario_equipment_dust_adapted.yaml"
-BASE = ROOT / "configs" / "clean_room_adapted.yaml"
+SCENARIO = ROOT / "configs" / "scenario_equipment_dust_downjets.yaml"
+BASE = ROOT / "configs" / "clean_room_adapted_downjets.yaml"
 COPIES = ROOT / "results" / "builder114" / "grid"
 FLOW = ROOT / "results" / "builder114" / "flow"
 WORK = Path.home() / "scratch114" / "grid"

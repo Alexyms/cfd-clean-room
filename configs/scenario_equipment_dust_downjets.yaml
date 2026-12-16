@@ -1,4 +1,6 @@
-# The equipment dust release in the adapted room (prompt 114)
+# The equipment dust release in the adapted room with down-jets (prompt 114): a
+# finding, parked with its room until 3D (Alex, 2026-12-16); the flow solve and the
+# diagnosis of docs/reports/phase7_adapted_room.md ran from it.
 #
 # The reference scenario's release (scenario_equipment_dust.yaml: its 0.1 m
 # square, its emission of 1.0e4 particles per second per metre of depth in
@@ -10,7 +12,7 @@
 # are the reference scenario's.
 
 scenario:
-  base: clean_room_adapted.yaml
+  base: clean_room_adapted_downjets.yaml
   events:
     - name: bench_a_dust
       start: 10.0

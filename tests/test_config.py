@@ -1655,7 +1655,7 @@ class TestPressureKeys:
         The adapted room and its release (prompt 114) carry the product setting.
         """
         turbulent = {
-            "clean_room_adapted.yaml": 1e-4,
+            "clean_room_adapted_downjets.yaml": 1e-4,
             "clean_room_default.yaml": 1e-4,
             "clean_room_l1_return3_closed.yaml": 1e-4,
             "clean_room_l2_left_supply.yaml": 1e-4,
@@ -1663,7 +1663,7 @@ class TestPressureKeys:
             "scenario_clean_out.yaml": 1e-4,
             "scenario_door_leak.yaml": 1e-4,
             "scenario_equipment_dust.yaml": 1e-4,
-            "scenario_equipment_dust_adapted.yaml": 1e-4,
+            "scenario_equipment_dust_downjets.yaml": 1e-4,
             "scenario_filter_breach.yaml": 1e-4,
             "scenario_seal_leak.yaml": 1e-4,
             "validation_annex20.yaml": 1e-4,

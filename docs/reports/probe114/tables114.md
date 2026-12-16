@@ -43,11 +43,11 @@ The slow air: the share of the air cells below each speed.
 
 Highest speed 1.176 m/s; nu_t / nu median 36.0, largest 307.3.
 
-## T3. The gate's two spots, 320x120 under cuda
+## T3. The gate's two spots, 320x120 under cuda (not run: the room is parked)
 
 No record yet (`gate114.py time`).
 
-## T4. The batch projected per spacing
+## T4. The batch projected per spacing (not run: the room is parked)
 
 No record yet (`gate114.py project`).
 
@@ -58,44 +58,6 @@ At the default floor and one unit. Heights are the cell centres of the best four
 | Room (records) | Candidates | Left out | Best 4, every candidate | Their heights, m | Best 4, without | Their heights, m |
 |---|---|---|---|---|---|---|
 | purpose_built (product, 320x120) | 8286 | 2304 | 59.2% | 0.11, 0.11, 0.11, 0.11 | 50.2% | 0.51, 0.51, 0.51, 0.51 |
-| adapted (trial, 80x30, 30 s runs) | 582 | 120 | 89.2% | 0.25, 0.85, 1.85, 2.95 | 87.8% | 0.55, 0.85, 2.95, 1.85 |
-
-## T6. The comparison at the page's default (one unit, the default floor)
-
-From the reference on the candidates the page uses. The adapted room's column is its 80x30 trial until its product batch runs.
-
-| Measure | purpose_built (product, 320x120) | adapted (trial, 80x30, 30 s runs) |
-|---|---|---|
-| Best 1 detect | 15.6% | 62.2% |
-| Best 2 detect | 29.1% | 75.7% |
-| Best 3 detect | 40.3% | 82.4% |
-| Best 4 detect | 50.2% | 87.8% |
-| Best 5 detect | 59.7% | 91.9% |
-| Best 6 detect | 67.5% | 94.6% |
-| Best 7 detect | 73.7% | 95.9% |
-| Best 8 detect | 78.4% | 97.3% |
-| Never above its own class limit | 0.0% | 1.4% |
-| Clean within 60 s | 64.5% | 90.5% |
-| Clean within 120 s | 87.9% | 90.5% |
-| Clean within 300 s | 93.6% | 90.5% |
-| Median clean time | 41.9 s | 6.1 s |
-| Not shown clean (at least, s) | 4.5% (530.0 s) | 9.5% (24.0 s) |
-
-## T7. The page's data and the page in Chrome
-
-| Room | File | MB | sha256 | Written beside it |
-|---|---|---|---|---|
-| purpose_built | `site/decision_tools/data/room_purpose_built.js` | 5.09 | `2f1039528352fdcb...` | equal |
-| adapted | `site/decision_tools/data/room_adapted.js` | 0.50 | `d88c8e8957e3315b...` | equal |
-
-Chrome/159.0.8154.59, double-clicked, refused: proxy 127.0.0.1:9 for every request, every host name unresolvable. Requests: 6, every one a file of the page's own folder: True. Script errors: 0.
-
-| Control | Slowest, ms (from the change to the next frame painted) |
-|---|---|
-| Switch rooms | 60 |
-| Best layout of 50, purpose-built | 78 |
-| Best layout of 50, adapted | 15 |
-| Comparison's release size | 58 |
 
 ## T8. Each plant against its tests (`plants114.py`)
 

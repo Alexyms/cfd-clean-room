@@ -52,7 +52,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
-BASE = ROOT / "configs" / "clean_room_adapted.yaml"
+BASE = ROOT / "configs" / "clean_room_adapted_downjets.yaml"
 OUT = ROOT / "results" / "builder114" / "diag"
 RECORDS = HERE / "records"
 NX, NY = 160, 60

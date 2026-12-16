@@ -40,7 +40,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
-SCENARIO = ROOT / "configs" / "scenario_equipment_dust_adapted.yaml"
+SCENARIO = ROOT / "configs" / "scenario_equipment_dust_downjets.yaml"
 WORK = Path.home() / "scratch114" / "flow"
 COPIES = ROOT / "results" / "builder114" / "flow"
 RUN = Path(os.environ.get("CFD_FLOW114_RUN", COPIES / "adapted_320x120.h5"))
@@ -157,7 +157,9 @@ def fields() -> dict:
                 nu_t = group["nu_t"][()]
     # The room on the grid the run file holds (320x120; a trial's coarser).
     raw = yaml.safe_load(
-        (ROOT / "configs" / "clean_room_adapted.yaml").read_text(encoding="utf-8")
+        (ROOT / "configs" / "clean_room_adapted_downjets.yaml").read_text(
+            encoding="utf-8"
+        )
     )
     raw["domain"]["ny"], raw["domain"]["nx"] = nu_t.shape
     config = SimConfig.from_dict(raw, ROOT / "configs")
@@ -447,7 +449,7 @@ def two_states() -> int:
     from src.config import SimConfig
     from src.mesh import SOLID, Mesh
 
-    config = SimConfig(ROOT / "configs" / "clean_room_adapted.yaml")
+    config = SimConfig(ROOT / "configs" / "clean_room_adapted_downjets.yaml")
     mesh = Mesh(config)
     solid = mesh.cell_type == SOLID
     states = []
