@@ -143,6 +143,17 @@ Each grid's solve stopped at four outer iterations across one cycle (the cap and
 | 160x60 (iterations 14914, 14943, 14971, 15000) | no | 114 | 4.76e-04 to 1.39e-03 | True | 0.136, 0.185, 0.152, 0.081 | 0.0174, 0.0544, 0.0516 | 0.377, 0.385, 0.386, 0.379 | 0.0046, 0.0083, 0.0045 |
 | 320x120 (iterations 14795, 14863, 14932, 15000) | no | 273 | 1.55e-04 to 6.88e-04 | True | 0.116, 0.156, 0.216, 0.094 | 0.0176, 0.0652, 0.0609 | 0.414, 0.425, 0.430, 0.430 | 0.0070, 0.0093, 0.0083 |
 
+## T11. The diagnosis on 160x60 (`diag114.py`)
+
+Half the range over the last cycle of each velocity component, m/s, sampled every 2 outer iterations through the solve's own checkpoint hand-over. Jet 1 at (2.0 m, 2.0 m); D3's moved jet at (3.4 m, 2.0 m); the return stream at (0.25 m, 0.30 m).
+
+| Run | What changed | Stop | Outer | Wall, s | Cycle, iterations | Residual, last 1,000 | Jet 1 (u, v) | Moved jet 1 (u, v) | Return stream (u, v) |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline | the room as configured | max_simple_iter | 15000 | 164 | 114 | 4.76e-04 to 1.39e-03 | 0.0180, 0.0606 | - | 0.0060, 0.0100 |
+| d1 | eddy viscosity frozen at the baseline cycle's mean, the flow alone | max_simple_iter | 15000 | 111 | 115 | 3.90e-05 to 6.36e-05 | 0.0010, 0.0045 | - | 0.0004, 0.0011 |
+| d2 | relaxation halved (0.25, 0.15, 0.35) | max_simple_iter | 15000 | 164 | 309 | 1.07e-04 to 1.70e-04 | 0.0074, 0.0354 | - | 0.0018, 0.0075 |
+| d3 | jet 1 moved to x 3.1 to 3.7 m | max_simple_iter | 15000 | 169 | 111 | 1.14e-03 to 2.53e-03 | 0.0429, 0.0323 | 0.0340, 0.0843 | 0.0050, 0.0099 |
+
 ## T9. Collected tests, before and after (`counts114.py`)
 
 | Platform | Base | Head | Before | After | Added | Removed |

@@ -243,6 +243,45 @@ together with jet 2's stream, and nothing is left with two paths of equal pull. 
 the cycle is not jet 1's choice of path over bench A but the meeting of the two jets' streams,
 or the return's draw, and moving one jet does not remove it.
 
+### The diagnosis: what the runs did (the fourth stop)
+
+Alex confirmed the device free (05:01 UTC). Each run is the 160x60 solve called through the
+solver's own factory (`diag114.py`), sampled every 2 outer iterations through the solve's own
+checkpoint hand-over: the sampled baseline's residual history equals the grid check's to the last
+bit, so the sampling changes nothing. D3 was run twice, the second time to read the moved jet's
+velocity under its own diffuser; the two runs' residual histories are equal. T11 holds the numbers,
+`diag_history.png` each run's residual and jet 1's speed over its last 1,000 iterations.
+
+![The diagnosis: residuals and jet 1's speed](probe114/diag_history.png)
+
+- **D1, the eddy viscosity frozen at the baseline cycle's mean: still oscillating at the cap, but
+  a small and slowly dying oscillation.** Its cycle is the baseline's length (115 iterations), but
+  jet 1's swing is a thirteenth of it (0.0045 m/s in v against 0.061), and unlike the baseline's it
+  shrinks: the range of jet 1's speed over a cycle falls from 0.022 m/s at iteration 5,000 to
+  0.013 at 10,000 and 0.009 at 14,000, and the residual falls with it, from 2e-4 to 3e-4 at
+  iteration 2,000 to 4e-5 to 6e-5 at the cap. It did not meet the rule by 15,000; whether it would
+  later is not shown. **Prediction D1 fails**: it predicted a sustained swing of at least half the
+  baseline's. What it says: almost all of the cycle's amplitude, and its persistence, come from the
+  k-epsilon step's coupling with the momentum, the eddy viscosity answering the jet's swing and
+  feeding it, not from the momentum equations at a fixed viscosity. (D1's walls take no wall
+  functions, the prescribed-viscosity path's own rule.)
+- **D2, the relaxation factors halved: still cycling, 309 iterations a cycle (2.7 times the
+  baseline's), jet 1's swing 0.035 m/s in v (58% of the baseline's)**, the residual level and
+  slowly rising at the cap. **Prediction D2 holds in part**: the length is in its two to three
+  times; the amplitude is not within 30%. The cycle follows the pseudo-time step and survives a
+  third of it with most of its amplitude: not an iteration that a smaller step settles.
+- **D3, jet 1 moved into the open between the benches: still cycling, 111 iterations a cycle**,
+  the residual higher than the baseline's (1.1e-3 to 2.5e-3), and the moved jet swinging by 0.084
+  m/s in v at (3.4 m, 2.0 m), more than jet 1 did over bench A. **Prediction D3 fails**: the cycle
+  is not jet 1's choice of path over bench A. It persists with both jets in other places, which
+  points at the k-epsilon coupling D1 isolates rather than at the geometry of one jet.
+
+Together: the cycle is the coupled k-epsilon and momentum iteration's, on both grids, with either
+jet's position, and under a third of the pseudo-time step; with the eddy viscosity held fixed it
+nearly vanishes and decays. Nothing here says whether the room's true flow is steady: that needs
+the time-accurate k-epsilon solve the project does not have. Stopped here, as Alex asked.
+
+
 
 ## What was built
 
