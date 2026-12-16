@@ -1337,11 +1337,13 @@ package CFD_Verification {
     verification def <'VC-D07'> VC_D07_Page {
         doc /*
          * The page's parity with the reference in Node: every answer of a fixed set of states equal
-         * within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, time budgets taken
-         * from the records among them, each of six plants in the page (a weight dropped, the
-         * silent sensors ignored, the hold ignored, a level one rung off, the budget ignored in
-         * coverage and in greedy) and one in the converter failing; and no network address in the
-         * page's files. The product's data, the same states, is recorded in docs/reports/probe113.
+         * within 1e-9 absolute and 1e-12 relative on each room's 80x30 trial data (prompt 114: the
+         * purpose-built and the adapted room), time budgets taken from the records among them,
+         * each of seven plants in the page (a weight dropped, the silent sensors ignored, the hold
+         * ignored, a level one rung off, the budget ignored in coverage and in greedy, the hold
+         * ignored in the comparison's measures) and one in the converter failing on each room; and
+         * no network address in the page's files. The product's data, the same states, is
+         * recorded in docs/reports/probe113 and docs/reports/probe114.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1354,6 +1356,55 @@ package CFD_Verification {
         subject system : CleanRoomSimulation;
         objective {
             verify d07;
+        }
+    }
+
+    verification def <'VC-D08'> VC_D08_Rooms {
+        doc /*
+         * Two rooms' records read by the reference and the page (prompt 114): each room's
+         * comparison measures (the best layout's share for each count from 1 to 8, each spot's
+         * clean time against the room's own class limit, the spots never above it, the shares
+         * never above it, not shown clean and clean within each stated time, the median) equal
+         * the reference's within VC-D07's tolerance on each room's 80x30 trial, with the plant of
+         * the comparison's hold failing; and the page, run in the stand-in on both rooms, showing
+         * each room's own answers, defaults and assumptions after a switch and back, and the
+         * comparison's tables and sentence made from the reference's measures on each room. The
+         * page's tests run on the trials in CI and on the product's purpose-built records on the
+         * machine of record, where the report holds their results.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_decision_page.py::TestTheRooms",
+                "tests/test_decision_page.py::TestParity",
+                "tests/test_adapted_room.py"
+            );
+            records = "docs/reports/phase7_adapted_room.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d08;
+        }
+    }
+
+    verification def <'VC-D08-I'> VC_D08_RoomsNamed {
+        doc /*
+         * The page names each room's class beside its answers and in the comparison's heads, read
+         * by the reviewer in the screenshots of the two rooms and the comparison.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/reports/probe114/rooms_purpose_built.png",
+                "docs/reports/probe114/rooms_adapted.png",
+                "docs/reports/probe114/rooms_comparison.png"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d08;
         }
     }
 
@@ -1397,14 +1448,15 @@ package CFD_Verification {
         doc /*
          * The words the page shows, read from the page running in a stand-in for the browser's
          * document (tests/js/page.mjs) and compared with text made from the batch file and the
-         * configuration files: a capped spot "longer than" the run and never a number; a release
+         * configuration files: a capped spot not shown clean within the run and only the bound its
+         * run confirms, its end less the hold (prompt 114, "longer than" before it); a release
          * size outside the records' range, a traced range reaching outside it, and a level below
          * the ladder each refused in words with no number from the records; and an input no
-         * answer can use shown as no answer, with a visible message naming it. Each test of the
-         * three classes runs on the 80x30 trial in CI and on the product's records on the machine
-         * of record ([trial] and [product]); the product runs skip in CI, so the case is marked as
-         * run on the machine of record, where the reconciliation reads a failure of any run and
-         * the report holds the product's results.
+         * answer can use shown as no answer, with a visible message naming it. Each test of these
+         * classes runs on the two rooms' 80x30 trials in CI ([trial], [adapted]) and on the
+         * product's records on the machine of record ([product]); the product runs skip in CI, so
+         * the case is marked as run on the machine of record, where the reconciliation reads a
+         * failure of any run and the report holds the product's results.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -1413,6 +1465,9 @@ package CFD_Verification {
                 "tests/test_decision_page.py::TestWhatThePageShows",
                 "tests/test_decision_page.py::TestSizesOutsideTheRecords",
                 "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse",
+                "tests/test_decision_page.py::TestTracingBelowTheRecords",
+                "tests/test_decision_page.py::TestFiredSensorsNeedTimes",
+                "tests/test_decision_page.py::TestTheEdgesOfTheRules",
                 "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
             );
             records = "docs/reports/phase7_decision_page.md";

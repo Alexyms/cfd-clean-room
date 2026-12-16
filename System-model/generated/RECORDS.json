@@ -1,4 +1,4 @@
-{"generated": "GENERATED from System-model/*.sysml (model hash 0fa4f0114478cc16). Do not edit by hand.",
+{"generated": "GENERATED from System-model/*.sysml (model hash 954640c8cbda0edc). Do not edit by hand.",
   "ReleaseRecord": {
     "qualified_name": "CFD_Interfaces::ReleaseRecord",
     "doc": "The release batch's file (REQ-D01; src/release_batch.py): for the normal operation flow state, a release of one unit (the equipment dust scenario's own: its emission per class for its duration) at each release spot, read at every point of the candidate set and at the configured sensors, on the cumulative channel the attribute channel names. Every reading is per unit release: a release of size s reads s times it, since transport is linear and the room's background is zero. Every time is in seconds from the release's start, read from the run's stored frames. Never reached is +inf for a point's time, and no air cell ever at or above is -inf for the room's. The page of prompt 113 reads this item and nothing else of the batch.",

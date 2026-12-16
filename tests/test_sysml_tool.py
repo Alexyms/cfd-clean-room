@@ -47,8 +47,9 @@ SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
-# The decision tools' requirements (Alex, 2026-12-11; prompt 112): the model alone.
-DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 8)]
+# The decision tools' requirements (Alex, 2026-12-11; prompt 112; REQ-D08
+# 2026-12-15, prompt 114): the model alone.
+DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 9)]
 # The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
 USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
 MODEL_ONLY_REQUIREMENTS = (
