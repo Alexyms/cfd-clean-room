@@ -1142,12 +1142,12 @@ package CFD_Interfaces {
 
     item def PhysicalConstants {
         doc /*
-         * Gravity, the Boltzmann constant and the reference air properties,
-         * each named with its SI unit, defined once (REQ-C04). Gravity and the
-         * Boltzmann constant are src/constants.py's; the air's properties at
-         * the reference conditions (its density, viscosity, temperature and
-         * mean free path) are the configuration's keys, each defined there
-         * once.
+         * Gravity and the Boltzmann constant, each named with its SI unit and
+         * defined once, in src/constants.py (REQ-C04). The reference air
+         * properties are not held here: the air's density, viscosity,
+         * temperature and mean free path at the reference conditions are
+         * configuration, the fluid group (FluidAndParticleSettings), which is
+         * the one place REQ-C04 asks them defined.
          */
         attribute gravity : AccelerationValue {
             doc /* Standard gravity, m/s^2, acting in -y. */
