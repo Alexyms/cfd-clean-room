@@ -10,9 +10,10 @@ package CFD_Logical {
      * function's requirements and verification do not move.
      *
      * Authored by the strategy chat, 2026-12-16. The physical parts the model
-     * does not hold yet (the flow solve's modules, placement, visualisation,
-     * the compiled core and its CUDA port) are allocated as their slices land
-     * (prompt 115); the foundation's landed with prompt 116.
+     * does not hold yet (placement, visualisation, the compiled core and its
+     * CUDA port) are allocated as their slices land (prompt 115); the
+     * foundation's landed with prompt 116 and the flow solve's with prompt
+     * 117.
      */
 
     private import CFD_Architecture::*;
@@ -169,6 +170,15 @@ package CFD_Logical {
     allocate CFD_Architecture::sim.mesh to tool.representTheRoomOnAGrid;
     allocate CFD_Architecture::sim.staggered to tool.representTheRoomOnAGrid;
     allocate CFD_Architecture::sim.solver_staggered to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.boundary_staggered to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.boundary_vents to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.momentum to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.pressure to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.multigrid to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.stopping to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.turbulence to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.forces to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.scalar_scheme to tool.solveTheAirflow;
     allocate CFD_Architecture::sim.particles to tool.carryTheParticles;
     allocate CFD_Architecture::sim.boundary_concentration to tool.carryTheParticles;
     allocate CFD_Architecture::sim.scalar_scheme to tool.carryTheParticles;

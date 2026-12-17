@@ -1,11 +1,14 @@
 package CFD_Interfaces {
     doc /*
      * The data contracts of the slices that have landed (ADR-019 B, F and G):
-     * the transport march, the decision tools' record and the foundation
-     * (the configuration, the constants, the mesh, the staggered layout and
-     * the boundary registry). The items that cross between their parts, the
-     * ports that carry them and the interfaces that pair a provider with a
-     * consumer.
+     * the transport march, the decision tools' record, the foundation (the
+     * configuration, the constants, the mesh, the staggered layout and the
+     * boundary registry) and the flow solve (the velocity boundary, the
+     * vents, the momentum predictor, the pressure correction and its
+     * multigrid, the outer loop, the stopping rule, the turbulence model and
+     * the obstacle forces, prompt 117). The items that cross between their
+     * parts, the ports that carry them and the interfaces that pair a
+     * provider with a consumer.
      *
      * An item is a contract, not a signature. It carries what a consumer
      * relies on: an array's shape in terms of the grid, its element type, its
@@ -1181,6 +1184,261 @@ package CFD_Interfaces {
         }
     }
 
+    /* --- The flow solve (migration slice 2, prompt 117) --- */
+
+    item def CellPressure :> CellField {
+        doc /* The pressure at the cell centres, pascals, a gauge relative to the solve's datum. */
+        attribute :>> unit = Pa;
+    }
+
+    item def TurbulentKineticEnergy :> CellField {
+        doc /* The turbulent kinetic energy k per unit mass at the cell centres, m^2/s^2. */
+        attribute :>> unit = m^2/s^2;
+    }
+
+    item def DissipationRate :> CellField {
+        doc /* Its dissipation rate eps per unit mass at the cell centres, m^2/s^3. */
+        attribute :>> unit = m^2/s^3;
+    }
+
+    item def TurbulenceState {
+        doc /*
+         * k, eps and the kinematic eddy viscosity of a solve at the cell
+         * centres (src/turbulence.py, ADR-012 A and C): float64 [ny, nx],
+         * read-only, zero in SOLID cells. The model builds the eddy viscosity
+         * as C_mu k^2 / eps; the coupled solve hands on its under-relaxed one.
+         */
+        item k : TurbulentKineticEnergy;
+        item eps : DissipationRate;
+        item nuT : EddyViscosity;
+        assert constraint positiveInAir {
+            doc /*
+             * k and eps are positive and finite at every non-SOLID cell after
+             * every outer iteration, and the eddy viscosity non-negative and
+             * finite there (REQ-S15). Nothing is clipped: a step that would
+             * leave a value at or below zero raises, naming the outer
+             * iteration and the least value.
+             */
+        }
+        assert constraint wallFloor {
+            doc /*
+             * At a wall cell eps is held at C_mu^(3/4) k^(3/2) / (kappa y_P) and
+             * the production given, the law of the wall evaluated no closer than
+             * the floor y*_0 (Y_STAR_FLOOR, the root of kappa y = ln(E y) above
+             * 1 / kappa, 11.528 with kappa 0.41 and E 9.793), where it meets the
+             * linear sublayer (REQ-S17, ADR-012 B).
+             */
+        }
+    }
+
+    item def FlowState {
+        doc /*
+         * A solved flow state (src/solver_staggered.py, FlowState): its faces,
+         * the cell-centred pressure and, with the turbulence model, k, eps and
+         * the eddy viscosity; the regime solved; the stop reason; the outer
+         * iteration count. Frozen: read-only C-contiguous float64 copies,
+         * finite. FlowStatePort carries it in place of the faces and the eddy
+         * viscosity it carried before (prompt 117).
+         */
+        item faces : FaceVelocities;
+        item p : CellPressure;
+        item turbulence : TurbulenceState[0..1] {
+            doc /* k, eps and the eddy viscosity all or none: present exactly when the turbulence model is on. */
+        }
+        attribute regime : String {
+            doc /*
+             * steady mean (solve_steady, a converged steady state) or
+             * time-accurate (solve_transient, tier 2, the state at t_end).
+             */
+        }
+        attribute stopReason : String[0..1] {
+            doc /*
+             * velocity_step_below_tol, error_estimate_and_continuity,
+             * max_simple_iter or transient_t_end; none for a state handed on
+             * mid-solve (a checkpoint's).
+             */
+        }
+        attribute outer : Natural {
+            doc /* The outer iterations the solve took, a resumed solve's from its start. */
+        }
+        assert constraint stoppedByItsRule {
+            doc /*
+             * A state whose stop reason is not its stopping rule's is never
+             * handed to a consumer: a solve that reached max_simple_iter
+             * leaves its steady checkpoint and is refused, naming the state,
+             * the stop reason and the outer count, and a solve whose fields
+             * went non-finite leaves no state at all.
+             */
+        }
+        assert constraint finiteCopies {
+            doc /*
+             * Every array is a read-only, C-contiguous float64 copy of the
+             * grid's shape, finite; k, eps and the eddy viscosity all or none.
+             */
+        }
+    }
+
+    item def ResidualSeries :> FieldArray {
+        doc /* A scaled residual per outer iteration, dimensionless: [outer], float64. */
+        attribute outer : Natural;
+        attribute :>> dims = outer;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def VelocityStepSeries :> FieldArray {
+        doc /* The largest velocity change of each outer iteration in the rule's window, m/s. */
+        attribute steps : Natural;
+        attribute :>> dims = steps;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : SpeedUnit = SI::'m/s';
+    }
+
+    item def ViscosityStepSeries :> FieldArray {
+        doc /* The largest eddy viscosity change of each outer iteration in the rule's window, m^2/s. */
+        attribute steps : Natural;
+        attribute :>> dims = steps;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = m^2/s;
+    }
+
+    item def ConvergenceRecord {
+        doc /*
+         * How a solve converged (REQ-V04): the residual at every outer
+         * iteration, the velocity steps and, with the turbulence model, the
+         * eddy-viscosity steps, the stopping rule's name, version and the
+         * values it read at the stop. Kept with the state it belongs to: the
+         * run file writes it beside every flow state it stores, on every
+         * backend, and reads it back with the state (src/solver_staggered.py,
+         * ConvergenceRecord; src/io_manager.py, the flow state's convergence
+         * group).
+         */
+        item residuals : ResidualSeries;
+        item velocitySteps : VelocityStepSeries {
+            doc /* The error_estimate rule's window at the stop, its last RATE_WINDOW steps, oldest first; empty under velocity_step. */
+        }
+        item viscositySteps : ViscosityStepSeries {
+            doc /* The same for the eddy viscosity, with condition (e); empty without it. */
+        }
+        attribute stoppingRule : String {
+            doc /* velocity_step or error_estimate. */
+        }
+        attribute ruleVersion : Natural[0..1] {
+            doc /* The rule's version, 3, or 5 with condition (e); none under velocity_step. */
+        }
+        attribute readings : Real[0..*] {
+            doc /*
+             * By name, what the rule read at the outer iteration that ended the
+             * solve: the residual under velocity_step; under error_estimate the
+             * estimate of condition (a), the worst, absolute-summed and signed
+             * cell imbalance, and with (e) the viscosity estimate.
+             */
+        }
+        assert constraint oneResidualPerOuterIteration {
+            doc /* The residual series holds exactly the state's outer count of entries. */
+        }
+        assert constraint readBackBitwise {
+            doc /* Every series is stored as little-endian float64 and read back bit for bit. */
+        }
+        assert constraint notRecordedIsNotEmpty {
+            doc /*
+             * A state written before the record existed reads as convergence
+             * not recorded, never as an empty series.
+             */
+        }
+    }
+
+    item def VelocityConditions {
+        doc /*
+         * Per face of the staggered layout, the prescribed velocity the
+         * velocity boundary layer and the vents impose (src/boundary_staggered.py,
+         * src/boundary_vents.py), from EdgeCoverage, walls at zero: the
+         * normal components on the domain-edge faces and the vents' faces,
+         * which are storage locations, and the tangential and pressure-outlet
+         * data, which have none on the wall (REQ-S12). Read-only.
+         */
+        item u : UFaceSpeed {
+            doc /* The prescribed normal velocity on each vertical domain-edge or vent face; not read elsewhere. */
+        }
+        item v : VFaceSpeed {
+            doc /* The same on each horizontal domain-edge or vent face. */
+        }
+        item prescribedU : UFaceMask {
+            doc /* The vertical faces whose normal velocity is prescribed: walls, inlets, fixed-flow outlets and vents. */
+        }
+        item prescribedV : VFaceMask {
+            doc /* The same for the horizontal faces. */
+        }
+        assert constraint directOnTheFaces {
+            doc /*
+             * Dirichlet values are written on the staggered components at the
+             * wall's own location, with no ghost cell; nothing is written
+             * outside the domain and nothing to the pressure (REQ-S12).
+             */
+        }
+        assert constraint wallsAtZero {
+            doc /*
+             * A wall, a SOLID cell behind an edge face included, prescribes
+             * zero normal velocity; a moving wall its tangential speed.
+             */
+        }
+        assert constraint fixedFlowResolved {
+            doc /*
+             * A fixed-flow outlet is Dirichlet in both components: its stated
+             * outward velocity, or the equal share of the discrete inflow less
+             * the stated outflow over the faces of the segments that state
+             * none, and zero tangentially. It is neither a pressure outlet nor
+             * inflow (REQ-S18).
+             */
+        }
+        assert constraint balancedOnTheFaces {
+            doc /*
+             * With every outlet stating its velocity and no pressure outlet, the
+             * stated outflow equals the inflow on the mesh's faces to
+             * MESH_BALANCE_TOLERANCE (1e-12) relative, and a recirculating
+             * vent's flow its intake's.
+             */
+        }
+    }
+
+    item def ForceSeries :> FieldArray {
+        doc /* A force per metre of depth at each time step, N/m: [steps], float64. */
+        attribute steps : Natural;
+        attribute :>> dims = steps;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit = N/m;
+    }
+
+    item def ObstacleForceSeries {
+        doc /*
+         * The drag and the lift on one named obstacle at every step of a
+         * time-accurate solve (src/forces.py, ADR-014 F), and the Strouhal
+         * reading derived from the lift.
+         */
+        item drag : ForceSeries {
+            doc /* The x-force, positive downstream: the pressure of the live cell beside each face and the shear by the momentum predictor's obstacle wall stencil. */
+        }
+        item lift : ForceSeries {
+            doc /* The y-force, positive up. */
+        }
+        attribute strouhal : Real[0..1] {
+            doc /*
+             * f D / U from the mean spacing of the lift's last eleven upward
+             * zero crossings, D the obstacle's height and U the reference
+             * velocity; none for fewer than ten periods.
+             */
+        }
+        assert constraint coefficientsOverTheDynamicHead {
+            doc /* The coefficients are the forces over 0.5 rho U^2 D. */
+        }
+        assert constraint spectralCheck {
+            doc /*
+             * The reading carries the spectrum's peak over the same window and
+             * whether the two agree within one resolution D / (U T).
+             */
+        }
+    }
+
     /* --- The decision tools' release record (prompt 112; REQ-D01) --- */
 
     abstract item def RecordArray :> FieldArray {
@@ -1455,9 +1713,28 @@ package CFD_Interfaces {
     }
 
     port def FlowStatePort {
-        doc /* A converged flow state's faces and, with the turbulence model, its eddy viscosity. */
-        out constant item faces : FaceVelocities;
-        out constant item eddyViscosity : EddyViscosity[0..1];
+        doc /*
+         * A flow state its stopping rule stopped, with the convergence record
+         * kept with it (prompt 117: FlowState in place of the faces and the
+         * eddy viscosity it carried).
+         */
+        out constant item solved : FlowState;
+        out constant item convergence : ConvergenceRecord[0..1];
+    }
+
+    port def VelocityConditionsPort {
+        doc /* The velocity conditions on the staggered faces, to a part that imposes, reads or keeps them. */
+        out constant item conditions : VelocityConditions;
+    }
+
+    port def TurbulenceStatePort {
+        doc /* The turbulence model's k, eps and eddy viscosity, to the solve that couples them. */
+        out constant item turbulence : TurbulenceState;
+    }
+
+    port def ObstacleForcePort {
+        doc /* The forces on a named obstacle per step, and the Strouhal reading. */
+        out item forces : ObstacleForceSeries;
     }
 
     port def IntervalPlanPort {
@@ -1584,9 +1861,35 @@ package CFD_Interfaces {
     }
 
     interface def FlowStateContract {
-        doc /* REQ-S13: the transport is advected by the faces the flow solver enforced continuity on. */
+        doc /*
+         * REQ-S13: the transport is advected by the faces the flow solver
+         * enforced continuity on; REQ-V04: a state is kept with its
+         * convergence record.
+         */
         end provider : FlowStatePort;
         end consumer : ~FlowStatePort;
+    }
+
+    interface def VelocityConditionsContract {
+        doc /*
+         * REQ-S12 and REQ-S12.1: every part of the flow solve reads the one
+         * set of prescribed face velocities, derived once from the shared
+         * coverage, and none writes it.
+         */
+        end provider : VelocityConditionsPort;
+        end consumer : ~VelocityConditionsPort;
+    }
+
+    interface def TurbulenceStateContract {
+        doc /* REQ-S14 and REQ-S15: the coupled solve reads k, eps and the eddy viscosity the model keeps positive. */
+        end provider : TurbulenceStatePort;
+        end consumer : ~TurbulenceStatePort;
+    }
+
+    interface def ObstacleForceContract {
+        doc /* ADR-014 F: the forces a time-accurate run records per step are the gauge's, by the predictor's stencils. */
+        end provider : ObstacleForcePort;
+        end consumer : ~ObstacleForcePort;
     }
 
     interface def IntervalPlanContract {

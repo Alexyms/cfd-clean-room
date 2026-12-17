@@ -12,7 +12,11 @@ package CFD_Architecture {
      * monitor and the run file. The foundation (migration slice 1, prompt
      * 116): the configuration, the physical constants, the boundary
      * registry, the mesh and the staggered layout, which every other part
-     * reads before any field exists. No behaviour is modelled.
+     * reads before any field exists. The flow solve (migration slice 2,
+     * prompt 117): the velocity boundary, the vents, the momentum
+     * predictor, the pressure correction and its multigrid preconditioner,
+     * the outer loop, the stopping rule, the turbulence model and the
+     * obstacle forces. No behaviour is modelled.
      */
 
     private import ScalarValues::*;
@@ -52,6 +56,7 @@ package CFD_Architecture {
         port gridIn : ~GridPort;
         port layoutIn : ~LayoutPort;
         port coverageIn : ~CoveragePort;
+        port ventsIn : ~VelocityConditionsPort;
         port propertiesIn : ~ParticlePropertiesPort;
         port conditionsOut : ConcentrationConditionsPort;
     }
@@ -114,6 +119,7 @@ package CFD_Architecture {
         port fieldsOut : ObservedFieldsPort;
         port sensorIn : ~SensorRecordPort;
         port recordsOut : TransportRecordsPort;
+        port forcesIn : ~ObstacleForcePort;
     }
 
     part def AlertMonitor {
@@ -138,8 +144,9 @@ package CFD_Architecture {
         doc /*
          * Writes a run's HDF5 run file by appending and its checkpoint file by
          * atomic replacement, and reads each back bit for bit. The pilot holds
-         * its transport datasets; the flow-state and transient groups are the
-         * flow solver's and the scenarios' slices.
+         * its transport datasets; the flow slice (prompt 117) its flow states,
+         * each with its convergence record; the transient group is the
+         * scenarios' slice's.
          */
         @ModuleAllocation {
             module = "src/io_manager.py";
@@ -148,6 +155,7 @@ package CFD_Architecture {
         port recordsIn : ~TransportRecordsPort;
         port budgetIn : ~BudgetPort;
         port arrivalIn : ~ArrivalRecordPort;
+        port flowIn : ~FlowStatePort;
     }
 
     /* --- The foundation (migration slice 1, prompt 116) --- */
@@ -229,23 +237,178 @@ package CFD_Architecture {
         port layoutOut : LayoutPort;
     }
 
-    /* --- Parts outside the slices: named, tied to their modules, not modelled inside --- */
+    /* --- The flow solve (migration slice 2, prompt 117) --- */
 
-    part def FlowSolver {
+    part def VelocityBoundary {
         doc /*
-         * Solves each steady flow state and exposes its faces on their
-         * staggered storage locations (REQ-S13), with the eddy viscosity when
-         * the turbulence model is on.
+         * Imposes the velocity boundary conditions directly on the staggered
+         * faces (REQ-S12): it writes the normal components on the domain-edge
+         * faces and every vent face, and hands the tangential and
+         * pressure-outlet data, which have no storage location on the wall,
+         * to the parts that read them. Which segment covers each face is the
+         * registry's coverage; it writes nothing outside the domain and
+         * nothing to the pressure.
          */
         @ModuleAllocation {
-            module = "src/solver_staggered.py";
-            role = ModuleRole::external;
+            module = "src/boundary_staggered.py";
+            role = ModuleRole::modelled;
         }
         port configIn : ~ConfigurationPort;
         port gridIn : ~GridPort;
         port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
+        port ventsIn : ~VelocityConditionsPort;
+        port conditionsOut : VelocityConditionsPort;
+    }
+
+    part def VentBoundary {
+        doc /*
+         * Derives the equipment vents' faces once (ADR-014 J): which faces of
+         * an obstacle face each vent covers, its condition and its stored
+         * normal velocity, for the velocity, turbulence and concentration
+         * layers alike. It reads the mesh and the registry and no field, and
+         * refuses a vent that covers no face or a recirculating pair whose
+         * flows differ on the faces.
+         */
+        @ModuleAllocation {
+            module = "src/boundary_vents.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
+        port conditionsOut : VelocityConditionsPort;
+    }
+
+    part def MomentumPredictor {
+        doc /*
+         * Predicts the face velocities of one outer iteration (REQ-S09): the
+         * upwind implicit matrix with QUICK's correction as a deferred source,
+         * under-relaxed Jacobi sweeps, an optional effective viscosity, the
+         * wall functions' wall viscosity and, for a time-accurate step, the
+         * time derivative. It reads the boundary entries as given and never
+         * writes them, and corrects no pressure.
+         */
+        @ModuleAllocation {
+            module = "src/momentum.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port conditionsIn : ~VelocityConditionsPort;
+    }
+
+    part def PressureCorrection {
+        doc /*
+         * Corrects a prediction so each cell conserves mass (REQ-S04, REQ-S08):
+         * the right-hand side is the divergence of the stored face velocities,
+         * the solve conjugate gradients preconditioned by one multigrid
+         * V-cycle, or its diagonal on request, from p' = 0 to a relative
+         * residual, a rounding floor or a reported cap. Walls contribute no
+         * coefficient; it predicts no momentum.
+         */
+        @ModuleAllocation {
+            module = "src/pressure.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port conditionsIn : ~VelocityConditionsPort;
+    }
+
+    part def MultigridPreconditioner {
+        doc /*
+         * One V-cycle of additive-correction multigrid over the pressure
+         * correction's five-point system, the conjugate gradients'
+         * preconditioner: symmetric, positive on the range and zero at cells
+         * with no equation. It knows the system it is handed and nothing else
+         * of the solver.
+         */
+        @ModuleAllocation {
+            module = "src/multigrid.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def FlowSolver {
+        doc /*
+         * Runs the outer loop (REQ-S05): steady SIMPLE, each outer iteration a
+         * momentum prediction and a pressure correction and, with the
+         * turbulence model, a step of k and eps, until the stopping rule
+         * stops it or the cap; or a time-accurate march (REQ-N04). It hands
+         * on a state with its convergence record and its faces on their
+         * staggered storage locations (REQ-S13), and never a state its rule
+         * did not stop. It discretises nothing itself.
+         */
+        @ModuleAllocation {
+            module = "src/solver_staggered.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port conditionsIn : ~VelocityConditionsPort;
+        port turbulenceIn : ~TurbulenceStatePort;
         port flowOut : FlowStatePort;
     }
+
+    part def StoppingRule {
+        doc /*
+         * Decides when a steady solve has converged (REQ-S01, REQ-S04 as
+         * clarified): the error_estimate rule, the velocity step's estimated
+         * iteration error with the cell and domain continuity conditions and,
+         * with the turbulence model, the eddy viscosity's estimate; and the
+         * snapshot each outer iteration reports. It has no solver dependency,
+         * so it is tested on synthetic histories.
+         */
+        @ModuleAllocation {
+            module = "src/stopping.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def TurbulenceModel {
+        doc /*
+         * Advances k and eps on a given face field (REQ-S14): advection by the
+         * shared scalar scheme, explicit growth and one implicit solve per
+         * quantity, nothing clipped, and the wall functions at walls and
+         * obstacle faces (REQ-S17). It keeps k and eps positive or raises
+         * (REQ-S15), and never moves the faces it is given.
+         */
+        @ModuleAllocation {
+            module = "src/turbulence.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
+        port conditionsIn : ~VelocityConditionsPort;
+        port ventsIn : ~VelocityConditionsPort;
+        port schemeClient : ~ScalarSchemePort;
+        port turbulenceOut : TurbulenceStatePort;
+    }
+
+    part def ObstacleForces {
+        doc /*
+         * Measures the drag and the lift on a named obstacle from a state's
+         * pressure and shear, by the momentum predictor's own stencils, and
+         * the Strouhal number of the lift (ADR-014 F). It reads the fields it
+         * is given and writes none.
+         */
+        @ModuleAllocation {
+            module = "src/forces.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port forcesOut : ObstacleForcePort;
+    }
+
+    /* --- Parts outside the slices: named, tied to their modules, not modelled inside --- */
 
     part def ScenarioManager {
         doc /*
@@ -321,9 +484,10 @@ package CFD_Architecture {
     part def CleanRoomSimulation {
         doc /*
          * The system, as far as the model holds it: the transport march's
-         * seven parts, the foundation's five (prompt 116), the decision tools'
-         * batch, reference and page (prompt 112), and the two parts outside
-         * the slices that they meet, the flow solver and the scenario manager.
+         * seven parts, the foundation's five (prompt 116), the flow solve's
+         * nine (prompt 117), the decision tools' batch, reference and page
+         * (prompt 112), and the part outside the slices that they meet, the
+         * scenario manager.
          */
 
         part particles : ParticlePhysics;
@@ -341,6 +505,15 @@ package CFD_Architecture {
         part staggered : FieldLayout;
         part solver_staggered : FlowSolver;
         part scenarios : ScenarioManager;
+
+        part boundary_staggered : VelocityBoundary;
+        part boundary_vents : VentBoundary;
+        part momentum : MomentumPredictor;
+        part pressure : PressureCorrection;
+        part multigrid : MultigridPreconditioner;
+        part stopping : StoppingRule;
+        part turbulence : TurbulenceModel;
+        part forces : ObstacleForces;
 
         part release_batch : ReleaseBatch;
         part decision_reference : DecisionReference;
