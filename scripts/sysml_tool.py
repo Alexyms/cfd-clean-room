@@ -142,8 +142,13 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_inputs.svg", f"{VIEWS_PACKAGE}::InputsView"),
     ("view_march.svg", f"{VIEWS_PACKAGE}::MarchView"),
     ("view_step.svg", f"{VIEWS_PACKAGE}::StepView"),
+    ("view_scheme.svg", f"{VIEWS_PACKAGE}::SchemeView"),
     ("view_records.svg", f"{VIEWS_PACKAGE}::RecordsView"),
+    ("view_run_file.svg", f"{VIEWS_PACKAGE}::RunFileView"),
     ("view_decision.svg", f"{VIEWS_PACKAGE}::DecisionView"),
+    ("view_decision_inputs.svg", f"{VIEWS_PACKAGE}::DecisionInputsView"),
+    ("view_foundation.svg", f"{VIEWS_PACKAGE}::FoundationView"),
+    ("view_outside_inputs.svg", f"{VIEWS_PACKAGE}::OutsideInputsView"),
 )
 # The functions and their connections (prompt 115): the logical layer's own
 # definition, drawn whole. It holds eight parts with no ports and fourteen

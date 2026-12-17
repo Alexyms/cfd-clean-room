@@ -400,6 +400,45 @@ package CFD_Architecture {
         interface arrivalToRunFile : ArrivalRecordContract
             connect monitor.arrivalOut to io_manager.arrivalIn;
 
+        /* The foundation (prompt 116): what the configuration, the constants,
+         * the mesh, the layout and the registry hand the parts that read them */
+        interface configToMesh : ConfigurationContract
+            connect config.configOut to mesh.configIn;
+        interface configToStaggered : ConfigurationContract
+            connect config.configOut to staggered.configIn;
+        interface configToRegistry : ConfigurationContract
+            connect config.configOut to boundary_registry.configIn;
+        interface configToFlowSolver : ConfigurationContract
+            connect config.configOut to solver_staggered.configIn;
+        interface configToScenarios : ConfigurationContract
+            connect config.configOut to scenarios.configIn;
+        interface gridToStaggered : GridContract
+            connect mesh.gridOut to staggered.gridIn;
+        interface gridToFlowSolver : GridContract
+            connect mesh.gridOut to solver_staggered.gridIn;
+        interface gridToScenarios : GridContract
+            connect mesh.gridOut to scenarios.gridIn;
+        interface constantsToParticles : ConstantsContract
+            connect constants.constantsOut to particles.constantsIn;
+        interface layoutToBoundary : LayoutContract
+            connect staggered.layoutOut to boundary_concentration.layoutIn;
+        interface layoutToTransport : LayoutContract
+            connect staggered.layoutOut to solver_transport.layoutIn;
+        interface layoutToMarch : LayoutContract
+            connect staggered.layoutOut to time_integration.layoutIn;
+        interface layoutToFlowSolver : LayoutContract
+            connect staggered.layoutOut to solver_staggered.layoutIn;
+        interface coverageToBoundary : CoverageContract
+            connect boundary_registry.coverageOut to boundary_concentration.coverageIn;
+        dependency scenariosBuildTheRegistry from scenarios to boundary_registry {
+            doc /*
+             * The scenario manager builds each interval's boundary registry from
+             * the interval's configuration and hands it to the vents' runs and
+             * to the concentration boundary. It reads no coverage itself. Its
+             * contract is the scenarios slice's.
+             */
+        }
+
         /* The decision tools (prompt 112) */
         interface configToBatch : ConfigurationContract
             connect config.configOut to release_batch.configIn;
