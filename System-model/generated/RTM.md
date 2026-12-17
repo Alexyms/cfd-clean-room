@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash e679f07f6fe77cf3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 4746178038747ee8). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `e679f07f6fe77cf3`
+- Model hash: `4746178038747ee8`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -12,6 +12,10 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-A06 | watchTheSensors | VAL-009 | Test | ci | `tests/test_alert_latency.py` | - |
 | REQ-A06 | watchTheSensors | VC-A06-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | REQ-A08 | watchTheSensors | VC-D15-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies`<br>`tests/test_alert_latency.py::TestRestart`<br>`tests/test_monitor.py::TestState`<br>`tests/test_io_manager.py::TestAlerts` | - |
+| REQ-C01 | defineTheRoom | VC-C01-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-C02 | defineTheRoom | VC-C02 | Test | ci | `tests/test_config.py::TestSimConfigMissingSections`<br>`tests/test_config.py::TestSimConfigMissingKeys`<br>`tests/test_config.py::TestSimConfigInvalidValues`<br>`tests/test_config.py::TestFiniteNumbers` | - |
+| REQ-C03 | defineTheRoom | VC-C03 | Test | ci | `tests/test_config.py::TestScenarioInheritance`<br>`tests/test_config.py::test_the_reference_scenarios_extend_the_default_room` | - |
+| REQ-C04 | defineTheRoom | VC-C04-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | REQ-D01 | supportDecisions | VC-D01 | Test | ci | `tests/test_release_batch.py::TestTheRoom`<br>`tests/test_release_batch.py::TestTheStop`<br>`tests/test_release_batch.py::TestTheRuns`<br>`tests/test_release_batch.py::TestTheRecordContract` | - |
 | REQ-D01 | supportDecisions | VC-D01-I | Inspection | review | - | `System-model/generated/RECORDS.json` |
 | REQ-D02 | supportDecisions | VC-D02 | Test | ci | `tests/test_decision_reference.py::TestDetection` | - |
@@ -22,6 +26,11 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-D07 | decision_page | VC-D07 | Test | ci | `tests/test_decision_page.py::TestParity`<br>`tests/test_decision_page.py::TestNoNetwork` | - |
 | REQ-D08 | supportDecisions | VC-D08 | Test | ci | - | - |
 | REQ-N01 | solver_transport | VC-N01 | Test | ci | `tests/test_solver_transport.py::TestStableDt`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises` | - |
+| REQ-S07 | staggered | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S07 | staggered | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S07 | staggered | VC-S07-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-S11 | mesh | VC-S11 | Test | ci | `tests/test_mesh.py::TestGeometricClustering`<br>`tests/test_mesh.py::TestInteriorClustering`<br>`tests/test_config.py::TestMeshStretching`<br>`tests/test_config.py::TestMeshBreakpoints` | - |
+| REQ-S12.1 | defineTheRoom | VC-S12.1 | Test | ci | `tests/test_boundary_registry.py`<br>`tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets` | - |
 | REQ-T01 | carryTheParticles | VAL-003 | Test | ci | `tests/test_diffusion.py` | - |
 | REQ-T01 | carryTheParticles | VAL-004 | Test | ci | `tests/test_advection.py` | - |
 | REQ-T01 | carryTheParticles | VC-T13 | Test | ci | `tests/test_scalar_scheme.py::TestPiecewiseDiffusivity`<br>`tests/test_solver_transport.py::TestEddyViscosityFaceRule`<br>`tests/test_solver_transport.py::TestEddyViscosityRefusals`<br>`tests/test_solver_transport.py::TestEddyViscosityPositivity`<br>`tests/test_solver_transport.py::TestEddyViscosityNoneAndZero`<br>`tests/test_solver_transport.py::TestEddyViscosityIsADiffusivity` | - |
@@ -74,8 +83,39 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-A04-2 | watchTheSensors | VC-A04-2 | Test | ci | `tests/test_monitor.py::TestContaminatingEvents` | - |
 | OBL-A04-3 | runAScenario, watchTheSensors | VC-A04-3 | Test | ci | `tests/test_time_integration.py::TestArrivalMaps::test_the_maps_are_the_rule_on_every_steps_fields`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_restart_across_a_partly_filled_map_is_the_uninterrupted_run`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_restart_rewrites_the_maps_from_its_checkpoint_at_once`<br>`tests/test_time_integration.py::TestArrivalMaps::test_every_run_has_maps_and_no_sensors_no_latencies`<br>`tests/test_monitor.py::TestArrivalTracker::test_a_restored_tracker_continues_bitwise` | - |
 | OBL-A06-1 | runAScenario, watchTheSensors | VC-A06-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_fields_are_read_only_and_unchanged_across_every_update`<br>`tests/test_alert_latency.py::TestPlantedSeries::test_a_writeable_field_is_left_bitwise_as_it_was`<br>`tests/test_monitor.py::TestArrivalTracker::test_update_leaves_a_writeable_field_bitwise_as_it_was` | - |
+| OBL-C01-1 | defineTheRoom | VC-C01-1 | Test | ci | `tests/test_config.py::TestPressureKeys::test_solver_keys_is_the_one_ordered_list`<br>`tests/test_config.py::TestMomentumSweepsKey::test_it_is_a_solver_key_after_the_required_ones`<br>`tests/test_config.py::TestCheckpointIntervalKey::test_it_is_the_last_solver_key`<br>`tests/test_benchmark.py::test_every_solver_key_is_recorded_from_the_one_list` | - |
+| OBL-C01-2 | defineTheRoom | VC-C01-2 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| OBL-C01-3 | defineTheRoom | VC-C01-3 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| OBL-C01-4 | defineTheRoom | VC-C01-4 | Test | ci | `tests/test_config.py::TestMergedMapping` | - |
+| OBL-C02-1 | defineTheRoom | VC-C02-1 | Test | ci | `tests/test_config.py::TestStoppingRuleKeys::test_an_unknown_solver_key_is_rejected`<br>`tests/test_config.py::TestPressureKeys::test_the_retired_pressure_tol_is_refused_naming_the_new_key`<br>`tests/test_config.py::TestTransportSection::test_unknown_key_and_non_mapping_are_rejected`<br>`tests/test_config.py::TestTurbulenceSection::test_unknown_key_and_non_mapping_are_rejected`<br>`tests/test_config.py::TestSegmentRules::test_an_unknown_segment_key_raises_naming_the_segment`<br>`tests/test_config.py::TestMeshStretching::test_unknown_axis_or_key_raises`<br>`tests/test_config.py::TestScenarioInheritance::test_an_unknown_scenario_key_is_refused`<br>`tests/test_config.py::TestScenarioEvents::test_an_unknown_event_key_is_refused`<br>`tests/test_config.py::TestTransientSection::test_a_bad_key_is_refused`<br>`tests/test_config.py::TestVents::test_an_unknown_key_on_a_vent_is_refused`<br>`tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name` | - |
+| OBL-C02-2 | defineTheRoom | VC-C02-2 | Test | ci | `tests/test_config.py::TestSimConfigMissingSections`<br>`tests/test_config.py::TestSimConfigMissingKeys`<br>`tests/test_config.py::TestSimConfigInvalidValues`<br>`tests/test_config.py::TestFiniteNumbers`<br>`tests/test_config.py::TestSectionShapeGuards`<br>`tests/test_config.py::TestObstacleBoundsInY`<br>`tests/test_config.py::TestFromDict::test_validates_like_the_file_constructor` | - |
+| OBL-C02-3 | defineTheRoom | VC-C02-3 | Test | ci | `tests/test_config.py::TestSegmentKeys`<br>`tests/test_config.py::TestSegmentRules` | - |
+| OBL-C02-4 | defineTheRoom | VC-C02-4 | Test | ci | `tests/test_fixed_flow_outlet.py::TestConfiguration`<br>`tests/test_config.py::TestBalanceWithComponentInlets`<br>`tests/test_config.py::TestVents::test_a_closed_box_of_equal_stated_flows_loads_and_an_unequal_one_is_refused` | - |
+| OBL-C02-5 | defineTheRoom | VC-C02-5 | Test | ci | `tests/test_config.py::TestVents` | - |
+| OBL-C02-6 | defineTheRoom | VC-C02-6 | Test | ci | `tests/test_config.py::TestMeshStretching`<br>`tests/test_config.py::TestMeshBreakpoints`<br>`tests/test_config.py::TestMeshSectionFallbacks`<br>`tests/test_config.py::TestSegmentWidths` | - |
+| OBL-C02-7 | defineTheRoom | VC-C02-7 | Test | ci | `tests/test_config.py::TestPressureKeys`<br>`tests/test_config.py::TestStoppingRuleKeys`<br>`tests/test_config.py::TestMomentumSweepsKey`<br>`tests/test_config.py::TestCheckpointIntervalKey` | - |
+| OBL-C02-8 | defineTheRoom | VC-C02-8 | Test | ci | `tests/test_config.py::TestTransportSection` | - |
+| OBL-C02-9 | defineTheRoom | VC-C02-9 | Test | ci | `tests/test_config.py::TestTurbulenceSection`<br>`tests/test_config.py::TestInletTurbulenceKeys` | - |
+| OBL-C02-10 | defineTheRoom | VC-C02-10 | Test | ci | `tests/test_config.py::TestTransientSection` | - |
+| OBL-C02-11 | defineTheRoom | VC-C02-11 | Test | ci | `tests/test_config.py::TestScenarioIntervalsLoad`<br>`tests/test_config.py::TestScenarioEvents`<br>`tests/test_config.py::TestScenarioReplace`<br>`tests/test_config.py::TestScenarioSet`<br>`tests/test_config.py::TestScenarioSource`<br>`tests/test_config.py::TestScenarioInitial`<br>`tests/test_config.py::TestScenarioHoldTime` | - |
+| OBL-C02-12 | defineTheRoom | VC-C02-12 | Test | ci | `tests/test_monitor.py::TestIsoClass`<br>`tests/test_config.py::TestClassThresholdsKeys` | - |
+| OBL-C02-13 | defineTheRoom | VC-C02-13 | Test | ci | `tests/test_config.py::TestPlacementSection` | - |
+| OBL-C02-14 | defineTheRoom | VC-C02-14 | Test | ci | `tests/test_config.py::TestBackendKey`<br>`tests/test_config.py::TestCudaBackend` | - |
+| OBL-C03-1 | defineTheRoom | VC-C03-1 | Test | ci | `tests/test_config.py::TestScenarioInheritance`<br>`tests/test_config.py::test_the_reference_scenarios_extend_the_default_room` | - |
+| OBL-C03-2 | defineTheRoom | VC-C03-2 | Test | ci | `tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding`<br>`tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval`<br>`tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads`<br>`tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place`<br>`tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment`<br>`tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments`<br>`tests/test_scenarios.py::TestIntervals::test_activation_at_the_start_and_expiry_at_the_end`<br>`tests/test_scenarios.py::TestIntervals::test_the_intervals_cover_the_run_without_gaps` | - |
+| OBL-C04-1 | defineTheRoom | VC-C04-1 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | OBL-N01-1 | time_integration | VC-N01-1 | Test | ci | `tests/test_time_integration.py::TestPlan`<br>`tests/test_time_integration.py::TestDoor::test_every_interval_is_divided_and_every_switch_is_a_step` | - |
+| OBL-S07-1 | staggered | VC-S07-1 | Test | ci | `tests/test_staggered.py::TestShapesAndAllocation` | - |
+| OBL-S07-2 | staggered | VC-S07-2 | Test | ci | `tests/test_staggered.py::TestFaceToCenterAveraging` | - |
+| OBL-S11-1 | mesh | VC-S11-1 | Test | ci | `tests/test_mesh.py::TestMeshGeometry`<br>`tests/test_mesh.py::TestGeometricClustering::test_closes_on_the_domain_length_exactly`<br>`tests/test_mesh.py::TestGeometricClustering::test_centers_are_face_midpoints`<br>`tests/test_mesh.py::TestGeometricClustering::test_face_distances_convention`<br>`tests/test_mesh.py::TestInteriorClustering::test_centres_are_midpoints_and_the_stencil_lengths_follow` | - |
+| OBL-S11-2 | mesh | VC-S11-2 | Test | ci | `tests/test_mesh.py::TestUniformArraysArePreserved`<br>`tests/test_mesh.py::TestGeometricClustering`<br>`tests/test_mesh.py::TestWallSpacingRefusals`<br>`tests/test_mesh.py::TestInteriorClustering` | - |
 | OBL-S12.1-1 | carryTheParticles | VC-S12.1-1 | Test | ci | `tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets`<br>`tests/test_boundary_concentration.py::test_the_cavity_lid_is_a_ceiling_to_the_scalar_layer` | - |
+| OBL-S12.1-2 | defineTheRoom | VC-S12.1-2 | Test | ci | `tests/test_boundary_registry.py::TestCoverage`<br>`tests/test_boundary_registry.py::TestRegistryLookup`<br>`tests/test_boundary_registry.py::TestCoverageAlong` | - |
+| OBL-S12.1-3 | defineTheRoom | VC-S12.1-3 | Test | ci | `tests/test_boundary_registry.py::TestConditionOf`<br>`tests/test_fixed_flow_outlet.py::TestRegistryCondition` | - |
+| OBL-S12.1-4 | representTheRoomOnAGrid | VC-S12.1-4 | Test | ci | `tests/test_staggered.py::TestEdgeCells`<br>`tests/test_staggered.py::TestObstacleFaceInputs`<br>`tests/test_boundary_staggered.py::TestVents::test_the_box_faces_are_the_faces_between_its_cells_and_the_room` | - |
+| OBL-S12.1-5 | defineTheRoom | VC-S12.1-5 | Test | ci | `tests/test_boundary_registry.py::TestObstacleFaces`<br>`tests/test_boundary_staggered.py::TestVents::test_the_first_vent_in_configuration_order_takes_a_shared_point`<br>`tests/test_boundary_staggered.py::TestVentOrientations::test_each_vent_writes_its_velocity_with_the_sign_its_face_gives` | - |
+| OBL-S12.1-6 | representTheRoomOnAGrid | VC-S12.1-6 | Test | ci | `tests/test_mesh.py::TestCellClassification`<br>`tests/test_mesh.py::TestInteriorClustering::test_an_obstacle_on_breakpoints_takes_exactly_its_cells` | - |
+| OBL-S13-1 | staggered | VC-S13-1 | Test | ci | `tests/test_staggered.py::TestFaceVelocities` | - |
 | OBL-S15-1 | scalar_scheme | VC-S15-1 | Test | ci | `tests/test_scalar_scheme.py::TestHeldCells`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_held_cell_keeps_its_value_exactly`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_the_cap_is_honoured_and_falls_back`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_negative_converged_cg_value_falls_back_to_jacobi_from_c_star`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_zero_converged_cg_value_falls_back_too` | - |
 | OBL-S16-1 | solver_transport | VC-S16-1 | Test | ci | `tests/test_solver_transport.py::TestEddyViscosityNoneAndZero` | - |
 | OBL-T01-1 | carryTheParticles | VC-T01-1 | Test | ci | `tests/test_solver_transport.py::TestArgumentChecks::test_the_input_field_is_not_modified_and_the_output_is_fresh`<br>`tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_solid_cells_are_zero_after_a_step_and_carry_no_flux` | - |
@@ -103,6 +143,8 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 
 | Case | What it shows | Verifies |
 |---|---|---|
+| VAL-001 | Poiseuille flow on the staggered solver: the L2 error below 1% on 80x40, uniform and wall-clustered. | REQ-S07 |
+| VAL-002 | The lid-driven cavity at Re 100 on the staggered solver against marchi_2009_re100: the largest centreline error below 2% of the lid speed; CI runs the case file's 40x40. | REQ-S07 |
 | VAL-003 | Pure diffusion of a Gaussian against the heat kernel: the relative L2 error below 1%. | REQ-T01, REQ-T04, REQ-T07 |
 | VAL-004 | A pulse advected in an oblique channel and in a rotating flow: the peak, the shape and the centroid kept, and no cell below zero. | REQ-T01, REQ-T08, REQ-T12 |
 | VAL-005 | The Stokes settling velocity of every class within 0.1% of the analytical value. | REQ-T03 |
@@ -126,6 +168,31 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-A04-3 | The tests that pin OBL-A04-3. | OBL-A04-3 |
 | VC-A06-1 | The tests that pin OBL-A06-1. | OBL-A06-1 |
 | VC-A06-I | Architecture review: the monitor reads concentration fields and holds no reference it writes through. | REQ-A06 |
+| VC-C01-1 | The tests that pin OBL-C01-1. | OBL-C01-1 |
+| VC-C01-2 | Architecture review: a change of a configuration field reaches every part that reads it. | OBL-C01-2 |
+| VC-C01-3 | Architecture review: a key's choices and bounds are the configuration module's constants, imported where they are read. | OBL-C01-3 |
+| VC-C01-4 | The tests that pin OBL-C01-4. | OBL-C01-4 |
+| VC-C01-I | Architecture review: no simulation parameter is defined outside the configuration, and the parts read each from it. | REQ-C01 |
+| VC-C02 | The loader's refusals at load: a missing section or key, a value of the wrong type, not finite or out of range, each naming the key. | REQ-C02 |
+| VC-C02-1 | The tests that pin OBL-C02-1. | OBL-C02-1 |
+| VC-C02-10 | The tests that pin OBL-C02-10. | OBL-C02-10 |
+| VC-C02-11 | The tests that pin OBL-C02-11. | OBL-C02-11 |
+| VC-C02-12 | The tests that pin OBL-C02-12. | OBL-C02-12 |
+| VC-C02-13 | The tests that pin OBL-C02-13. | OBL-C02-13 |
+| VC-C02-14 | The tests that pin OBL-C02-14. | OBL-C02-14 |
+| VC-C02-2 | The tests that pin OBL-C02-2. | OBL-C02-2 |
+| VC-C02-3 | The tests that pin OBL-C02-3. | OBL-C02-3 |
+| VC-C02-4 | The tests that pin OBL-C02-4. | OBL-C02-4 |
+| VC-C02-5 | The tests that pin OBL-C02-5. | OBL-C02-5 |
+| VC-C02-6 | The tests that pin OBL-C02-6. | OBL-C02-6 |
+| VC-C02-7 | The tests that pin OBL-C02-7. | OBL-C02-7 |
+| VC-C02-8 | The tests that pin OBL-C02-8. | OBL-C02-8 |
+| VC-C02-9 | The tests that pin OBL-C02-9. | OBL-C02-9 |
+| VC-C03 | A scenario file over its base: its own sections merged over the base's, and the reference scenarios extending the default room. | REQ-C03 |
+| VC-C03-1 | The tests that pin OBL-C03-1. | OBL-C03-1 |
+| VC-C03-2 | The tests that pin OBL-C03-2. | OBL-C03-2 |
+| VC-C04-1 | Architecture review: each physical constant is defined in src/constants.py alone. | OBL-C04-1 |
+| VC-C04-I | Architecture review: each physical constant is defined in src/constants.py alone. | REQ-C04 |
 | VC-D01 | The batch on 80x30: the zero background and its refusal, the lattice's exclusions, linearity at two release sizes, a spot equal to a direct run of the same release, the resume after a kill between and during spots, and the batch file against the release record's contract. | REQ-D01 |
 | VC-D01-I | The release record's contract in the model (CFD_Interfaces::ReleaseRecord), read by the reviewer in its generated form; prompt 113's page reads it. | REQ-D01 |
 | VC-D02 | Detection at, just below and just above the floor; the default floor's arithmetic; the first time a level is reached against the frames scanned, and between levels against the stated interpolation. | REQ-D02 |
@@ -148,7 +215,20 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-D18-1 | The tests that pin REQ-T24. | REQ-T24 |
 | VC-N01 | The stable step is cfl_number over the sum of the directional rates in the worst cell, and a step above it is refused. | REQ-N01 |
 | VC-N01-1 | The tests that pin OBL-N01-1. | OBL-N01-1 |
+| VC-S07-1 | The tests that pin OBL-S07-1. | OBL-S07-1 |
+| VC-S07-2 | The tests that pin OBL-S07-2. | OBL-S07-2 |
+| VC-S07-I | Architecture review: pressure at the cell centres, u on the east-west faces and v on the north-south faces. | REQ-S07 |
+| VC-S11 | Each axis stretched by its ratio or its wall spacing, the other derived, symmetric and closing on its length exactly, or clustered between breakpoints, and the loader reading the mesh section. | REQ-S11 |
+| VC-S11-1 | The tests that pin OBL-S11-1. | OBL-S11-1 |
+| VC-S11-2 | The tests that pin OBL-S11-2. | OBL-S11-2 |
+| VC-S12.1 | The registry's coverage, conditions and lookup, and the velocity and concentration layers agreeing on which faces are inlets. | REQ-S12.1 |
 | VC-S12.1-1 | The tests that pin OBL-S12.1-1. | OBL-S12.1-1 |
+| VC-S12.1-2 | The tests that pin OBL-S12.1-2. | OBL-S12.1-2 |
+| VC-S12.1-3 | The tests that pin OBL-S12.1-3. | OBL-S12.1-3 |
+| VC-S12.1-4 | The tests that pin OBL-S12.1-4. | OBL-S12.1-4 |
+| VC-S12.1-5 | The tests that pin OBL-S12.1-5. | OBL-S12.1-5 |
+| VC-S12.1-6 | The tests that pin OBL-S12.1-6. | OBL-S12.1-6 |
+| VC-S13-1 | The tests that pin OBL-S13-1. | OBL-S13-1 |
 | VC-S15-1 | The tests that pin OBL-S15-1. | OBL-S15-1 |
 | VC-S16-1 | The tests that pin OBL-S16-1. | OBL-S16-1 |
 | VC-T01-1 | The tests that pin OBL-T01-1. | OBL-T01-1 |

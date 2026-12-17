@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash e679f07f6fe77cf3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 4746178038747ee8). Do not edit by hand. -->
 # Allocation of the physical parts to the functions
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `e679f07f6fe77cf3`
+- Model hash: `4746178038747ee8`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system does, independent of the code that does it. Each part of the system (`CFD_Architecture::CleanRoomSimulation`) is allocated to a function; a capability is satisfied by a function, a design constraint by a part (`docs/model_migration/logical_layer.md`).
@@ -12,7 +12,9 @@ The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system do
 | Part | Module | carryTheParticles | defineTheRoom | recordAndPresent | representTheRoomOnAGrid | runAScenario | solveTheAirflow | supportDecisions | watchTheSensors |
 |---|---|---|---|---|---|---|---|---|---|
 | boundary_concentration | `src/boundary_concentration.py` | X |  |  |  |  |  |  |  |
+| boundary_registry | `src/boundary_registry.py` |  | X |  |  |  |  |  |  |
 | config | `src/config.py` |  | X |  |  |  |  |  |  |
+| constants | `src/constants.py` |  | X |  |  |  |  |  |  |
 | decision_page | `site/decision_tools/decision.js` |  |  |  |  |  |  | X |  |
 | decision_reference | `src/decision_reference.py` |  |  |  |  |  |  | X |  |
 | io_manager | `src/io_manager.py` |  |  | X |  |  |  |  |  |
@@ -24,20 +26,44 @@ The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system do
 | scenarios | `src/scenarios.py` |  | X |  |  |  |  |  |  |
 | solver_staggered | `src/solver_staggered.py` |  |  |  |  |  | X |  |  |
 | solver_transport | `src/solver_transport.py` | X |  |  |  |  |  |  |  |
+| staggered | `src/staggered.py` |  |  |  | X |  |  |  |  |
 | time_integration | `src/time_integration.py` |  |  |  |  | X |  |  |  |
 
 ## Each function
 
-| Function | Parts allocated | Pending modules | Connected from | Satisfies |
+| Function | Parts allocated | Pending modules | Receives from | Satisfies |
 |---|---|---|---|---|
 | carryTheParticles | boundary_concentration, particles, scalar_scheme, solver_transport | - | defineTheRoom, representTheRoomOnAGrid, runAScenario, solveTheAirflow | REQ-T01, REQ-T02, REQ-T03, REQ-T04, REQ-T05, REQ-T07, REQ-T08, REQ-T09, REQ-T10, REQ-T11, REQ-T12, REQ-T13, REQ-T14, REQ-T15, OBL-S12.1-1, OBL-T01-1, OBL-T01-2, OBL-T01-3, OBL-T01-4, OBL-T01-5, OBL-T03-1, OBL-T03-2, OBL-T05-1, OBL-T05-2, OBL-T05-3, OBL-T05-4, OBL-T05-5, OBL-T05-6, OBL-T09-1, OBL-T09-2, OBL-T10-1, OBL-T12-1, OBL-T12-2, OBL-V01-1 |
-| defineTheRoom | config, scenarios | - | - | - |
-| recordAndPresent | io_manager | - | runAScenario | REQ-T18, REQ-T20, REQ-T22, REQ-V04, OBL-A03-2, OBL-T05-7, OBL-V01-1 |
-| representTheRoomOnAGrid | mesh | - | defineTheRoom | - |
+| defineTheRoom | boundary_registry, config, constants, scenarios | - | - | REQ-C01, REQ-C02, REQ-C03, REQ-C04, REQ-S12.1, OBL-C01-1, OBL-C01-2, OBL-C01-3, OBL-C01-4, OBL-C02-1, OBL-C02-2, OBL-C02-3, OBL-C02-4, OBL-C02-5, OBL-C02-6, OBL-C02-7, OBL-C02-8, OBL-C02-9, OBL-C02-10, OBL-C02-11, OBL-C02-12, OBL-C02-13, OBL-C02-14, OBL-C03-1, OBL-C03-2, OBL-C04-1, OBL-S12.1-2, OBL-S12.1-3, OBL-S12.1-5 |
+| recordAndPresent | io_manager | - | carryTheParticles, solveTheAirflow, watchTheSensors | REQ-T18, REQ-T20, REQ-T22, REQ-V04, OBL-A03-2, OBL-T05-7, OBL-V01-1 |
+| representTheRoomOnAGrid | mesh, staggered | - | defineTheRoom | OBL-S12.1-4, OBL-S12.1-6 |
 | runAScenario | time_integration | - | defineTheRoom | REQ-T16, REQ-T17, REQ-T19, REQ-T21, REQ-T23, OBL-A03-1, OBL-A04-3, OBL-A06-1, OBL-T05-3, OBL-T05-5 |
 | solveTheAirflow | solver_staggered | - | defineTheRoom, representTheRoomOnAGrid, runAScenario | - |
-| supportDecisions | decision_page, decision_reference, release_batch | - | recordAndPresent | REQ-D01, REQ-D02, REQ-D03, REQ-D04, REQ-D05, REQ-D06, REQ-D08, REQ-U01, REQ-U02, REQ-U03, REQ-U04 |
-| watchTheSensors | monitor | - | carryTheParticles, defineTheRoom, runAScenario | REQ-A06, REQ-A08, OBL-A01-1, OBL-A01-2, OBL-A02-1, OBL-A03-1, OBL-A03-2, OBL-A04-1, OBL-A04-2, OBL-A04-3, OBL-A06-1 |
+| supportDecisions | decision_page, decision_reference, release_batch | - | defineTheRoom, recordAndPresent | REQ-D01, REQ-D02, REQ-D03, REQ-D04, REQ-D05, REQ-D06, REQ-D08, REQ-U01, REQ-U02, REQ-U03, REQ-U04 |
+| watchTheSensors | monitor | - | carryTheParticles, defineTheRoom | REQ-A06, REQ-A08, OBL-A01-1, OBL-A01-2, OBL-A02-1, OBL-A03-1, OBL-A03-2, OBL-A04-1, OBL-A04-2, OBL-A04-3, OBL-A06-1 |
+
+## The links between the functions
+
+Each link is a dependency from the function that receives to the function that provides (prompt 116); the functions' diagram draws them.
+
+| Link | Receives | Provides | What flows |
+|---|---|---|---|
+| `particlesFromRoom` | carryTheParticles | defineTheRoom | sizes, particle and surface properties, inlet concentrations |
+| `particlesFromGrid` | carryTheParticles | representTheRoomOnAGrid | cells, faces, layout |
+| `particlesFromScenario` | carryTheParticles | runAScenario | sources and the intervals' timing |
+| `particlesFromAirflow` | carryTheParticles | solveTheAirflow | face velocities and eddy viscosity |
+| `recordsFromParticles` | recordAndPresent | carryTheParticles | frames and budgets |
+| `recordsFromAirflow` | recordAndPresent | solveTheAirflow | flow states and their convergence |
+| `recordsFromSensors` | recordAndPresent | watchTheSensors | readings and alerts |
+| `gridFromRoom` | representTheRoomOnAGrid | defineTheRoom | the room's extent, obstacles and grid settings |
+| `scenarioFromRoom` | runAScenario | defineTheRoom | events and the timeline |
+| `airflowFromRoom` | solveTheAirflow | defineTheRoom | supply, returns, obstacles, fluid properties, solver settings |
+| `airflowFromGrid` | solveTheAirflow | representTheRoomOnAGrid | cells, faces, layout, cell classification |
+| `airflowFromScenario` | solveTheAirflow | runAScenario | the boundary state each interval needs |
+| `decisionsFromRoom` | supportDecisions | defineTheRoom | mountable surfaces, class limits |
+| `decisionsFromRecords` | supportDecisions | recordAndPresent | release records |
+| `sensorsFromParticles` | watchTheSensors | carryTheParticles | the concentration fields, read only |
+| `sensorsFromRoom` | watchTheSensors | defineTheRoom | sensor positions, channels, class limits |
 
 ## What each function does
 

@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash e679f07f6fe77cf3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 4746178038747ee8). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `e679f07f6fe77cf3`
+- Model hash: `4746178038747ee8`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -11,40 +11,57 @@
 |---|---|---|---|---|---|
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `conditionsOut` | `ConcentrationConditionsPort` | out `ConcentrationFaces[1..*]`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `boundary_concentration` | `src/boundary_concentration.py` | modelled | `coverageIn` | `~CoveragePort` | in `EdgeCoverage[0..*]`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `boundary_concentration` | `src/boundary_concentration.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `propertiesIn` | `~ParticlePropertiesPort` | in `ParticleProperties`, read-only |
-| `config` | `src/config.py` | external | `configOut` | `ConfigurationPort` | out `Configuration`, read-only |
+| `boundary_registry` | `src/boundary_registry.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `boundary_registry` | `src/boundary_registry.py` | modelled | `coverageOut` | `CoveragePort` | out `EdgeCoverage[0..*]`, read-only |
+| `config` | `src/config.py` | modelled | `configOut` | `ConfigurationPort` | out `Configuration`, read-only |
+| `constants` | `src/constants.py` | modelled | `constantsOut` | `ConstantsPort` | out `PhysicalConstants`, read-only |
 | `decision_page` | `site/decision_tools/decision.js` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `decision_reference` | `src/decision_reference.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `arrivalIn` | `~ArrivalRecordPort` | in `ArrivalRecord` |
 | `io_manager` | `src/io_manager.py` | modelled | `budgetIn` | `~BudgetPort` | in `MassBudget`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `recordsIn` | `~TransportRecordsPort` | in `TransportFrames`; in `SensorReadings[0..1]`; in `SweepCounts`; in `AlertTable[0..1]`; in `MarchCheckpoint`; out `MarchCheckpoint[0..1]` |
-| `mesh` | `src/mesh.py` | external | `gridOut` | `GridPort` | out `Grid`, read-only |
+| `mesh` | `src/mesh.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `mesh` | `src/mesh.py` | modelled | `gridOut` | `GridPort` | out `Grid`, read-only |
 | `monitor` | `src/monitor.py` | modelled | `arrivalOut` | `ArrivalRecordPort` | out `ArrivalRecord` |
 | `monitor` | `src/monitor.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `monitor` | `src/monitor.py` | modelled | `fieldsIn` | `~ObservedFieldsPort` | in `ClassField[1..*]`, read-only |
 | `monitor` | `src/monitor.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `monitor` | `src/monitor.py` | modelled | `recordOut` | `SensorRecordPort` | out `SensorReadings`; out `AlertTable` |
 | `particles` | `src/particles.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `particles` | `src/particles.py` | modelled | `constantsIn` | `~ConstantsPort` | in `PhysicalConstants`, read-only |
 | `particles` | `src/particles.py` | modelled | `propertiesOut` | `ParticlePropertiesPort` | out `ParticleProperties`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `recordOut` | `ReleaseRecordPort` | out `ReleaseRecord`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `scheme` | `ScalarSchemePort` | in `ClassField`, read-only; in `SchemeInputs`, read-only; out `AdvectiveFlux`; out `ImplicitResult` |
+| `scenarios` | `src/scenarios.py` | external | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `scenarios` | `src/scenarios.py` | external | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scenarios` | `src/scenarios.py` | external | `planOut` | `IntervalPlanPort` | out `IntervalPlan[1..*]`, read-only |
+| `solver_staggered` | `src/solver_staggered.py` | external | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | external | `flowOut` | `FlowStatePort` | out `FaceVelocities`, read-only; out `EddyViscosity[0..1]`, read-only |
+| `solver_staggered` | `src/solver_staggered.py` | external | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `solver_staggered` | `src/solver_staggered.py` | external | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `solver_transport` | `src/solver_transport.py` | modelled | `budgetOut` | `BudgetPort` | out `MassBudget`, read-only |
 | `solver_transport` | `src/solver_transport.py` | modelled | `conditionsIn` | `~ConcentrationConditionsPort` | in `ConcentrationFaces[1..*]`, read-only |
 | `solver_transport` | `src/solver_transport.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `solver_transport` | `src/solver_transport.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `solver_transport` | `src/solver_transport.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `solver_transport` | `src/solver_transport.py` | modelled | `propertiesIn` | `~ParticlePropertiesPort` | in `ParticleProperties`, read-only |
 | `solver_transport` | `src/solver_transport.py` | modelled | `schemeClient` | `~ScalarSchemePort` | out `ClassField`, read-only; out `SchemeInputs`, read-only; in `AdvectiveFlux`; in `ImplicitResult` |
 | `solver_transport` | `src/solver_transport.py` | modelled | `step` | `TransportStepPort` | in `FaceVelocities`, read-only; in `ClassField`, read-only; in `TimeStep`; in `SourceRate[0..1]`, read-only; in `EddyViscosity[0..1]`, read-only; in `FaceDrift[0..1]`, read-only; out `ClassField`; out `MassBudget`; out `StableStep` |
+| `staggered` | `src/staggered.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `staggered` | `src/staggered.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `staggered` | `src/staggered.py` | modelled | `layoutOut` | `LayoutPort` | out `StaggeredLayout`, read-only; out `EdgeCellInputs[0..*]`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `fieldsOut` | `ObservedFieldsPort` | out `ClassField[1..*]`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `flowIn` | `~FlowStatePort` | in `FaceVelocities`, read-only; in `EddyViscosity[0..1]`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `time_integration` | `src/time_integration.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `planIn` | `~IntervalPlanPort` | in `IntervalPlan[1..*]`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `recordsOut` | `TransportRecordsPort` | out `TransportFrames`; out `SensorReadings[0..1]`; out `SweepCounts`; out `AlertTable[0..1]`; out `MarchCheckpoint`; in `MarchCheckpoint[0..1]` |
 | `time_integration` | `src/time_integration.py` | modelled | `sensorIn` | `~SensorRecordPort` | in `SensorReadings`; in `AlertTable` |
@@ -62,17 +79,22 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `ArrivalRecord` | - | - | - | - | - | `first_above: ArrivalMaps` | - |
 | `BudgetRows` | FieldArray | [frames, classes, terms] | float64 | rowMajorContiguous | m^-1 | `frames: Natural`<br>`classes: Natural`<br>`terms: Natural` = 10 | - |
 | `CappedSeries` | FieldArray | [steps, classes] | bool8 | rowMajorContiguous | one | `steps: Natural`<br>`classes: Natural` | - |
+| `CellClassification` | FieldArray | [grid.ny, grid.nx] | int32 | rowMajorContiguous | one | - | - |
 | `CellField` | FieldArray | [grid.ny, grid.nx] | float64 | rowMajorContiguous | - | - | - |
 | `CellVolumeRate` | CellField | [grid.ny, grid.nx] | float64 | rowMajorContiguous | m^2/s | - | - |
 | `ClassField` | CellField | [grid.ny, grid.nx] | float64 | rowMajorContiguous | m^-3 | - | **nonNegative**: No value is below zero, at any cell and any step (REQ-T12).<br>**finite**: Every value is finite.<br>**zeroInSolid**: A SOLID cell holds zero after every step. |
 | `ConcentrationFaces` | - | - | - | - | - | `inflow_u: UFaceConcentration`<br>`inflow_v: VFaceConcentration`<br>`deposition_u: UFaceSpeed`<br>`deposition_v: VFaceSpeed`<br>`surface_u: UFaceCode`<br>`surface_v: VFaceCode`<br>`settling_v: VFaceMask`<br>`vent_u: UFaceMask[0..1]`<br>`vent_v: VFaceMask[0..1]`<br>`recirculation: Recirculation[0..*]` | **readOnly**: Every array is read-only.<br>**inflowNonNegative**: An inflow value is the concentration an inward flux carries: finite, non-negative, and zero except at an inlet or a discharge vent with a configured concentration.<br>**depositionNonNegative**: A deposition velocity is finite and non-negative: the class's value for the face's surface at every wall face, domain and SOLID-adjacent, and zero elsewhere and on a surface named none.<br>**surfaceCodes**: A surface code is 0 (none), 1 (floor), 2 (ceiling) or 3 (wall): the surface a depositing face is booked to in the budget.<br>**settlingBetweenAirCells**: settling_v is true exactly on the horizontal faces between two cells that are not SOLID, so never on the domain's top or bottom faces. There is no settling_u: settling acts in -y.<br>**ventsDoNotDeposit**: A vent face bounds a SOLID cell and carries a flux; its surface code is 0. Absent vent masks mean no vent. |
-| `Configuration` | - | - | - | - | - | - | - |
+| `Configuration` | - | - | - | - | - | `room: RoomSettings`<br>`fluidAndParticles: FluidAndParticleSettings`<br>`flowSolve: FlowSolveSettings`<br>`transport: TransportSettings[0..1]`<br>`turbulence: TurbulenceSettings[0..1]`<br>`scenario: ScenarioSettings[0..1]`<br>`monitoring: MonitoringSettings`<br>`placement: PlacementSettings[0..1]`<br>`runControl: RunControlSettings` | **everyParameterFromIt**: Every simulation parameter a part reads comes from the configuration, and no part defines its own (REQ-C01). The names a key may take and the bounds on its values are the configuration module's constants, which the parts import.<br>**validatedAtLoad**: Every key is validated when it is loaded, each refusal naming the key (REQ-C02): a missing key, a wrong type, a bool or a value that is not finite where a number is expected, a value out of range, and a key that a block listing its keys (the solver, transport, turbulence, transient and placement blocks, a segment, a mesh axis, the scenario and its events) does not accept.<br>**scenarioIsItsBaseWithItsChanges**: A scenario's values are its base's with its own changes: its own sections merged over the base's, mappings merging and lists replacing whole, and each interval's configuration the merged base with the boundary changes of the events active in it (REQ-C03).<br>**siUnits**: Every value is in SI units: metres, seconds, kilograms, pascals, kelvin.<br>**recordsWhatItLoaded**: The configuration keeps the mapping it loaded, the file as read or a scenario's merged base followed by its scenario section, and a copy of it is what a run records and a restart is checked against. |
 | `EddyViscosity` | CellField | [grid.ny, grid.nx] | float64 | rowMajorContiguous | m^2/s | - | **nonNegativeInAir**: Non-negative and finite in every cell that is not SOLID; a SOLID cell's value is not read. |
+| `EdgeCellInputs` | - | - | - | - | - | `coordinates: EdgeCoordinates`<br>`solid: EdgeSolidMask` | **inFaceOrder**: Entry k sits behind the k-th face of its edge: row 0 for the bottom edge, row ny - 1 for the top, column 0 for the left and column nx - 1 for the right.<br>**readOnly**: The arrays are read, never written, by the layers that take them. |
+| `EdgeCoordinates` | FieldArray | [faces] | float64 | rowMajorContiguous | m | `faces: Natural` | - |
+| `EdgeCoverage` | - | - | - | - | - | `segment: String[0..1]`<br>`conditionType: String`<br>`uPrescribed: SpeedValue`<br>`vPrescribed: SpeedValue`<br>`solid: Boolean` | **firstCoveringSegment**: A segment covers a point when it sits on the same edge and the point's coordinate along the edge lies in [start, end], inclusive at both ends; the first covering segment in configuration order wins.<br>**wallWhereUncovered**: A point no segment covers is a no-slip wall with no segment.<br>**wallBehindSolid**: A point whose cell behind is SOLID is a no-slip wall with no segment, whatever segment the configuration puts there.<br>**prescribedVelocity**: A velocity inlet with explicit components takes them, a missing one read as zero; otherwise its magnitude is decomposed normal to the edge, pointing into the domain. A wall and a pressure outlet prescribe no velocity. A fixed-flow outlet carries its stated velocity outward and zero tangentially, or zero when it states none: the share of such a segment is the velocity layer's to resolve.<br>**ventsOnTheirRoomEdge**: On an obstacle face the same rules hold for the vents of that face of that obstacle, and a vent's condition is the one its segment prescribes on the domain edge the face plays to the room (ROOM_EDGE_OF_FACE: an obstacle's top face plays the bottom edge), so the sign of a vent's velocity follows that table.<br>**readOnly**: Frozen: a layer reads it and never writes it. |
+| `EdgeSolidMask` | FieldArray | [faces] | bool8 | rowMajorContiguous | one | `faces: Natural` | - |
 | `FaceDrift` | - | - | - | - | - | `u: UFaceSpeed`<br>`v: VFaceSpeed` | **finite**: Every value is finite. |
-| `FaceVelocities` | - | - | - | - | - | `u: UFaceSpeed`<br>`v: VFaceSpeed` | **readOnlyCopies**: Both arrays are read-only, contiguous copies that own their data: a read-only view of an array its owner could still write is not one.<br>**finite**: Every value is finite.<br>**imbalanceBounded**: When the flow solve stopped by its error-estimate rule, each cell's mass imbalance on these faces and the signed sum over the domain are within REQ-S04's tolerances, which is what bounds the drift of a uniform concentration (REQ-T11). |
+| `FaceVelocities` | StaggeredLayout | - | - | - | - | `u: UFaceSpeed`<br>`v: VFaceSpeed` | **readOnlyCopies**: Both arrays are read-only, contiguous copies that own their data: a read-only view of an array its owner could still write is not one.<br>**finite**: Every value is finite.<br>**imbalanceBounded**: When the flow solve stopped by its error-estimate rule, each cell's mass imbalance on these faces and the signed sum over the domain are within REQ-S04's tolerances, which is what bounds the drift of a uniform concentration (REQ-T11). |
 | `FieldArray` | - | - | - | rowMajorContiguous | - | `grid: Grid` | **siUnits**: SI throughout: metres, seconds, kilograms, pascals. No CGS, no imperial unit and no implicit conversion; every value in the configuration is SI.<br>**coordinateSystem**: The origin is the bottom-left of the domain. x increases left to right with the last index i, y bottom to top with the index j before it, and gravity acts in -y. The same in the mesh, the boundaries, the solvers and the visualisation. |
 | `FrameStack` | FieldArray | [frames, grid.ny, grid.nx] | float64 | rowMajorContiguous | m^-3 | `frames: Natural` | - |
-| `Grid` | - | - | - | - | - | `nx: Natural`<br>`ny: Natural` | **atLeastOneCell**: nx and ny are both at least 1. |
+| `Grid` | - | - | - | - | - | `nx: Natural`<br>`ny: Natural`<br>`x: XFaceLengths`<br>`y: YFaceLengths`<br>`xc: XCellLengths`<br>`yc: YCellLengths`<br>`dx_cell: XCellLengths`<br>`dy_cell: YCellLengths`<br>`dx_face: XFaceLengths`<br>`dy_face: YFaceLengths`<br>`cell_type: CellClassification`<br>`dx: LengthValue`<br>`dy: LengthValue`<br>`stretch_ratio_x: Real`<br>`stretch_ratio_y: Real`<br>`min_spacing_x: LengthValue`<br>`min_spacing_y: LengthValue`<br>`is_uniform: Boolean` | **atLeastOneCell**: nx and ny are both at least 1.<br>**extentExactAtTheLastFace**: The first face of each axis is at 0 and the last at the room's width or height exactly, not to within accumulated rounding.<br>**centresAreFaceMidpoints**: Every cell centre is the midpoint of its two faces, so a face value averaged from its two centres, or a centre value from its two faces, is second-order accurate on any mesh of the module; the staggered layout's face-to-centre average depends on it.<br>**stretchingPerAxis**: Each axis is uniform, clustered toward both walls by a geometric ratio mirrored about its midpoint (the ratio or the wall-adjacent width given, the other derived from the cell count), or clustered between breakpoints, whose faces the loader derives and the mesh takes as they are, each breakpoint a face and never the uniform path. An axis at the ratio 1 without breakpoints is the uniform construction bit for bit.<br>**obstacleRule**: A cell is SOLID when its centre lies in an obstacle's bounds, to within OBSTACLE_EDGE_TOLERANCE (1e-9) of the cell's width on each edge, so an edge drawn through a centre does not depend on the centre's last ulp. This one rule gives the cells an obstacle makes SOLID, which the cell classification and the vents' faces both read.<br>**boundaryRing**: The outermost cells that are not SOLID are BOUNDARY. |
 | `ImplicitResult` | - | - | - | - | - | `field: ClassField`<br>`iterations: Natural`<br>`converged: Boolean`<br>`leftover: Real` | **keepsTheSign**: A non-negative starting field gives a non-negative field at any step, and at the sweep cap.<br>**leftoverIsTheResidualSum**: The leftover is the step times the sum over the cells of the returned field's residual, zero in SOLID cells: what the unfinished solve took from the total beyond the sink (ADR-016).<br>**convergedMeansTheWholeStop**: converged is true only when the largest residual met the tolerance and, where a bound was given, the leftover is within it. |
 | `IntervalPlan` | - | - | - | - | - | `sources: SourceRate[0..*]`<br>`initial: ClassField[0..*]` | **constantOverTheInterval**: Every event starts and ends on an interval boundary, so the sources and the boundary conditions are constant over an interval. |
 | `LadderLevels` | RecordArray | [levels] | float64 | rowMajorContiguous | m^-3 | - | - |
@@ -80,6 +102,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `MassBudget` | - | - | - | - | m^-1 | `initial: Real[0..1]`<br>`inflow: Real`<br>`outflow: Real`<br>`source: Real`<br>`deposited_floor: Real`<br>`deposited_ceiling: Real`<br>`deposited_wall: Real`<br>`deposited_obstacle: Real`<br>`current: Real[0..1]`<br>`leftover: Real[0..1]` | **closesToRounding**: initial + inflow + source - outflow - deposited - leftover - current is zero to rounding once every term is booked.<br>**writtenByTheSolverOnly**: Only the transport solver writes the terms, in the step that moves the particles; a restart hands back the totals its checkpoint carried and the solver books onto them.<br>**leftoverWithinTheLimit**: The accumulated leftover of the implicit solve stays below transport.conservation_limit times the particles supplied (REQ-T05). An unknown leftover marks a budget read from a run file written before the term was booked. |
 | `ParticleProperties` | - | - | - | - | - | `classes: Natural`<br>`settlingVelocity: SpeedValue[1..*]`<br>`diffusionCoefficient: DiffusionCoefficientValue[1..*]`<br>`depositionVelocity: SpeedValue[1..*]`<br>`hepaEfficiency: Real[1..*]` | **settlingPositiveDownward**: A settling velocity is in metres per second, positive downward (Stokes drag with the Cunningham slip correction, REQ-T03).<br>**diffusionPositive**: A Brownian diffusion coefficient is positive, square metres per second (REQ-T04).<br>**depositionNonNegative**: A deposition velocity is non-negative, by surface: floor, ceiling or wall. The floor's value includes settling, which the transport solver must not add again (ADR-011 D, REQ-T09).<br>**efficiencyIsAFraction**: A HEPA collection efficiency lies between 0 and 1 (REQ-T10). |
 | `PeakTimes` | RecordArray | [spots, points] | float32 | rowMajorContiguous | s | - | - |
+| `PhysicalConstants` | - | - | - | - | - | `gravity: AccelerationValue`<br>`boltzmannConstant: HeatCapacityValue` | **definedOnce**: Each constant is defined in one place, with its unit, and no part defines its own copy; a constant's name and value do not change. |
 | `PointCells` | RecordArray | [points, 2] | int64 | rowMajorContiguous | one | - | - |
 | `PointFlags` | RecordArray | [points] | bool8 | rowMajorContiguous | one | - | - |
 | `PointNames` | RecordArray | [points] | utf8 | rowMajorContiguous | one | - | - |
@@ -101,6 +124,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `SpotPositions` | RecordArray | [spots, 2] | float64 | rowMajorContiguous | m | - | - |
 | `SpotTimes` | RecordArray | [spots] | float64 | rowMajorContiguous | s | - | - |
 | `StableStep` | - | - | - | - | - | `seconds: DurationValue` | **positive**: Above zero. |
+| `StaggeredLayout` | - | - | - | - | - | `u: UFaceArray`<br>`v: VFaceArray`<br>`centred: CellField[0..*]` | **float64RowMajor**: Every array is float64, row-major and contiguous; a freshly allocated set is zero.<br>**onePairOneMesh**: A u and a v are a staggered pair only when their shapes describe one mesh: u [ny, nx + 1] with v [ny + 1, nx]. Any other pair is refused.<br>**centreAverage**: A face field is averaged to the centres by the plain mean of a cell's two faces, u_c[j, i] = (u[j, i] + u[j, i + 1]) / 2 and v_c[j, i] = (v[j, i] + v[j + 1, i]) / 2, with no width weighting: the centres are face midpoints (Grid), so the mean is second order on any mesh and reproduces a field linear in the coordinate.<br>**noDiscretisation**: The layout computes no flux, gradient or coefficient. |
 | `StepIndex` | FieldArray | [rows] | int64 | rowMajorContiguous | one | `rows: Natural` | - |
 | `SweepCounts` | - | - | - | - | - | `steps: StepIndex`<br>`sweeps: SweepSeries`<br>`capped: CappedSeries` | - |
 | `SweepSeries` | FieldArray | [steps, classes] | int32 | rowMajorContiguous | one | `steps: Natural`<br>`classes: Natural` | - |
@@ -121,6 +145,10 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `VFaceParticleRate` | VFaceArray | [grid.ny + 1, grid.nx] | float64 | rowMajorContiguous | m^-1/s | - | - |
 | `VFaceSpeed` | VFaceArray | [grid.ny + 1, grid.nx] | float64 | rowMajorContiguous | m/s | - | - |
 | `VFaceVolumeRate` | VFaceArray | [grid.ny + 1, grid.nx] | float64 | rowMajorContiguous | m^2/s | - | - |
+| `XCellLengths` | FieldArray | [grid.nx] | float64 | rowMajorContiguous | m | - | - |
+| `XFaceLengths` | FieldArray | [grid.nx + 1] | float64 | rowMajorContiguous | m | - | - |
+| `YCellLengths` | FieldArray | [grid.ny] | float64 | rowMajorContiguous | m | - | - |
+| `YFaceLengths` | FieldArray | [grid.ny + 1] | float64 | rowMajorContiguous | m | - | - |
 
 ## What each item is
 
@@ -130,17 +158,22 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 - `ArrivalRecord`: The run file's /arrival/ group (ADR-015 D): the class thresholds, the events' names and onsets, and the arrival maps, with how they were counted. Infinite where a cell that is not SOLID was not reached; NaN in a SOLID cell.
 - `BudgetRows`: The budgets stored with the frames: [frames, classes, terms], the terms named by the dataset's attribute in the order initial, inflow, outflow, source, deposited_floor, deposited_ceiling, deposited_wall, deposited_obstacle, current, leftover. An unknown term is stored as NaN.
 - `CappedSeries`: Whether each class's implicit solve stopped at its sweep cap, per step: [steps, classes].
+- `CellClassification`: A class per cell, FLUID 0, SOLID 1 or BOUNDARY 2: shape [ny, nx], int32.
 - `CellField`: A field with one value per cell: shape [ny, nx], row-major, contiguous, float64 (SYSTEM.md 3.3, array conventions). Every module that makes, passes or receives a field array follows it.
 - `CellVolumeRate`: A volume rate per metre of depth in each cell, square metres per second.
 - `ClassField`: The number concentration of one particle size class at the cell centres, particles per cubic metre.
 - `ConcentrationFaces`: The scalar conditions of one particle class on every staggered face (src/boundary_concentration.py, ADR-011 E): data the transport solver applies. The boundary layer imposes nothing itself and reads no concentration field.
-- `Configuration`: The validated configuration of a run (src/config.py; REQ-C01, REQ-C02): every parameter a part reads comes from it, in SI units. Its contract is the configuration slice's.
+- `Configuration`: The validated, read-only parameter set of a run (src/config.py; REQ-C01, REQ-C02, REQ-C03): every parameter a part reads comes from it, in SI units. Its attributes are grouped by the function that reads them; each group names its keys' meaning, and what the keys are called is the code's.
 - `EddyViscosity`: The kinematic eddy viscosity nu_t of a flow state at the cell centres, square metres per second. Absent for a laminar flow state, which is the laminar step bit for bit (REQ-S16).
+- `EdgeCellInputs`: The edge-cell inputs of one domain edge (src/staggered.py, edge_cell_inputs): the cell-centre coordinates along the edge in the storage order of its faces (xc on the bottom and top edges, yc on the left and right) and, for each, whether the cell behind the face is SOLID. Derived once from the grid, so that every boundary layer asks the registry the same question and none can disagree about which faces an edge has or which of them sit behind an obstacle (REQ-S12.1). An obstacle face's counterpart (obstacle_face_inputs) gives the faces between the obstacle's cells and a cell that is not SOLID on that side, in order along the face, never a domain-edge face, with their coordinates and widths; every vent layer reads a vent's faces from it.
+- `EdgeCoordinates`: A position along a domain edge or an obstacle face for each of its faces, metres.
+- `EdgeCoverage`: For each face along a domain edge or an obstacle face (src/boundary_registry.py): the segment that covers it, the first covering one in configuration order, its condition (type, prescribed normal and tangential velocity), a wall where none covers it, and a wall behind a SOLID cell. Read-only. The one derivation every boundary layer reads (REQ-S12.1).
+- `EdgeSolidMask`: A true or false mark for each face of a domain edge: the cell behind it is SOLID.
 - `FaceDrift`: A per-class drift velocity from an external force (REQ-T06, ADR-007), shaped as the face velocities are. Absent in v1, which reads as zero.
 - `FaceVelocities`: The face velocities of a flow state on their staggered storage locations (REQ-S13), which the transport solver advects with: the fluxes continuity was enforced on, not a reconstruction from the cell means.
 - `FieldArray`: A NumPy array that crosses between two parts. The cross-cutting concerns of docs/SYSTEM.md section 3.3 are held here, so that every array item carries them: the layout is bound and no specialization can state another, and each concrete array states its shape, its element type and its unit.
 - `FrameStack`: One class's stored fields, a frame per row: [frames, ny, nx], dataset C_k.
-- `Grid`: The structured mesh a run is solved on (src/mesh.py): nx cells along x and ny along y, each cell FLUID, SOLID or BOUNDARY. A SOLID cell is an obstacle's; the BOUNDARY ring is the outermost cells, which hold air. The widths, centres and face positions a stencil reads are the mesh's own contract, in the flow solver's slice.
+- `Grid`: The structured mesh a run is solved on (src/mesh.py): nx cells along x and ny along y, each cell FLUID, SOLID or BOUNDARY. A SOLID cell is an obstacle's; the BOUNDARY ring is the outermost cells, which hold air. Per axis: the face coordinates, with the domain's extent exact at the last face; the cell centres and widths; the face-to-centre distances a diffusive flux divides by; and the stretching, uniform, clustered toward both walls, or between breakpoints (REQ-S11). It holds no field value.
 - `ImplicitResult`: What the implicit solve of diffusion and the deposition sink returns (src/scalar_scheme.py): the field, how the solve ended and its leftover.
 - `IntervalPlan`: What the scenario manager gives the march for one interval between event boundaries (src/scenarios.py, ADR-014 A): the interval's start and end, the fingerprint of its flow state, each class's source rate at its start, and the initial fields of a run that has them.
 - `LadderLevels`: The ladder's levels, ascending: particles per cubic metre per unit release.
@@ -148,6 +181,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 - `MassBudget`: The particle count of one class as the transport solver books it (ADR-011 F, ADR-016), every term in particles per metre of depth. The deposited terms are cumulative by surface; inflow and outflow count the domain faces and the vent faces.
 - `ParticleProperties`: The transport properties of each particle size class (src/particles.py), one value per class, from the configured sizes and fluid properties.
 - `PeakTimes`: The first time each point's peak was read, seconds; float32 as ReachTimes.
+- `PhysicalConstants`: Gravity, the Boltzmann constant and the reference air properties, each named with its SI unit, defined once (REQ-C04). Gravity and the Boltzmann constant are src/constants.py's; the air's properties at the reference conditions (its density, viscosity, temperature and mean free path) are the configuration's keys, each defined there once.
 - `PointCells`: Each point's cell, (j, i): its row and its column on the grid.
 - `PointFlags`: A true or false mark per point.
 - `PointNames`: A configured sensor's name, empty for a candidate, UTF-8.
@@ -169,6 +203,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 - `SpotPositions`: Each spot's box centre, x and y, metres.
 - `SpotTimes`: A time per spot, seconds from the release's start.
 - `StableStep`: The largest time step the explicit advection may take on a face field, in seconds (REQ-N01): transport.cfl_number over the largest, over the cells that are not SOLID, of the sum of the two directional rates, with the class's settling and any drift in the face velocities. Infinite when nothing moves.
+- `StaggeredLayout`: The arrangement of the fields on the grid (src/staggered.py): u on the vertical faces [ny, nx + 1], v on the horizontal faces [ny + 1, nx], pressure and every scalar at the cell centres [ny, nx], float64, row-major contiguous. This item is the 2D design constraint REQ-S07: the staggered (MAC) arrangement of this implementation, not a property a 3D mesh must share. FaceVelocities specialises it.
 - `StepIndex`: The step numbers of a series, one per row: int64, increasing.
 - `SweepCounts`: The run file's /transport/sweeps/ group (ADR-018 I): each class's sweep count and cap flag at every step from step 1. A file written before the group reads as counts unknown.
 - `SweepSeries`: Each class's Jacobi sweeps in its implicit solve, per step: [steps, classes], int32.
@@ -189,6 +224,10 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 - `VFaceParticleRate`: Particles per second per metre of depth through each horizontal face.
 - `VFaceSpeed`: A speed on each horizontal face, positive in +y.
 - `VFaceVolumeRate`: The same on each horizontal face.
+- `XCellLengths`: A length for each cell along x, metres: shape [nx].
+- `XFaceLengths`: A length at each face along x, metres: shape [nx + 1].
+- `YCellLengths`: A length for each cell along y, metres: shape [ny].
+- `YFaceLengths`: A length at each face along y, metres: shape [ny + 1].
 
 ## Port definitions
 
@@ -198,9 +237,12 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `BudgetPort` | out `budget: MassBudget` (read-only) | A class's budget, whose terms a record stores by name. |
 | `ConcentrationConditionsPort` | out `faces: ConcentrationFaces[1..*]` (read-only) | The per-class face conditions. |
 | `ConfigurationPort` | out `config: Configuration` (read-only) | The configuration, to a part that reads its own keys of it. |
+| `ConstantsPort` | out `constants: PhysicalConstants` (read-only) | The physical constants, to a part that computes with them. |
+| `CoveragePort` | out `coverage: EdgeCoverage[0..*]` (read-only) | The coverage of every face of a domain edge or an obstacle face, to a boundary layer. |
 | `FlowStatePort` | out `faces: FaceVelocities` (read-only)<br>out `eddyViscosity: EddyViscosity[0..1]` (read-only) | A converged flow state's faces and, with the turbulence model, its eddy viscosity. |
 | `GridPort` | out `grid: Grid` (read-only) | The mesh, to a part that shapes its arrays on it. |
 | `IntervalPlanPort` | out `plan: IntervalPlan[1..*]` (read-only) | The intervals of a scenario, each with its sources. |
+| `LayoutPort` | out `layout: StaggeredLayout` (read-only)<br>out `edgeCells: EdgeCellInputs[0..*]` (read-only) | The staggered layout, to a part that makes, passes or reads face and centre arrays on it, with the edge-cell inputs of every domain edge and obstacle face. |
 | `ObservedFieldsPort` | out `fields: ClassField[1..*]` (read-only) | The class fields after a step, for an observer that reads them. |
 | `ParticlePropertiesPort` | out `properties: ParticleProperties` (read-only) | The per-class transport properties. |
 | `ReleaseRecordPort` | out `record: ReleaseRecord` (read-only) | The release batch's file, to a part that reads it. |
@@ -217,9 +259,12 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `BudgetContract` | `provider: BudgetPort`, `consumer: ~BudgetPort` | ADR-011 F: the budget's terms and their order, which the run file stores by name. |
 | `ConcentrationConditionsContract` | `provider: ConcentrationConditionsPort`, `consumer: ~ConcentrationConditionsPort` | ADR-011 E: the boundary layer hands data, and the transport solver forms the fluxes. |
 | `ConfigurationContract` | `provider: ConfigurationPort`, `consumer: ~ConfigurationPort` | REQ-C01: a part takes its parameters from the configuration and defines none of its own. |
+| `ConstantsContract` | `provider: ConstantsPort`, `consumer: ~ConstantsPort` | REQ-C04: a part computes with the constants defined once and defines none of its own. |
+| `CoverageContract` | `provider: CoveragePort`, `consumer: ~CoveragePort` | REQ-S12.1: the interpretation of the boundary segments is made once and every boundary layer reads it. |
 | `FlowStateContract` | `provider: FlowStatePort`, `consumer: ~FlowStatePort` | REQ-S13: the transport is advected by the faces the flow solver enforced continuity on. |
 | `GridContract` | `provider: GridPort`, `consumer: ~GridPort` | Every array a part makes or receives is shaped on the one mesh of the run. |
 | `IntervalPlanContract` | `provider: IntervalPlanPort`, `consumer: ~IntervalPlanPort` | ADR-014 A: the event model is the scenario manager's; the march steps what it is given. |
+| `LayoutContract` | `provider: LayoutPort`, `consumer: ~LayoutPort` | REQ-S07: every face and centre array a part makes or receives is arranged as the layout says, and every boundary layer reads an edge's faces from the one derivation (REQ-S12.1). |
 | `ObservedFieldsContract` | `provider: ObservedFieldsPort`, `observer: ~ObservedFieldsPort` | REQ-A06: the monitor reads the fields the march hands it and never writes them. |
 | `ParticlePropertiesContract` | `provider: ParticlePropertiesPort`, `consumer: ~ParticlePropertiesPort` | REQ-T03, REQ-T04, REQ-T09, REQ-T10: one source of each class's properties. |
 | `ReleaseRecordContract` | `provider: ReleaseRecordPort`, `reader: ~ReleaseRecordPort` | REQ-D01 and REQ-D07: a reader of the release record reads what the item states, per unit release, and writes nothing of it. |
