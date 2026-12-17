@@ -1,0 +1,63 @@
+{
+ "commit": "53b2ee3",
+ "reference": {
+  "floor": 706.7132814747127,
+  "lowest_stand": 0.5,
+  "candidates": 8286,
+  "usable": 5982,
+  "configured_four": 0.2037914691943128,
+  "every_candidate": {
+   "greedy": [
+    0.17535545023696683,
+    0.3246445497630332,
+    0.4597156398104265,
+    0.5924170616113744,
+    0.6895734597156398,
+    0.7772511848341233,
+    0.8388625592417062,
+    0.8791469194312796
+   ],
+   "best4_heights": [
+    0.1125,
+    0.1125,
+    0.1125,
+    0.1125
+   ]
+  },
+  "rule": {
+   "greedy": [
+    0.15639810426540285,
+    0.2914691943127962,
+    0.4028436018957346,
+    0.5023696682464455,
+    0.5971563981042654,
+    0.6753554502369669,
+    0.7369668246445498,
+    0.7843601895734598
+   ],
+   "best4_heights": [
+    0.5125,
+    0.5125,
+    0.5125,
+    0.5125
+   ]
+  }
+ },
+ "page": {
+  "coverage_sentence": "These 4 sensors detect 20.4% of likely releases; 336 of 422 release spots go unseen.",
+  "placement_sentence": "The best 4 places for sensors, marked on the map, detect 50.2% of likely releases.",
+  "detail_at_eight": "Your layout: 4 sensors. The best 8 detect, as each is added: 15.6%, 29.1%, 40.3%, 50.2%, 59.7%, 67.5%, 73.7%, 78.4%.",
+  "configured_four": 20.4,
+  "best4": 50.2,
+  "greedy": [
+   15.6,
+   29.1,
+   40.3,
+   50.2,
+   59.7,
+   67.5,
+   73.7,
+   78.4
+  ]
+ }
+}
