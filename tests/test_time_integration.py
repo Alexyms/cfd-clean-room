@@ -3155,6 +3155,57 @@ class TestConvergenceOnRecord:
         found = dust_reference.record.convergence
         assert dict(found.readings) == read
 
+    def test_a_kept_state_is_copied_with_its_convergence_record(
+        self, tmp_path: Path, clean_out: SimpleNamespace
+    ) -> None:
+        """A state a run takes from another file (``flows_from``) keeps its record.
+
+        The clean-out solves its state once, with its convergence record, and
+        every later run copies that state into its own file. Expected values
+        are the source file's own read, not the solver's. The preconditions
+        come first, so a copy that never happened or a source with no record
+        fails here and cannot leave the comparison vacuous: every source key
+        holds a record with something in each series and in its readings, and
+        the new run's flow list reports each as KEPT, with no other solve.
+        The copy's rule name and version, its three series as bytes, and its
+        readings as a dict then equal the source's.
+
+        Defects caught: a copy written with no record ("not recorded"), with
+        another key's record, with a series reversed, shortened or narrowed to
+        float32, or with the readings or the rule's version dropped.
+        """
+        keys = clean_out.run.flow_fingerprints()
+        assert keys
+        sources = {key: clean_out.run.read_flow_state(key).convergence for key in keys}
+        for key, source in sources.items():
+            assert source is not None, f"the source holds no record for {key[:12]}"
+            for name in ("residual_history", "velocity_steps", "viscosity_steps"):
+                assert len(getattr(source, name)) > 0, name
+            assert source.readings
+        raw = rescheduled(coarse_raw("scenario_clean_out.yaml"), 6.0, {})
+        record = run(
+            SimConfig.from_dict(raw),
+            tmp_path / "run.h5",
+            flows_from=clean_out.record.path,
+            provenance=PROVENANCE,
+        )
+        assert {f.fingerprint: f.origin for f in record.flows} == dict.fromkeys(
+            keys, KEPT
+        )
+        copied = RunFile(record.path)
+        assert copied.flow_fingerprints() == keys
+        for key, source in sources.items():
+            found = copied.read_flow_state(key).convergence
+            assert found is not None, f"the copy of {key[:12]} holds no record"
+            assert found.stopping_rule == source.stopping_rule
+            assert found.rule_version == source.rule_version
+            for name in ("residual_history", "velocity_steps", "viscosity_steps"):
+                mine = np.asarray(getattr(found, name), dtype=np.float64)
+                theirs = np.asarray(getattr(source, name), dtype=np.float64)
+                assert mine.dtype == theirs.dtype, name
+                assert mine.tobytes() == theirs.tobytes(), name
+            assert dict(found.readings) == dict(source.readings)
+
 
 @pytest.mark.integration
 class TestConvergenceOnRecordOnTheCore:
