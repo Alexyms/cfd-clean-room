@@ -1377,6 +1377,24 @@ package CFD_Verification {
         }
     }
 
+    verification def <'VC-V04'> VC_V04_ConvergenceOnRecord {
+        doc /*
+         * Pending on the flow slice (prompt 115): nothing is built for REQ-V04 yet. When it is:
+         * a flow solve's run file read back, its residuals at every outer iteration, its stopping
+         * reason and the values its stopping rule read equal the solve's own, with a plant that
+         * drops one of them failing.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            pendingOn = "the flow slice";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v04;
+        }
+    }
+
     verification def <'VC-U01'> VC_U01_Reader {
         doc /*
          * Each answer's sentence read against the reference's value for the page's default state, by

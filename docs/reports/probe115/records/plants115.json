@@ -1,0 +1,107 @@
+{
+ "commit": "53b2ee3",
+ "runs": [
+  {
+   "id": "head-94fe3d38",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_converter_reads_the_bound_from_its_configuration or test_the_page_states_the_bound_it_was_given",
+   "ran": 2,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "head-51ad20ba",
+   "item": "control",
+   "what": "HEAD, no change",
+   "file": null,
+   "tests": "tests/test_decision_reference.py",
+   "selector": "TestTheCandidateRule and not plant",
+   "ran": 3,
+   "failed": [],
+   "caught": null,
+   "clean": true,
+   "exit": 0
+  },
+  {
+   "id": "a-old-default",
+   "item": "a",
+   "what": "the default before the rule restored: every point that is no configured sensor",
+   "file": "src/decision_reference.py",
+   "tests": "tests/test_decision_reference.py",
+   "selector": "TestTheCandidateRule and not plant",
+   "ran": 3,
+   "failed": [
+    "tests.test_decision_reference.TestTheCandidateRule::test_the_default_leaves_out_the_low_stand"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "a-silent-fallback",
+   "item": "a",
+   "what": "records with no rule fall back to the old default instead of refusing",
+   "file": "src/decision_reference.py",
+   "tests": "tests/test_decision_reference.py",
+   "selector": "TestTheCandidateRule and not plant",
+   "ran": 3,
+   "failed": [
+    "tests.test_decision_reference.TestTheCandidateRule::test_no_rule_and_no_candidates_is_refused"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "a-bound-fixed",
+   "item": "a",
+   "what": "the rule at a fixed 0.5 m, page.yaml's bound not read",
+   "file": "src/decision_reference.py",
+   "tests": "tests/test_decision_reference.py",
+   "selector": "TestTheCandidateRule and not plant",
+   "ran": 3,
+   "failed": [
+    "tests.test_decision_reference.TestTheCandidateRule::test_the_bound_is_the_configurations"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "b-converter-fixed",
+   "item": "b",
+   "what": "the converter's bound hard-coded at 0.5",
+   "file": "scripts/page_data.py",
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_converter_reads_the_bound_from_its_configuration or test_the_page_states_the_bound_it_was_given",
+   "ran": 2,
+   "failed": [
+    "tests.test_decision_page.TestTheLowestStand::test_the_converter_reads_the_bound_from_its_configuration",
+    "tests.test_decision_page.TestTheLowestStand::test_the_page_states_the_bound_it_was_given"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  },
+  {
+   "id": "b-page-fixed",
+   "item": "b",
+   "what": "the page's candidates row hard-coded at 0.5 m",
+   "file": "site/decision_tools/page.js",
+   "tests": "tests/test_decision_page.py",
+   "selector": "test_the_converter_reads_the_bound_from_its_configuration or test_the_page_states_the_bound_it_was_given",
+   "ran": 2,
+   "failed": [
+    "tests.test_decision_page.TestTheLowestStand::test_the_page_states_the_bound_it_was_given"
+   ],
+   "caught": true,
+   "clean": null,
+   "exit": 1
+  }
+ ]
+}

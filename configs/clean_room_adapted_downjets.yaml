@@ -10,10 +10,10 @@
 #
 # An ordinary room converted to ISO 14644-1 class 7 (Alex, 2026-12-15): two
 # ceiling HEPA diffusers that mix the air, one return low on the left wall, two
-# benches and a storage cabinet. It stands beside the purpose-built room
-# (clean_room_default.yaml) so the decision tools are shown where most clean
-# rooms are. The section is the default's, 8.0 m by 3.0 m, so the two compare
-# directly. It is a mixing-ventilated room of IEA Annex 20's kind
+# benches and a storage cabinet. It was made to stand beside the purpose-built
+# room (clean_room_default.yaml) so the decision tools would be shown where most
+# clean rooms are; parked, it stands beside nothing. The section is the
+# default's, 8.0 m by 3.0 m, so the two compare directly. It is a mixing-ventilated room of IEA Annex 20's kind
 # (validation_annex20.yaml, VAL-017), the case the turbulence model was
 # validated on. All values in SI units.
 #

@@ -118,7 +118,12 @@ def gate_table(record: dict | None) -> list[str]:
         "",
     ]
     if record is None:
-        return [*lines, "No record yet (`gate114.py time`).", ""]
+        return [
+            *lines,
+            "No record: the room was parked before the gate ran, and its script was "
+            "removed with it (83ea8e9).",
+            "",
+        ]
     lines += [
         "| Spot | Wall, s | Segments | Each call, s | Run end, s | Capped | Device before |",
         "|---|---|---|---|---|---|---|",
@@ -135,7 +140,12 @@ def gate_table(record: dict | None) -> list[str]:
 def projection_table(record: dict | None) -> list[str]:
     lines = ["## T4. The batch projected per spacing (not run: the room is parked)", ""]
     if record is None:
-        return [*lines, "No record yet (`gate114.py project`).", ""]
+        return [
+            *lines,
+            "No record: the room was parked before the projection ran, and its script "
+            "was removed with it (83ea8e9).",
+            "",
+        ]
     lines += [
         f"Mean spot {record['mean_spot_seconds']:.1f} s; mean segment {record['mean_segment_seconds']:.1f} s; "
         f"a spot run to the cap, {record['segments_to_the_cap']} segments, {record['capped_spot_seconds']:.0f} s.",

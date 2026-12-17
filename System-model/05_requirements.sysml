@@ -19,6 +19,7 @@ package CFD_Requirements {
     private import RequirementDerivation::*;
     private import CFD_Types::*;
     private import CFD_Architecture::*;
+    private import CFD_Logical::*;
 
     /* --- The register: REQ-T01 to REQ-T14, REQ-A06, REQ-N01 --- */
 
@@ -40,7 +41,7 @@ package CFD_Requirements {
          * VAL-003 (tests/test_diffusion.py), VAL-004 (tests/test_advection.py), unchanged;
          * tests/test_solver_transport.py and tests/test_scalar_scheme.py for the per-face diffusivity
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T02'> REQ_T02 {
@@ -57,7 +58,7 @@ package CFD_Requirements {
          * Unit test: tests/test_particles.py::TestParticlePhysicsUnit::test_n_classes and
          * tests/test_config.py::TestSimConfigValid::test_particle_attributes
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T03'> REQ_T03 {
@@ -73,7 +74,7 @@ package CFD_Requirements {
          * VAL-005; the increment's placement by tests/test_solver_transport.py and VAL-014
          * (tests/test_sealed_box.py)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T04'> REQ_T04 {
@@ -87,7 +88,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * VAL-006; the operator by VAL-003 (tests/test_diffusion.py)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T05'> REQ_T05 {
@@ -119,7 +120,7 @@ package CFD_Requirements {
          * leftover within the bound, the runner's exit 1 on a breach with the checkpoint left, an
          * older run file read and its restart refused); `docs/reports/conservation_budget.md`
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T06'> REQ_T06 {
@@ -140,7 +141,7 @@ package CFD_Requirements {
          * Architecture review; tests/test_solver_transport.py (v_ext accepted, applied and bounded in
          * stable_dt)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
     }
 
     requirement def <'REQ-T07'> REQ_T07 {
@@ -154,7 +155,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * VAL-003 (tests/test_diffusion.py)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T08'> REQ_T08 {
@@ -169,7 +170,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * VAL-004 (tests/test_advection.py, both rows)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T09'> REQ_T09 {
@@ -185,7 +186,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * VAL-010
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T10'> REQ_T10 {
@@ -200,7 +201,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * VAL-011
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T11'> REQ_T11 {
@@ -230,7 +231,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * VAL-012 (tests/test_constancy.py)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T12'> REQ_T12 {
@@ -252,7 +253,7 @@ package CFD_Requirements {
          * (tests/test_advection.py); VAL-014 on a step front (tests/test_sealed_box.py); the implicit
          * sink by tests/test_solver_transport.py
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T13'> REQ_T13 {
@@ -277,7 +278,7 @@ package CFD_Requirements {
          * field (the `with_an_eddy_viscosity_field` tests of tests/test_conservation.py,
          * tests/test_constancy.py and tests/test_smith_hutton.py)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T14'> REQ_T14 {
@@ -304,7 +305,7 @@ package CFD_Requirements {
          * against a constructed answer or the table T8 of docs/reports/probe70/digitised70c.md); the
          * planted defects of ADR-015 A in the same file
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-A06'> REQ_A06 {
@@ -318,7 +319,7 @@ package CFD_Requirements {
          * Architecture review; VAL-009's tests (`tests/test_alert_latency.py`: the fields not
          * writeable and bitwise unchanged across every update of a run)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-N01'> REQ_N01 {
@@ -332,7 +333,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * Unit test (tests/test_solver_transport.py: stable_dt, and a step above it refused)
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
     }
 
     /* --- Raised from obligations (Alex, 2026-12-11): REQ-T15 to REQ-T24, REQ-A08 --- */
@@ -355,7 +356,7 @@ package CFD_Requirements {
          * tests/test_boundary_concentration.py::TestVents;
          * tests/test_scalar_scheme.py::test_a_vent_face_carries_the_inflow_in_and_the_room_cell_out
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T16'> REQ_T16 {
@@ -371,7 +372,7 @@ package CFD_Requirements {
          * tests/test_time_integration.py::TestDoor::test_the_hand_over_carries_the_fields_and_budgets_unchanged;
          * tests/test_time_integration.py::TestDoor::test_two_states_solved_the_second_warm_and_reused
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T17'> REQ_T17 {
@@ -387,7 +388,7 @@ package CFD_Requirements {
          * tests/test_time_integration.py::TestTransportOnly::test_the_source_enters_the_source_slot_for_its_duration;
          * tests/test_solver_transport.py::TestSources
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T18'> REQ_T18 {
@@ -406,7 +407,7 @@ package CFD_Requirements {
          * tests/test_alert_latency.py::TestScenarioRun::test_the_series_has_every_step_and_the_monitor_saw_each;
          * tests/test_io_manager.py::TestFrames::test_sensor_readings_are_appended_and_read_back
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T19'> REQ_T19 {
@@ -423,7 +424,7 @@ package CFD_Requirements {
          * tests/test_time_integration.py::TestRestart; tests/test_io_manager.py::TestMarchRestart;
          * tests/test_io_manager.py::TestCheckpoints::test_the_march_checkpoint_is_what_was_written
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T20'> REQ_T20 {
@@ -440,7 +441,7 @@ package CFD_Requirements {
          * tests/test_io_manager.py::TestCrashSafety;
          * tests/test_io_manager.py::TestCheckpoints::test_the_two_checkpoints_keep_each_other
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T21'> REQ_T21 {
@@ -454,7 +455,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * tests/test_io_manager.py::TestRestartRefusals; tests/test_io_manager.py::TestRestartHash
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T22'> REQ_T22 {
@@ -474,7 +475,7 @@ package CFD_Requirements {
          * tests/test_io_manager.py::TestArrival::test_the_discards;
          * tests/test_io_manager.py::TestRecovery::test_discards_leave_it_alone
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T23'> REQ_T23 {
@@ -490,7 +491,7 @@ package CFD_Requirements {
          * tests/test_time_integration.py::TestRecoveryTracker;
          * tests/test_time_integration.py::TestCleanOut; tests/test_io_manager.py::TestRecovery
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-T24'> REQ_T24 {
@@ -506,7 +507,7 @@ package CFD_Requirements {
          * tests/test_io_manager.py::TestSweepCounts;
          * tests/test_time_integration.py::TestSweepCounts
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
     }
 
     requirement def <'REQ-A08'> REQ_A08 {
@@ -525,7 +526,7 @@ package CFD_Requirements {
          * tests/test_alert_latency.py::TestRestart; tests/test_monitor.py::TestState;
          * tests/test_io_manager.py::TestAlerts
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     /* --- Decision tools (Alex, 2026-12-11; REQ-D08 2026-12-15): REQ-D01 to REQ-D08 --- */
@@ -550,7 +551,7 @@ package CFD_Requirements {
          * prompt 110 release position reproduces that run's stored readings at its sensors);
          * inspection (the record's contract in the model).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-D02'> REQ_D02 {
@@ -569,7 +570,7 @@ package CFD_Requirements {
          * analysis (the default's arithmetic); test (detection at, just below and just above the
          * floor).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-D03'> REQ_D03 {
@@ -586,7 +587,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * test (against an independent count on a synthetic record and on the 80x30 batch).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-D04'> REQ_D04 {
@@ -602,7 +603,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * test.
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-D05'> REQ_D05 {
@@ -620,7 +621,7 @@ package CFD_Requirements {
          * test (a known release recovered in the consistent set; a plant that ignores the silent
          * sensors fails).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-D06'> REQ_D06 {
@@ -637,7 +638,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * test (against an independent scan of a stored room maximum series).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-D07'> REQ_D07 {
@@ -654,7 +655,7 @@ package CFD_Requirements {
          * test (parity in Node on the shipped records); inspection (no network reference in the
          * page). Built in prompt 113.
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
     }
 
     requirement def <'REQ-D08'> REQ_D08 {
@@ -677,7 +678,7 @@ package CFD_Requirements {
          * test (records of two rooms read by the reference and the page; the comparison's measures
          * equal the reference's for each room); inspection (the page names each room's class).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     /* --- Usability (Alex, 2026-12-14): REQ-U01 to REQ-U04 --- */
@@ -696,7 +697,7 @@ package CFD_Requirements {
          * inspection (by a reader who did not build the page: each sentence read against the
          * reference's value for the page's default state).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-U02'> REQ_U02 {
@@ -712,7 +713,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * inspection.
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-U03'> REQ_U03 {
@@ -728,7 +729,7 @@ package CFD_Requirements {
         doc verifiedBy /*
          * test (the page's output for a capped spot and for an out-of-range level).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     requirement def <'REQ-U04'> REQ_U04 {
@@ -744,7 +745,26 @@ package CFD_Requirements {
         doc verifiedBy /*
          * demonstration (timed on Alex's machine, the slowest control, recorded).
          */
-        @ReqMeta { status = RequirementStatus::accepted; }
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    /* --- Records and presentation (Alex, 2026-12-16): REQ-V04, convergence on record --- */
+
+    requirement def <'REQ-V04'> REQ_V04 {
+        doc /*
+         * Each flow solve shall keep in its run file its residuals at every outer iteration, its
+         * stopping reason and the values its stopping rule read, so that its convergence can be
+         * plotted and checked from the record.
+         */
+        doc rationale /*
+         * the 80x30 adapted-room record (prompt 114, T12) could state only the final residual; the
+         * website's convergence plots need the history (Alex, 2026-12-16). Added 2026-12-16 (Alex).
+         */
+        doc verifiedBy /*
+         * test, pending: its case is built by the prompt that builds the flow slice
+         * (docs/model_migration/logical_layer.md).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     /* --- Obligations --- */
@@ -1116,117 +1136,93 @@ package CFD_Requirements {
         }
     }
 
-    /* --- Which part satisfies what --- */
+    /* --- Which function or part satisfies what (prompt 115: a capability by a function of
+     * CFD_Logical::tool, a design constraint by a part of CFD_Architecture::sim) --- */
 
-    satisfy requirement t01 : REQ_T01 by sim.solver_transport;
-    satisfy requirement t01_by_scalar_scheme : REQ_T01 by sim.scalar_scheme;
-    satisfy requirement t02 : REQ_T02 by sim.solver_transport;
-    satisfy requirement t02_by_particles : REQ_T02 by sim.particles;
-    satisfy requirement t03 : REQ_T03 by sim.particles;
-    satisfy requirement t03_by_solver_transport : REQ_T03 by sim.solver_transport;
-    satisfy requirement t04 : REQ_T04 by sim.particles;
-    satisfy requirement t04_by_solver_transport : REQ_T04 by sim.solver_transport;
-    satisfy requirement t05 : REQ_T05 by sim.solver_transport;
-    satisfy requirement t05_by_scalar_scheme : REQ_T05 by sim.scalar_scheme;
-    satisfy requirement t05_by_time_integration : REQ_T05 by sim.time_integration;
+    satisfy requirement t01 : REQ_T01 by tool.carryTheParticles;
+    satisfy requirement t02 : REQ_T02 by tool.carryTheParticles;
+    satisfy requirement t03 : REQ_T03 by tool.carryTheParticles;
+    satisfy requirement t04 : REQ_T04 by tool.carryTheParticles;
+    satisfy requirement t05 : REQ_T05 by tool.carryTheParticles;
     satisfy requirement t06 : REQ_T06 by sim.solver_transport;
-    satisfy requirement t07 : REQ_T07 by sim.solver_transport;
-    satisfy requirement t07_by_scalar_scheme : REQ_T07 by sim.scalar_scheme;
-    satisfy requirement t08 : REQ_T08 by sim.solver_transport;
-    satisfy requirement t08_by_scalar_scheme : REQ_T08 by sim.scalar_scheme;
-    satisfy requirement t09 : REQ_T09 by sim.particles;
-    satisfy requirement t09_by_boundary_concentration : REQ_T09 by sim.boundary_concentration;
-    satisfy requirement t10 : REQ_T10 by sim.particles;
-    satisfy requirement t10_by_boundary_concentration : REQ_T10 by sim.boundary_concentration;
-    satisfy requirement t11 : REQ_T11 by sim.solver_transport;
-    satisfy requirement t12 : REQ_T12 by sim.solver_transport;
-    satisfy requirement t12_by_scalar_scheme : REQ_T12 by sim.scalar_scheme;
-    satisfy requirement t13 : REQ_T13 by sim.solver_transport;
-    satisfy requirement t14 : REQ_T14 by sim.solver_transport;
-    satisfy requirement a06 : REQ_A06 by sim.monitor;
+    satisfy requirement t07 : REQ_T07 by tool.carryTheParticles;
+    satisfy requirement t08 : REQ_T08 by tool.carryTheParticles;
+    satisfy requirement t09 : REQ_T09 by tool.carryTheParticles;
+    satisfy requirement t10 : REQ_T10 by tool.carryTheParticles;
+    satisfy requirement t11 : REQ_T11 by tool.carryTheParticles;
+    satisfy requirement t12 : REQ_T12 by tool.carryTheParticles;
+    satisfy requirement t13 : REQ_T13 by tool.carryTheParticles;
+    satisfy requirement t14 : REQ_T14 by tool.carryTheParticles;
+    satisfy requirement a06 : REQ_A06 by tool.watchTheSensors;
     satisfy requirement n01 : REQ_N01 by sim.solver_transport;
-    satisfy requirement n01_by_time_integration : REQ_N01 by sim.time_integration;
 
-    satisfy requirement oblT01_1 : OBL_T01_1 by sim.solver_transport;
-    satisfy requirement oblT01_2 : OBL_T01_2 by sim.solver_transport;
-    satisfy requirement oblT01_2_by_boundary_concentration : OBL_T01_2 by sim.boundary_concentration;
-    satisfy requirement oblT01_3 : OBL_T01_3 by sim.solver_transport;
-    satisfy requirement oblT01_3_by_scalar_scheme : OBL_T01_3 by sim.scalar_scheme;
-    satisfy requirement oblT01_4 : OBL_T01_4 by sim.solver_transport;
-    satisfy requirement oblT01_5 : OBL_T01_5 by sim.solver_transport;
-    satisfy requirement oblT01_5_by_boundary_concentration : OBL_T01_5 by sim.boundary_concentration;
-    satisfy requirement oblT03_1 : OBL_T03_1 by sim.solver_transport;
-    satisfy requirement oblT03_2 : OBL_T03_2 by sim.boundary_concentration;
-    satisfy requirement oblT05_1 : OBL_T05_1 by sim.solver_transport;
-    satisfy requirement oblT05_2 : OBL_T05_2 by sim.solver_transport;
-    satisfy requirement oblT05_3 : OBL_T05_3 by sim.solver_transport;
-    satisfy requirement oblT05_3_by_time_integration : OBL_T05_3 by sim.time_integration;
-    satisfy requirement oblT05_4 : OBL_T05_4 by sim.scalar_scheme;
-    satisfy requirement oblT05_5 : OBL_T05_5 by sim.solver_transport;
-    satisfy requirement oblT05_5_by_time_integration : OBL_T05_5 by sim.time_integration;
-    satisfy requirement oblT05_6 : OBL_T05_6 by sim.solver_transport;
-    satisfy requirement oblT05_7 : OBL_T05_7 by sim.io_manager;
-    satisfy requirement oblT09_1 : OBL_T09_1 by sim.boundary_concentration;
-    satisfy requirement oblT09_2 : OBL_T09_2 by sim.particles;
-    satisfy requirement oblT09_2_by_solver_transport : OBL_T09_2 by sim.solver_transport;
-    satisfy requirement oblT10_1 : OBL_T10_1 by sim.boundary_concentration;
-    satisfy requirement oblT12_1 : OBL_T12_1 by sim.scalar_scheme;
-    satisfy requirement oblT12_2 : OBL_T12_2 by sim.scalar_scheme;
-    satisfy requirement oblT12_2_by_solver_transport : OBL_T12_2 by sim.solver_transport;
+    satisfy requirement oblT01_1 : OBL_T01_1 by tool.carryTheParticles;
+    satisfy requirement oblT01_2 : OBL_T01_2 by tool.carryTheParticles;
+    satisfy requirement oblT01_3 : OBL_T01_3 by tool.carryTheParticles;
+    satisfy requirement oblT01_4 : OBL_T01_4 by tool.carryTheParticles;
+    satisfy requirement oblT01_5 : OBL_T01_5 by tool.carryTheParticles;
+    satisfy requirement oblT03_1 : OBL_T03_1 by tool.carryTheParticles;
+    satisfy requirement oblT03_2 : OBL_T03_2 by tool.carryTheParticles;
+    satisfy requirement oblT05_1 : OBL_T05_1 by tool.carryTheParticles;
+    satisfy requirement oblT05_2 : OBL_T05_2 by tool.carryTheParticles;
+    satisfy requirement oblT05_3 : OBL_T05_3 by tool.carryTheParticles;
+    satisfy requirement oblT05_3_by_runAScenario : OBL_T05_3 by tool.runAScenario;
+    satisfy requirement oblT05_4 : OBL_T05_4 by tool.carryTheParticles;
+    satisfy requirement oblT05_5 : OBL_T05_5 by tool.carryTheParticles;
+    satisfy requirement oblT05_5_by_runAScenario : OBL_T05_5 by tool.runAScenario;
+    satisfy requirement oblT05_6 : OBL_T05_6 by tool.carryTheParticles;
+    satisfy requirement oblT05_7 : OBL_T05_7 by tool.recordAndPresent;
+    satisfy requirement oblT09_1 : OBL_T09_1 by tool.carryTheParticles;
+    satisfy requirement oblT09_2 : OBL_T09_2 by tool.carryTheParticles;
+    satisfy requirement oblT10_1 : OBL_T10_1 by tool.carryTheParticles;
+    satisfy requirement oblT12_1 : OBL_T12_1 by tool.carryTheParticles;
+    satisfy requirement oblT12_2 : OBL_T12_2 by tool.carryTheParticles;
     satisfy requirement oblN01_1 : OBL_N01_1 by sim.time_integration;
-    satisfy requirement oblA06_1 : OBL_A06_1 by sim.time_integration;
-    satisfy requirement oblA06_1_by_monitor : OBL_A06_1 by sim.monitor;
-    satisfy requirement oblS12_1_1 : OBL_S12_1_1 by sim.boundary_concentration;
+    satisfy requirement oblA06_1 : OBL_A06_1 by tool.runAScenario;
+    satisfy requirement oblA06_1_by_watchTheSensors : OBL_A06_1 by tool.watchTheSensors;
+    satisfy requirement oblS12_1_1 : OBL_S12_1_1 by tool.carryTheParticles;
     satisfy requirement oblS15_1 : OBL_S15_1 by sim.scalar_scheme;
     satisfy requirement oblS16_1 : OBL_S16_1 by sim.solver_transport;
-    satisfy requirement oblA01_1 : OBL_A01_1 by sim.monitor;
-    satisfy requirement oblA01_2 : OBL_A01_2 by sim.monitor;
-    satisfy requirement oblA02_1 : OBL_A02_1 by sim.monitor;
-    satisfy requirement oblA03_1 : OBL_A03_1 by sim.monitor;
-    satisfy requirement oblA03_1_by_time_integration : OBL_A03_1 by sim.time_integration;
-    satisfy requirement oblA03_2 : OBL_A03_2 by sim.io_manager;
-    satisfy requirement oblA03_2_by_monitor : OBL_A03_2 by sim.monitor;
-    satisfy requirement oblA04_1 : OBL_A04_1 by sim.monitor;
-    satisfy requirement oblA04_2 : OBL_A04_2 by sim.monitor;
-    satisfy requirement oblA04_3 : OBL_A04_3 by sim.time_integration;
-    satisfy requirement oblA04_3_by_monitor : OBL_A04_3 by sim.monitor;
-    satisfy requirement oblV01_1 : OBL_V01_1 by sim.io_manager;
-    satisfy requirement oblV01_1_by_solver_transport : OBL_V01_1 by sim.solver_transport;
-    satisfy requirement t15 : REQ_T15 by sim.solver_transport;
-    satisfy requirement t15_by_boundary_concentration : REQ_T15 by sim.boundary_concentration;
-    satisfy requirement t15_by_scalar_scheme : REQ_T15 by sim.scalar_scheme;
-    satisfy requirement t16 : REQ_T16 by sim.time_integration;
-    satisfy requirement t17 : REQ_T17 by sim.time_integration;
-    satisfy requirement t17_by_solver_transport : REQ_T17 by sim.solver_transport;
-    satisfy requirement t18 : REQ_T18 by sim.time_integration;
-    satisfy requirement t18_by_io_manager : REQ_T18 by sim.io_manager;
-    satisfy requirement t19 : REQ_T19 by sim.time_integration;
-    satisfy requirement t19_by_io_manager : REQ_T19 by sim.io_manager;
-    satisfy requirement t20 : REQ_T20 by sim.io_manager;
-    satisfy requirement t21 : REQ_T21 by sim.io_manager;
-    satisfy requirement t22 : REQ_T22 by sim.io_manager;
-    satisfy requirement t23 : REQ_T23 by sim.time_integration;
-    satisfy requirement t23_by_io_manager : REQ_T23 by sim.io_manager;
-    satisfy requirement a08 : REQ_A08 by sim.time_integration;
-    satisfy requirement a08_by_monitor : REQ_A08 by sim.monitor;
-    satisfy requirement a08_by_io_manager : REQ_A08 by sim.io_manager;
-    satisfy requirement t24 : REQ_T24 by sim.time_integration;
-    satisfy requirement t24_by_io_manager : REQ_T24 by sim.io_manager;
+    satisfy requirement oblA01_1 : OBL_A01_1 by tool.watchTheSensors;
+    satisfy requirement oblA01_2 : OBL_A01_2 by tool.watchTheSensors;
+    satisfy requirement oblA02_1 : OBL_A02_1 by tool.watchTheSensors;
+    satisfy requirement oblA03_1 : OBL_A03_1 by tool.watchTheSensors;
+    satisfy requirement oblA03_1_by_runAScenario : OBL_A03_1 by tool.runAScenario;
+    satisfy requirement oblA03_2 : OBL_A03_2 by tool.recordAndPresent;
+    satisfy requirement oblA03_2_by_watchTheSensors : OBL_A03_2 by tool.watchTheSensors;
+    satisfy requirement oblA04_1 : OBL_A04_1 by tool.watchTheSensors;
+    satisfy requirement oblA04_2 : OBL_A04_2 by tool.watchTheSensors;
+    satisfy requirement oblA04_3 : OBL_A04_3 by tool.runAScenario;
+    satisfy requirement oblA04_3_by_watchTheSensors : OBL_A04_3 by tool.watchTheSensors;
+    satisfy requirement oblV01_1 : OBL_V01_1 by tool.recordAndPresent;
+    satisfy requirement oblV01_1_by_carryTheParticles : OBL_V01_1 by tool.carryTheParticles;
+    satisfy requirement t15 : REQ_T15 by tool.carryTheParticles;
+    satisfy requirement t16 : REQ_T16 by tool.runAScenario;
+    satisfy requirement t17 : REQ_T17 by tool.runAScenario;
+    satisfy requirement t18 : REQ_T18 by tool.recordAndPresent;
+    satisfy requirement t19 : REQ_T19 by tool.runAScenario;
+    satisfy requirement t20 : REQ_T20 by tool.recordAndPresent;
+    satisfy requirement t21 : REQ_T21 by tool.runAScenario;
+    satisfy requirement t22 : REQ_T22 by tool.recordAndPresent;
+    satisfy requirement t23 : REQ_T23 by tool.runAScenario;
+    satisfy requirement a08 : REQ_A08 by tool.watchTheSensors;
+    satisfy requirement t24 : REQ_T24 by sim.io_manager;
 
-    satisfy requirement d01 : REQ_D01 by sim.release_batch;
-    satisfy requirement d02 : REQ_D02 by sim.decision_reference;
-    satisfy requirement d03 : REQ_D03 by sim.decision_reference;
-    satisfy requirement d04 : REQ_D04 by sim.decision_reference;
-    satisfy requirement d05 : REQ_D05 by sim.decision_reference;
-    satisfy requirement d06 : REQ_D06 by sim.decision_reference;
+    satisfy requirement d01 : REQ_D01 by tool.supportDecisions;
+    satisfy requirement d02 : REQ_D02 by tool.supportDecisions;
+    satisfy requirement d03 : REQ_D03 by tool.supportDecisions;
+    satisfy requirement d04 : REQ_D04 by tool.supportDecisions;
+    satisfy requirement d05 : REQ_D05 by tool.supportDecisions;
+    satisfy requirement d06 : REQ_D06 by tool.supportDecisions;
     satisfy requirement d07 : REQ_D07 by sim.decision_page;
-    satisfy requirement d08 : REQ_D08 by sim.decision_page;
-    satisfy requirement d08_by_decision_reference : REQ_D08 by sim.decision_reference;
+    satisfy requirement d08 : REQ_D08 by tool.supportDecisions;
 
-    satisfy requirement u01 : REQ_U01 by sim.decision_page;
-    satisfy requirement u02 : REQ_U02 by sim.decision_page;
-    satisfy requirement u03 : REQ_U03 by sim.decision_page;
-    satisfy requirement u04 : REQ_U04 by sim.decision_page;
+    satisfy requirement u01 : REQ_U01 by tool.supportDecisions;
+    satisfy requirement u02 : REQ_U02 by tool.supportDecisions;
+    satisfy requirement u03 : REQ_U03 by tool.supportDecisions;
+    satisfy requirement u04 : REQ_U04 by tool.supportDecisions;
+
+    satisfy requirement v04 : REQ_V04 by tool.recordAndPresent;
 
     /* --- Each obligation under its parent --- */
 

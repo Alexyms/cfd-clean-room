@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash da5fa02e8bda3234). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash e679f07f6fe77cf3). Do not edit by hand. -->
 # Requirements register
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `da5fa02e8bda3234`
+- Model hash: `e679f07f6fe77cf3`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The rows below are the model's requirements in the form of docs/SYSTEM.md section 2: the statement, the rationale with its dated history, and the register's own account of what verifies it. `tests/test_sysml_tool.py` compares them with SYSTEM.md's rows.
@@ -48,50 +48,52 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-U02 | Every input that sets an answer (release size, noise floor, time budget, region weights, timing tolerance, the flow state, the 2D slice, the 10 minute cap) shall be visible beside the answers with its current value, its default, and where the default comes from. | A number without its assumptions invites the wrong decision; the floor's default is the ISO 14644-1 counting rule and the reader should see that. Added 2026-12-14 (Alex). | inspection. |
 | REQ-U03 | An answer that rests on a spot that reached the cap, or on a level outside the records' range, shall say so in words ("longer than 10 minutes"; "outside the range the runs cover"), never as a number that reads as measured. | 33 of 422 spots did not clear within the cap. Shown as 590 s they would read as a clean time. Added 2026-12-14 (Alex). | test (the page's output for a capped spot and for an out-of-range level). |
 | REQ-U04 | The page shall open from a single folder in a current desktop browser, double-clicked or served from the website, with nothing installed and no network, and shall show the updated answers within 1 s of any change of a control, on Alex's machine, for the product records. | A tool the reader cannot open, or that lags, is not used. The 1 s bound is what keeps moving a sensor feel like moving a sensor. Added 2026-12-14 (Alex). | demonstration (timed on Alex's machine, the slowest control, recorded). |
+| REQ-V04 | Each flow solve shall keep in its run file its residuals at every outer iteration, its stopping reason and the values its stopping rule read, so that its convergence can be plotted and checked from the record. | the 80x30 adapted-room record (prompt 114, T12) could state only the final residual; the website's convergence plots need the history (Alex, 2026-12-16). Added 2026-12-16 (Alex). | test, pending: its case is built by the prompt that builds the flow slice (docs/model_migration/logical_layer.md). |
 
 ## Status and links
 
-| ID | Status | Satisfied by | Verification cases | Obligations |
-|---|---|---|---|---|
-| REQ-A06 | accepted | monitor | VAL-009, VC-A06-I | OBL-A06-1 |
-| REQ-A08 | accepted | io_manager, monitor, time_integration | VC-D15-1 | - |
-| REQ-D01 | accepted | release_batch | VC-D01, VC-D01-I | - |
-| REQ-D02 | accepted | decision_reference | VC-D02 | - |
-| REQ-D03 | accepted | decision_reference | VC-D03 | - |
-| REQ-D04 | accepted | decision_reference | VC-D04 | - |
-| REQ-D05 | accepted | decision_reference | VC-D05 | - |
-| REQ-D06 | accepted | decision_reference | VC-D06 | - |
-| REQ-D07 | accepted | decision_page | VC-D07 | - |
-| REQ-D08 | accepted | decision_page, decision_reference | VC-D08 | - |
-| REQ-N01 | accepted | solver_transport, time_integration | VC-N01 | OBL-N01-1 |
-| REQ-T01 | accepted | scalar_scheme, solver_transport | VAL-003, VAL-004, VC-T13 | OBL-T01-1, OBL-T01-2, OBL-T01-3, OBL-T01-4, OBL-T01-5 |
-| REQ-T02 | accepted | particles, solver_transport | VC-T02 | - |
-| REQ-T03 | accepted | particles, solver_transport | VAL-005, VAL-014, VC-T03-1 | OBL-T03-1, OBL-T03-2 |
-| REQ-T04 | accepted | particles, solver_transport | VAL-003, VAL-006 | - |
-| REQ-T05 | accepted | scalar_scheme, solver_transport, time_integration | VAL-007, VC-T05 | OBL-T05-1, OBL-T05-2, OBL-T05-3, OBL-T05-4, OBL-T05-5, OBL-T05-6, OBL-T05-7 |
-| REQ-T06 | accepted | solver_transport | VC-T06, VC-T06-I | - |
-| REQ-T07 | accepted | scalar_scheme, solver_transport | VAL-003 | - |
-| REQ-T08 | accepted | scalar_scheme, solver_transport | VAL-004 | - |
-| REQ-T09 | accepted | boundary_concentration, particles | VAL-010 | OBL-T09-1, OBL-T09-2 |
-| REQ-T10 | accepted | boundary_concentration, particles | VAL-011 | OBL-T10-1 |
-| REQ-T11 | accepted | solver_transport | VAL-012 | - |
-| REQ-T12 | accepted | scalar_scheme, solver_transport | VAL-004, VAL-013, VAL-014, VC-T12-2 | OBL-T12-1, OBL-T12-2 |
-| REQ-T13 | accepted | solver_transport | VAL-007, VAL-012, VAL-013, VC-T13 | - |
-| REQ-T14 | accepted | solver_transport | VAL-024, VAL-024-R | - |
-| REQ-T15 | accepted | boundary_concentration, scalar_scheme, solver_transport | VC-D14-1 | - |
-| REQ-T16 | accepted | time_integration | VC-D14-2 | - |
-| REQ-T17 | accepted | solver_transport, time_integration | VC-D14-3 | - |
-| REQ-T18 | accepted | io_manager, time_integration | VC-D14-4 | - |
-| REQ-T19 | accepted | io_manager, time_integration | VC-D14-5 | - |
-| REQ-T20 | accepted | io_manager | VC-D14-6 | - |
-| REQ-T21 | accepted | io_manager | VC-D14-7 | - |
-| REQ-T22 | accepted | io_manager | VC-D14-8 | - |
-| REQ-T23 | accepted | io_manager, time_integration | VC-D14-9 | - |
-| REQ-T24 | accepted | io_manager, time_integration | VC-D18-1 | - |
-| REQ-U01 | accepted | decision_page | VC-U01 | - |
-| REQ-U02 | accepted | decision_page | VC-U02 | - |
-| REQ-U03 | accepted | decision_page | VC-U03 | - |
-| REQ-U04 | accepted | decision_page | VC-U04 | - |
+| ID | Status | Kind | Satisfied by | Verification cases | Obligations |
+|---|---|---|---|---|---|
+| REQ-A06 | accepted | capability | watchTheSensors | VAL-009, VC-A06-I | OBL-A06-1 |
+| REQ-A08 | accepted | capability | watchTheSensors | VC-D15-1 | - |
+| REQ-D01 | accepted | capability | supportDecisions | VC-D01, VC-D01-I | - |
+| REQ-D02 | accepted | capability | supportDecisions | VC-D02 | - |
+| REQ-D03 | accepted | capability | supportDecisions | VC-D03 | - |
+| REQ-D04 | accepted | capability | supportDecisions | VC-D04 | - |
+| REQ-D05 | accepted | capability | supportDecisions | VC-D05 | - |
+| REQ-D06 | accepted | capability | supportDecisions | VC-D06 | - |
+| REQ-D07 | accepted | designConstraint | decision_page | VC-D07 | - |
+| REQ-D08 | accepted | capability | supportDecisions | VC-D08 | - |
+| REQ-N01 | accepted | designConstraint | solver_transport | VC-N01 | OBL-N01-1 |
+| REQ-T01 | accepted | capability | carryTheParticles | VAL-003, VAL-004, VC-T13 | OBL-T01-1, OBL-T01-2, OBL-T01-3, OBL-T01-4, OBL-T01-5 |
+| REQ-T02 | accepted | capability | carryTheParticles | VC-T02 | - |
+| REQ-T03 | accepted | capability | carryTheParticles | VAL-005, VAL-014, VC-T03-1 | OBL-T03-1, OBL-T03-2 |
+| REQ-T04 | accepted | capability | carryTheParticles | VAL-003, VAL-006 | - |
+| REQ-T05 | accepted | capability | carryTheParticles | VAL-007, VC-T05 | OBL-T05-1, OBL-T05-2, OBL-T05-3, OBL-T05-4, OBL-T05-5, OBL-T05-6, OBL-T05-7 |
+| REQ-T06 | accepted | designConstraint | solver_transport | VC-T06, VC-T06-I | - |
+| REQ-T07 | accepted | capability | carryTheParticles | VAL-003 | - |
+| REQ-T08 | accepted | capability | carryTheParticles | VAL-004 | - |
+| REQ-T09 | accepted | capability | carryTheParticles | VAL-010 | OBL-T09-1, OBL-T09-2 |
+| REQ-T10 | accepted | capability | carryTheParticles | VAL-011 | OBL-T10-1 |
+| REQ-T11 | accepted | capability | carryTheParticles | VAL-012 | - |
+| REQ-T12 | accepted | capability | carryTheParticles | VAL-004, VAL-013, VAL-014, VC-T12-2 | OBL-T12-1, OBL-T12-2 |
+| REQ-T13 | accepted | capability | carryTheParticles | VAL-007, VAL-012, VAL-013, VC-T13 | - |
+| REQ-T14 | accepted | capability | carryTheParticles | VAL-024, VAL-024-R | - |
+| REQ-T15 | accepted | capability | carryTheParticles | VC-D14-1 | - |
+| REQ-T16 | accepted | capability | runAScenario | VC-D14-2 | - |
+| REQ-T17 | accepted | capability | runAScenario | VC-D14-3 | - |
+| REQ-T18 | accepted | capability | recordAndPresent | VC-D14-4 | - |
+| REQ-T19 | accepted | capability | runAScenario | VC-D14-5 | - |
+| REQ-T20 | accepted | capability | recordAndPresent | VC-D14-6 | - |
+| REQ-T21 | accepted | capability | runAScenario | VC-D14-7 | - |
+| REQ-T22 | accepted | capability | recordAndPresent | VC-D14-8 | - |
+| REQ-T23 | accepted | capability | runAScenario | VC-D14-9 | - |
+| REQ-T24 | accepted | designConstraint | io_manager | VC-D18-1 | - |
+| REQ-U01 | accepted | capability | supportDecisions | VC-U01 | - |
+| REQ-U02 | accepted | capability | supportDecisions | VC-U02 | - |
+| REQ-U03 | accepted | capability | supportDecisions | VC-U03 | - |
+| REQ-U04 | accepted | capability | supportDecisions | VC-U04 | - |
+| REQ-V04 | accepted | capability | recordAndPresent | VC-V04 | - |
 
 ## Obligations
 
@@ -99,36 +101,36 @@ What a part takes on at a boundary, each derived from its parent requirement and
 
 | ID | Obligation | Parent | From | Satisfied by | Verification cases |
 |---|---|---|---|---|---|
-| OBL-A01-1 | An alert shall open at the first channel reading at or above its threshold and close at the first below; the alerts shall be listed closed then open, each by its opening step, class and the sensor's place. | REQ-A01 (pending) | SYSTEM.md 4 monitor.py (AlertMonitor.update; alerts); 3.2 monitor.py | monitor | VC-A01-1 |
-| OBL-A01-2 | The update from a step's readings, and from a march call's rows at once, shall open and close the alerts the update from the fields would and leave the same state bit for bit, with the same refusals at the same row. | REQ-A01 (pending) | SYSTEM.md 4 monitor.py (update_from_readings; update_from_chunk); 3.2 monitor.py | monitor | VC-A01-2 |
-| OBL-A02-1 | A sensor shall read the cell that contains it, the one below or to the left of it when it sits on a face, and a sensor in a SOLID cell shall be refused. | REQ-A02 (pending) | SYSTEM.md 4 monitor.py (sensor_cells); 4 time_integration.py (sensor_cells); 3.2 monitor.py | monitor | VC-A02-1 |
-| OBL-A03-1 | A channel's reading shall be the sum of its class and every class of a larger diameter, and the monitor, the arrival maps and the recovery shall compare that sum with the threshold. | REQ-A03 (pending) | SYSTEM.md 4 monitor.py (update; channel_sums); 4 time_integration.py (prompt 81); 3.2 monitor.py | monitor, time_integration | VC-A03-1 |
-| OBL-A03-2 | A record that compares concentrations with the thresholds shall state how it was counted; a group written without the mark shall read as per class, and a checkpoint whose maps carry no counting mark shall be refused. | REQ-A03 (pending) | SYSTEM.md 4 io_manager.py (COUNTING_ATTR; read_alerts; read_arrival); 3.2 io_manager.py | io_manager, monitor | VC-A03-2 |
-| OBL-A04-1 | The monitor's latencies and the arrival maps shall keep one rule (the first reading at or after the onset at or above the threshold, an alert open at the onset counting as the onset, no cut at the next onset), so that they agree at the sensors to the step. | REQ-A04 (pending) | SYSTEM.md 4 monitor.py (latencies; ArrivalTracker; the closing paragraphs); 3.2 monitor.py | monitor | VC-A04-1 |
-| OBL-A04-2 | One list shall say which events carry contamination and when each starts: an initial condition at 0, a source, a replacement with a concentration and a set that gives a segment one, each at the start of the first interval it is active over. | REQ-A04 (pending) | SYSTEM.md 4 monitor.py (carries_contamination; contaminating_events); 3.2 monitor.py | monitor | VC-A04-2 |
-| OBL-A04-3 | Every run shall keep the arrival maps, updated at step 0 and after every step, carry them in its checkpoint, and write them to the run file at each checkpoint and at the end; a restart shall rewrite them from its checkpoint before it continues. | REQ-A04 (pending) | SYSTEM.md 4 time_integration.py (run, every run); 4 monitor.py (ArrivalTracker) | monitor, time_integration | VC-A04-3 |
-| OBL-A06-1 | The march shall hand the monitor fields already made read-only, the initial fields included, and the monitor and the arrival tracker shall leave a field they are handed bit for bit as it was. | REQ-A06 | SYSTEM.md 4 time_integration.py (run, with sensors); 4 monitor.py (update) | monitor, time_integration | VC-A06-1 |
+| OBL-A01-1 | An alert shall open at the first channel reading at or above its threshold and close at the first below; the alerts shall be listed closed then open, each by its opening step, class and the sensor's place. | REQ-A01 (pending) | SYSTEM.md 4 monitor.py (AlertMonitor.update; alerts); 3.2 monitor.py | watchTheSensors | VC-A01-1 |
+| OBL-A01-2 | The update from a step's readings, and from a march call's rows at once, shall open and close the alerts the update from the fields would and leave the same state bit for bit, with the same refusals at the same row. | REQ-A01 (pending) | SYSTEM.md 4 monitor.py (update_from_readings; update_from_chunk); 3.2 monitor.py | watchTheSensors | VC-A01-2 |
+| OBL-A02-1 | A sensor shall read the cell that contains it, the one below or to the left of it when it sits on a face, and a sensor in a SOLID cell shall be refused. | REQ-A02 (pending) | SYSTEM.md 4 monitor.py (sensor_cells); 4 time_integration.py (sensor_cells); 3.2 monitor.py | watchTheSensors | VC-A02-1 |
+| OBL-A03-1 | A channel's reading shall be the sum of its class and every class of a larger diameter, and the monitor, the arrival maps and the recovery shall compare that sum with the threshold. | REQ-A03 (pending) | SYSTEM.md 4 monitor.py (update; channel_sums); 4 time_integration.py (prompt 81); 3.2 monitor.py | runAScenario, watchTheSensors | VC-A03-1 |
+| OBL-A03-2 | A record that compares concentrations with the thresholds shall state how it was counted; a group written without the mark shall read as per class, and a checkpoint whose maps carry no counting mark shall be refused. | REQ-A03 (pending) | SYSTEM.md 4 io_manager.py (COUNTING_ATTR; read_alerts; read_arrival); 3.2 io_manager.py | recordAndPresent, watchTheSensors | VC-A03-2 |
+| OBL-A04-1 | The monitor's latencies and the arrival maps shall keep one rule (the first reading at or after the onset at or above the threshold, an alert open at the onset counting as the onset, no cut at the next onset), so that they agree at the sensors to the step. | REQ-A04 (pending) | SYSTEM.md 4 monitor.py (latencies; ArrivalTracker; the closing paragraphs); 3.2 monitor.py | watchTheSensors | VC-A04-1 |
+| OBL-A04-2 | One list shall say which events carry contamination and when each starts: an initial condition at 0, a source, a replacement with a concentration and a set that gives a segment one, each at the start of the first interval it is active over. | REQ-A04 (pending) | SYSTEM.md 4 monitor.py (carries_contamination; contaminating_events); 3.2 monitor.py | watchTheSensors | VC-A04-2 |
+| OBL-A04-3 | Every run shall keep the arrival maps, updated at step 0 and after every step, carry them in its checkpoint, and write them to the run file at each checkpoint and at the end; a restart shall rewrite them from its checkpoint before it continues. | REQ-A04 (pending) | SYSTEM.md 4 time_integration.py (run, every run); 4 monitor.py (ArrivalTracker) | runAScenario, watchTheSensors | VC-A04-3 |
+| OBL-A06-1 | The march shall hand the monitor fields already made read-only, the initial fields included, and the monitor and the arrival tracker shall leave a field they are handed bit for bit as it was. | REQ-A06 | SYSTEM.md 4 time_integration.py (run, with sensors); 4 monitor.py (update) | runAScenario, watchTheSensors | VC-A06-1 |
 | OBL-N01-1 | The march shall take every class at one step, the smallest stable step over the classes on the interval's faces, and shall divide each interval into the fewest equal steps no larger, the last on the switch exactly. | REQ-N01 | SYSTEM.md 4 time_integration.py (run; plan_interval; IntervalPlan); 3.2 time_integration.py | time_integration | VC-N01-1 |
-| OBL-S12.1-1 | The concentration boundary shall derive each face's condition from the velocity type the shared registry gives, so that the velocity layer and the concentration layer agree on which faces are inlets, outlets and walls. | REQ-S12.1 (pending) | SYSTEM.md 4 boundary_concentration.py (first paragraph); 3.2 boundary_concentration.py | boundary_concentration | VC-S12.1-1 |
+| OBL-S12.1-1 | The concentration boundary shall derive each face's condition from the velocity type the shared registry gives, so that the velocity layer and the concentration layer agree on which faces are inlets, outlets and walls. | REQ-S12.1 (pending) | SYSTEM.md 4 boundary_concentration.py (first paragraph); 3.2 boundary_concentration.py | carryTheParticles | VC-S12.1-1 |
 | OBL-S15-1 | A cell held in the implicit solve shall keep its value exactly and its neighbours shall read it; a conjugate-gradient solve that reaches its cap, or leaves a value at or below zero in a cell it solves for, shall be discarded and solved by Jacobi from the same start. | REQ-S15 (pending) | SYSTEM.md 4 scalar_scheme.py (implicit_step); 3.2 scalar_scheme.py | scalar_scheme | VC-S15-1 |
 | OBL-S16-1 | A step called without an eddy viscosity field, or with a field of zeros, shall be the laminar step bit for bit. | REQ-S16 (pending) | SYSTEM.md 4 solver_transport.py (solve_timestep); 3.2 solver_transport.py | solver_transport | VC-S16-1 |
-| OBL-T01-1 | The transport solver shall leave the field it is handed unmodified and return a new field shaped on the mesh, float64 and contiguous, with every SOLID cell zero. | REQ-T01 | SYSTEM.md 4 solver_transport.py (solve_timestep); 3.2 solver_transport.py | solver_transport | VC-T01-1 |
-| OBL-T01-2 | A face between a SOLID cell and one that is not, and a domain face behind a SOLID edge cell, shall carry no advective flux whatever velocity it holds, and nothing shall diffuse across it. | REQ-T01 | SYSTEM.md 4 solver_transport.py (first paragraph) | boundary_concentration, solver_transport | VC-T01-2 |
-| OBL-T01-3 | At a domain face the advective flux shall carry the inlet's concentration where it enters, placed at the face, and the adjacent cell's value where it leaves; a far-upstream node in a SOLID cell shall read as the upstream value. | REQ-T01 | SYSTEM.md 4 solver_transport.py (first paragraph); 4 scalar_scheme.py (advective_flux); 3.2 scalar_scheme.py | scalar_scheme, solver_transport | VC-T01-3 |
-| OBL-T01-4 | The transport solver shall read the settling velocity and the diffusion coefficient of the particle properties and the face conditions of the boundary, and nothing else of either, so that a validation case may hand it objects that answer those calls alone. | REQ-T01 | SYSTEM.md 4 solver_transport.py (TransportSolver.__init__); 3.2 solver_transport.py | solver_transport | VC-T01-4 |
-| OBL-T01-5 | The transport solver shall refuse face conditions that are not shaped on the mesh, are not of the element types the boundary's contract names, or hold a value that is not finite or a negative inflow or deposition velocity. | REQ-T01 | SYSTEM.md 4 solver_transport.py (TransportSolver.__init__); 3.2 boundary_concentration.py | boundary_concentration, solver_transport | VC-T01-5 |
-| OBL-T03-1 | The class's settling velocity shall be subtracted from the vertical face velocity on the faces the settling mask marks and nowhere else; every other horizontal face shall remove through its deposition velocity once. | REQ-T03 | SYSTEM.md 4 solver_transport.py (first paragraph); 3.2 particles.py | solver_transport | VC-T03-1 |
-| OBL-T03-2 | The settling mask shall mark exactly the horizontal faces between two cells that are not SOLID: never the domain's top or bottom faces, and never a face of an obstacle. | REQ-T03 | SYSTEM.md 4 boundary_concentration.py (ConcentrationFaces); 3.2 boundary_concentration.py | boundary_concentration | VC-T03-2 |
-| OBL-T05-1 | Each step shall book the implicit solve's leftover as the budget's own term, so that with every term booked the budget closes to rounding. | REQ-T05 | SYSTEM.md 4 solver_transport.py (the conservation budget; MassBudget) | solver_transport | VC-T05-1 |
-| OBL-T05-2 | Each step's implicit solve shall stop only when its leftover is within leftover_share times conservation_limit times the class's particles supplied, with the step's inflow and source booked, times dt over t_end. | REQ-T05 | SYSTEM.md 4 solver_transport.py (the conservation budget; solve_timestep) | solver_transport | VC-T05-2 |
-| OBL-T05-3 | A step that takes a class's accumulated leftover to conservation_limit times its particles supplied shall be refused, and the run shall end with exit code 1 and its run file and checkpoint as the last writes left them. | REQ-T05 | SYSTEM.md 4 solver_transport.py (ConservationBreachError); 4 time_integration.py (FlowNotConvergedError's note); 3.2 solver_transport.py | solver_transport, time_integration | VC-T05-3 |
-| OBL-T05-4 | The leftover the implicit solve reports shall be the step times the summed residual of the field it returns, formed once the largest-residual test holds; without a bound the stop shall be that test alone, bit for bit. | REQ-T05 | SYSTEM.md 4 scalar_scheme.py (ImplicitResult; implicit_step); 3.2 scalar_scheme.py | scalar_scheme | VC-T05-4 |
-| OBL-T05-5 | Only the transport solver shall write a budget; a restart shall hand back whole the totals its checkpoint carried, and budgets written before the leftover was booked shall be refused. | REQ-T05 | SYSTEM.md 4 solver_transport.py (budget; restore_budgets); 3.2 solver_transport.py | solver_transport, time_integration | VC-T05-5 |
-| OBL-T05-6 | Every check of a step's arguments shall run before any arithmetic, so that a refused call leaves the budget untouched. | REQ-T05 | SYSTEM.md 4 solver_transport.py (solve_timestep) | solver_transport | VC-T05-6 |
-| OBL-T05-7 | The run file shall store a budget's terms by name and read a file's rows by the terms the file names, so that a file written before the leftover's column reads with the leftover unknown. | REQ-T05 | SYSTEM.md 4 io_manager.py (write_frame; read_frames; BUDGET_TERMS); 3.2 io_manager.py | io_manager | VC-T05-7 |
-| OBL-T09-1 | At every wall face, domain and SOLID-adjacent, the concentration boundary shall give the class's deposition velocity for the face's surface: the edge's own unless the wall segment names another, an obstacle's top a floor, its underside a ceiling and its sides walls, and zero on a surface named none. | REQ-T09 | SYSTEM.md 4 boundary_concentration.py (faces_for); 3.2 boundary_concentration.py | boundary_concentration | VC-T09-1 |
-| OBL-T09-2 | A settling velocity shall be positive downward and a deposition velocity non-negative, and the floor's deposition velocity shall include settling, which the transport solver does not add again. | REQ-T09 | SYSTEM.md 3.2 particles.py | particles, solver_transport | VC-T09-2 |
-| OBL-T10-1 | An inlet's inward flux shall carry its configured concentration, times one minus the class's HEPA efficiency when the segment is filtered, and zero with no concentration key; an outlet shall carry nothing in. | REQ-T10 | SYSTEM.md 4 boundary_concentration.py (faces_for) | boundary_concentration | VC-T10-1 |
-| OBL-T12-1 | The face value shall lie between the values of the two cells the face separates, and shall be the upstream cell's where the downstream difference is zero, so that a uniform field takes its own value on every face. | REQ-T12 | SYSTEM.md 4 scalar_scheme.py (limited_face_values); 3.2 scalar_scheme.py | scalar_scheme | VC-T12-1 |
-| OBL-T12-2 | The implicit solve shall return a non-negative field for a non-negative starting field at any step, uniform or per cell, and at its sweep cap; the transport solver shall ask for the Jacobi method, whose iterates keep the sign. | REQ-T12 | SYSTEM.md 4 scalar_scheme.py (implicit_step); 3.2 scalar_scheme.py | scalar_scheme, solver_transport | VC-T12-2 |
-| OBL-V01-1 | The run file's transport group shall keep the animation history's keys (steps, times and one stack of fields per class), so that the visualisation reads one format. | REQ-V01 (pending) | SYSTEM.md 4 solver_transport.py (FieldHistory); 3.2 io_manager.py; 3.2 solver_transport.py | io_manager, solver_transport | VC-V01-1 |
+| OBL-T01-1 | The transport solver shall leave the field it is handed unmodified and return a new field shaped on the mesh, float64 and contiguous, with every SOLID cell zero. | REQ-T01 | SYSTEM.md 4 solver_transport.py (solve_timestep); 3.2 solver_transport.py | carryTheParticles | VC-T01-1 |
+| OBL-T01-2 | A face between a SOLID cell and one that is not, and a domain face behind a SOLID edge cell, shall carry no advective flux whatever velocity it holds, and nothing shall diffuse across it. | REQ-T01 | SYSTEM.md 4 solver_transport.py (first paragraph) | carryTheParticles | VC-T01-2 |
+| OBL-T01-3 | At a domain face the advective flux shall carry the inlet's concentration where it enters, placed at the face, and the adjacent cell's value where it leaves; a far-upstream node in a SOLID cell shall read as the upstream value. | REQ-T01 | SYSTEM.md 4 solver_transport.py (first paragraph); 4 scalar_scheme.py (advective_flux); 3.2 scalar_scheme.py | carryTheParticles | VC-T01-3 |
+| OBL-T01-4 | The transport solver shall read the settling velocity and the diffusion coefficient of the particle properties and the face conditions of the boundary, and nothing else of either, so that a validation case may hand it objects that answer those calls alone. | REQ-T01 | SYSTEM.md 4 solver_transport.py (TransportSolver.__init__); 3.2 solver_transport.py | carryTheParticles | VC-T01-4 |
+| OBL-T01-5 | The transport solver shall refuse face conditions that are not shaped on the mesh, are not of the element types the boundary's contract names, or hold a value that is not finite or a negative inflow or deposition velocity. | REQ-T01 | SYSTEM.md 4 solver_transport.py (TransportSolver.__init__); 3.2 boundary_concentration.py | carryTheParticles | VC-T01-5 |
+| OBL-T03-1 | The class's settling velocity shall be subtracted from the vertical face velocity on the faces the settling mask marks and nowhere else; every other horizontal face shall remove through its deposition velocity once. | REQ-T03 | SYSTEM.md 4 solver_transport.py (first paragraph); 3.2 particles.py | carryTheParticles | VC-T03-1 |
+| OBL-T03-2 | The settling mask shall mark exactly the horizontal faces between two cells that are not SOLID: never the domain's top or bottom faces, and never a face of an obstacle. | REQ-T03 | SYSTEM.md 4 boundary_concentration.py (ConcentrationFaces); 3.2 boundary_concentration.py | carryTheParticles | VC-T03-2 |
+| OBL-T05-1 | Each step shall book the implicit solve's leftover as the budget's own term, so that with every term booked the budget closes to rounding. | REQ-T05 | SYSTEM.md 4 solver_transport.py (the conservation budget; MassBudget) | carryTheParticles | VC-T05-1 |
+| OBL-T05-2 | Each step's implicit solve shall stop only when its leftover is within leftover_share times conservation_limit times the class's particles supplied, with the step's inflow and source booked, times dt over t_end. | REQ-T05 | SYSTEM.md 4 solver_transport.py (the conservation budget; solve_timestep) | carryTheParticles | VC-T05-2 |
+| OBL-T05-3 | A step that takes a class's accumulated leftover to conservation_limit times its particles supplied shall be refused, and the run shall end with exit code 1 and its run file and checkpoint as the last writes left them. | REQ-T05 | SYSTEM.md 4 solver_transport.py (ConservationBreachError); 4 time_integration.py (FlowNotConvergedError's note); 3.2 solver_transport.py | carryTheParticles, runAScenario | VC-T05-3 |
+| OBL-T05-4 | The leftover the implicit solve reports shall be the step times the summed residual of the field it returns, formed once the largest-residual test holds; without a bound the stop shall be that test alone, bit for bit. | REQ-T05 | SYSTEM.md 4 scalar_scheme.py (ImplicitResult; implicit_step); 3.2 scalar_scheme.py | carryTheParticles | VC-T05-4 |
+| OBL-T05-5 | Only the transport solver shall write a budget; a restart shall hand back whole the totals its checkpoint carried, and budgets written before the leftover was booked shall be refused. | REQ-T05 | SYSTEM.md 4 solver_transport.py (budget; restore_budgets); 3.2 solver_transport.py | carryTheParticles, runAScenario | VC-T05-5 |
+| OBL-T05-6 | Every check of a step's arguments shall run before any arithmetic, so that a refused call leaves the budget untouched. | REQ-T05 | SYSTEM.md 4 solver_transport.py (solve_timestep) | carryTheParticles | VC-T05-6 |
+| OBL-T05-7 | The run file shall store a budget's terms by name and read a file's rows by the terms the file names, so that a file written before the leftover's column reads with the leftover unknown. | REQ-T05 | SYSTEM.md 4 io_manager.py (write_frame; read_frames; BUDGET_TERMS); 3.2 io_manager.py | recordAndPresent | VC-T05-7 |
+| OBL-T09-1 | At every wall face, domain and SOLID-adjacent, the concentration boundary shall give the class's deposition velocity for the face's surface: the edge's own unless the wall segment names another, an obstacle's top a floor, its underside a ceiling and its sides walls, and zero on a surface named none. | REQ-T09 | SYSTEM.md 4 boundary_concentration.py (faces_for); 3.2 boundary_concentration.py | carryTheParticles | VC-T09-1 |
+| OBL-T09-2 | A settling velocity shall be positive downward and a deposition velocity non-negative, and the floor's deposition velocity shall include settling, which the transport solver does not add again. | REQ-T09 | SYSTEM.md 3.2 particles.py | carryTheParticles | VC-T09-2 |
+| OBL-T10-1 | An inlet's inward flux shall carry its configured concentration, times one minus the class's HEPA efficiency when the segment is filtered, and zero with no concentration key; an outlet shall carry nothing in. | REQ-T10 | SYSTEM.md 4 boundary_concentration.py (faces_for) | carryTheParticles | VC-T10-1 |
+| OBL-T12-1 | The face value shall lie between the values of the two cells the face separates, and shall be the upstream cell's where the downstream difference is zero, so that a uniform field takes its own value on every face. | REQ-T12 | SYSTEM.md 4 scalar_scheme.py (limited_face_values); 3.2 scalar_scheme.py | carryTheParticles | VC-T12-1 |
+| OBL-T12-2 | The implicit solve shall return a non-negative field for a non-negative starting field at any step, uniform or per cell, and at its sweep cap; the transport solver shall ask for the Jacobi method, whose iterates keep the sign. | REQ-T12 | SYSTEM.md 4 scalar_scheme.py (implicit_step); 3.2 scalar_scheme.py | carryTheParticles | VC-T12-2 |
+| OBL-V01-1 | The run file's transport group shall keep the animation history's keys (steps, times and one stack of fields per class), so that the visualisation reads one format. | REQ-V01 (pending) | SYSTEM.md 4 solver_transport.py (FieldHistory); 3.2 io_manager.py; 3.2 solver_transport.py | carryTheParticles, recordAndPresent | VC-V01-1 |

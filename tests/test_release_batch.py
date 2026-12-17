@@ -843,7 +843,10 @@ class TestTheReferenceOnTheBatch:
         """Each field against the dataset or attribute of its name, dtype and file order."""
         records = dr.read_records(coarse["batch"])
         names = {f.name for f in fields(dr.ReleaseRecords)}
-        arrays = names - set(ATTRIBUTES) - {"size_range"}
+        # The candidate rule is applied to the records, not read from the file
+        # (prompt 115: with_candidate_rule), so the file leaves it unset.
+        assert records.point_usable is None
+        arrays = names - set(ATTRIBUTES) - {"size_range", "point_usable"}
         spec = yaml.safe_load((coarse["folder"] / "spec.yaml").read_text("utf-8"))
         with h5py.File(coarse["batch"], "r") as handle:
             for name in sorted(arrays):

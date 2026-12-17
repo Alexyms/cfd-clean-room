@@ -45,11 +45,11 @@ Highest speed 1.176 m/s; nu_t / nu median 36.0, largest 307.3.
 
 ## T3. The gate's two spots, 320x120 under cuda (not run: the room is parked)
 
-No record yet (`gate114.py time`).
+No record: the room was parked before the gate ran, and its script was removed with it (83ea8e9).
 
 ## T4. The batch projected per spacing (not run: the room is parked)
 
-No record yet (`gate114.py project`).
+No record: the room was parked before the projection ran, and its script was removed with it (83ea8e9).
 
 ## T5. The stands below 0.5 m left out (preamble e)
 

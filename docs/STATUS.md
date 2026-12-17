@@ -197,6 +197,17 @@ flow. Alex parked that room until Phase 8, in 3D with a time-accurate turbulence
 slice is a weak stand-in for a mixing room. Its configuration is kept as a finding, and the
 requirement to compare two rooms (REQ-D08) is in the model, waiting on a second room.
 
+The model gained a logical layer (2026-12-16, approved by Alex): eight functions saying what the
+tool does whatever code does it, the modules allocated to them, and each requirement classed as a
+capability, which a function satisfies, or a design constraint, which a module satisfies. Prompt
+115 (`docs/reports/model_logical_layer.md`) taught the model's checker that layer, so a
+requirement satisfied in the wrong layer, a requirement with no class and a module or function
+left unallocated each fail, and re-pointed the model's requirements as the classification says,
+with the new REQ-V04 (a flow solve's convergence kept in its run file) waiting on the flow slice.
+It also made the decision tools' Python reference choose sensor places under the no-stand-below
+0.5 m rule by default, as the page does: the best four sensors' share falls from prompt 113's
+figure to the page's own, the configured four's is unchanged (its tables, T1).
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

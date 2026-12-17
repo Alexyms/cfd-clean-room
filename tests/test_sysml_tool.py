@@ -52,9 +52,16 @@ RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
 DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 9)]
 # The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
 USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
+# Approved with the logical layer (Alex, 2026-12-16; prompt 115): the model alone.
+RECORD_REQUIREMENTS = ["REQ-V04"]
 MODEL_ONLY_REQUIREMENTS = (
-    RAISED_REQUIREMENTS + DECISION_REQUIREMENTS + USABILITY_REQUIREMENTS
+    RAISED_REQUIREMENTS
+    + DECISION_REQUIREMENTS
+    + USABILITY_REQUIREMENTS
+    + RECORD_REQUIREMENTS
 )
+# The design prompt 115 builds to: the functions and the classification.
+LOGICAL_LAYER = ROOT / "docs" / "model_migration" / "logical_layer.md"
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +113,11 @@ def dependency(client: str, supplier: str) -> st.ConnectionFact:
 
 
 def requirement(identifier: str, **changes: object) -> st.RequirementFact:
-    """A requirement satisfied by ``solver`` and verified by the case ``VC-1``."""
+    """A requirement satisfied by ``solver`` and verified by the case ``VC-1``.
+
+    A requirement of the register is a design constraint, as a part satisfies
+    it; an obligation carries no kind of its own.
+    """
     base = st.RequirementFact(
         id=identifier,
         name=identifier.replace("-", "_"),
@@ -121,8 +132,30 @@ def requirement(identifier: str, **changes: object) -> st.RequirementFact:
         derived_from=(),
         satisfied_by=("solver",),
         cases=("VC-1",),
+        kind=""
+        if identifier.startswith(st.OBLIGATION_PREFIX)
+        else st.KIND_DESIGN_CONSTRAINT,
     )
     return replace(base, **changes)
+
+
+def function(usage: str, *pending: str) -> st.FunctionFact:
+    """A function of the logical layer, with the modules it waits on."""
+    return st.FunctionFact(
+        usage=usage,
+        definition=usage[0].upper() + usage[1:],
+        qualified_name=f"{st.LOGICAL_DEFINITION}::{usage}",
+        doc="",
+        pending_modules=tuple(pending),
+    )
+
+
+def allocation(part_usage: str, function_usage: str) -> st.AllocationFact:
+    """``sim.<part>`` allocated to ``tool.<function>``."""
+    return st.AllocationFact(
+        allocated=f"{st.SYSTEM_INSTANCE}.{part_usage}",
+        function=f"{st.LOGICAL_INSTANCE}.{function_usage}",
+    )
 
 
 def case(identifier: str = "VC-1", **changes: object) -> st.CaseFact:
@@ -166,7 +199,11 @@ def small_views(*connections: st.ConnectionFact) -> tuple[st.ViewFact, ...]:
 
 
 def model(**changes: object) -> st.ModelFacts:
-    """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case."""
+    """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case.
+
+    Its logical layer: one function, ``transport``, every part allocated to
+    it unless the allocations are given.
+    """
     base = st.ModelFacts(
         model_hash="0123456789abcdef",
         files=("00_model.sysml",),
@@ -182,7 +219,19 @@ def model(**changes: object) -> st.ModelFacts:
             {f"{st.SYSTEM_DEFINITION}::solver", f"{st.SYSTEM_DEFINITION}::scheme"}
         ),
         texts=("The solver shall conserve mass (REQ-T05).",),
+        functions=(function("transport"),),
+        allocations=(
+            allocation("solver", "transport"),
+            allocation("scheme", "transport"),
+        ),
     )
+    if "allocations" not in changes and "parts" in changes:
+        parts = changes["parts"]
+        assert isinstance(parts, tuple)
+        changes = {
+            **changes,
+            "allocations": tuple(allocation(p.usage, "transport") for p in parts),
+        }
     if "views" not in changes:
         connections = changes.get("connections", base.connections)
         changes = {**changes, "views": small_views(*connections)}
@@ -972,7 +1021,8 @@ class TestTraceability:
             requirements=(requirement("REQ-T05", satisfied_by=("sim.ghost",)),)
         )
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
-            "REQ-T05 is satisfied by sim.ghost, which is not a part"
+            "REQ-T05 is satisfied by sim.ghost, which is not a part of sim or a "
+            "function of tool"
         ]
 
     def test_a_requirement_with_no_verification_case_fails(self) -> None:
@@ -1067,6 +1117,174 @@ class TestTraceability:
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
             "REQ-T05 has no status"
         ]
+
+
+# ---------------------------------------------------------------------------
+# The logical layer (prompt 115)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestLogicalLayer:
+    """Prompt 115: the logical layer's rules, each shown failing on its plant.
+
+    A capability is satisfied only by functions of ``tool``, a design
+    constraint only by parts of ``sim``; every requirement has a kind; every
+    part is allocated to a function, and every function has a part allocated
+    or names the modules it waits on.
+    """
+
+    def _capability(self, **changes: object) -> st.RequirementFact:
+        return requirement(
+            "REQ-T05",
+            **{"kind": st.KIND_CAPABILITY, "satisfied_by": ("transport",), **changes},
+        )
+
+    def test_the_small_model_and_a_capability_on_a_function_pass(self) -> None:
+        """The controls: a part, a design constraint and a capability, each where it belongs."""
+        assert st.check_structure(model(), graph(("solver", "scheme"))) == []
+        assert st.check_traceability(model(), KNOWN) == []
+        facts = model(requirements=(self._capability(),))
+        assert st.check_traceability(facts, KNOWN) == []
+
+    def test_a_capability_satisfied_by_a_physical_part_fails(self) -> None:
+        """The plant: a capability's satisfy link pointed at the part, not the function."""
+        facts = model(requirements=(self._capability(satisfied_by=("sim.solver",)),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is a capability and is satisfied by the physical part sim.solver: "
+            "a capability is satisfied only by functions of tool"
+        ]
+
+    def test_a_design_constraint_satisfied_by_a_function_fails(self) -> None:
+        """The plant: a design constraint's satisfy link pointed at a function."""
+        facts = model(
+            requirements=(requirement("REQ-T05", satisfied_by=("tool.transport",)),)
+        )
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is a design constraint and is satisfied by the function "
+            "tool.transport: a design constraint is satisfied only by parts of sim"
+        ]
+
+    def test_a_requirement_with_no_kind_fails(self) -> None:
+        """The plant: the kind left out of a requirement's metadata."""
+        facts = model(requirements=(requirement("REQ-T05", kind=""),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 has no kind"
+        ]
+
+    def test_an_obligation_is_held_to_its_parents_kind(self) -> None:
+        """An obligation of a capability on a part fails; on the function it passes."""
+        child = requirement(
+            "OBL-T05-1", status="", derived_from=("REQ-T05",), satisfied_by=("solver",)
+        )
+        facts = model(requirements=(self._capability(), child))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-T05-1 is a capability and is satisfied by the physical part solver: "
+            "a capability is satisfied only by functions of tool"
+        ]
+        placed = replace(child, satisfied_by=("transport",))
+        assert (
+            st.check_traceability(
+                model(requirements=(self._capability(), placed)), KNOWN
+            )
+            == []
+        )
+        # Under a design constraint the same obligation belongs on the part.
+        assert (
+            st.check_traceability(
+                model(requirements=(requirement("REQ-T05"), child)), KNOWN
+            )
+            == []
+        )
+
+    def test_an_obligation_whose_parent_is_pending_lies_in_one_layer(self) -> None:
+        """Its kind is not in the model yet: satisfied by both layers it fails."""
+        waiting = requirement(
+            "OBL-S04-1",
+            status="",
+            pending_parents=("REQ-S04",),
+            satisfied_by=("solver", "transport"),
+        )
+        facts = model(requirements=(requirement("REQ-T05"), waiting))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-S04-1 has no kind the model holds and is satisfied by both functions "
+            "and parts"
+        ]
+        for layer in (("solver",), ("transport",)):
+            one = model(
+                requirements=(
+                    requirement("REQ-T05"),
+                    replace(waiting, satisfied_by=layer),
+                )
+            )
+            assert st.check_traceability(one, KNOWN) == []
+
+    def test_a_part_allocated_to_nothing_fails(self) -> None:
+        """The plant: the scheme's allocation removed."""
+        facts = model(allocations=(allocation("solver", "transport"),))
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == ["part scheme is allocated to no function of tool"]
+
+    def test_a_function_with_nothing_allocated_fails_unless_it_names_its_modules(
+        self,
+    ) -> None:
+        """The plant: a second function given no part; naming its pending modules passes."""
+        idle = function("deciding")
+        facts = model(functions=(function("transport"), idle))
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            "function deciding has no part allocated to it and names no pending module"
+        ]
+        waiting = model(
+            functions=(function("transport"), function("deciding", "src/x.py"))
+        )
+        assert st.check_allocation(waiting) == []
+
+    def test_an_allocation_that_is_not_part_to_function_fails(self) -> None:
+        """An end that is no part of sim, or no function of tool, is named."""
+        for wrong in (
+            st.AllocationFact("sim.ghost", "tool.transport"),
+            st.AllocationFact("sim.solver", "tool.ghost"),
+            st.AllocationFact("tool.transport", "sim.solver"),
+        ):
+            facts = model(allocations=(*model().allocations, wrong))
+            assert messages(st.check_allocation(facts), st.CHECK_STRUCTURE) == [
+                f"the allocation of {wrong.allocated} to {wrong.function} is not of a "
+                "part of sim to a function of tool"
+            ]
+
+    def test_a_function_is_a_satisfier_and_an_unknown_name_is_not(self) -> None:
+        """The satisfier rule reads both layers: a function passes, a ghost fails."""
+        facts = model(requirements=(self._capability(satisfied_by=("tool.ghost",)),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is satisfied by tool.ghost, which is not a part of sim or a "
+            "function of tool"
+        ]
+
+    def test_the_allocation_view_marks_each_part_under_its_function(self) -> None:
+        """ALLOCATION.md: the matrix's marks are the allocations, no more."""
+        facts = model(
+            functions=(function("transport"), function("deciding", "src/x.py")),
+            allocations=(
+                allocation("solver", "transport"),
+                allocation("scheme", "transport"),
+                allocation("scheme", "deciding"),
+            ),
+            function_connections=(("transport", "deciding"),),
+            requirements=(self._capability(),),
+        )
+        text = st.render_allocation(facts)
+        assert "| Part | Module | transport | deciding |" in text
+        assert "| solver | `src/solver.py` | X |  |" in text
+        assert "| scheme | `src/scheme.py` | X | X |" in text
+        assert "| deciding | scheme | `src/x.py` | transport | - |" in text
+        assert "| transport | scheme, solver | - | - | REQ-T05 |" in text
+        assert text.splitlines()[0].startswith("<!-- GENERATED")
+        assert "ALLOCATION.md" in st.VIEW_NAMES
 
 
 # ---------------------------------------------------------------------------
@@ -1685,7 +1903,7 @@ class TestIncompleteDiagrams:
         """The control of the render: one stamped diagram per view."""
         self._client(monkeypatch, None)
         diagrams = st.render_diagrams(object(), "0123456789abcdef")
-        assert sorted(diagrams) == sorted(f for f, _ in st.VIEWS)
+        assert sorted(diagrams) == sorted(f for f, _ in st.VIEWS + st.LOGICAL_VIEWS)
         assert all("model hash 0123456789abcdef" in svg for svg in diagrams.values())
 
     def test_an_oversized_view_stops_the_render(
@@ -2339,6 +2557,200 @@ class TestTheCommittedModel:
         assert any("/jupyter-sysml-kernel-" in line for line in lines)
 
 
+# ---------------------------------------------------------------------------
+# The classification of prompt 115, against the model
+# ---------------------------------------------------------------------------
+
+
+KINDS = {"C": st.KIND_CAPABILITY, "DC": st.KIND_DESIGN_CONSTRAINT}
+
+
+def classification(
+    text: str,
+) -> tuple[dict[str, tuple[str, frozenset[str]]], frozenset[str]]:
+    """The design's classification table and its functions, read from its text.
+
+    Returns each requirement's kind and the names that satisfy it, a range
+    (``REQ-D01 to REQ-D06``) read as its members, with REQ-V04 from the
+    paragraph that approves it; and the functions' names.
+    """
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    row = re.compile(
+        r"^\| (REQ-[A-Z]\d{2}(?:\.\d+)?)(?: to (REQ-[A-Z]\d{2}))? \| (C|DC) \| ([^|]+) \|",
+        re.MULTILINE,
+    )
+    for first, last, kind, names in row.findall(text):
+        members = [first]
+        if last:
+            letter = first[4]
+            members = [
+                f"REQ-{letter}{n:02d}"
+                for n in range(int(first[5:7]), int(last[5:7]) + 1)
+            ]
+        by = frozenset(name.strip() for name in names.split(","))
+        for identifier in members:
+            rows[identifier] = (KINDS[kind], by)
+    approved = re.search(
+        r"\*\*(REQ-V04)\b.*?Kind: (capability|design constraint), (\w+)\.", text, re.S
+    )
+    assert approved is not None
+    rows[approved.group(1)] = (st.KIND_CAPABILITY, frozenset({approved.group(3)}))
+    section = text.split("## The functions")[1].split("\n## ")[0]
+    functions = frozenset(
+        _cells(line)[0]
+        for line in section.splitlines()
+        if line.startswith("| ") and not line.startswith("| Function |")
+    )
+    return rows, functions
+
+
+def classification_differences(
+    rows: dict[str, tuple[str, frozenset[str]]],
+    functions: frozenset[str],
+    register: dict[str, tuple[str, frozenset[str]]],
+    obligations: dict[str, tuple[str, frozenset[str]]],
+) -> list[str]:
+    """Where the model's kinds and satisfy links depart from the classification.
+
+    ``register`` maps each requirement of the model to its kind and the names
+    satisfying it; ``obligations`` each obligation to its parent and the
+    names satisfying it. A requirement must carry the table's kind and be
+    satisfied by exactly the table's names; an obligation by functions alone
+    when its parent is a capability, by parts alone when a design constraint.
+    """
+    found: list[str] = []
+    for identifier, (kind, by) in sorted(register.items()):
+        if identifier not in rows:
+            found.append(f"{identifier} is not in the table")
+            continue
+        expected_kind, expected_by = rows[identifier]
+        if kind != expected_kind:
+            found.append(
+                f"{identifier} is {kind or 'of no kind'}, the table says {expected_kind}"
+            )
+        if by != expected_by:
+            found.append(
+                f"{identifier} is satisfied by {sorted(by)}, the table says {sorted(expected_by)}"
+            )
+    for identifier, (parent, by) in sorted(obligations.items()):
+        if parent not in rows:
+            found.append(f"{identifier}'s parent {parent} is not in the table")
+            continue
+        capability = rows[parent][0] == st.KIND_CAPABILITY
+        layer = {name in functions for name in by}
+        if not by or layer != {capability}:
+            found.append(
+                f"{identifier} is satisfied by {sorted(by)}; its parent {parent} is a "
+                f"{rows[parent][0]}"
+            )
+    return found
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+
+
+def view_links(
+    text: str,
+) -> tuple[
+    dict[str, tuple[str, frozenset[str]]], dict[str, tuple[str, frozenset[str]]]
+]:
+    """The kinds and satisfy links REQUIREMENTS.md shows, register and obligations."""
+    status = text.split("## Status and links")[1].split("## Obligations")[0]
+    register = {
+        cells[0]: (cells[2], frozenset(cells[3].split(", ")))
+        for line in status.splitlines()
+        if line.startswith("| REQ-") and (cells := _cells(line))
+    }
+    tail = text.split("## Obligations")[1]
+    obligations = {
+        cells[0]: (cells[2].split(" ")[0], frozenset(cells[4].split(", ")))
+        for line in tail.splitlines()
+        if line.startswith("| OBL-") and (cells := _cells(line))
+    }
+    return register, obligations
+
+
+@pytest.mark.unit
+class TestTheClassification:
+    """Every model requirement's kind and satisfy links as the design's table says (prompt 115)."""
+
+    def test_the_tables_counts_are_its_own(self) -> None:
+        """The table as read: 74 rows, 55 capabilities and 19 design constraints, and REQ-V04."""
+        rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        kinds = [
+            kind for identifier, (kind, _) in rows.items() if identifier != "REQ-V04"
+        ]
+        assert (len(kinds), kinds.count(st.KIND_CAPABILITY)) == (74, 55)
+        assert rows["REQ-V04"] == (st.KIND_CAPABILITY, frozenset({"recordAndPresent"}))
+        assert functions == {
+            "defineTheRoom",
+            "representTheRoomOnAGrid",
+            "solveTheAirflow",
+            "carryTheParticles",
+            "runAScenario",
+            "watchTheSensors",
+            "supportDecisions",
+            "recordAndPresent",
+        }
+
+    def test_the_committed_model_is_the_table(self) -> None:
+        """REQUIREMENTS.md, generated from the committed model, against the table."""
+        rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        register, obligations = view_links(_view("REQUIREMENTS.md"))
+        assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
+        assert len(obligations) == 33
+        assert classification_differences(rows, functions, register, obligations) == []
+
+    @pytest.mark.parametrize(
+        ("identifier", "change", "phrase"),
+        [
+            ("REQ-T06", {"kind": st.KIND_CAPABILITY}, "REQ-T06 is capability"),
+            (
+                "REQ-T16",
+                {"by": frozenset({"carryTheParticles"})},
+                "REQ-T16 is satisfied by",
+            ),
+            (
+                "REQ-D07",
+                {"by": frozenset({"decision_page", "decision_reference"})},
+                "REQ-D07",
+            ),
+            (
+                "OBL-T05-7",
+                {"by": frozenset({"io_manager"})},
+                "OBL-T05-7 is satisfied by",
+            ),
+            (
+                "OBL-N01-1",
+                {"by": frozenset({"runAScenario"})},
+                "OBL-N01-1 is satisfied by",
+            ),
+        ],
+        ids=[
+            "kind",
+            "function",
+            "part",
+            "obligation_on_a_part",
+            "obligation_on_a_function",
+        ],
+    )
+    def test_the_comparison_can_fail(
+        self, identifier: str, change: dict, phrase: str
+    ) -> None:
+        """The controls: one kind or one satisfy link of the committed model changed."""
+        rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        register, obligations = view_links(_view("REQUIREMENTS.md"))
+        target = obligations if identifier.startswith("OBL-") else register
+        first, by = target[identifier]
+        if "kind" in change:
+            target[identifier] = (change["kind"], by)
+        else:
+            target[identifier] = (first, change["by"])
+        found = classification_differences(rows, functions, register, obligations)
+        assert len(found) == 1 and found[0].startswith(phrase), found
+
+
 @pytest.mark.unit
 @pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("bash") is None,
@@ -2598,13 +3010,37 @@ class TestThroughTheKernel:
             "time_integration",
         ]
         # The page was planned in prompt 112 and built in prompt 113: no part
-        # is planned. One case is pending: REQ-D08's, on a second room (Alex,
-        # 2026-12-16, prompt 114).
+        # is planned. Two cases are pending: REQ-D08's, on a second room (Alex,
+        # 2026-12-16, prompt 114), and REQ-V04's, on the flow slice (prompt 115).
         assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
         assert facts.part("decision_page").module == "site/decision_tools/decision.js"
         assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
-            ("VC-D08", "a second room (Phase 8, in 3D)")
+            ("VC-D08", "a second room (Phase 8, in 3D)"),
+            ("VC-V04", "the flow slice"),
         ]
+        # The logical layer (prompt 115): eight functions, every part allocated,
+        # and the kinds and satisfy links the export carries are the table's.
+        assert len(facts.functions) == 8
+        assert sorted(a.allocated for a in facts.allocations) == sorted(
+            f"sim.{p.usage}" for p in facts.parts
+        )
+        assert len(facts.function_connections) == 14
+        rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        assert {f.usage for f in facts.functions} == functions
+        register = {
+            r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))
+            for r in facts.requirements
+            if not r.is_obligation
+        }
+        obligations = {
+            r.id: (
+                (r.derived_from + r.pending_parents)[0],
+                frozenset(s.split(".")[-1] for s in r.satisfied_by),
+            )
+            for r in facts.requirements
+            if r.is_obligation
+        }
+        assert classification_differences(rows, functions, register, obligations) == []
         page_case = next(c for c in facts.cases if c.id == "VC-D07")
         assert page_case.tests == (
             "tests/test_decision_page.py::TestParity",
@@ -2754,6 +3190,64 @@ class TestThroughTheKernel:
         assert "| 3 verification | **FAIL** | 1 |" in report
         assert "| register text | **FAIL** | 1 |" in report
         assert "| 2 traceability | PASS | 0 |" in report
+
+    def test_the_logical_layers_plants_are_each_found(self, tmp_path: Path) -> None:
+        """Prompt 115's five rules, each on a defect planted in the real model.
+
+        One validation of one planted copy: a capability's satisfy link moved
+        to a physical part, a design constraint's to a function, one
+        requirement's kind left out, one part's allocation removed, and one
+        function's only part allocated elsewhere. The copy validates in the
+        kernel; only the reconciliation sees them.
+        """
+        model_dir = _copy_model(tmp_path / "System-model")
+        requirements = model_dir / "05_requirements.sysml"
+        _edit(
+            requirements,
+            "satisfy requirement t02 : REQ_T02 by tool.carryTheParticles;",
+            "satisfy requirement t02 : REQ_T02 by sim.particles;",
+        )
+        _edit(
+            requirements,
+            "satisfy requirement t06 : REQ_T06 by sim.solver_transport;",
+            "satisfy requirement t06 : REQ_T06 by tool.carryTheParticles;",
+        )
+        _edit(
+            requirements,
+            "(docs/model_migration/logical_layer.md).\n         */\n"
+            "        @ReqMeta { status = RequirementStatus::accepted; "
+            "kind = RequirementKind::capability; }",
+            "(docs/model_migration/logical_layer.md).\n         */\n"
+            "        @ReqMeta { status = RequirementStatus::accepted; }",
+        )
+        logical = model_dir / "03_logical.sysml"
+        _edit(
+            logical,
+            "    allocate CFD_Architecture::sim.scenarios to tool.defineTheRoom;\n",
+            "",
+        )
+        _edit(
+            logical,
+            "allocate CFD_Architecture::sim.mesh to tool.representTheRoomOnAGrid;",
+            "allocate CFD_Architecture::sim.mesh to tool.solveTheAirflow;",
+        )
+        result = _tool(ROOT, model_dir, "validate")
+        assert result.returncode == 0, result.stderr[-2000:]
+        result = _tool(ROOT, model_dir, "reconcile")
+        assert result.returncode == 1
+        report = result.stdout
+        for phrase in (
+            "REQ-T02 is a capability and is satisfied by the physical part particles",
+            "REQ-T06 is a design constraint and is satisfied by the function "
+            "carryTheParticles",
+            "REQ-V04 has no kind",
+            "part scenarios is allocated to no function of tool",
+            "function representTheRoomOnAGrid has no part allocated to it and names "
+            "no pending module",
+        ):
+            assert phrase in report, phrase
+        assert "| 1 structure | **FAIL** | 2 |" in report
+        assert "| 2 traceability | **FAIL** | 3 |" in report
 
     @pytest.mark.parametrize(
         ("plant", "phrase"),
