@@ -3508,28 +3508,37 @@ class TestThroughTheKernel:
         assert modelled == [
             "boundary_concentration",
             "boundary_registry",
+            "boundary_staggered",
+            "boundary_vents",
             "config",
             "constants",
             "decision_page",
             "decision_reference",
+            "forces",
             "io_manager",
             "mesh",
+            "momentum",
             "monitor",
+            "multigrid",
             "particles",
+            "pressure",
             "release_batch",
             "scalar_scheme",
+            "solver_staggered",
             "solver_transport",
             "staggered",
+            "stopping",
             "time_integration",
+            "turbulence",
         ]
         # The page was planned in prompt 112 and built in prompt 113: no part
-        # is planned. Two cases are pending: REQ-D08's, on a second room (Alex,
-        # 2026-12-16, prompt 114), and REQ-V04's, on the flow slice (prompt 115).
+        # is planned. One case is pending: REQ-D08's, on a second room (Alex,
+        # 2026-12-16, prompt 114); REQ-V04's was built with the flow slice
+        # (prompt 117).
         assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
         assert facts.part("decision_page").module == "site/decision_tools/decision.js"
         assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
             ("VC-D08", "a second room (Phase 8, in 3D)"),
-            ("VC-V04", "the flow slice"),
         ]
         # The logical layer (prompt 115): eight functions, every part allocated,
         # and the kinds and satisfy links the export carries are the table's.
@@ -3825,17 +3834,24 @@ class TestThroughTheKernel:
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 3, result.stdout[-2000:]
         assert "the model breaks its own rules" in result.stderr
-        for interface_name in (
+        # The foundation's four and, since prompt 117, the flow slice's five.
+        layout_interfaces = (
             "layoutToBoundary",
             "layoutToTransport",
             "layoutToMarch",
             "layoutToFlowSolver",
-        ):
+            "layoutToVelocityBoundary",
+            "layoutToVents",
+            "layoutToMomentum",
+            "layoutToPressure",
+            "layoutToTurbulence",
+        )
+        for interface_name in layout_interfaces:
             assert (
                 f"interface {interface_name} carries no item (LayoutPort defines none)"
                 in result.stderr
             ), interface_name
-        assert result.stderr.count("carries no item") == 4
+        assert result.stderr.count("carries no item") == len(layout_interfaces)
 
     @pytest.mark.parametrize(
         ("plant", "phrase"),
