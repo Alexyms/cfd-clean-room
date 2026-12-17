@@ -10,9 +10,9 @@ package CFD_Logical {
      * function's requirements and verification do not move.
      *
      * Authored by the strategy chat, 2026-12-16. The physical parts the model
-     * does not hold yet (the flow solve's modules, the mesh's field layout,
-     * placement, visualisation, the compiled core and its CUDA port) are
-     * allocated as their slices land (prompt 115).
+     * does not hold yet (the flow solve's modules, placement, visualisation,
+     * the compiled core and its CUDA port) are allocated as their slices land
+     * (prompt 115); the foundation's landed with prompt 116.
      */
 
     private import CFD_Architecture::*;
@@ -127,8 +127,11 @@ package CFD_Logical {
     /* --- The physical parts the model holds, allocated to their functions --- */
 
     allocate CFD_Architecture::sim.config to tool.defineTheRoom;
+    allocate CFD_Architecture::sim.constants to tool.defineTheRoom;
+    allocate CFD_Architecture::sim.boundary_registry to tool.defineTheRoom;
     allocate CFD_Architecture::sim.scenarios to tool.defineTheRoom;
     allocate CFD_Architecture::sim.mesh to tool.representTheRoomOnAGrid;
+    allocate CFD_Architecture::sim.staggered to tool.representTheRoomOnAGrid;
     allocate CFD_Architecture::sim.solver_staggered to tool.solveTheAirflow;
     allocate CFD_Architecture::sim.particles to tool.carryTheParticles;
     allocate CFD_Architecture::sim.boundary_concentration to tool.carryTheParticles;
