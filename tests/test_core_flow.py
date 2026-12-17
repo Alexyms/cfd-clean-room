@@ -76,10 +76,6 @@ from tests.test_core_turbulence import (
     _small_raw,
     libm_numpy,  # noqa: F401 -- a fixture, used by name
 )
-from tests.test_time_integration import (
-    check_the_record_is_the_solvers,
-    solved_dust_flow,
-)
 
 pytestmark = [pytest.mark.parity, pytest.mark.integration]
 
@@ -2057,27 +2053,6 @@ def test_the_core_key_builds_the_core_solver_in_a_scenario_run(
     assert record.state.stop_reason == calls[0].stop_reason
     assert record.state.outer == len(calls[0].residual_history)
     assert run.read_config().mapping["solver"]["backend"] == "core"
-
-
-def test_the_cores_convergence_record_is_its_own(tmp_path: Path) -> None:
-    """REQ-V04 on the CPU core: the record read back is the core solve's own.
-
-    The dust scenario's flow state on 80x30, solved by a ``CoreSolver`` in a
-    scenario run: the series, the rule's name and version and the readings
-    against the solver and the stored faces
-    (``tests.test_time_integration.check_the_record_is_the_solvers``), and
-    the rule's estimates the last of the core's own records, the outer
-    iteration it stopped on. Defects caught: the core's records left out of
-    the readings, or the reference's estimate history read on the core.
-    """
-    flow = solved_dust_flow(tmp_path, "core")
-    assert isinstance(flow.solver, CoreSolver)
-    check_the_record_is_the_solvers(flow)
-    readings = flow.record.convergence.readings
-    kept = flow.solver.rule_readings
-    assert len(kept["estimate"]) == flow.record.state.outer
-    assert readings["estimate"] == kept["estimate"][-1]
-    assert readings["viscosity_estimate"] == kept["viscosity_estimate"][-1]
 
 
 # ---- The binding's refusals, continued -------------------------------------------

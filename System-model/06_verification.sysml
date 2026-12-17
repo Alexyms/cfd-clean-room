@@ -2186,7 +2186,7 @@ package CFD_Verification {
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::machineOfRecord;
-            tests = "tests/test_core_flow.py::test_the_cores_convergence_record_is_its_own";
+            tests = "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore";
             records = (
                 "docs/reports/model_slice_flow.md",
                 "docs/reports/probe117/records/device_v04.json"

@@ -45,6 +45,7 @@ fields are the reference files'.
 
 import copy
 import math
+import os
 import re
 import sys
 from collections.abc import Callable, Mapping
@@ -3121,8 +3122,8 @@ class TestConvergenceOnRecord:
 
     On 80x30, the reference's record read back against the solver that ran
     and its stopping rule's own readings. The CPU core's is
-    tests/test_core_flow.py::test_the_cores_convergence_record_is_its_own,
-    and the device's the run of record of docs/reports/model_slice_flow.md.
+    TestConvergenceOnRecordOnTheCore, and the device's the run of record of
+    docs/reports/model_slice_flow.md.
     """
 
     def test_the_record_read_back_is_the_solvers_own(
@@ -3153,6 +3154,38 @@ class TestConvergenceOnRecord:
         assert stopped
         found = dust_reference.record.convergence
         assert dict(found.readings) == read
+
+
+@pytest.mark.integration
+class TestConvergenceOnRecordOnTheCore:
+    """REQ-V04 on the CPU core: the record read back is the core solve's own.
+
+    Needs the compiled core, which CI's test job does not build: the test
+    skips there (an error under ``CFD_CORE_REQUIRED=1``), so its case,
+    VC-V04-M, runs on the machine of record with the device's run.
+    """
+
+    def test_the_cpu_cores_record_is_its_own(self, tmp_path: Path) -> None:
+        """The dust scenario's 80x30 state solved by a ``CoreSolver`` in a scenario run.
+
+        The series, the rule's name and version and the readings against the
+        solver and the stored faces (``check_the_record_is_the_solvers``), and
+        the rule's estimates the last of the core's own records, the outer
+        iteration it stopped on. Defects caught: the core's records left out
+        of the readings, or the reference's estimate history read on the core.
+        """
+        if os.environ.get("CFD_CORE_REQUIRED") == "1":
+            import _cfdcore  # noqa: F401 -- a missing core is an error here
+        else:
+            pytest.importorskip("_cfdcore", reason="the compiled core is not built")
+        flow = solved_dust_flow(tmp_path, "core")
+        assert type(flow.solver).__name__ == "CoreSolver"
+        check_the_record_is_the_solvers(flow)
+        readings = flow.record.convergence.readings
+        kept = flow.solver.rule_readings
+        assert len(kept["estimate"]) == flow.record.state.outer
+        assert readings["estimate"] == kept["estimate"][-1]
+        assert readings["viscosity_estimate"] == kept["viscosity_estimate"][-1]
 
 
 @pytest.mark.integration
