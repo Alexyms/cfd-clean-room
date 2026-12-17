@@ -1,0 +1,41 @@
+{
+ "commit": "unknown",
+ "machine": "AILaptop",
+ "backend": "cuda",
+ "grid": [
+  80,
+  30
+ ],
+ "wall_seconds": 7.018129587173462,
+ "outer": 1021,
+ "stop_reason": "error_estimate_and_continuity",
+ "stopping_rule": "error_estimate",
+ "rule_version": 5,
+ "window": 100,
+ "readings": {
+  "absolute_sum": 3.752191328537582e-12,
+  "estimate": 9.629668476628415e-09,
+  "signed_sum": 1.9824042106768072e-15,
+  "viscosity_estimate": 9.948846986125926e-07,
+  "worst": 7.350578479226044e-14
+ },
+ "first_residual": 0.04110069239700527,
+ "last_residual": 2.7590094010138016e-12,
+ "residual_history_bits_sha": "55d416254ec51cb5c58ac632f1b22af85ace8901ed2d8d1312ffdbbc2826221b",
+ "checks": {
+  "solver is the core's, on the device": true,
+  "device stages recorded": true,
+  "residual_history bitwise": true,
+  "velocity_steps bitwise": true,
+  "viscosity_steps bitwise": true,
+  "one residual per outer iteration": true,
+  "rule name and version": true,
+  "stop reason the rule's": true,
+  "estimate the core's last": true,
+  "viscosity estimate the core's last": true,
+  "worst of the stored faces": true,
+  "absolute sum of the stored faces": true,
+  "signed sum of the stored faces": true,
+  "readings below their tolerances": true
+ }
+}
