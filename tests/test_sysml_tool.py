@@ -3540,11 +3540,13 @@ class TestThroughTheKernel:
         assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
             ("VC-D08", "a second room (Phase 8, in 3D)"),
         ]
-        # The logical layer (prompt 115): eight functions, every part allocated,
-        # and the kinds and satisfy links the export carries are the table's.
+        # The logical layer (prompt 115): eight functions, every part allocated
+        # once, scalar_scheme twice since the flow slice (prompt 117: the
+        # turbulence model shares it), and the kinds and satisfy links the
+        # export carries are the table's.
         assert len(facts.functions) == 8
         assert sorted(a.allocated for a in facts.allocations) == sorted(
-            f"sim.{p.usage}" for p in facts.parts
+            [f"sim.{p.usage}" for p in facts.parts] + ["sim.scalar_scheme"]
         )
         # The links are directed since prompt 116: sixteen dependencies, the
         # design's, and no undirected connection left.
