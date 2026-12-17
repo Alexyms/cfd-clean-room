@@ -459,6 +459,500 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
+    /* --- The flow solve (migration slice 2, prompt 117): REQ-S01 to REQ-S05, REQ-S08 to
+     * REQ-S10, REQ-S12 to REQ-S18, REQ-N04 --- */
+
+    requirement def <'REQ-S01'> REQ_S01 {
+        doc /*
+          * The NS solver shall converge to a steady-state velocity field with residuals below a
+          * configurable tolerance.
+         */
+        doc rationale /*
+          * Velocity field accuracy depends on convergence. Divergent or under-converged solutions
+          * produce meaningless transport results. Clarified 2026-09-24, not amended: under the
+          * staggered solver's `error_estimate` stopping rule (`src/stopping.py`) the configurable
+          * tolerance, `iteration_error_tol`, applies to the estimated iteration error, the velocity
+          * step times rho_hat / (1 - rho_hat) over the largest prescribed boundary velocity, with
+          * rho_hat the step's fitted geometric rate. A small step is not a small error: the error
+          * left is about the step times rho / (1 - rho), and rho approaches 1 under refinement. The
+          * velocity-step residual against `convergence_tol` stays the default rule and keeps its
+          * meaning. See `docs/reports/stopping_rule_evidence.md`, sections 4 and 9. Clarified again
+          * 2026-10-04 (ECR-002, accepted), not amended: with the turbulence model on, the
+          * `error_estimate` rule also requires the estimated iteration error of the eddy viscosity,
+          * over a scale from boundary data (the molecular viscosity plus the largest inlet eddy
+          * viscosity), below `iteration_error_tol` (condition (e)), and the rule version a solve
+          * records is 3 without (e) and 4 with it. Momentum and transport read nu_t, so a solve
+          * must not stop with it still moving (ADR-012 E). Built in ECR-002 step 6 (prompt 45,
+          * 2026-10-09): `ErrorEstimateRule(..., nu_scale=...)`, its version a property of the rule,
+          * which the solver reports (`rule_version`); every VAL-016 run stops under version 4 with
+          * (e) the last condition to hold. Clarified again 2026-10-11 (Alex, prompt 50; ADR-012 E,
+          * amended), not amended: (e)'s scale is the molecular viscosity plus the median eddy
+          * viscosity of the FLUID cells of the iterate just computed, formed every outer iteration
+          * (`stopping.viscosity_scale`) and passed with the step (`ErrorEstimateRule(...,
+          * viscosity_condition=True)`, `update(..., nu_scale=...)`), and the version with (e) on is
+          * 5. The inlet value was hundreds of times smaller than what a room with weak inlet
+          * turbulence makes, and no Annex 20 row could stop under it
+          * (`docs/reports/ecr002_val017_annex20.md`, section 5.2;
+          * `docs/reports/ecr002_rule_e_scale.md`).
+         */
+        doc verifiedBy /*
+          * VAL-001, VAL-002; with the turbulence model, tests/test_stopping.py (the (e) tests, the
+          * scale's median and its per-step use since prompt 50),
+          * tests/test_coupled_solve.py::TestWhatTheSolverExposes (the step and the scale the solver
+          * hands (e) each outer iteration, prompts 45b and 50), VAL-016
+          * (tests/test_turbulent_channel.py), VAL-017 (the harness row `val017_216x72`) and VAL-018
+          * (the harness row `val018_320x120`, which stops by the rule at 4,389 outer iterations on
+          * the product configuration; docs/reports/ecr002_step8_product.md, prompt 56)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-S02'> REQ_S02 {
+        doc /*
+          * The NS solver shall reproduce the Poiseuille flow parabolic velocity profile with L2
+          * error < 1% on an 80x40 grid.
+         */
+        doc rationale /*
+          * Validates basic FV discretization and pressure-velocity coupling against an exact
+          * analytical solution. Amended 2026-09-30 (ECR-001 step 9): the criterion returns from
+          * 2.5% to the original 1%, as ECR-001 section 6 records for the supersession of ADR-008,
+          * now that wall conditions are imposed directly on the staggered components (REQ-S12). The
+          * staggered solver measures 4.107e-4 on the uniform 80x40 grid and 3.024e-3 on the same
+          * grid clustered to a wall cell of 0.1 H / ny, and converges at order 1.99 under uniform
+          * refinement, judged without a reference (ECR-001 criteria 1, 2 and 4;
+          * `docs/reports/val001_revalidation_step7.md`, addendum, under stopping rule version 3).
+          * The 2.5% and its O(h) rationale belonged to the collocated ghost-cell walls (ADR-008),
+          * which measured 2.036e-2 against ADR-008's 2.5%; retired, tag `collocated-final`. Since
+          * ECR-003 (closed 2026-10-07) the pressure correction is solved by conjugate gradients,
+          * and the measured values are those of the `staggered-cg` rows at 311034e: 4.108e-4
+          * uniform and 3.024e-3 clustered (`docs/reports/ecr003_step2_baseline.md`, section 4). The
+          * order 1.99 was measured under the weighted Jacobi correction and is not retaken; the
+          * measured CG-against-Jacobi field differences can move it by at most 0.003, and the
+          * realized change under CG is at most 3e-4 (section 10 there).
+         */
+        doc verifiedBy /*
+          * VAL-001
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-S03'> REQ_S03 {
+        doc /*
+          * The NS solver shall reproduce the lid-driven cavity centerline velocity profiles at Re =
+          * 100 with a maximum error below 2% of the lid speed against Marchi, Suero and Araki
+          * (2009), reference `marchi_2009_re100`. Ghia et al. (1982), reference
+          * `ghia_1982_re100_r2`, is reported beside it and is not scored.
+         */
+        doc rationale /*
+          * Validates nonlinear advection, 2D pressure gradients, and recirculation handling.
+          * Amended 2026-09-30 (ECR-001 step 9), per the amendment of 2026-09-24 under ECR-001
+          * criteria 3 and 3a: scored against Ghia, a correctly converging scheme meets a floor of
+          * about 0.005 in u on the vertical centerline near y = 0.85 and 0.009 in v at the jet
+          * stations by the right wall, which is Ghia's own error, and a series that must fall under
+          * refinement then fails the right answer (`docs/reports/cavity_reference_marchi.md`,
+          * section 5). The staggered solver measures u 1.057e-3 and v 7.356e-4 of the lid speed at
+          * 80x80 against Marchi, falling at second order from 20x20
+          * (`docs/reports/val002_revalidation_step8.md`). Until 2026-09-22 the Ghia v table in use
+          * was not Ghia's (ECR-001 erratum, section 12). Since ECR-003 (closed 2026-10-07), under
+          * `staggered-cg` at 311034e: u 1.057e-3 and v 7.356e-4 of the lid speed at 80x80
+          * (`docs/reports/ecr003_step2_baseline.md`, section 4). The second-order fall (2.24 and
+          * 2.11 in u, 2.12 and 2.07 in v) was measured under the weighted Jacobi correction and is
+          * not retaken; the measured field differences can move each order by at most 6e-4 (section
+          * 10 there).
+         */
+        doc verifiedBy /*
+          * VAL-002
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-S04'> REQ_S04 {
+        doc /*
+          * The velocity field shall satisfy the incompressibility constraint (divergence-free) to
+          * within configurable tolerance at every cell.
+         */
+        doc rationale /*
+          * Mass conservation is fundamental. FV enforces this by construction, but numerical errors
+          * can accumulate. Clarified 2026-09-24, not amended: under the `error_estimate` stopping
+          * rule the per-cell tolerance, `mass_imbalance_tol`, is enforced at stopping. A solve is
+          * not converged until the worst absolute per-cell mass imbalance of its field is below it,
+          * which the velocity-step rule never checked. On an open domain the imbalance sets a drift
+          * of the through-flow that the velocity step does not see, and the per-cell bound alone
+          * lets that drift grow with the number of cells upstream, more on every finer grid. So the
+          * rule also requires the summed absolute imbalance, over rho times the inflow (on a closed
+          * domain rho times the velocity scale times the longer side), to be below
+          * `iteration_error_tol`. The flux through any cross-section differs from the inflow by at
+          * most the summed imbalance on one side of it, so this bounds the drift relative to the
+          * through-flow on any grid. Clarified again 2026-09-30: the rule also requires the
+          * absolute value of the signed imbalance summed over the domain, the net mass flux out of
+          * it, to be below `mass_imbalance_tol`. That is ECR-001 criterion 6's domain-sum clause at
+          * the bound the criterion names, beside the per-cell clause above. See
+          * `docs/reports/stopping_rule_evidence.md`, sections 4, 5, 9 and 10. Verification
+          * corrected 2026-09-30 (ECR-001 step 9): VAL-007 is the transport solver's conservation
+          * test (REQ-T05) and does not exist before Phase 3. The staggered VAL-001 and VAL-002
+          * tests assert the stop `error_estimate_and_continuity`, which this tolerance gates.
+          * Clarified again 2026-10-06 (ECR-003, accepted), not amended: the corrected faces'
+          * per-cell imbalance equals the residual of the p' equation, so `pressure_rtol` bounds it
+          * relative to u*'s, and the stopping rule's per-cell condition can hold only where
+          * `pressure_rtol` times the 2-norm of b is below `mass_imbalance_tol`. Under ADR-011 G
+          * that tolerance shrinks with the smallest cell volume (3.2e-9 kg/s per metre on 200x75,
+          * 8e-10 on 400x150), and the standing norm of b at the product's converged state is not
+          * measured; the default 1e-8 met the condition on every case measured
+          * (`docs/reports/pressure_solver_ecr003.md`, sections 8 and 12).
+         */
+        doc verifiedBy /*
+          * Unit test, VAL-001, VAL-002; VAL-007 from Phase 3; tests/test_pressure.py (the identity
+          * between the residual and the corrected faces' imbalance)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-S05'> REQ_S05 {
+        doc /*
+          * The solver shall use the SIMPLE algorithm for pressure-velocity coupling.
+         */
+        doc rationale /*
+          * Industry-standard approach. Well-documented, stable, compatible with structured grids.
+         */
+        doc verifiedBy /*
+          * Architecture review
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S08'> REQ_S08 {
+        doc /*
+          * The pressure correction equation shall be solved by the conjugate gradient method
+          * preconditioned by one V-cycle of an additive-correction multigrid, or by its diagonal on
+          * request, from p' = 0, until the residual r = b + A p', where b is the discrete
+          * divergence of u* and r is the corrected faces' mass imbalance, has a 2-norm at most
+          * `pressure_rtol` times the 2-norm of b, or at most a rounding floor of 1e-13 times F, the
+          * stopping rule's flux scale, confirmed on the true residual at exit, or until the
+          * configured iteration cap, which the correction reports. On a closed domain b is
+          * projected onto the range of the operator before the solve and the stop reads the
+          * projected residual.
+         */
+        doc rationale /*
+          * Amended 2026-10-06 (ECR-003, accepted; ADR-013) and again 2026-10-14 (prompt 54), built
+          * in ECR-003 step 1 (`src/pressure.py`). The requirement's rationale was per-cell data
+          * parallelism for the GPU: each Jacobi sweep updates every cell from the previous iterate,
+          * one thread per cell. A CG iteration keeps that for its two per-cell operations, the
+          * five-point product and the diagonal preconditioner, and adds three global reductions,
+          * which GPU libraries provide; the single array operation per iteration is traded for
+          * them. Weighted Jacobi needs 28,000 to 378,000 sweeps per correction on the product mesh
+          * to reach a relative residual of 1e-3 to 3e-3; CG reaches 1e-8 in about 860 iterations,
+          * 0.16 s (`docs/reports/pressure_solver_ecr003.md`, sections 7 and 9). The floor is in the
+          * text because on a closed domain it, not the relative level, can end a correction
+          * (section 12.2 there). History: from 2026-04-15 the text read "solved using Jacobi
+          * iteration"; clarified 2026-09-22, not amended, to weighted Jacobi with w = 2/3, because
+          * the plain update has an exact -1 eigenvalue on the closed-domain system
+          * (`docs/reports/pressure_correction_step5.md`, sections 3 and 5), a clarification ADR-013
+          * supersedes. Amended 2026-10-14 (prompt 54, Alex's decision on
+          * `docs/reports/pressure_multigrid.md`, section 8): ADR-013 decision 1's named successor,
+          * built as an option in prompt 53 (`src/multigrid.py`), is the default preconditioner: one
+          * additive-correction multigrid V-cycle per CG iteration, data-parallel per cell on every
+          * level, with the stop, the floor and the cap unchanged. The solver key
+          * `pressure_preconditioner: jacobi` selects the diagonal, which every result stored before
+          * prompt 54 used, for parity work and the Phase 6 port.
+         */
+        doc verifiedBy /*
+          * tests/test_pressure.py: CG against a dense solve on open and closed systems, the stop,
+          * the floor, the true-residual check, the cap and its flag; VAL-001 and VAL-002 under the
+          * change (ECR-003 step 2); tests/test_multigrid.py: the multigrid preconditioner's coarse
+          * operators against the dense Galerkin product, its symmetry and positivity, MG-PCG
+          * against Jacobi-PCG and a dense solve, the `jacobi` path bitwise the base loop and the
+          * absent key bitwise the multigrid correction
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S09'> REQ_S09 {
+        doc /*
+          * The advection term shall be discretized using the QUICK scheme (Leonard 1979) with
+          * specialized stencils at boundary-adjacent cells.
+         */
+        doc rationale /*
+          * QUICK provides second-order accuracy globally on smooth flows, appropriate for the
+          * moderate-Peclet regime of cleanroom flows. Does not require first-order upwind fallback
+          * of hybrid schemes. Required by ECR-001.
+         */
+        doc verifiedBy /*
+          * VAL-001, VAL-002
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S10'> REQ_S10 {
+        doc /*
+          * Under-relaxation factors for velocity (default 0.7), pressure (default 0.3) and, with
+          * the turbulence model on, the eddy viscosity (`alpha_turbulence`) shall be configurable
+          * via the YAML configuration.
+         */
+        doc rationale /*
+          * SIMPLE requires under-relaxation for stability. Factors control convergence rate vs.
+          * stability tradeoff. Configurable per REQ-C01. Amended 2026-10-04 (ECR-002, accepted):
+          * the coupled iteration feeds mu_t back into momentum (ADR-012 D), so its under-relaxation
+          * is configured with the other two. `alpha_turbulence` is validated at load since ECR-002
+          * step 1 and read from step 6.
+         */
+        doc verifiedBy /*
+          * Unit test
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S12'> REQ_S12 {
+        doc /*
+          * Dirichlet velocity boundary conditions shall be imposed directly on the staggered
+          * velocity components at the physical wall location, without ghost cell interpolation.
+         */
+        doc rationale /*
+          * Eliminates the O(h) wall accuracy limitation previously documented in ADR-008. Required
+          * by ECR-001.
+         */
+        doc verifiedBy /*
+          * Unit test, VAL-001
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S13'> REQ_S13 {
+        doc /*
+          * The NS solver shall expose the face velocities of its last solve on their staggered
+          * storage locations: u on vertical faces [ny, nx+1], v on horizontal faces [ny+1, nx],
+          * float64, contiguous, read-only copies, whose two-face averages are the returned cell
+          * means and whose per-cell mass imbalance is `last_mass_imbalance`; when the solve stopped
+          * by `error_estimate`, that imbalance satisfies REQ-S04's per-cell and domain-sum clauses.
+         */
+        doc rationale /*
+          * Proposed by ADR-011 (PR 30), section A, status Proposed. Continuity is enforced on the
+          * faces and the returned cell means are their averages, which do not carry it (ADR-010,
+          * Consequences); the transport solver advects with the face fluxes, the constancy test
+          * (REQ-T11) predicts its drift from their imbalance, and reconstructing faces from the
+          * means would give an O(h^2) imbalance the stopping rule never bounded. Adding the
+          * attribute changes no existing signature.
+         */
+        doc verifiedBy /*
+          * tests/test_solver_staggered.py::TestFaceVelocities (the first two promises, bitwise) and
+          * tests/test_solver_staggered.py::test_val001_40x20_continuity_remeasured_from_the_exposed_faces
+          * (the continuity clause, validation marker); VAL-012 (tests/test_constancy.py, planned)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S14'> REQ_S14 {
+        doc /*
+          * When configured, the NS solver shall model turbulence with the k-epsilon model in the
+          * variant ADR-012 A names, adding the eddy viscosity `rho C_mu k^2 / eps` to the molecular
+          * viscosity in the momentum equation's diffusive and stress terms.
+         */
+        doc rationale /*
+          * The product room runs at Re 89,500 on its height, and the laminar solver, validated at 5
+          * and 100, does not converge on it (`docs/reports/product_case_reynolds.md`); decision 1
+          * of 2026-10-04 chose k-epsilon. Added 2026-10-04 (ECR-002, accepted). The model on a
+          * prescribed face field built in ECR-002 step 1 (`src/turbulence.py`, both variants); its
+          * coupling into momentum is steps 4 and 6. Step 4 (prompt 43, 2026-10-08) built momentum's
+          * side: `MomentumPredictor.predict` takes a cell viscosity field with ADR-012 D's face
+          * rule and form b's stress source, and `StaggeredSolver.solve_steady` a prescribed
+          * `eddy_viscosity`, handed on as `mu + rho nu_t`; the model's field reaches it in step 6.
+          * Step 6 (prompt 45, 2026-10-09) built the coupled solve: with the turbulence section,
+          * each outer iteration predicts with the model's under-relaxed nu_t, corrects, and steps k
+          * and eps on the corrected faces (ADR-012 D's note of that date); the product room's run
+          * is prompt 46's measurement.
+         */
+        doc verifiedBy /*
+          * VAL-015 (tests/test_decaying_turbulence.py, both variants), VAL-016
+          * (tests/test_turbulent_channel.py: the developed 2D Couette profile equals the same-grid
+          * 1D solve to 1e-4, and the model's core k is within 1% of u_tau^2 / sqrt(C_mu); the full
+          * matrix in docs/reports/probe45/), tests/test_coupled_solve.py (the first outer iteration
+          * rebuilt by hand, bitwise), VAL-018 (the harness row `val018_320x120` and
+          * docs/reports/ecr002_step8_product.md: the product room and two layouts on the exact grid
+          * pair, the ranking stable under refinement and across the Schmidt number's range; prompt
+          * 56); VAL-017 (tests/test_annex20.py: the Annex 20 case on 216x72 pinned to its record
+          * and compared with the measurements unscored, its convergence clause a strict xfail until
+          * condition (e)'s scale is decided; docs/reports/ecr002_val017_annex20.md, prompt 49) and
+          * VAL-019 (tests/test_backward_step.py: the step case's loader, data and readers; the
+          * harness row `val019_656x60`, reported and not scored until its criterion is set;
+          * docs/reports/ecr002_val019_backstep.md, prompt 52) and VAL-020
+          * (tests/test_impinging_jet.py: the impinging jet's loader, digitised data and readers
+          * against a second computation; the harness row `val020_272x90`, reported and not scored
+          * until its criterion is set; docs/reports/ecr002_val020_impinging_jet.md, prompt 55); the
+          * momentum coupling (step 4): tests/test_viscosity_channel.py (developed flow under a
+          * viscosity varying across the channel, against its integral, second order) and
+          * tests/test_momentum.py::TestViscosityFaceRule, TestStressSource and
+          * TestFieldPathAgainstTheProbe; VAL-024's decay clause
+          * (tests/test_line_source.py::TestVal024, prompt 71: the solver's decay exponent of k in a
+          * uniform stream within 0.1 of the model's own 1 / (C_e2 - 1); the harness rows
+          * `val024_280x50` and `val024_560x100`)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S15'> REQ_S15 {
+        doc /*
+          * The turbulent kinetic energy and its dissipation rate shall be positive, k > 0 and eps >
+          * 0, at every non-SOLID cell after every outer iteration.
+         */
+        doc rationale /*
+          * The eddy viscosity is defined only then; ADR-012 C shows the scheme guarantees it,
+          * without clipping. Added 2026-10-04 (ECR-002, accepted). Built for the step on a
+          * prescribed field (ECR-002 step 1): KEpsilonModel.step raises PositivityError unless k
+          * and eps are positive and finite at every non-SOLID cell; the coupled solve calls it
+          * every outer iteration from step 6 (built, prompt 45), and stops on it naming the outer
+          * iteration. The argument assumes corrected faces that close every cell: a pressure
+          * correction stopped at its cap leaves them open, and the 48-row Couette run at 5,000
+          * iterations raised it at outer iteration 6 (ADR-012 C's note of 2026-10-09).
+         */
+        doc verifiedBy /*
+          * tests/test_coupled_solve.py::TestRefusals::test_a_positivity_error_names_the_outer_iteration;
+          * every VAL-016 solve; tests/test_turbulence.py::TestPositivity (the Smith-Hutton field
+          * and a random divergence-free field with production on, both variants and both advection
+          * schemes, with the planted explicit decay as the control); the assertion in
+          * KEpsilonModel.step; VAL-015 (tests/test_decaying_turbulence.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S16'> REQ_S16 {
+        doc /*
+          * With the turbulence model off, the NS solver shall reproduce VAL-001 and VAL-002, and
+          * the transport solver its gate rows, bitwise.
+         */
+        doc rationale /*
+          * The Phase 2 gate and the Phase 3 gate rows stand on these results. The obstacle wall
+          * stencil (ADR-012 B) changes laminar results in rooms with obstacles, none of which has a
+          * validated result. Added 2026-10-04 (ECR-002, accepted); checked at each ECR-002 step
+          * that changes a solver. Step 1 changed the transport solver (its scheme moved to
+          * scalar_scheme.py): every field the transport tests' solver returned, 20,649 of them over
+          * 39 tests, the gate rows among them, hashed equal to main's, and a reordered diagonal sum
+          * changed three hashes while every test passed (results/builder35/bitwise.md, rerun after
+          * prompt 35b). Step 2 changed it again (the eddy_viscosity keyword): with no field the 43
+          * step-taking tests of the seven transport files returned fields and budgets hashed equal
+          * to main's at 4ece52f over 20,662 steps, and a field of zeros is bitwise the None path
+          * (tests/test_solver_transport.py::TestEddyViscosityNoneAndZero; results/builder40/). Step
+          * 4 changed the flow solver (prompt 43, 2026-10-08): with no field, `val001_80x40`,
+          * `val001_80x40_stretched` and `val002_80x80` hash equal to the base (c7d88d91...,
+          * 9838d632..., a8a61e28..., this machine) at commits A (69f5323) and B2 (8068a04), the
+          * commit before the obstacle stencil and the last commit to change code (c673d2b after it
+          * changed only docstrings); B1 (44719ab) was not measured, and the cases have no SOLID
+          * cell for its stencil to act on
+          * (`TestObstacleWallStencil::test_a_room_without_obstacles_has_no_obstacle_face`); a zero
+          * eddy viscosity is bitwise the path without one, and the obstacle wall stencil changes
+          * only rooms with SOLID cells. Retaken 2026-10-14 (prompt 54): multigrid became the
+          * default pressure preconditioner, which changes every iterate, so the hashes of record
+          * under the default are now f2e5b888cb269112, 4c79ffb9def55fbb and 95efc0123aaabc55
+          * (commit 759b3ad, this machine, `docs/reports/multigrid_default.md`); the three above are
+          * the diagonal's, kept, and the solver key `pressure_preconditioner: jacobi` reproduces
+          * them bitwise. ADR-014 step 0b (prompts 61 and 61b, 2026-10-16) changed both solvers for
+          * the equipment vents: the eleven flow hashes of record reproduce at e3ae27c
+          * (`docs/reports/adr014_step0b.md`, section 4), and the transport tests run under
+          * results/builder35/'s hash plugin at 776b36a return fields and budgets bitwise equal to
+          * origin/main's (3a06c7d) in all 60 step-taking tests main has, over 45,004 steps; the
+          * branch's six new vent tests have no counterpart
+          * (`results/builder61b/gate_cmp_776b36a.txt`).
+         */
+        doc verifiedBy /*
+          * Hashes of the VAL-001 and VAL-002 faces against main (from step 4; step 4's in its pull
+          * request); tests/test_solver_staggered.py::TestEddyViscosity and
+          * tests/test_momentum.py::TestFieldPathLimits (the None and zero paths); the transport
+          * solver's returned fields hashed against main (step 1, results/builder35/; step 2,
+          * results/builder40/); the transport gate tests unchanged
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S17'> REQ_S17 {
+        doc /*
+          * Walls and obstacle faces shall be treated by the wall treatment ADR-012 B names (ADR-012
+          * decision 3; ranked first: scalable wall functions, the law of the wall evaluated no
+          * closer than the floor where it meets the linear law, y* = 11.53 for kappa 0.41 and E
+          * 9.793).
+         */
+        doc rationale /*
+          * y+ on the product mesh is about 7 to 70 (ADR-012 B). Added 2026-10-04 (ECR-002,
+          * accepted). Step 4 (prompt 43, 2026-10-08) built two of its three parts: obstacle faces
+          * take the domain edge's wall stencil (half-cell distance, wall value zero, Leonard's
+          * boundary form in QUICK), and `MomentumPredictor.predict` takes the wall viscosity per
+          * wall face, domain edges and obstacle faces, through `wall_mu`; the wall function that
+          * fills it is step 6's. Step 6 (prompt 45, 2026-10-09) built the third:
+          * `TurbulenceBoundary` in `src/turbulence.py`, the wall viscosity on every wall and
+          * obstacle face, eps held and the production given in the wall cells, y*_0 computed from
+          * kappa and E. Known limitation (ADR-012 C's note of 2026-10-09): the strain in the second
+          * cell from a wall is overstated on every grid (du/dy 33% to 34% high, S^2 76% to 81%),
+          * inflating k there and, by diffusion, in the core.
+         */
+        doc verifiedBy /*
+          * VAL-016 (tests/test_turbulent_channel.py); tests/test_wall_functions.py (the wall
+          * viscosity against its formula and equal to mu at y*_0, the floor from the constants, the
+          * faces and cells that take a wall function, the wall cells' values, the corner rule under
+          * reflection, the inflow values and the start; TestTurbulenceBoundaryValues, prompt 45b:
+          * k_P the two cells' mean, y_P the half cell on a stretched mesh, the floor in the wall
+          * viscosity and the production, each edge's own wall speed); the obstacle stencil and the
+          * hook (step 4): tests/test_momentum.py::TestObstacleWallStencil,
+          * TestObstacleStencilOnEverySide, test_solid_walls_solve_as_the_domain_edges,
+          * test_an_obstacle_corner_face_adds_nothing_to_the_deferred_source and TestWallViscosity
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S18'> REQ_S18 {
+        doc /*
+          * A fan-set outlet shall be a fixed-flow outlet segment (`fixed_flow_outlet`): an outward
+          * normal velocity and zero tangential velocity in the flow solver, an outflow in the
+          * concentration layer, not counted as inflow. A segment states its velocity or states
+          * none; those that state none share what the stated ones leave of the discrete inflow at
+          * one face velocity, so outflow equals inflow to rounding on any mesh. With no pressure
+          * outlet in the configuration at least one fixed-flow outlet states none, and a remainder
+          * that is not positive on the mesh is refused; with a pressure outlet, every fixed-flow
+          * outlet states its velocity. A configuration with a fixed-flow outlet and no velocity
+          * inlet is refused at load (Alex, 2026-10-08, prompt 42b): its make-up air would enter
+          * through a pressure outlet. A pressure outlet keeps the zero-gradient copy, valid for
+          * developed outflow normal to the face; a configuration whose outlet cells take sideways
+          * flow drifts under it (GitHub issue 61), which is why the product's returns and hood are
+          * fixed-flow outlets. Applies with the turbulence model on or off.
+         */
+        doc rationale /*
+          * Amended 2026-10-08 (ECR-002 step 3 built, prompt 42; ADR-012 decision 1 amended by
+          * Alex). As accepted on 2026-10-04 the requirement held a reversed pressure-outlet face at
+          * zero normal velocity for the iteration; that rule is not built. The outlet probe
+          * (`docs/reports/ecr002_step3_outlet_probe.md`, sections 7.3 and 7.7) measured the copy
+          * rule at every open return failing the 40x15 ladder at Re 895 and 8,950 whether the
+          * reversed faces are held shut or left open, and the pressure rising without end where
+          * outlet cells take sideways flow (GitHub issue 61); fixed-flow outlets converge at both
+          * rungs and leave the pressure still. The fan-set flows are also what the hardware does.
+          * Added 2026-10-04 (ECR-002, accepted).
+         */
+        doc verifiedBy /*
+          * VAL-001 and VAL-002 hash identically to the base (the hashes are in the pull request for
+          * prompt 42 and reproduce with `docs/reports/probe42/` and the baseline report's section
+          * 2.3 recipe); `tests/test_fixed_flow_outlet.py` (the configuration rules, the resolved
+          * velocities on a channel, the staggered faces, the concentration faces) and
+          * `tests/test_fixed_flow_product.py` (the balance to 1e-14 on four meshes, the hood's
+          * exact velocity, the shared return velocity, the pin, the concentration faces); the
+          * demonstrations of ECR-002 criterion 6 against probe arm D0
+          * (`docs/reports/probe42/fixed42.py`)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-N04'> REQ_N04 {
+        doc /*
+          * Accuracy in time of the transient flow solve: under step halving on a fixed grid, the
+          * time-accurate flow solve shall show the order of accuracy of its time scheme, second for
+          * BDF2 and first for its implicit Euler control.
+         */
+        doc rationale /*
+          * The cylinder's shedding period (VAL-022) is scored to 5%, and a time error that damps or
+          * shifts the oscillation would pass for a spatial one; the order measured alone, where the
+          * grid is fixed, separates them. Added 2026-10-18 (the orchestrator, prompt 68), replacing
+          * the trace of VAL-023 under REQ-N02 that prompt 67b used as the nearest requirement.
+         */
+        doc verifiedBy /*
+          * VAL-023 (tests/test_time_order.py)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
     /* --- Raised from obligations (Alex, 2026-12-11): REQ-T15 to REQ-T24, REQ-A08 --- */
 
     requirement def <'REQ-T15'> REQ_T15 {
@@ -1138,7 +1632,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 scalar_scheme.py (implicit_step); 3.2 scalar_scheme.py";
-            pendingParent = "REQ-S15";
         }
     }
 
@@ -1149,7 +1642,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 solver_transport.py (solve_timestep); 3.2 solver_transport.py";
-            pendingParent = "REQ-S16";
         }
     }
 
@@ -1632,7 +2124,416 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 staggered.py (FaceVelocities); 3.2 staggered.py";
-            pendingParent = "REQ-S13";
+        }
+    }
+
+    /* --- The flow solve's obligations (prompt 117) --- */
+
+    requirement def <'OBL-S12-1'> OBL_S12_1 {
+        doc /*
+          * The velocity boundary shall write the normal components on the domain-edge faces only,
+          * exactly where the condition is Dirichlet (a wall zero, an inlet its prescribed velocity,
+          * a fixed-flow outlet its resolved outward velocity), leave the pressure-outlet faces and
+          * every other entry untouched, write nothing outside the domain and nothing to the
+          * pressure, and refuse arrays that are not a staggered pair; a SOLID cell on an edge is a
+          * wall on every query.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_staggered.py (apply_normal_velocity); 3.2 boundary_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S12-2'> OBL_S12_2 {
+        doc /*
+          * The tangential data shall be per edge the component, a Dirichlet mask and a value of
+          * shape [n + 1] and the wall distance the mesh holds at that edge, the pressure-outlet
+          * data a mask of shape [n] at the gauge datum, every array read-only; a fixed-flow
+          * outlet's tangential locations are Dirichlet zero and it is no pressure outlet.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_staggered.py (tangential_conditions, pressure_outlets); 3.2 boundary_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S12-3'> OBL_S12_3 {
+        doc /*
+          * The inlet flux shall sum the inward normal velocity times the face width over the faces
+          * the shared coverage gives each segment, so a face counts for one segment at most, and
+          * count velocity inlets and discharge vents only; the largest boundary velocity counts
+          * inlets, moving walls and discharges, never an outlet.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_staggered.py (get_inlet_flux, get_total_inlet_flux, get_max_boundary_velocity); 3.2 boundary_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S12-4'> OBL_S12_4 {
+        doc /*
+          * Every vent face shall carry its normal velocity, with the sign its face gives, written
+          * by the same imposition; a vent that covers no face of the mesh, a closed box whose
+          * stated outflow differs from its inflow on the faces, and a recirculating pair whose
+          * flows differ there, each by more than MESH_BALANCE_TOLERANCE (1e-12), are refused when
+          * the boundary is built; a configuration without vents is bitwise unchanged.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_staggered.py (the vents, ADR-014 J); 3.2 boundary_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S12-5'> OBL_S12_5 {
+        doc /*
+          * The momentum predictor shall keep a vent face at the value the imposition wrote, as no
+          * unknown (a zero diagonal), predict every other face of a SOLID cell as zero, and read
+          * the boundary entries of u and v as given and never write them; the pressure correction
+          * puts no coefficient across a vent face and takes its flux into the right-hand side as
+          * stored.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (the vents, step 0b); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-S18-1'> OBL_S18_1 {
+        doc /*
+          * A fixed-flow outlet shall be Dirichlet in both components, its outward velocity the
+          * stated one or the equal share of the discrete inflow less the stated outflow over the
+          * faces the shared coverage gives the segments that state none, so the outflow equals the
+          * inflow to rounding on any mesh, and zero tangentially; it is neither a pressure outlet
+          * nor inflow and does not enter the largest boundary velocity; a domain whose only outlets
+          * are fixed-flow has no pressure outlet, which engages the corrector's pin; the boundary
+          * is refused when those segments cover no face or the remainder is not positive.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_staggered.py (fixed_flow_velocities, has_pressure_outlet); 3.2 boundary_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S12.1-7'> OBL_S12_1_7 {
+        doc /*
+          * A vent's faces shall be derived once, from the layout's obstacle faces and the
+          * registry's coverage of them, into runs whose fields, order and read-only arrays the
+          * velocity, turbulence and concentration layers all read, with masks of the normal and
+          * tangential vent faces in their fixed shapes; a configuration without vents gets no runs
+          * and all-false masks.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_vents.py (vent_runs, vent_face_masks); 3.2 boundary_vents.py";
+        }
+    }
+
+    requirement def <'OBL-S09-1'> OBL_S09_1 {
+        doc /*
+          * The prediction shall return u* [ny, nx + 1] and v* [ny + 1, nx] with the boundary
+          * entries as given and the faces of SOLID cells zero, and the un-relaxed diagonals a_p_u
+          * and a_p_v, positive exactly at the unknown faces and zero elsewhere, so a_p > 0 is the
+          * mask of correctable faces.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (predict); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-S09-2'> OBL_S09_2 {
+        doc /*
+          * The QUICK face value shall be the quadratic through the two nodes the face separates and
+          * the next node upstream, its weights from the node positions, in Leonard's boundary form
+          * at the ends; its signature, the low-side node index, the flow mask, the far node and the
+          * caller's boundary value at its physical location are what the transport face value
+          * reads.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (quick_face_values); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-S09-3'> OBL_S09_3 {
+        doc /*
+          * Each prediction shall take the configured number of under-relaxed Jacobi sweeps, one by
+          * default, the diagonal divided by alpha_velocity and (1 - alpha) / alpha a_P phi held at
+          * the outer iterate over the sweeps.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (first paragraph); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-S14-1'> OBL_S14_1 {
+        doc /*
+          * With no effective viscosity and no wall viscosity the prediction shall be the scalar
+          * path's bitwise, and a uniform field equal to air's the same bytes; a given field takes
+          * the harmonic-then-width-weighted face rule and form b's stress source, a SOLID cell its
+          * neighbour's value; a malformed field is refused before any arithmetic; the stencil
+          * viscosity, handed back as the wall viscosity, changes no bit.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (predict: mu_eff, wall_mu; stencil_viscosity); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-S17-1'> OBL_S17_1 {
+        doc /*
+          * A tangential unknown beside an obstacle face shall take the domain edge's wall stencil,
+          * the wall half a cell away at zero velocity, with Leonard's boundary form in the QUICK
+          * correction, and a face bounding SOLID on one side only is a wall over its whole span;
+          * the stencil changes coefficients only beside SOLID cells.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (obstacle faces); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-N04-1'> OBL_N04_1 {
+        doc /*
+          * Without a time derivative the prediction shall be the steady path's bitwise; with one,
+          * every unknown face's diagonal gains w_0 rho V / dt and its source the earlier levels'
+          * terms, with the implicit Euler weights (1, -1) or BDF2's (3/2, -2, 1/2), dt a finite
+          * positive float and each level of its component's shape and finite, so the corrector's d
+          * carries the time derivative.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 momentum.py (predict: transient); 3.2 momentum.py";
+        }
+    }
+
+    requirement def <'OBL-S04-1'> OBL_S04_1 {
+        doc /*
+          * The correction's right-hand side shall be the discrete divergence of the stored face
+          * velocities, with no interpolation and no compatibility correction, so its residual b + A
+          * p' is the corrected faces' mass imbalance cell by cell to the face arithmetic's
+          * rounding; the imbalance is zero in a SOLID cell.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 pressure.py (PressureCorrector, mass_imbalance); 3.2 pressure.py";
+        }
+    }
+
+    requirement def <'OBL-S08-1'> OBL_S08_1 {
+        doc /*
+          * The solve shall be preconditioned conjugate gradients from zero, stopping when the
+          * residual norm is at most the larger of pressure_rtol times the right-hand side's and
+          * RESIDUAL_FLOOR times the flux scale, confirmed on the true residual formed once more,
+          * restarting from it when the confirmation fails, and capped at max_pressure_iter with the
+          * cap reported; a zero right-hand side returns at once; malformed tolerances, floors and
+          * caps are refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 pressure.py (conjugate_gradient, correct); 3.2 pressure.py";
+        }
+    }
+
+    requirement def <'OBL-S08-2'> OBL_S08_2 {
+        doc /*
+          * A closed domain's right-hand side shall be projected onto the range before the solve and
+          * p' pinned at the first FLUID cell after it; an outlet face is corrected against p' = 0
+          * with the nearest interior diagonal; a closed domain whose cells with an equation are not
+          * one component, and an open one with a component no outlet reaches, are refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 pressure.py (PressureCorrector); 3.2 pressure.py";
+        }
+    }
+
+    requirement def <'OBL-S08-3'> OBL_S08_3 {
+        doc /*
+          * A change to the solve that moves saved fields beyond rounding shall raise
+          * PRESSURE_SOLVER_VERSION, whose label in STAGGERED_METHODS names the method the harness
+          * and the scripts carry; a version with no label of its own fails at import.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 pressure.py (PRESSURE_SOLVER_VERSION, STAGGERED_METHODS); 3.2 pressure.py";
+        }
+    }
+
+    requirement def <'OBL-S08-4'> OBL_S08_4 {
+        doc /*
+          * The coarse operators shall be the exact Galerkin product of piecewise-constant 2x2
+          * aggregation, so a closed domain's constant null space and the SOLID rows reach every
+          * level, and the cycle symmetric, positive on the range and zero at cells with no
+          * equation, leaving its argument unchanged; a system that is not weakly diagonally
+          * dominant is refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 multigrid.py; 3.2 multigrid.py";
+        }
+    }
+
+    requirement def <'OBL-S08-5'> OBL_S08_5 {
+        doc /*
+          * Under the jacobi key no multigrid shall run and the correction is the base loop's
+          * bitwise; with the key absent the correction is the multigrid one's bitwise.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 multigrid.py; 3.2 multigrid.py";
+        }
+    }
+
+    requirement def <'OBL-S05-1'> OBL_S05_1 {
+        doc /*
+          * A steady solve shall return cell-centred [ny, nx] float64 contiguous fields, call the
+          * iteration callback once per outer iteration with cell-centred fields and the corrector's
+          * counts, reset its counts, cap hits and stage timers at the start of each solve, and
+          * scale its residual by the reference velocity F_ref / (rho h).
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (StaggeredSolver); 3.2 solver_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S01-1'> OBL_S01_1 {
+        doc /*
+          * Under velocity_step the solve shall stop when the residual is below convergence_tol,
+          * never on an outer iteration whose correction reached its cap, and keep that residual's
+          * definition under both rules; every solve sets converged and its stop reason and resets
+          * them at its start, a solve at the cap reported as not converged.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (the stop); 3.2 solver_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S13-2'> OBL_S13_2 {
+        doc /*
+          * The face velocities shall be none before the first solve and set at the end of every
+          * solve, converged or not, their two-face averages the returned cell means and their mass
+          * imbalance the last mass imbalance, bitwise.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (face_velocities); 3.2 solver_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S05-2'> OBL_S05_2 {
+        doc /*
+          * Beside the faces every solve shall set its flow state and steady checkpoint, none for
+          * one whose fields are not finite; a start from rest is the old solve bitwise, a warm
+          * start rebuilds the eddy viscosity from k and eps and restarts the rule, and a resume
+          * continues the checkpoint's solve bitwise, refused for a converged checkpoint, another
+          * rule version, another grid or a warm start beside it.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (initial, resume, flow_state, steady_checkpoint); 3.2 solver_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S16-2'> OBL_S16_2 {
+        doc /*
+          * A solve given no eddy viscosity, or a field of zeros, shall be the laminar solve
+          * bitwise; a malformed field is refused before the first iteration, and one beside the
+          * turbulence section, whose model is the solve's one source of it.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (solve_steady: eddy_viscosity); 3.2 solver_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-N04-2'> OBL_N04_2 {
+        doc /*
+          * A time-accurate march shall step to t_end by dt, each step outer iterations until the
+          * largest cell-centred velocity change is below step_tol times the largest boundary
+          * velocity and not on a capped correction, its first step implicit Euler and later ones
+          * BDF2; a step at its cap or with a non-finite residual raises with every record so far;
+          * it is laminar only, and a resume continues it bitwise.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (solve_transient); 3.2 solver_staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S01-2'> OBL_S01_2 {
+        doc /*
+          * The error_estimate rule shall answer converged only when the estimate, the worst cell
+          * imbalance, the absolute imbalance over the flux scale and the signed domain sum are all
+          * below their tolerances, and with condition (e) the eddy viscosity's estimate; it
+          * evaluates the imbalance only once the estimates are met, and gives no estimate while its
+          * window is short, a step in it is zero or not finite, or the fitted rate is outside (0,
+          * 1).
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 stopping.py (ErrorEstimateRule.update); 3.2 stopping.py";
+        }
+    }
+
+    requirement def <'OBL-S01-3'> OBL_S01_3 {
+        doc /*
+          * The rule's version shall be 3 without condition (e) and 5 with it, read through the
+          * solver, and its window, the rate fits' steps oldest first, shall restore a new rule so
+          * that its estimates and stops are its source's; a window that cannot have come from a
+          * rule is refused. The iteration snapshot keeps its fields in their positions.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 stopping.py (version, window, restore, IterationState); 3.2 stopping.py";
+        }
+    }
+
+    requirement def <'OBL-S15-2'> OBL_S15_2 {
+        doc /*
+          * A step of k and eps shall raise a positivity error naming the least value unless k and
+          * eps are positive and finite at every non-SOLID cell after it, clipping nothing; every
+          * check of the state, the faces and the conditions comes before any arithmetic; the
+          * coupled solve stops there naming the outer iteration.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 turbulence.py (step); 3.2 turbulence.py";
+        }
+    }
+
+    requirement def <'OBL-S14-2'> OBL_S14_2 {
+        doc /*
+          * The turbulence state shall hold k, eps and the kinematic eddy viscosity, [ny, nx],
+          * read-only and zero in SOLID cells, and the conditions the caller builds every step their
+          * fields, shapes and dtypes; a step takes either the per-cell pseudo-time step, refused on
+          * a field at rest, or one true-time step, refused above the stable step.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 turbulence.py (TurbulenceState, TurbulenceConditions, step); 3.2 turbulence.py";
+        }
+    }
+
+    requirement def <'OBL-S14-3'> OBL_S14_3 {
+        doc /*
+          * The variants' constants shall be the sourced values, standard (0.09, 1.44, 1.92, 1.0,
+          * 1.3) and RNG (0.0845, 1.42, 1.68, 0.7194, 0.7194, eta_0 4.38, beta 0.012), module
+          * constants and not configuration.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 turbulence.py (VARIANTS); 3.2 turbulence.py";
+        }
+    }
+
+    requirement def <'OBL-S17-2'> OBL_S17_2 {
+        doc /*
+          * The wall functions shall give mu_w on the wall faces in the wall viscosity's layout and
+          * the caller's values elsewhere, hold each wall cell's eps and give its production
+          * together, from the floor Y_STAR_FLOOR computed from KAPPA and E_WALL, set the inlets' k
+          * and eps from the intensity and length, and start the solve from the inflow-weighted
+          * means, refusing a room where no velocity inlet admits air.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 turbulence.py (TurbulenceBoundary, wall_viscosity, inflow_values); 3.2 turbulence.py";
+        }
+    }
+
+    requirement def <'OBL-S14-4'> OBL_S14_4 {
+        doc /*
+          * With the turbulence section each outer iteration shall predict with mu + rho nu_t and
+          * the wall functions' wall viscosity, correct, step k and eps on the corrected faces in
+          * pseudo-time and relax nu_t by alpha_turbulence, from the inlets' k and eps, and hand the
+          * stopping rule the eddy viscosity's step and scale.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 solver_staggered.py (the coupled solve); 3.2 turbulence.py";
+        }
+    }
+
+    requirement def <'OBL-N04-3'> OBL_N04_3 {
+        doc /*
+          * The gauge shall read the pressure of the live cell beside each face and the shear by the
+          * momentum predictor's obstacle wall stencil, give drag +x downstream and lift +y up and
+          * the coefficients over 0.5 rho U^2 D with D the obstacle's height, and read the Strouhal
+          * number from at least ten periods of the lift, refusing fewer.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 forces.py; 3.2 forces.py";
         }
     }
 
@@ -1764,6 +2665,60 @@ package CFD_Requirements {
     satisfy requirement oblS12_1_6 : OBL_S12_1_6 by tool.representTheRoomOnAGrid;
     satisfy requirement oblS13_1 : OBL_S13_1 by sim.staggered;
 
+    satisfy requirement s07_by_solver_staggered : REQ_S07 by sim.solver_staggered;
+    satisfy requirement s01 : REQ_S01 by tool.solveTheAirflow;
+    satisfy requirement s02 : REQ_S02 by tool.solveTheAirflow;
+    satisfy requirement s03 : REQ_S03 by tool.solveTheAirflow;
+    satisfy requirement s04 : REQ_S04 by tool.solveTheAirflow;
+    satisfy requirement s05 : REQ_S05 by sim.solver_staggered;
+    satisfy requirement s08 : REQ_S08 by sim.pressure;
+    satisfy requirement s08_by_multigrid : REQ_S08 by sim.multigrid;
+    satisfy requirement s09 : REQ_S09 by sim.momentum;
+    satisfy requirement s10 : REQ_S10 by sim.solver_staggered;
+    satisfy requirement s12 : REQ_S12 by sim.boundary_staggered;
+    satisfy requirement s13 : REQ_S13 by sim.solver_staggered;
+    satisfy requirement s14 : REQ_S14 by sim.turbulence;
+    satisfy requirement s15 : REQ_S15 by sim.turbulence;
+    satisfy requirement s16 : REQ_S16 by sim.solver_staggered;
+    satisfy requirement s16_by_solver_transport : REQ_S16 by sim.solver_transport;
+    satisfy requirement s17 : REQ_S17 by sim.turbulence;
+    satisfy requirement s18 : REQ_S18 by tool.solveTheAirflow;
+    satisfy requirement n04 : REQ_N04 by sim.solver_staggered;
+
+    satisfy requirement oblS12_1 : OBL_S12_1 by sim.boundary_staggered;
+    satisfy requirement oblS12_2 : OBL_S12_2 by sim.boundary_staggered;
+    satisfy requirement oblS12_3 : OBL_S12_3 by sim.boundary_staggered;
+    satisfy requirement oblS12_4 : OBL_S12_4 by sim.boundary_staggered;
+    satisfy requirement oblS12_5 : OBL_S12_5 by sim.momentum;
+    satisfy requirement oblS18_1 : OBL_S18_1 by tool.solveTheAirflow;
+    satisfy requirement oblS12_1_7 : OBL_S12_1_7 by tool.solveTheAirflow;
+    satisfy requirement oblS09_1 : OBL_S09_1 by sim.momentum;
+    satisfy requirement oblS09_2 : OBL_S09_2 by sim.momentum;
+    satisfy requirement oblS09_3 : OBL_S09_3 by sim.momentum;
+    satisfy requirement oblS14_1 : OBL_S14_1 by sim.momentum;
+    satisfy requirement oblS17_1 : OBL_S17_1 by sim.momentum;
+    satisfy requirement oblN04_1 : OBL_N04_1 by sim.momentum;
+    satisfy requirement oblS04_1 : OBL_S04_1 by tool.solveTheAirflow;
+    satisfy requirement oblS08_1 : OBL_S08_1 by sim.pressure;
+    satisfy requirement oblS08_2 : OBL_S08_2 by sim.pressure;
+    satisfy requirement oblS08_3 : OBL_S08_3 by sim.pressure;
+    satisfy requirement oblS08_4 : OBL_S08_4 by sim.multigrid;
+    satisfy requirement oblS08_5 : OBL_S08_5 by sim.multigrid;
+    satisfy requirement oblS05_1 : OBL_S05_1 by sim.solver_staggered;
+    satisfy requirement oblS01_1 : OBL_S01_1 by tool.solveTheAirflow;
+    satisfy requirement oblS13_2 : OBL_S13_2 by sim.solver_staggered;
+    satisfy requirement oblS05_2 : OBL_S05_2 by sim.solver_staggered;
+    satisfy requirement oblS16_2 : OBL_S16_2 by sim.solver_staggered;
+    satisfy requirement oblN04_2 : OBL_N04_2 by sim.solver_staggered;
+    satisfy requirement oblS01_2 : OBL_S01_2 by tool.solveTheAirflow;
+    satisfy requirement oblS01_3 : OBL_S01_3 by tool.solveTheAirflow;
+    satisfy requirement oblS15_2 : OBL_S15_2 by sim.turbulence;
+    satisfy requirement oblS14_2 : OBL_S14_2 by sim.turbulence;
+    satisfy requirement oblS14_3 : OBL_S14_3 by sim.turbulence;
+    satisfy requirement oblS17_2 : OBL_S17_2 by sim.turbulence;
+    satisfy requirement oblS14_4 : OBL_S14_4 by sim.solver_staggered;
+    satisfy requirement oblN04_3 : OBL_N04_3 by sim.forces;
+
     /* --- Each obligation under its parent --- */
 
     #derivation connection t01_obligations {
@@ -1876,5 +2831,93 @@ package CFD_Requirements {
         end #derive ::> oblS12_1_4;
         end #derive ::> oblS12_1_5;
         end #derive ::> oblS12_1_6;
+        end #derive ::> oblS12_1_7;
+    }
+
+    #derivation connection s01_obligations {
+        end #original ::> s01;
+        end #derive ::> oblS01_1;
+        end #derive ::> oblS01_2;
+        end #derive ::> oblS01_3;
+    }
+
+    #derivation connection s04_obligations {
+        end #original ::> s04;
+        end #derive ::> oblS04_1;
+    }
+
+    #derivation connection s05_obligations {
+        end #original ::> s05;
+        end #derive ::> oblS05_1;
+        end #derive ::> oblS05_2;
+    }
+
+    #derivation connection s08_obligations {
+        end #original ::> s08;
+        end #derive ::> oblS08_1;
+        end #derive ::> oblS08_2;
+        end #derive ::> oblS08_3;
+        end #derive ::> oblS08_4;
+        end #derive ::> oblS08_5;
+    }
+
+    #derivation connection s09_obligations {
+        end #original ::> s09;
+        end #derive ::> oblS09_1;
+        end #derive ::> oblS09_2;
+        end #derive ::> oblS09_3;
+    }
+
+    #derivation connection s12_obligations {
+        end #original ::> s12;
+        end #derive ::> oblS12_1;
+        end #derive ::> oblS12_2;
+        end #derive ::> oblS12_3;
+        end #derive ::> oblS12_4;
+        end #derive ::> oblS12_5;
+    }
+
+    #derivation connection s13_obligations {
+        end #original ::> s13;
+        end #derive ::> oblS13_1;
+        end #derive ::> oblS13_2;
+    }
+
+    #derivation connection s14_obligations {
+        end #original ::> s14;
+        end #derive ::> oblS14_1;
+        end #derive ::> oblS14_2;
+        end #derive ::> oblS14_3;
+        end #derive ::> oblS14_4;
+    }
+
+    #derivation connection s15_obligations {
+        end #original ::> s15;
+        end #derive ::> oblS15_1;
+        end #derive ::> oblS15_2;
+    }
+
+    #derivation connection s16_obligations {
+        end #original ::> s16;
+        end #derive ::> oblS16_1;
+        end #derive ::> oblS16_2;
+    }
+
+    #derivation connection s17_obligations {
+        end #original ::> s17;
+        end #derive ::> oblS17_1;
+        end #derive ::> oblS17_2;
+    }
+
+    #derivation connection s18_obligations {
+        end #original ::> s18;
+        end #derive ::> oblS18_1;
+    }
+
+    #derivation connection n04_obligations {
+        end #original ::> n04;
+        end #derive ::> oblN04_1;
+        end #derive ::> oblN04_2;
+        end #derive ::> oblN04_3;
     }
 }
