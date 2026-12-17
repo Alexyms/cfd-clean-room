@@ -1,0 +1,221 @@
+{
+ "commit": "55a0648",
+ "files": [
+  "tests/test_config.py",
+  "tests/test_fixed_flow_outlet.py",
+  "tests/test_boundary_registry.py",
+  "tests/test_scenarios.py"
+ ],
+ "new_test": "TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion",
+ "cases": [
+  "inside-outflow-above",
+  "inside-outflow-below",
+  "outside-outflow-above",
+  "outside-outflow-below"
+ ],
+ "runs": [
+  {
+   "id": "clean",
+   "what": "no plant",
+   "must_fail": [],
+   "exit": 0,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [],
+   "new_messages": {},
+   "others_failed": [],
+   "expected_met": true
+  },
+  {
+   "id": "P1",
+   "what": "the tolerance 1.0e-9 replaced by 1.0e-2 (the tester's plant)",
+   "line": 905,
+   "must_fail": [
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "exit": 1,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_messages": {
+    "outside-outflow-above": "Failed: DID NOT RAISE <class 'ValueError'>",
+    "outside-outflow-below": "Failed: DID NOT RAISE <class 'ValueError'>"
+   },
+   "others_failed": [],
+   "expected_met": true
+  },
+  {
+   "id": "P2",
+   "what": "the tolerance 1.0e-9 replaced by 1.0e-12 (tightened to the mesh's)",
+   "line": 905,
+   "must_fail": [
+    "inside-outflow-above",
+    "inside-outflow-below"
+   ],
+   "exit": 1,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [
+    "inside-outflow-above",
+    "inside-outflow-below"
+   ],
+   "new_messages": {
+    "inside-outflow-above": "ValueError: every fixed_flow_outlet ['exhaust'] states a velocity and the configuration has no pressure_outlet, so nothing balances the flow: the stated outflow 0.5 m^2/s differs from the inflow 0.5 m^2/s; leave the velocity off at least one domain-edge outlet, or state flows that balance",
+    "inside-outflow-below": "ValueError: every fixed_flow_outlet ['exhaust'] states a velocity and the configuration has no pressure_outlet, so nothing balances the flow: the stated outflow 0.5 m^2/s differs from the inflow 0.5 m^2/s; leave the velocity off at least one domain-edge outlet, or state flows that balance"
+   },
+   "others_failed": [],
+   "expected_met": true
+  },
+  {
+   "id": "P3",
+   "what": "the tolerance 1.0e-9 replaced by 1.0e-8 (ten times too loose)",
+   "line": 905,
+   "must_fail": [
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "exit": 1,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_messages": {
+    "outside-outflow-above": "Failed: DID NOT RAISE <class 'ValueError'>",
+    "outside-outflow-below": "Failed: DID NOT RAISE <class 'ValueError'>"
+   },
+   "others_failed": [],
+   "expected_met": true
+  },
+  {
+   "id": "P4",
+   "what": "the tolerance 1.0e-9 replaced by 5.0e-10 (half the stated value)",
+   "line": 905,
+   "must_fail": [
+    "inside-outflow-above",
+    "inside-outflow-below"
+   ],
+   "exit": 1,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [
+    "inside-outflow-above",
+    "inside-outflow-below"
+   ],
+   "new_messages": {
+    "inside-outflow-above": "ValueError: every fixed_flow_outlet ['exhaust'] states a velocity and the configuration has no pressure_outlet, so nothing balances the flow: the stated outflow 0.5 m^2/s differs from the inflow 0.5 m^2/s; leave the velocity off at least one domain-edge outlet, or state flows that balance",
+    "inside-outflow-below": "ValueError: every fixed_flow_outlet ['exhaust'] states a velocity and the configuration has no pressure_outlet, so nothing balances the flow: the stated outflow 0.5 m^2/s differs from the inflow 0.5 m^2/s; leave the velocity off at least one domain-edge outlet, or state flows that balance"
+   },
+   "others_failed": [],
+   "expected_met": true
+  },
+  {
+   "id": "P5",
+   "what": "the closed-box check reads 1.0e-2 in its own line only",
+   "line": 2400,
+   "must_fail": [
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "exit": 1,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_messages": {
+    "outside-outflow-above": "Failed: DID NOT RAISE <class 'ValueError'>",
+    "outside-outflow-below": "Failed: DID NOT RAISE <class 'ValueError'>"
+   },
+   "others_failed": [],
+   "expected_met": true
+  },
+  {
+   "id": "P6",
+   "what": "the closed-box check drops the absolute value of inflow minus outflow",
+   "line": 2400,
+   "must_fail": [
+    "outside-outflow-above"
+   ],
+   "exit": 1,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [
+    "outside-outflow-above"
+   ],
+   "new_messages": {
+    "outside-outflow-above": "Failed: DID NOT RAISE <class 'ValueError'>"
+   },
+   "others_failed": [
+    "TestBalanceWithComponentInlets::test_a_lid_given_by_one_tangential_component_admits_nothing[bottom-u_velocity-top]",
+    "TestBalanceWithComponentInlets::test_a_lid_given_by_one_tangential_component_admits_nothing[left-v_velocity-right]",
+    "TestBalanceWithComponentInlets::test_a_lid_given_by_one_tangential_component_admits_nothing[right-v_velocity-left]",
+    "TestBalanceWithComponentInlets::test_a_lid_given_by_one_tangential_component_admits_nothing[top-u_velocity-bottom]",
+    "TestBalanceWithComponentInlets::test_the_inflow_is_the_component_signed_into_the_room[bottom-v_velocity-0.5-top]",
+    "TestBalanceWithComponentInlets::test_the_inflow_is_the_component_signed_into_the_room[left-u_velocity-0.5-right]",
+    "TestBalanceWithComponentInlets::test_the_inflow_is_the_component_signed_into_the_room[right-u_velocity--0.5-left]",
+    "TestBalanceWithComponentInlets::test_the_inflow_is_the_component_signed_into_the_room[top-v_velocity--0.5-bottom]"
+   ],
+   "expected_met": true
+  },
+  {
+   "id": "P7",
+   "what": "the recirculation check reads 1.0e-2 in its own line only (expected to survive)",
+   "line": 2272,
+   "must_fail": [],
+   "exit": 0,
+   "tests": 774,
+   "new_cases_run": [
+    "inside-outflow-above",
+    "inside-outflow-below",
+    "outside-outflow-above",
+    "outside-outflow-below"
+   ],
+   "new_failed": [],
+   "new_messages": {},
+   "others_failed": [],
+   "expected_met": true
+  }
+ ]
+}

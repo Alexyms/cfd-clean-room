@@ -9,7 +9,10 @@ package CFD_Architecture {
      *
      * The pilot slice (ADR-019 F): the transport solver, the scalar scheme,
      * the concentration boundary, the particle physics, the march, the alert
-     * monitor and the run file. No behaviour is modelled.
+     * monitor and the run file. The foundation (migration slice 1, prompt
+     * 116): the configuration, the physical constants, the boundary
+     * registry, the mesh and the staggered layout, which every other part
+     * reads before any field exists. No behaviour is modelled.
      */
 
     private import ScalarValues::*;
@@ -30,6 +33,7 @@ package CFD_Architecture {
             role = ModuleRole::modelled;
         }
         port configIn : ~ConfigurationPort;
+        port constantsIn : ~ConstantsPort;
         port propertiesOut : ParticlePropertiesPort;
     }
 
@@ -46,6 +50,8 @@ package CFD_Architecture {
         }
         port configIn : ~ConfigurationPort;
         port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
         port propertiesIn : ~ParticlePropertiesPort;
         port conditionsOut : ConcentrationConditionsPort;
     }
@@ -78,6 +84,7 @@ package CFD_Architecture {
         }
         port configIn : ~ConfigurationPort;
         port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
         port propertiesIn : ~ParticlePropertiesPort;
         port conditionsIn : ~ConcentrationConditionsPort;
         port schemeClient : ~ScalarSchemePort;
@@ -100,6 +107,7 @@ package CFD_Architecture {
         }
         port configIn : ~ConfigurationPort;
         port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
         port flowIn : ~FlowStatePort;
         port planIn : ~IntervalPlanPort;
         port stepClient : ~TransportStepPort;
@@ -142,29 +150,86 @@ package CFD_Architecture {
         port arrivalIn : ~ArrivalRecordPort;
     }
 
-    /* --- Parts outside the slice: named, tied to their modules, not modelled inside --- */
+    /* --- The foundation (migration slice 1, prompt 116) --- */
 
     part def ConfigurationLoader {
         doc /*
-         * Loads the YAML configuration into typed records and refuses a
-         * missing key, a wrong type or a value out of range at load time
-         * (REQ-C01, REQ-C02).
+         * Loads a run's YAML configuration, a scenario's merged over its base,
+         * into typed read-only records, and refuses at load time any key that
+         * is missing, unknown, of the wrong type, not finite or out of range,
+         * naming it (REQ-C01 to REQ-C03). Every other part takes its parameters
+         * from it and defines none; it solves, meshes and writes nothing.
          */
         @ModuleAllocation {
             module = "src/config.py";
-            role = ModuleRole::external;
+            role = ModuleRole::modelled;
         }
         port configOut : ConfigurationPort;
     }
 
+    part def PhysicalConstants {
+        doc /*
+         * Holds the physical constants every part shares, gravity and the
+         * Boltzmann constant, each once and in SI units (REQ-C04). No other
+         * module defines its own copy, and it reads nothing.
+         */
+        @ModuleAllocation {
+            module = "src/constants.py";
+            role = ModuleRole::modelled;
+        }
+        port constantsOut : ConstantsPort;
+    }
+
+    part def BoundaryRegistry {
+        doc /*
+         * Interprets the configured boundary segments once for every boundary
+         * layer: which segment covers a point of a domain edge or an obstacle
+         * face, its type, and the velocity it prescribes there (REQ-S12.1). It
+         * reads the configuration and the edge-cell inputs it is handed, and
+         * never a mesh or a field.
+         */
+        @ModuleAllocation {
+            module = "src/boundary_registry.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port coverageOut : CoveragePort;
+    }
+
     part def MeshBuilder {
-        doc /* Builds the structured grid and classifies each cell as FLUID, SOLID or BOUNDARY (REQ-S11). */
+        doc /*
+         * Builds the structured grid from the configured room, uniform or
+         * stretched per axis (REQ-S11), and classifies each cell as FLUID,
+         * SOLID or BOUNDARY by the one obstacle rule. It holds no field value
+         * and imposes no boundary condition.
+         */
         @ModuleAllocation {
             module = "src/mesh.py";
-            role = ModuleRole::external;
+            role = ModuleRole::modelled;
         }
+        port configIn : ~ConfigurationPort;
         port gridOut : GridPort;
     }
+
+    part def FieldLayout {
+        doc /*
+         * Fixes where the fields sit on the grid, the staggered (MAC)
+         * arrangement (REQ-S07): the face and centre shapes, their allocation,
+         * the face-to-centre average, the face velocities' read-only type, and
+         * the cells behind each domain edge's and obstacle face's faces, which
+         * every boundary layer reads. It holds no discretisation: no flux,
+         * gradient or coefficient.
+         */
+        @ModuleAllocation {
+            module = "src/staggered.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutOut : LayoutPort;
+    }
+
+    /* --- Parts outside the slices: named, tied to their modules, not modelled inside --- */
 
     part def FlowSolver {
         doc /*
@@ -176,6 +241,9 @@ package CFD_Architecture {
             module = "src/solver_staggered.py";
             role = ModuleRole::external;
         }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
         port flowOut : FlowStatePort;
     }
 
@@ -189,6 +257,8 @@ package CFD_Architecture {
             module = "src/scenarios.py";
             role = ModuleRole::external;
         }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
         port planOut : IntervalPlanPort;
     }
 
@@ -251,8 +321,9 @@ package CFD_Architecture {
     part def CleanRoomSimulation {
         doc /*
          * The system, as far as the model holds it: the transport march's
-         * seven parts and the four outside it that they meet, and the decision
-         * tools' batch, reference and page (prompt 112).
+         * seven parts, the foundation's five (prompt 116), the decision tools'
+         * batch, reference and page (prompt 112), and the two parts outside
+         * the slices that they meet, the flow solver and the scenario manager.
          */
 
         part particles : ParticlePhysics;
@@ -264,7 +335,10 @@ package CFD_Architecture {
         part io_manager : RunFile;
 
         part config : ConfigurationLoader;
+        part constants : PhysicalConstants;
+        part boundary_registry : BoundaryRegistry;
         part mesh : MeshBuilder;
+        part staggered : FieldLayout;
         part solver_staggered : FlowSolver;
         part scenarios : ScenarioManager;
 
@@ -325,6 +399,45 @@ package CFD_Architecture {
             connect solver_transport.budgetOut to io_manager.budgetIn;
         interface arrivalToRunFile : ArrivalRecordContract
             connect monitor.arrivalOut to io_manager.arrivalIn;
+
+        /* The foundation (prompt 116): what the configuration, the constants,
+         * the mesh, the layout and the registry hand the parts that read them */
+        interface configToMesh : ConfigurationContract
+            connect config.configOut to mesh.configIn;
+        interface configToStaggered : ConfigurationContract
+            connect config.configOut to staggered.configIn;
+        interface configToRegistry : ConfigurationContract
+            connect config.configOut to boundary_registry.configIn;
+        interface configToFlowSolver : ConfigurationContract
+            connect config.configOut to solver_staggered.configIn;
+        interface configToScenarios : ConfigurationContract
+            connect config.configOut to scenarios.configIn;
+        interface gridToStaggered : GridContract
+            connect mesh.gridOut to staggered.gridIn;
+        interface gridToFlowSolver : GridContract
+            connect mesh.gridOut to solver_staggered.gridIn;
+        interface gridToScenarios : GridContract
+            connect mesh.gridOut to scenarios.gridIn;
+        interface constantsToParticles : ConstantsContract
+            connect constants.constantsOut to particles.constantsIn;
+        interface layoutToBoundary : LayoutContract
+            connect staggered.layoutOut to boundary_concentration.layoutIn;
+        interface layoutToTransport : LayoutContract
+            connect staggered.layoutOut to solver_transport.layoutIn;
+        interface layoutToMarch : LayoutContract
+            connect staggered.layoutOut to time_integration.layoutIn;
+        interface layoutToFlowSolver : LayoutContract
+            connect staggered.layoutOut to solver_staggered.layoutIn;
+        interface coverageToBoundary : CoverageContract
+            connect boundary_registry.coverageOut to boundary_concentration.coverageIn;
+        dependency scenariosBuildTheRegistry from scenarios to boundary_registry {
+            doc /*
+             * The scenario manager builds each interval's boundary registry from
+             * the interval's configuration and hands it to the vents' runs and
+             * to the concentration boundary. It reads no coverage itself. Its
+             * contract is the scenarios slice's.
+             */
+        }
 
         /* The decision tools (prompt 112) */
         interface configToBatch : ConfigurationContract

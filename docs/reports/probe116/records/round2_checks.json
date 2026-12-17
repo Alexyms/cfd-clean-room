@@ -1,0 +1,50 @@
+{
+ "collected": {
+  "windows_before": 4017,
+  "windows_after": 4021,
+  "wsl_before": 11980,
+  "wsl_after": 11984
+ },
+ "runs": [
+  {
+   "check": "the six test files named by the prompt, on Windows",
+   "result": "831 passed, 1 skipped in 30.87s"
+  },
+  {
+   "check": "ruff format --check .",
+   "result": "exit 0: 454 files already formatted"
+  },
+  {
+   "check": "ruff check .",
+   "result": "exit 0: All checks passed!"
+  },
+  {
+   "check": "scripts/gen_system_map.py --check",
+   "result": "exit 0: SYSTEM.md matches the source tree."
+  },
+  {
+   "check": "paths changed since a58fcd0, committed or new",
+   "result": "docs/reports/model_slice_foundation.md; docs/reports/probe116/checks116b.py; docs/reports/probe116/plants116b.py; docs/reports/probe116/records/round2_checks.json; docs/reports/probe116/records/round2_plants.json; docs/reports/probe116/tables116.md; docs/reports/probe116/tables116.py; tests/test_config.py"
+  }
+ ],
+ "added_windows": [
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[inside-outflow-above]",
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[inside-outflow-below]",
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[outside-outflow-above]",
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[outside-outflow-below]"
+ ],
+ "removed_windows": [],
+ "added_wsl": [
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[inside-outflow-above]",
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[inside-outflow-below]",
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[outside-outflow-above]",
+  "tests/test_config.py::TestBalanceWithComponentInlets::test_a_closed_box_balances_to_one_part_in_a_billion[outside-outflow-below]"
+ ],
+ "removed_wsl": [],
+ "step0": [
+  {
+   "check": "Step 0: the three tests and classes VC-C02-4 names, on an unchanged a58fcd0 archived outside the checkout, BALANCE_TOLERANCE set to 1.0e-2 at src/config.py line 905 (tests/test_fixed_flow_outlet.py::TestConfiguration, tests/test_config.py::TestBalanceWithComponentInlets, tests/test_config.py::TestVents::test_a_closed_box_of_equal_stated_flows_loads_and_an_unequal_one_is_refused)",
+   "result": "30 passed, 0 failed: the finding reproduces, the three do not pin the number"
+  }
+ ]
+}

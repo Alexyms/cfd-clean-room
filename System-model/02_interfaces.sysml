@@ -1,8 +1,11 @@
 package CFD_Interfaces {
     doc /*
-     * The data contracts of the transport march (ADR-019 B and F): the items
-     * that cross between its parts, the ports that carry them and the
-     * interfaces that pair a provider with a consumer.
+     * The data contracts of the slices that have landed (ADR-019 B, F and G):
+     * the transport march, the decision tools' record and the foundation
+     * (the configuration, the constants, the mesh, the staggered layout and
+     * the boundary registry). The items that cross between their parts, the
+     * ports that carry them and the interfaces that pair a provider with a
+     * consumer.
      *
      * An item is a contract, not a signature. It carries what a consumer
      * relies on: an array's shape in terms of the grid, its element type, its
@@ -25,15 +28,141 @@ package CFD_Interfaces {
          * The structured mesh a run is solved on (src/mesh.py): nx cells along
          * x and ny along y, each cell FLUID, SOLID or BOUNDARY. A SOLID cell is
          * an obstacle's; the BOUNDARY ring is the outermost cells, which hold
-         * air. The widths, centres and face positions a stencil reads are the
-         * mesh's own contract, in the flow solver's slice.
+         * air. Per axis: the face coordinates, with the domain's extent exact at
+         * the last face; the cell centres and widths; the face-to-centre
+         * distances a diffusive flux divides by; and the stretching, uniform,
+         * clustered toward both walls, or between breakpoints (REQ-S11). It
+         * holds no field value.
          */
         attribute nx : Natural;
         attribute ny : Natural;
+        item x : XFaceLengths {
+            doc /* The face coordinates along x, metres: x[0] is 0 and x[nx] the room's width. */
+        }
+        item y : YFaceLengths {
+            doc /* The face coordinates along y, metres: y[0] is 0 and y[ny] the room's height. */
+        }
+        item xc : XCellLengths {
+            doc /* The cell centres along x, metres, each the midpoint of its two faces. */
+        }
+        item yc : YCellLengths {
+            doc /* The cell centres along y, metres, each the midpoint of its two faces. */
+        }
+        item dx_cell : XCellLengths {
+            doc /* The cell widths along x, metres: x[i + 1] - x[i]. */
+        }
+        item dy_cell : YCellLengths {
+            doc /* The cell heights along y, metres: y[j + 1] - y[j]. */
+        }
+        item dx_face : XFaceLengths {
+            doc /*
+             * The centre-to-centre distance at each vertical face, metres; at the
+             * two boundary faces the distance from the wall to the first centre.
+             */
+        }
+        item dy_face : YFaceLengths {
+            doc /* The same at each horizontal face. */
+        }
+        item cell_type : CellClassification {
+            doc /* Each cell's class: FLUID 0, SOLID 1, BOUNDARY 2. */
+        }
+        attribute dx : LengthValue {
+            doc /* The uniform spacing, the width over nx; the mean spacing on a stretched axis, and no stencil length there. */
+        }
+        attribute dy : LengthValue {
+            doc /* The same along y. */
+        }
+        attribute stretch_ratio_x : Real {
+            doc /* The effective geometric ratio along x: 1 when uniform; with breakpoints, the largest ratio between two neighbouring widths. */
+        }
+        attribute stretch_ratio_y : Real {
+            doc /* The same along y. */
+        }
+        attribute min_spacing_x : LengthValue {
+            doc /* The effective wall-adjacent width along x; with breakpoints, the smallest width. */
+        }
+        attribute min_spacing_y : LengthValue {
+            doc /* The same along y. */
+        }
+        attribute is_uniform : Boolean {
+            doc /* True when both axes have the ratio 1 and neither has breakpoints. */
+        }
         assert constraint atLeastOneCell {
             doc /* nx and ny are both at least 1. */
             nx >= 1 and ny >= 1
         }
+        assert constraint extentExactAtTheLastFace {
+            doc /*
+             * The first face of each axis is at 0 and the last at the room's
+             * width or height exactly, not to within accumulated rounding.
+             */
+        }
+        assert constraint centresAreFaceMidpoints {
+            doc /*
+             * Every cell centre is the midpoint of its two faces, so a face value
+             * averaged from its two centres, or a centre value from its two
+             * faces, is second-order accurate on any mesh of the module; the
+             * staggered layout's face-to-centre average depends on it.
+             */
+        }
+        assert constraint stretchingPerAxis {
+            doc /*
+             * Each axis is uniform, clustered toward both walls by a geometric
+             * ratio mirrored about its midpoint (the ratio or the wall-adjacent
+             * width given, the other derived from the cell count), or clustered
+             * between breakpoints, whose faces the loader derives and the mesh
+             * takes as they are, each breakpoint a face and never the uniform
+             * path. An axis at the ratio 1 without breakpoints is the uniform
+             * construction bit for bit.
+             */
+        }
+        assert constraint obstacleRule {
+            doc /*
+             * A cell is SOLID when its centre lies in an obstacle's bounds, to
+             * within OBSTACLE_EDGE_TOLERANCE (1e-9) of the cell's width on each
+             * edge, so an edge drawn through a centre does not depend on the
+             * centre's last ulp. This one rule gives the cells an obstacle makes
+             * SOLID, which the cell classification and the vents' faces both read.
+             */
+        }
+        assert constraint boundaryRing {
+            doc /* The outermost cells that are not SOLID are BOUNDARY. */
+        }
+    }
+
+    item def XFaceLengths :> FieldArray {
+        doc /* A length at each face along x, metres: shape [nx + 1]. */
+        attribute :>> dims = grid.nx + 1;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def YFaceLengths :> FieldArray {
+        doc /* A length at each face along y, metres: shape [ny + 1]. */
+        attribute :>> dims = grid.ny + 1;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def XCellLengths :> FieldArray {
+        doc /* A length for each cell along x, metres: shape [nx]. */
+        attribute :>> dims = grid.nx;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def YCellLengths :> FieldArray {
+        doc /* A length for each cell along y, metres: shape [ny]. */
+        attribute :>> dims = grid.ny;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def CellClassification :> FieldArray {
+        doc /* A class per cell, FLUID 0, SOLID 1 or BOUNDARY 2: shape [ny, nx], int32. */
+        attribute :>> dims = (grid.ny, grid.nx);
+        attribute :>> dtype = DType::int32;
+        attribute :>> unit : DimensionOneUnit = one;
     }
 
     abstract item def FieldArray {
@@ -170,17 +299,185 @@ package CFD_Interfaces {
         attribute :>> unit = m^2/s;
     }
 
+    /* --- The foundation: the layout, the edges' inputs and their coverage --- */
+
+    item def StaggeredLayout {
+        doc /*
+         * The arrangement of the fields on the grid (src/staggered.py): u on
+         * the vertical faces [ny, nx + 1], v on the horizontal faces
+         * [ny + 1, nx], pressure and every scalar at the cell centres [ny, nx],
+         * float64, row-major contiguous. This item is the 2D design constraint
+         * REQ-S07: the staggered (MAC) arrangement of this implementation, not
+         * a property a 3D mesh must share. FaceVelocities specialises it.
+         */
+        item u : UFaceArray {
+            doc /*
+             * On the vertical faces: u[j, i] sits at (x[i], yc[j]); u[j, 0] and
+             * u[j, nx] are on the left and right domain boundaries.
+             */
+        }
+        item v : VFaceArray {
+            doc /*
+             * On the horizontal faces: v[j, i] sits at (xc[i], y[j]); v[0, i] and
+             * v[ny, i] are on the bottom and top domain boundaries.
+             */
+        }
+        item centred : CellField[0..*] {
+            doc /* Pressure and every scalar, at the cell centres (xc[i], yc[j]). */
+        }
+        assert constraint float64RowMajor {
+            doc /*
+             * Every array is float64, row-major and contiguous; a freshly
+             * allocated set is zero.
+             */
+        }
+        assert constraint onePairOneMesh {
+            doc /*
+             * A u and a v are a staggered pair only when their shapes describe
+             * one mesh: u [ny, nx + 1] with v [ny + 1, nx]. Any other pair is
+             * refused.
+             */
+        }
+        assert constraint centreAverage {
+            doc /*
+             * A face field is averaged to the centres by the plain mean of a
+             * cell's two faces, u_c[j, i] = (u[j, i] + u[j, i + 1]) / 2 and
+             * v_c[j, i] = (v[j, i] + v[j + 1, i]) / 2, with no width weighting:
+             * the centres are face midpoints (Grid), so the mean is second order
+             * on any mesh and reproduces a field linear in the coordinate.
+             */
+        }
+        assert constraint noDiscretisation {
+            doc /* The layout computes no flux, gradient or coefficient. */
+        }
+    }
+
+    item def EdgeCoordinates :> FieldArray {
+        doc /* A position along a domain edge or an obstacle face for each of its faces, metres. */
+        attribute faces : Natural;
+        attribute :>> dims = faces;
+        attribute :>> dtype = DType::float64;
+        attribute :>> unit : LengthUnit = m;
+    }
+
+    item def EdgeSolidMask :> FieldArray {
+        doc /* A true or false mark for each face of a domain edge: the cell behind it is SOLID. */
+        attribute faces : Natural;
+        attribute :>> dims = faces;
+        attribute :>> dtype = DType::bool8;
+        attribute :>> unit : DimensionOneUnit = one;
+    }
+
+    item def EdgeCellInputs {
+        doc /*
+         * The edge-cell inputs of one domain edge (src/staggered.py,
+         * edge_cell_inputs): the cell-centre coordinates along the edge in the
+         * storage order of its faces (xc on the bottom and top edges, yc on the
+         * left and right) and, for each, whether the cell behind the face is
+         * SOLID. Derived once from the grid, so that every boundary layer asks
+         * the registry the same question and none can disagree about which
+         * faces an edge has or which of them sit behind an obstacle
+         * (REQ-S12.1). An obstacle face's counterpart (obstacle_face_inputs)
+         * gives the faces between the obstacle's cells and a cell that is not
+         * SOLID on that side, in order along the face, never a domain-edge
+         * face, with their coordinates and widths; every vent layer reads a
+         * vent's faces from it.
+         */
+        item coordinates : EdgeCoordinates;
+        item solid : EdgeSolidMask;
+        assert constraint inFaceOrder {
+            doc /*
+             * Entry k sits behind the k-th face of its edge: row 0 for the
+             * bottom edge, row ny - 1 for the top, column 0 for the left and
+             * column nx - 1 for the right.
+             */
+        }
+        assert constraint readOnly {
+            doc /* The arrays are read, never written, by the layers that take them. */
+        }
+    }
+
+    item def EdgeCoverage {
+        doc /*
+         * For each face along a domain edge or an obstacle face
+         * (src/boundary_registry.py): the segment that covers it, the first
+         * covering one in configuration order, its condition (type, prescribed
+         * normal and tangential velocity), a wall where none covers it, and a
+         * wall behind a SOLID cell. Read-only. The one derivation every boundary
+         * layer reads (REQ-S12.1).
+         */
+        attribute segment : String[0..1] {
+            doc /* The covering segment's name; none where no segment covers the face or the cell behind it is SOLID. */
+        }
+        attribute conditionType : String {
+            doc /* wall, velocity_inlet, pressure_outlet or fixed_flow_outlet. */
+        }
+        attribute uPrescribed : SpeedValue {
+            doc /* The prescribed velocity's x component at the face; with vPrescribed, the normal and the tangential component along the edge's axes. */
+        }
+        attribute vPrescribed : SpeedValue {
+            doc /* Its y component. */
+        }
+        attribute solid : Boolean {
+            doc /*
+             * The cell behind the face is SOLID: the face bounds the obstacle,
+             * a wall to the velocity layer and no face at all to the scalar
+             * layer.
+             */
+        }
+        assert constraint firstCoveringSegment {
+            doc /*
+             * A segment covers a point when it sits on the same edge and the
+             * point's coordinate along the edge lies in [start, end], inclusive
+             * at both ends; the first covering segment in configuration order
+             * wins.
+             */
+        }
+        assert constraint wallWhereUncovered {
+            doc /* A point no segment covers is a no-slip wall with no segment. */
+        }
+        assert constraint wallBehindSolid {
+            doc /*
+             * A point whose cell behind is SOLID is a no-slip wall with no
+             * segment, whatever segment the configuration puts there.
+             */
+        }
+        assert constraint prescribedVelocity {
+            doc /*
+             * A velocity inlet with explicit components takes them, a missing
+             * one read as zero; otherwise its magnitude is decomposed normal to
+             * the edge, pointing into the domain. A wall and a pressure outlet
+             * prescribe no velocity. A fixed-flow outlet carries its stated
+             * velocity outward and zero tangentially, or zero when it states
+             * none: the share of such a segment is the velocity layer's to
+             * resolve.
+             */
+        }
+        assert constraint ventsOnTheirRoomEdge {
+            doc /*
+             * On an obstacle face the same rules hold for the vents of that face
+             * of that obstacle, and a vent's condition is the one its segment
+             * prescribes on the domain edge the face plays to the room
+             * (ROOM_EDGE_OF_FACE: an obstacle's top face plays the bottom edge),
+             * so the sign of a vent's velocity follows that table.
+             */
+        }
+        assert constraint readOnly {
+            doc /* Frozen: a layer reads it and never writes it. */
+        }
+    }
+
     /* --- The items of the march --- */
 
-    item def FaceVelocities {
+    item def FaceVelocities :> StaggeredLayout {
         doc /*
          * The face velocities of a flow state on their staggered storage
          * locations (REQ-S13), which the transport solver advects with: the
          * fluxes continuity was enforced on, not a reconstruction from the cell
          * means.
          */
-        item u : UFaceSpeed;
-        item v : VFaceSpeed;
+        item :>> u : UFaceSpeed;
+        item :>> v : VFaceSpeed;
         assert constraint readOnlyCopies {
             doc /*
              * Both arrays are read-only, contiguous copies that own their data:
@@ -690,10 +987,175 @@ package CFD_Interfaces {
 
     item def Configuration {
         doc /*
-         * The validated configuration of a run (src/config.py; REQ-C01,
-         * REQ-C02): every parameter a part reads comes from it, in SI units.
-         * Its contract is the configuration slice's.
+         * The validated, read-only parameter set of a run (src/config.py;
+         * REQ-C01, REQ-C02, REQ-C03): every parameter a part reads comes from
+         * it, in SI units. Its attributes are grouped by the function that
+         * reads them; each group names its keys' meaning, and what the keys are
+         * called is the code's.
          */
+        attribute room : RoomSettings;
+        attribute fluidAndParticles : FluidAndParticleSettings;
+        attribute flowSolve : FlowSolveSettings;
+        attribute transport : TransportSettings[0..1];
+        attribute turbulence : TurbulenceSettings[0..1];
+        attribute scenario : ScenarioSettings[0..1];
+        attribute monitoring : MonitoringSettings;
+        attribute placement : PlacementSettings[0..1];
+        attribute runControl : RunControlSettings;
+        assert constraint everyParameterFromIt {
+            doc /*
+             * Every simulation parameter a part reads comes from the
+             * configuration, and no part defines its own (REQ-C01). The names a
+             * key may take and the bounds on its values are the configuration
+             * module's constants, which the parts import.
+             */
+        }
+        assert constraint validatedAtLoad {
+            doc /*
+             * Every key is validated when it is loaded, each refusal naming the
+             * key (REQ-C02): a missing key, a wrong type, a bool or a value that
+             * is not finite where a number is expected, a value out of range, and
+             * a key that a block listing its keys (the solver, transport,
+             * turbulence, transient and placement blocks, a segment, a mesh
+             * axis, the scenario and its events) does not accept.
+             */
+        }
+        assert constraint scenarioIsItsBaseWithItsChanges {
+            doc /*
+             * A scenario's values are its base's with its own changes: its own
+             * sections merged over the base's, mappings merging and lists
+             * replacing whole, and each interval's configuration the merged base
+             * with the boundary changes of the events active in it (REQ-C03).
+             */
+        }
+        assert constraint siUnits {
+            doc /* Every value is in SI units: metres, seconds, kilograms, pascals, kelvin. */
+        }
+        assert constraint recordsWhatItLoaded {
+            doc /*
+             * The configuration keeps the mapping it loaded, the file as read
+             * or a scenario's merged base followed by its scenario section, and
+             * a copy of it is what a run records and a restart is checked
+             * against.
+             */
+        }
+    }
+
+    attribute def RoomSettings {
+        doc /*
+         * Read by defining the room and by representing it on a grid: the
+         * room's width and height in metres and its cell counts along x and y;
+         * the stretching of each axis (a geometric ratio of at least 1, or the
+         * wall-adjacent width, or breakpoints, each a position with the width
+         * wanted there); the named boundary segments, each with its type
+         * (wall, velocity inlet, pressure outlet, fixed-flow outlet), its edge
+         * or, for a vent, its obstacle and face, its extent, its prescribed
+         * velocity, and the keys the concentration and the turbulence read on
+         * it; and the obstacles, each a named box in metres.
+         */
+    }
+
+    attribute def FluidAndParticleSettings {
+        doc /*
+         * Read by carrying the particles: the air's density (kg/m^3), its
+         * dynamic viscosity (Pa s), its temperature (K) and its mean free path
+         * (m); the particle sizes (m) and density (kg/m^3); the boundary layer
+         * thickness of the deposition model (m); and the HEPA reference, the
+         * single-pass efficiency at each of a set of diameters.
+         */
+    }
+
+    attribute def FlowSolveSettings {
+        doc /*
+         * Read by solving the airflow: the outer iteration's tolerance and cap,
+         * the velocity and pressure under-relaxation, the pressure
+         * correction's relative residual and cap and its preconditioner, the
+         * momentum sweeps per outer iteration, the stopping rule with its
+         * iteration-error and mass-imbalance tolerances, the backend that runs
+         * the solve, and, for a transient run, its time scheme, its per-step
+         * tolerance and cap and the obstacle whose forces it reads.
+         */
+    }
+
+    attribute def TransportSettings {
+        doc /*
+         * Read by carrying the particles: the Courant number the explicit
+         * advection runs at, the advection scheme, the implicit diffusion
+         * solve's cap and tolerance, REQ-T05's conservation limit and the
+         * share of it the implicit solve's leftover is given, and the turbulent
+         * Schmidt number. Absent in the velocity-only validation cases.
+         */
+    }
+
+    attribute def TurbulenceSettings {
+        doc /*
+         * Read by solving the airflow: the turbulence model, its variant and
+         * wall treatment, the pseudo-time Courant number and the advection
+         * scheme of k and epsilon, the eddy viscosity's under-relaxation, and
+         * the implicit solves' cap and tolerance. Present means the model is
+         * on; absent, off.
+         */
+    }
+
+    attribute def ScenarioSettings {
+        doc /*
+         * Read by running a scenario: the base configuration the scenario
+         * extends, its events (each a name, a start and a duration and one
+         * change: a segment replaced or its keys set, a particle source over a
+         * box, or the initial concentration), its end time, and the hold time
+         * after which a clean-out stops.
+         */
+    }
+
+    attribute def MonitoringSettings {
+        doc /*
+         * Read by watching the sensors: the sensors, each a name and a point
+         * in metres; the class limits, per particle size or from an ISO 14644-1
+         * class number; and the counter channels, each class and every larger
+         * one, summed in a fixed order.
+         */
+    }
+
+    attribute def PlacementSettings {
+        doc /*
+         * Read by supporting decisions: the surfaces a sensor may be mounted
+         * on, the standoff from them (m), the layout's sensor count, the rule
+         * it is searched under, the coverage rule's time (s), the heights a
+         * stand's inlet may stand at (m) and how many sensors take the
+         * all-clear role.
+         */
+    }
+
+    attribute def RunControlSettings {
+        doc /*
+         * Read by running a scenario and by recording it: the time step and
+         * the end time (s), the output interval in steps, and the checkpoint
+         * interval, in outer iterations of a steady solve and in steps of a
+         * march.
+         */
+    }
+
+    item def PhysicalConstants {
+        doc /*
+         * Gravity, the Boltzmann constant and the reference air properties,
+         * each named with its SI unit, defined once (REQ-C04). Gravity and the
+         * Boltzmann constant are src/constants.py's; the air's properties at
+         * the reference conditions (its density, viscosity, temperature and
+         * mean free path) are the configuration's keys, each defined there
+         * once.
+         */
+        attribute gravity : AccelerationValue {
+            doc /* Standard gravity, m/s^2, acting in -y. */
+        }
+        attribute boltzmannConstant : HeatCapacityValue {
+            doc /* The Boltzmann constant, J/K, exact by the 2019 SI definition. */
+        }
+        assert constraint definedOnce {
+            doc /*
+             * Each constant is defined in one place, with its unit, and no part
+             * defines its own copy; a constant's name and value do not change.
+             */
+        }
     }
 
     item def IntervalPlan {
@@ -967,6 +1429,26 @@ package CFD_Interfaces {
         out constant item grid : Grid;
     }
 
+    port def ConstantsPort {
+        doc /* The physical constants, to a part that computes with them. */
+        out constant item constants : PhysicalConstants;
+    }
+
+    port def LayoutPort {
+        doc /*
+         * The staggered layout, to a part that makes, passes or reads face and
+         * centre arrays on it, with the edge-cell inputs of every domain edge
+         * and obstacle face.
+         */
+        out constant item layout : StaggeredLayout;
+        out constant item edgeCells : EdgeCellInputs[0..*];
+    }
+
+    port def CoveragePort {
+        doc /* The coverage of every face of a domain edge or an obstacle face, to a boundary layer. */
+        out constant item coverage : EdgeCoverage[0..*];
+    }
+
     port def FlowStatePort {
         doc /* A converged flow state's faces and, with the turbulence model, its eddy viscosity. */
         out constant item faces : FaceVelocities;
@@ -1069,6 +1551,31 @@ package CFD_Interfaces {
         doc /* Every array a part makes or receives is shaped on the one mesh of the run. */
         end provider : GridPort;
         end consumer : ~GridPort;
+    }
+
+    interface def ConstantsContract {
+        doc /* REQ-C04: a part computes with the constants defined once and defines none of its own. */
+        end provider : ConstantsPort;
+        end consumer : ~ConstantsPort;
+    }
+
+    interface def LayoutContract {
+        doc /*
+         * REQ-S07: every face and centre array a part makes or receives is
+         * arranged as the layout says, and every boundary layer reads an
+         * edge's faces from the one derivation (REQ-S12.1).
+         */
+        end provider : LayoutPort;
+        end consumer : ~LayoutPort;
+    }
+
+    interface def CoverageContract {
+        doc /*
+         * REQ-S12.1: the interpretation of the boundary segments is made once
+         * and every boundary layer reads it.
+         */
+        end provider : CoveragePort;
+        end consumer : ~CoveragePort;
     }
 
     interface def FlowStateContract {

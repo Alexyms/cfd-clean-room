@@ -38,7 +38,10 @@ as a read-only gate. What differs from the origin:
   by functions of ``tool`` and a design constraint by parts of ``sim``, every
   requirement carries its kind, and every part is allocated to a function
   (``check_kinds``, ``check_allocation``); ``ALLOCATION.md`` and the functions'
-  diagram are generated views.
+  diagram are generated views. Since prompt 116 the functions' links are
+  directed dependencies from the function that receives to the one that
+  provides, each saying what flows, and an interface between two parts must
+  carry an item (``check_interfaces_carry_items``).
 
 When a defect is fixed in one copy, diff against that commit to decide whether
 the fix transfers.
@@ -142,13 +145,19 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_inputs.svg", f"{VIEWS_PACKAGE}::InputsView"),
     ("view_march.svg", f"{VIEWS_PACKAGE}::MarchView"),
     ("view_step.svg", f"{VIEWS_PACKAGE}::StepView"),
+    ("view_scheme.svg", f"{VIEWS_PACKAGE}::SchemeView"),
     ("view_records.svg", f"{VIEWS_PACKAGE}::RecordsView"),
+    ("view_run_file.svg", f"{VIEWS_PACKAGE}::RunFileView"),
     ("view_decision.svg", f"{VIEWS_PACKAGE}::DecisionView"),
+    ("view_decision_inputs.svg", f"{VIEWS_PACKAGE}::DecisionInputsView"),
+    ("view_foundation.svg", f"{VIEWS_PACKAGE}::FoundationView"),
+    ("view_outside_inputs.svg", f"{VIEWS_PACKAGE}::OutsideInputsView"),
 )
-# The functions and their connections (prompt 115): the logical layer's own
-# definition, drawn whole. It holds eight parts with no ports and fourteen
-# connections, far below the renderer's limit, so it needs no view of its own;
-# like every drawing it is refused if the renderer marks it incomplete.
+# The functions and their links (prompt 115; directed since prompt 116): the
+# logical layer's own definition, drawn whole. It holds eight parts with no
+# ports and sixteen dependencies, far below the renderer's limit, so it needs
+# no view of its own; like every drawing it is refused if the renderer marks
+# it incomplete.
 LOGICAL_VIEWS: tuple[tuple[str, str], ...] = (
     ("view_functions.svg", "CFD_Logical::CleanRoomTool"),
 )
@@ -929,6 +938,21 @@ class FunctionFact:
 
 
 @dataclass(frozen=True)
+class FunctionLinkFact:
+    """One link of the logical layer: what ``receiver`` takes from ``provider``.
+
+    A dependency of ``LOGICAL_DEFINITION`` from the function that receives to
+    the function that provides (prompt 116), its documentation saying what
+    flows, so the functions read as data flow.
+    """
+
+    name: str
+    receiver: str
+    provider: str
+    doc: str
+
+
+@dataclass(frozen=True)
 class AllocationFact:
     """One allocation: ``allocated`` (a feature chain, ``sim.config``) to ``function``.
 
@@ -976,6 +1000,7 @@ class ModelFacts:
     functions: tuple[FunctionFact, ...] = field(default_factory=tuple)
     allocations: tuple[AllocationFact, ...] = field(default_factory=tuple)
     function_connections: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    function_links: tuple[FunctionLinkFact, ...] = field(default_factory=tuple)
 
     def part(self, usage: str) -> PartFact | None:
         """The part of that usage name, or None."""
@@ -1387,7 +1412,11 @@ class SyntaxTree:
         return sorted(found, key=lambda a: (a.allocated, a.function))
 
     def function_connections(self) -> list[tuple[str, str]]:
-        """The connections between functions ``LOGICAL_DEFINITION`` holds, as written."""
+        """The undirected connections between functions ``LOGICAL_DEFINITION`` holds.
+
+        The links of prompt 115, replaced by directed dependencies in prompt
+        116 (``function_links``); one left behind is a finding.
+        """
         found: set[tuple[str, str]] = set()
         for usage in self.of_type("ConnectionUsage"):
             owner = self.get(usage.get("owningNamespace")).get("qualifiedName")
@@ -1400,6 +1429,27 @@ class SyntaxTree:
             if len(ends) == 2:
                 found.add((ends[0], ends[1]))
         return sorted(found)
+
+    def function_links(self) -> list[FunctionLinkFact]:
+        """The dependencies ``LOGICAL_DEFINITION`` holds, each from receiver to provider."""
+        found: list[FunctionLinkFact] = []
+        prefix = LOGICAL_DEFINITION + "::"
+        for dependency in self.of_type("Dependency"):
+            if not str(dependency.get("qualifiedName", "")).startswith(prefix):
+                continue
+            clients = [self.name(c) for c in self.refs(dependency.get("client"))]
+            suppliers = [self.name(s) for s in self.refs(dependency.get("supplier"))]
+            for client in clients:
+                for supplier in suppliers:
+                    found.append(
+                        FunctionLinkFact(
+                            name=dependency.get("declaredName", ""),
+                            receiver=client,
+                            provider=supplier,
+                            doc=self.doc(dependency),
+                        )
+                    )
+        return sorted(found, key=lambda link: (link.receiver, link.provider, link.name))
 
     # -- items, ports and interfaces ---------------------------------------
 
@@ -1795,6 +1845,7 @@ def extract_facts(payload: Mapping[str, Any]) -> ModelFacts:
         functions=tuple(tree.functions()),
         allocations=tuple(tree.allocations()),
         function_connections=tuple(tree.function_connections()),
+        function_links=tuple(tree.function_links()),
     )
 
 
@@ -1857,7 +1908,42 @@ def check_model_rules(facts: ModelFacts) -> list[Finding]:
                     f"{', '.join(sorted(packages))}: SI throughout (SYSTEM.md 3.3)",
                 )
             )
-    return findings + check_views(facts)
+    return findings + check_interfaces_carry_items(facts) + check_views(facts)
+
+
+def check_interfaces_carry_items(facts: ModelFacts) -> list[Finding]:
+    """Every interface between two parts carries at least one item (prompt 116).
+
+    A connection is an interface when an item of the model flows across it,
+    and a dependency, with a doc saying what the use is, when none does. An
+    interface whose provider's port definition carries no item is a use
+    modelled as a contract it does not have: its item was removed, or it was
+    never there.
+    """
+    findings: list[Finding] = []
+    flows = {p.name: p.flows for p in facts.port_definitions}
+    for connection in facts.connections:
+        if connection.kind != KIND_INTERFACE:
+            continue
+        provider = facts.part(connection.source_part)
+        port = next(
+            (
+                p
+                for p in (provider.ports if provider else ())
+                if p.name == connection.source_port
+            ),
+            None,
+        )
+        if port is None or not flows.get(port.definition):
+            carried = port.definition if port else "an unknown port"
+            findings.append(
+                Finding(
+                    CHECK_RULES,
+                    f"interface {connection.name} carries no item ({carried} defines "
+                    "none): a connection no item flows across is a dependency",
+                )
+            )
+    return findings
 
 
 def check_views(facts: ModelFacts) -> list[Finding]:
@@ -2155,6 +2241,25 @@ def check_allocation(facts: ModelFacts) -> list[Finding]:
                     "names no pending module",
                 )
             )
+    for first, second in facts.function_connections:
+        findings.append(
+            Finding(
+                CHECK_STRUCTURE,
+                f"the functions {first} and {second} are connected with no direction: "
+                "a link is a dependency from the function that receives to the one "
+                "that provides (prompt 116)",
+            )
+        )
+    for link in facts.function_links:
+        for end in (link.receiver, link.provider):
+            if end not in function_names:
+                findings.append(
+                    Finding(
+                        CHECK_STRUCTURE,
+                        f"the link {link.name} names {end}, which is not a function of "
+                        f"{LOGICAL_INSTANCE}",
+                    )
+                )
     return findings
 
 
@@ -3292,8 +3397,8 @@ def render_allocation(facts: ModelFacts) -> str:
     """The allocation matrix: each physical part against the functions it is allocated to.
 
     Then each function: the parts allocated to it, the modules it waits on,
-    what it needs from the other functions (the logical layer's connections),
-    and the requirements it satisfies.
+    the functions it receives from (the logical layer's links), and the
+    requirements it satisfies; then each link and what flows along it.
     """
     lines = [
         generated_header("Allocation of the physical parts to the functions", facts)
@@ -3320,12 +3425,18 @@ def render_allocation(facts: ModelFacts) -> str:
         )
     lines.append("\n## Each function\n\n")
     lines.append(
-        "| Function | Parts allocated | Pending modules | Connected from | Satisfies |\n"
+        "| Function | Parts allocated | Pending modules | Receives from | Satisfies |\n"
         "|---|---|---|---|---|\n"
     )
     for function in facts.functions:
         parts = sorted(p for p, fs in allocated.items() if function.usage in fs)
-        needs = sorted(a for a, b in facts.function_connections if b == function.usage)
+        needs = sorted(
+            {
+                link.provider
+                for link in facts.function_links
+                if link.receiver == function.usage
+            }
+        )
         satisfies = [
             r.id
             for r in facts.requirements
@@ -3335,6 +3446,16 @@ def render_allocation(facts: ModelFacts) -> str:
             f"| {function.usage} | {', '.join(parts) or '**none**'} | "
             f"{', '.join(f'`{m}`' for m in function.pending_modules) or '-'} | "
             f"{', '.join(needs) or '-'} | {', '.join(satisfies) or '-'} |\n"
+        )
+    lines.append(
+        "\n## The links between the functions\n\nEach link is a dependency from the "
+        "function that receives to the function that provides (prompt 116); the "
+        "functions' diagram draws them.\n\n"
+        "| Link | Receives | Provides | What flows |\n|---|---|---|---|\n"
+    )
+    for link in facts.function_links:
+        lines.append(
+            f"| `{link.name}` | {link.receiver} | {link.provider} | {_cell(link.doc)} |\n"
         )
     lines.append(
         "\n## What each function does\n\n| Function | Definition | Doc |\n|---|---|---|\n"

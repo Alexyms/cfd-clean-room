@@ -208,6 +208,19 @@ It also made the decision tools' Python reference choose sensor places under the
 0.5 m rule by default, as the page does: the best four sensors' share falls from prompt 113's
 figure to the page's own, the configured four's is unchanged (its tables, T1).
 
+The first of four migration slices that move what `docs/SYSTEM.md` alone still holds into the
+model (prompt 116, 2026-12-17, `docs/reports/model_slice_foundation.md`) carried the foundation,
+the modules every other part reads before any field exists: the configuration, the physical
+constants, the boundary registry, the mesh and the staggered layout. They are parts of the model
+now, with the data contracts they hand over (the configuration's parameter groups, the grid, the
+field layout, each edge's coverage), every import between them and the model's other parts
+connected, seven requirements carried word for word with their obligations and the tests that pin
+them, and the logical layer's links between functions given a direction, so its diagram reads as
+data flow. The ledger beside it, `docs/model_migration/ledger_foundation.md`, shows where each
+covered paragraph of SYSTEM.md went. The design was the strategy chat's
+(`docs/model_migration/slice_foundation.md`), and what the build found in it is in the report's
+Model feedback. The text stays in SYSTEM.md until the last slice lands.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

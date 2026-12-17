@@ -44,7 +44,9 @@ class BoundarySpec:
         Applied normal to the wall surface. On a fixed_flow_outlet, the
         outward normal velocity it holds, or None for an outlet that
         shares the inflow the stated outlets leave (ADR-012 D, amended
-        2026-10-08).
+        2026-10-08); such an outlet states none by leaving the key out,
+        and a blank value is refused at load. Refused at load on a
+        pressure_outlet, whose velocity the room sets.
     u_velocity : float or None
         Explicit u-component for velocity_inlet. When present,
         overrides the automatic normal decomposition of velocity.
@@ -636,7 +638,9 @@ class ScenarioSpec:
         ``scenario.hold_time``, seconds, positive and below ``t_end``: a
         clean-out stops once the room has been within spec for this long
         (ADR-014 C, prompt 64's decision 2). None runs to ``t_end``. Given
-        only with an initial event.
+        only with an initial event, and only one that starts some counter
+        channel's sum (its class and every larger one) at or above its
+        threshold, so the room is not within spec from t = 0.
     path : Path or None
         The scenario file, resolved, when the configuration was loaded from
         one; None from ``SimConfig.from_dict``.
@@ -1212,6 +1216,88 @@ class SimConfig:
     ----------
     yaml_path : str or Path
         Path to the YAML configuration file.
+
+    Attributes
+    ----------
+    room_width, room_height : float
+        The room's extent, metres.
+    nx, ny : int
+        The cell counts along x and y.
+    stretch_x, stretch_y : StretchSpec
+        Each axis's clustering: a ratio of at least 1, a wall spacing or
+        breakpoints, one per axis.
+    rho, mu : float
+        The air's density (kg/m^3) and dynamic viscosity (Pa s).
+    temperature : float
+        The air's temperature, kelvin.
+    particle_sizes : list[float]
+        The particle classes' diameters, metres.
+    particle_density : float
+        kg/m^3.
+    mean_free_path, boundary_layer_thickness : float
+        Metres.
+    hepa_reference : HepaReference
+        The filter's single-pass efficiency at reference diameters.
+    dt, t_end : float
+        The time step and the end time, seconds.
+    output_interval : int
+        Steps between stored frames.
+    convergence_tol : float
+        The outer iteration's tolerance.
+    max_simple_iter : int
+        The outer iteration's cap.
+    alpha_velocity, alpha_pressure : float
+        Under-relaxation factors, in (0, 1].
+    max_pressure_iter : int
+        The pressure correction's conjugate gradient cap; required.
+    pressure_rtol : float
+        Its relative residual, in ``PRESSURE_RTOL_BOUNDS``.
+    momentum_sweeps : int
+        Momentum Jacobi sweeps per outer iteration,
+        ``DEFAULT_MOMENTUM_SWEEPS`` when absent.
+    stopping_rule : str
+        One of ``STOPPING_RULES``, velocity_step when absent.
+    iteration_error_tol, mass_imbalance_tol : float
+        The error_estimate rule's tolerances, ``DEFAULT_ITERATION_ERROR_TOL``
+        and ``DEFAULT_MASS_IMBALANCE_TOL`` when absent.
+    pressure_preconditioner : str
+        One of ``PRESSURE_PRECONDITIONERS``,
+        ``DEFAULT_PRESSURE_PRECONDITIONER`` when absent.
+    checkpoint_interval : int or None
+        Outer iterations between a steady solve's checkpoints and steps
+        between a march's; None when absent, for no periodic checkpoint.
+    backend : str
+        One of ``BACKENDS``, the reference when absent (ADR-017 E).
+    transport : TransportSpec or None
+        None when the section is absent.
+    turbulence : TurbulenceSpec or None
+        None when the section is absent: the model is off.
+    transient : TransientSpec or None
+        None when the section is absent.
+    boundaries : dict[str, BoundarySpec]
+        The named segments, in configuration order.
+    obstacles : list[ObstacleSpec]
+        The obstacles.
+    scenario : ScenarioSpec or None
+        None without the section. With it, every attribute here is the
+        merged base's.
+    sensors : list[SensorSpec]
+        The sensors, each of its own name: the alert monitor keys its
+        alerts by name.
+    thresholds : dict[str, float]
+        Each class's limit, particles per cubic metre, keyed by diameter
+        text, given by size or derived from ``iso_class``.
+    iso_class : float or None
+        The ISO 14644-1 class number the limits were derived from, or None
+        for the limits given by size.
+    placement : PlacementSpec or None
+        None without the section.
+
+    Notes
+    -----
+    ``SOLVER_KEYS`` is the one ordered list of the solver block's keys.
+    Any other key, in any section, is refused at load naming it, and the
+    retired ``solver.pressure_tol`` is refused naming ``pressure_rtol``.
     """
 
     def __init__(self, yaml_path: str | PathLike[str]) -> None:

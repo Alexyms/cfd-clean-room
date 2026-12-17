@@ -78,6 +78,8 @@ class EdgeCondition:
     outlets leave, which depends on the mesh, so ``condition_of`` carries
     zero for it and the velocity layer replaces that with
     ``fixed_flow_condition`` once the share is resolved.
+
+    Frozen: a layer reads it and never writes it.
     """
 
     bc_type: str
@@ -106,6 +108,11 @@ class EdgeCoverage:
         True when the cell behind the point is SOLID. The face then bounds
         the obstacle rather than the flow: a wall for the velocity layer,
         and no face at all for the scalar layer.
+
+    Notes
+    -----
+    Frozen: a layer reads it and never writes it. ``UNCOVERED`` and
+    ``BEHIND_SOLID`` are the two values with no segment.
     """
 
     name: str | None

@@ -379,6 +379,177 @@ package CFD_Verification {
         }
     }
 
+    /* --- The foundation's requirements (prompt 116) --- */
+
+    verification def <'VC-C01-I'> VC_C01_OneSource {
+        doc /*
+         * Architecture review: no simulation parameter is defined outside the configuration, and
+         * the parts read each from it.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify c01;
+        }
+    }
+
+    verification def <'VC-C02'> VC_C02_ValidatedAtLoad {
+        doc /*
+         * The loader's refusals at load: a missing section or key, a value of the wrong type, not
+         * finite or out of range, each naming the key.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestSimConfigMissingSections",
+                "tests/test_config.py::TestSimConfigMissingKeys",
+                "tests/test_config.py::TestSimConfigInvalidValues",
+                "tests/test_config.py::TestFiniteNumbers"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify c02;
+        }
+    }
+
+    verification def <'VC-C03'> VC_C03_ScenarioInheritance {
+        doc /*
+         * A scenario file over its base: its own sections merged over the base's, and the
+         * reference scenarios extending the default room.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestScenarioInheritance",
+                "tests/test_config.py::test_the_reference_scenarios_extend_the_default_room"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify c03;
+        }
+    }
+
+    verification def <'VC-C04-I'> VC_C04_ConstantsOnce {
+        doc /*
+         * Architecture review: each physical constant is defined in src/constants.py alone.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify c04;
+        }
+    }
+
+    verification def <'VC-S07-I'> VC_S07_StaggeredArrangement {
+        doc /*
+         * Architecture review: pressure at the cell centres, u on the east-west faces and v on the
+         * north-south faces.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s07;
+        }
+    }
+
+    verification def <'VAL-001'> VAL001_Poiseuille {
+        doc /*
+         * Poiseuille flow on the staggered solver: the L2 error below 1% on 80x40, uniform and
+         * wall-clustered.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_poiseuille.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s07;
+        }
+    }
+
+    verification def <'VAL-002'> VAL002_LidDrivenCavity {
+        doc /*
+         * The lid-driven cavity at Re 100 on the staggered solver against marchi_2009_re100: the
+         * largest centreline error below 2% of the lid speed; CI runs the case file's 40x40.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_lid_cavity.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s07;
+        }
+    }
+
+    verification def <'VC-S11'> VC_S11_Stretching {
+        doc /*
+         * Each axis stretched by its ratio or its wall spacing, the other derived, symmetric and
+         * closing on its length exactly, or clustered between breakpoints, and the loader reading
+         * the mesh section.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_mesh.py::TestGeometricClustering",
+                "tests/test_mesh.py::TestInteriorClustering",
+                "tests/test_config.py::TestMeshStretching",
+                "tests/test_config.py::TestMeshBreakpoints"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s11;
+        }
+    }
+
+    verification def <'VC-S12.1'> VC_S12_1_SharedInterpretation {
+        doc /*
+         * The registry's coverage, conditions and lookup, and the velocity and concentration
+         * layers agreeing on which faces are inlets.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_registry.py",
+                "tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s12_1;
+        }
+    }
+
     /* --- The obligations, one case each --- */
 
     verification def <'VC-T01-1'> VC_T01_1 {
@@ -1208,6 +1379,593 @@ package CFD_Verification {
         subject system : CleanRoomSimulation;
         objective {
             verify t24;
+        }
+    }
+
+    /* --- The foundation's obligations (prompt 116) --- */
+
+    verification def <'VC-C01-1'> VC_C01_1 {
+        doc /*
+         * The tests that pin OBL-C01-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestPressureKeys::test_solver_keys_is_the_one_ordered_list",
+                "tests/test_config.py::TestMomentumSweepsKey::test_it_is_a_solver_key_after_the_required_ones",
+                "tests/test_config.py::TestCheckpointIntervalKey::test_it_is_the_last_solver_key",
+                "tests/test_benchmark.py::test_every_solver_key_is_recorded_from_the_one_list"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC01_1;
+        }
+    }
+
+    verification def <'VC-C01-2'> VC_C01_2 {
+        doc /*
+         * Architecture review: a change of a configuration field reaches every part that reads it.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC01_2;
+        }
+    }
+
+    verification def <'VC-C01-3'> VC_C01_3 {
+        doc /*
+         * Architecture review: a key's choices and bounds are the configuration module's
+         * constants, imported where they are read.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC01_3;
+        }
+    }
+
+    verification def <'VC-C01-4'> VC_C01_4 {
+        doc /*
+         * The tests that pin OBL-C01-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_config.py::TestMergedMapping";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC01_4;
+        }
+    }
+
+    verification def <'VC-C02-1'> VC_C02_1 {
+        doc /*
+         * The tests that pin OBL-C02-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestStoppingRuleKeys::test_an_unknown_solver_key_is_rejected",
+                "tests/test_config.py::TestPressureKeys::test_the_retired_pressure_tol_is_refused_naming_the_new_key",
+                "tests/test_config.py::TestTransportSection::test_unknown_key_and_non_mapping_are_rejected",
+                "tests/test_config.py::TestTurbulenceSection::test_unknown_key_and_non_mapping_are_rejected",
+                "tests/test_config.py::TestSegmentRules::test_an_unknown_segment_key_raises_naming_the_segment",
+                "tests/test_config.py::TestMeshStretching::test_unknown_axis_or_key_raises",
+                "tests/test_config.py::TestScenarioInheritance::test_an_unknown_scenario_key_is_refused",
+                "tests/test_config.py::TestScenarioEvents::test_an_unknown_event_key_is_refused",
+                "tests/test_config.py::TestTransientSection::test_a_bad_key_is_refused",
+                "tests/test_config.py::TestVents::test_an_unknown_key_on_a_vent_is_refused",
+                "tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_1;
+        }
+    }
+
+    verification def <'VC-C02-2'> VC_C02_2 {
+        doc /*
+         * The tests that pin OBL-C02-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestSimConfigMissingSections",
+                "tests/test_config.py::TestSimConfigMissingKeys",
+                "tests/test_config.py::TestSimConfigInvalidValues",
+                "tests/test_config.py::TestFiniteNumbers",
+                "tests/test_config.py::TestSectionShapeGuards",
+                "tests/test_config.py::TestObstacleBoundsInY",
+                "tests/test_config.py::TestFromDict::test_validates_like_the_file_constructor"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_2;
+        }
+    }
+
+    verification def <'VC-C02-3'> VC_C02_3 {
+        doc /*
+         * The tests that pin OBL-C02-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestSegmentKeys",
+                "tests/test_config.py::TestSegmentRules"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_3;
+        }
+    }
+
+    verification def <'VC-C02-4'> VC_C02_4 {
+        doc /*
+         * The tests that pin OBL-C02-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_fixed_flow_outlet.py::TestConfiguration",
+                "tests/test_config.py::TestBalanceWithComponentInlets",
+                "tests/test_config.py::TestVents::test_a_closed_box_of_equal_stated_flows_loads_and_an_unequal_one_is_refused"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_4;
+        }
+    }
+
+    verification def <'VC-C02-5'> VC_C02_5 {
+        doc /*
+         * The tests that pin OBL-C02-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_config.py::TestVents";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_5;
+        }
+    }
+
+    verification def <'VC-C02-6'> VC_C02_6 {
+        doc /*
+         * The tests that pin OBL-C02-6.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestMeshStretching",
+                "tests/test_config.py::TestMeshBreakpoints",
+                "tests/test_config.py::TestMeshSectionFallbacks",
+                "tests/test_config.py::TestSegmentWidths"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_6;
+        }
+    }
+
+    verification def <'VC-C02-7'> VC_C02_7 {
+        doc /*
+         * The tests that pin OBL-C02-7.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestPressureKeys",
+                "tests/test_config.py::TestStoppingRuleKeys",
+                "tests/test_config.py::TestMomentumSweepsKey",
+                "tests/test_config.py::TestCheckpointIntervalKey"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_7;
+        }
+    }
+
+    verification def <'VC-C02-8'> VC_C02_8 {
+        doc /*
+         * The tests that pin OBL-C02-8.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_config.py::TestTransportSection";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_8;
+        }
+    }
+
+    verification def <'VC-C02-9'> VC_C02_9 {
+        doc /*
+         * The tests that pin OBL-C02-9.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestTurbulenceSection",
+                "tests/test_config.py::TestInletTurbulenceKeys"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_9;
+        }
+    }
+
+    verification def <'VC-C02-10'> VC_C02_10 {
+        doc /*
+         * The tests that pin OBL-C02-10.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_config.py::TestTransientSection";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_10;
+        }
+    }
+
+    verification def <'VC-C02-11'> VC_C02_11 {
+        doc /*
+         * The tests that pin OBL-C02-11.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestScenarioIntervalsLoad",
+                "tests/test_config.py::TestScenarioEvents",
+                "tests/test_config.py::TestScenarioReplace",
+                "tests/test_config.py::TestScenarioSet",
+                "tests/test_config.py::TestScenarioSource",
+                "tests/test_config.py::TestScenarioInitial",
+                "tests/test_config.py::TestScenarioHoldTime"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_11;
+        }
+    }
+
+    verification def <'VC-C02-12'> VC_C02_12 {
+        doc /*
+         * The tests that pin OBL-C02-12.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_monitor.py::TestIsoClass",
+                "tests/test_config.py::TestClassThresholdsKeys"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_12;
+        }
+    }
+
+    verification def <'VC-C02-13'> VC_C02_13 {
+        doc /*
+         * The tests that pin OBL-C02-13.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_config.py::TestPlacementSection";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_13;
+        }
+    }
+
+    verification def <'VC-C02-14'> VC_C02_14 {
+        doc /*
+         * The tests that pin OBL-C02-14. The class TestBackendKey is named test by test: its
+         * test_core_is_read_where_its_module_imports needs the compiled module and skips in
+         * CI, and the rule is pinned without it by test_core_loads_where_its_module_does_not_import
+         * (the module hidden, so it runs where the core is built as well).
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestBackendKey::test_absent_is_the_reference_and_reference_is_read",
+                "tests/test_config.py::TestBackendKey::test_another_value_is_refused",
+                "tests/test_config.py::TestBackendKey::test_core_loads_where_its_module_does_not_import",
+                "tests/test_config.py::TestBackendKey::test_core_is_refused_where_it_is_built_and_its_module_does_not_import",
+                "tests/test_config.py::TestBackendKey::test_core_is_refused_with_a_transient_section",
+                "tests/test_config.py::TestBackendKey::test_a_case_copy_names_its_backend_and_is_checked",
+                "tests/test_config.py::TestBackendKey::test_a_copy_writes_its_backend_into_its_mapping",
+                "tests/test_config.py::TestBackendKey::test_a_scenario_copy_names_its_backend_in_every_interval",
+                "tests/test_config.py::TestCudaBackend"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC02_14;
+        }
+    }
+
+    verification def <'VC-C03-1'> VC_C03_1 {
+        doc /*
+         * The tests that pin OBL-C03-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestScenarioInheritance",
+                "tests/test_config.py::test_the_reference_scenarios_extend_the_default_room"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC03_1;
+        }
+    }
+
+    verification def <'VC-C03-2'> VC_C03_2 {
+        doc /*
+         * The tests that pin OBL-C03-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding",
+                "tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval",
+                "tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads",
+                "tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place",
+                "tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment",
+                "tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments",
+                "tests/test_scenarios.py::TestIntervals::test_activation_at_the_start_and_expiry_at_the_end",
+                "tests/test_scenarios.py::TestIntervals::test_the_intervals_cover_the_run_without_gaps"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC03_2;
+        }
+    }
+
+    verification def <'VC-C04-1'> VC_C04_1 {
+        doc /*
+         * Architecture review: each physical constant is defined in src/constants.py alone.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblC04_1;
+        }
+    }
+
+    verification def <'VC-S07-1'> VC_S07_1 {
+        doc /*
+         * The tests that pin OBL-S07-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_staggered.py::TestShapesAndAllocation";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS07_1;
+        }
+    }
+
+    verification def <'VC-S07-2'> VC_S07_2 {
+        doc /*
+         * The tests that pin OBL-S07-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_staggered.py::TestFaceToCenterAveraging";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS07_2;
+        }
+    }
+
+    verification def <'VC-S11-1'> VC_S11_1 {
+        doc /*
+         * The tests that pin OBL-S11-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_mesh.py::TestMeshGeometry",
+                "tests/test_mesh.py::TestGeometricClustering::test_closes_on_the_domain_length_exactly",
+                "tests/test_mesh.py::TestGeometricClustering::test_centers_are_face_midpoints",
+                "tests/test_mesh.py::TestGeometricClustering::test_face_distances_convention",
+                "tests/test_mesh.py::TestInteriorClustering::test_centres_are_midpoints_and_the_stencil_lengths_follow"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS11_1;
+        }
+    }
+
+    verification def <'VC-S11-2'> VC_S11_2 {
+        doc /*
+         * The tests that pin OBL-S11-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_mesh.py::TestUniformArraysArePreserved",
+                "tests/test_mesh.py::TestGeometricClustering",
+                "tests/test_mesh.py::TestWallSpacingRefusals",
+                "tests/test_mesh.py::TestInteriorClustering"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS11_2;
+        }
+    }
+
+    verification def <'VC-S12.1-2'> VC_S12_1_2 {
+        doc /*
+         * The tests that pin OBL-S12.1-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_registry.py::TestCoverage",
+                "tests/test_boundary_registry.py::TestRegistryLookup",
+                "tests/test_boundary_registry.py::TestCoverageAlong"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_2;
+        }
+    }
+
+    verification def <'VC-S12.1-3'> VC_S12_1_3 {
+        doc /*
+         * The tests that pin OBL-S12.1-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_registry.py::TestConditionOf",
+                "tests/test_fixed_flow_outlet.py::TestRegistryCondition"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_3;
+        }
+    }
+
+    verification def <'VC-S12.1-4'> VC_S12_1_4 {
+        doc /*
+         * The tests that pin OBL-S12.1-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_staggered.py::TestEdgeCells",
+                "tests/test_staggered.py::TestObstacleFaceInputs",
+                "tests/test_boundary_staggered.py::TestVents::test_the_box_faces_are_the_faces_between_its_cells_and_the_room"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_4;
+        }
+    }
+
+    verification def <'VC-S12.1-5'> VC_S12_1_5 {
+        doc /*
+         * The tests that pin OBL-S12.1-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_registry.py::TestObstacleFaces",
+                "tests/test_boundary_staggered.py::TestVents::test_the_first_vent_in_configuration_order_takes_a_shared_point",
+                "tests/test_boundary_staggered.py::TestVentOrientations::test_each_vent_writes_its_velocity_with_the_sign_its_face_gives"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_5;
+        }
+    }
+
+    verification def <'VC-S12.1-6'> VC_S12_1_6 {
+        doc /*
+         * The tests that pin OBL-S12.1-6.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_mesh.py::TestCellClassification",
+                "tests/test_mesh.py::TestInteriorClustering::test_an_obstacle_on_breakpoints_takes_exactly_its_cells"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_6;
+        }
+    }
+
+    verification def <'VC-S13-1'> VC_S13_1 {
+        doc /*
+         * The tests that pin OBL-S13-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_staggered.py::TestFaceVelocities";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS13_1;
         }
     }
 

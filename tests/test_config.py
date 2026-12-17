@@ -4464,6 +4464,63 @@ class TestBalanceWithComponentInlets:
         ):
             SimConfig.from_dict(self._raw(tmp_path, lid, outlet))
 
+    @pytest.mark.parametrize(
+        ("offset", "balanced"),
+        [
+            pytest.param(+0.9e-9, True, id="inside-outflow-above"),
+            pytest.param(-0.9e-9, True, id="inside-outflow-below"),
+            pytest.param(+1.1e-9, False, id="outside-outflow-above"),
+            pytest.param(-1.1e-9, False, id="outside-outflow-below"),
+        ],
+    )
+    def test_a_closed_box_balances_to_one_part_in_a_billion(
+        self, tmp_path: Path, offset: float, balanced: bool
+    ) -> None:
+        """A stated outflow within 1e-9 of the inflow loads, one outside it is refused.
+
+        The number is OBL-C02-4's, written here as a literal and not read from
+        `src/config.py`: a test that imported the constant it pins would pass
+        under every value of it. The offsets sit 10 per cent either side of
+        1e-9, on both signs, so a tolerance moved by a factor of two or more
+        in either direction flips one pair of cases, and the margin is far
+        above the rounding of a product of two configured numbers.
+
+        Parameters
+        ----------
+        offset : float
+            The outflow's relative excess over the inflow: the outlet states
+            `0.5 * (1 + offset)` over a one-metre extent against an inflow of
+            0.5 m^2/s.
+        balanced : bool
+            Whether the pair lies inside the tolerance and so loads.
+        """
+        inlet = {
+            "type": "velocity_inlet",
+            "location": "bottom",
+            "v_velocity": 0.5,
+            **_extent("bottom"),
+        }
+        outlet = {
+            "type": "fixed_flow_outlet",
+            "location": "top",
+            "velocity": 0.5 * (1.0 + offset),
+            **_extent("top"),
+        }
+        inflow = 0.5 * (3.5 - 2.5)
+        outflow = outlet["velocity"] * (3.5 - 2.5)
+        # A case whose arithmetic lands on the wrong side of the line must fail
+        # here, not pass by loading or refusing for the wrong reason.
+        mismatch = abs(inflow - outflow) / max(abs(inflow), outflow)
+        assert (mismatch < 1e-9) is balanced
+        if balanced:
+            config = SimConfig.from_dict(self._raw(tmp_path, inlet, outlet))
+            assert list(config.boundaries) == ["supply", "exhaust"]
+        else:
+            with pytest.raises(
+                ValueError, match=r"the stated outflow .* differs from the inflow"
+            ):
+                SimConfig.from_dict(self._raw(tmp_path, inlet, outlet))
+
 
 @pytest.mark.unit
 class TestClassThresholdsKeys:
