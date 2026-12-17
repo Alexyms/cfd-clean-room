@@ -361,6 +361,10 @@ class FaceVelocities:
         is not float64, C-contiguous, read-only and the owner of its data.
         A read-only view of a writeable array is refused: its owner could
         still change the instance.
+
+    Notes
+    -----
+    Frozen, and compared and hashed by identity, not by value (eq=False).
     """
 
     u: np.ndarray
