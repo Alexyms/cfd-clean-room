@@ -419,6 +419,61 @@ class TestTheLowestStand:
         assert ((heights < 0.5) & ~low & ~records.point_configured).any()
         assert ((heights >= 0.5) & np.isin(np.arange(len(low)), usable)).any()
 
+    def _raised(self, trial: dict, folder: Path) -> Path:
+        """The trial's page configuration with the lowest stand at 0.8 m, not 0.5."""
+        text = (trial["folder"] / "page.yaml").read_text(encoding="utf-8")
+        assert text.count("lowest_stand: 0.5") == 1
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "page.yaml"
+        path.write_text(
+            text.replace("lowest_stand: 0.5", "lowest_stand: 0.8"), encoding="utf-8"
+        )
+        return path
+
+    def test_the_converter_reads_the_bound_from_its_configuration(
+        self, trial: dict, tmp_path: Path
+    ) -> None:
+        """Prompt 115, preamble b: page.yaml's bound moved to 0.8 m moves what the data leaves out."""
+        path = self._raised(trial, tmp_path / "raised")
+        spec = page_data.load_page_spec(path)
+        assert spec.lowest_stand == 0.8
+        meta, arrays = page_data.read(
+            converted(trial["records"], spec, tmp_path / "raised" / "data")
+        )
+        batch = trial["folder"] / "batch.yaml"
+        low = low_stands(trial["records"], batch, path)
+        assert meta["thinning"]["lowest_stand"] == 0.8
+        assert meta["thinning"]["low_stands"] == int(low.sum())
+        assert np.array_equal(
+            arrays["point_record_index"].astype(np.int64), np.nonzero(~low)[0]
+        )
+        # What makes it bite: more stands are left out at 0.8 m than at 0.5 m.
+        assert (
+            low.sum()
+            > low_stands(trial["records"], batch, trial["folder"] / "page.yaml").sum()
+        )
+
+    def test_the_page_states_the_bound_it_was_given(
+        self, trial: dict, tmp_path: Path
+    ) -> None:
+        """The candidates' assumption row, on data made at 0.8 m, names 0.8 m and its count."""
+        path = self._raised(trial, tmp_path / "raised")
+        data = converted(
+            trial["records"],
+            page_data.load_page_spec(path),
+            tmp_path / "raised" / "shown",
+        )
+        raised = read_shown(
+            "raised", data, trial["records"], trial["folder"] / "batch.yaml", path
+        )
+        assert raised.lowest_stand == 0.8
+        rows = drive(raised, [snap("default")])["snapshots"][0]["rows"]["fixed-body"]
+        (candidates,) = [row for row in rows if row[0] == "Sensor candidates"]
+        (expected,) = [
+            row for row in fixed_rows(raised) if row[0] == "Sensor candidates"
+        ]
+        assert candidates == expected and "from 0.8 m up" in candidates[1]
+
     def test_the_bound_is_read_from_the_one_configuration(self, tmp_path: Path) -> None:
         text = (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
         assert dr.lowest_stand(CONFIGS / "decision" / "page.yaml") == 0.5
