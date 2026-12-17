@@ -1146,6 +1146,37 @@ _SET_KEYS: frozenset[str] = frozenset({"segment", "keys"})
 _SOURCE_BOX_KEYS: tuple[str, ...] = ("x_start", "x_end", "y_start", "y_end")
 _SOURCE_KEYS: frozenset[str] = frozenset({*_SOURCE_BOX_KEYS, "rate", "emission"})
 _INITIAL_KEYS: frozenset[str] = frozenset({"concentration", "threshold_factor"})
+# The keys each fixed-form section and entry takes; any other is refused at
+# load naming it (REQ-C02), as the blocks above refuse theirs, so a misspelt
+# key cannot load unread. The root's are the sections a configuration file
+# holds; a scenario file's own sections are checked once merged over its base.
+_ROOT_KEYS: frozenset[str] = frozenset(
+    {
+        "domain",
+        "mesh",
+        "fluid",
+        "particles",
+        "solver",
+        "transport",
+        "turbulence",
+        "boundaries",
+        "obstacles",
+        TRANSIENT_KEY,
+        "sensors",
+        "thresholds",
+        "placement",
+    }
+)
+_DOMAIN_KEYS: frozenset[str] = frozenset({"width", "height", "nx", "ny"})
+_FLUID_KEYS: frozenset[str] = frozenset({"density", "viscosity", "temperature"})
+_PARTICLE_KEYS: frozenset[str] = frozenset(
+    {"density", "sizes", "mean_free_path", "boundary_layer_thickness", "hepa_reference"}
+)
+_HEPA_KEYS: frozenset[str] = frozenset({"diameters", "efficiencies"})
+_OBSTACLE_KEYS: frozenset[str] = frozenset(
+    {"name", "x_start", "x_end", "y_start", "y_end"}
+)
+_SENSOR_KEYS: frozenset[str] = frozenset({"name", "x", "y"})
 # The run keys a scenario states in its own sections rather than inherits
 # (ADR-014 B: each reference scenario has its t_end, cfl_number and
 # output_interval of its own), as (section, key).
@@ -1296,8 +1327,13 @@ class SimConfig:
     Notes
     -----
     ``SOLVER_KEYS`` is the one ordered list of the solver block's keys.
-    Any other key, in any section, is refused at load naming it, and the
-    retired ``solver.pressure_tol`` is refused naming ``pressure_rtol``.
+    Any other key, in any section or entry of a fixed form (the file's
+    sections, and the domain, fluid, particle, HEPA reference, solver,
+    transport, turbulence, transient, placement, segment, obstacle, sensor,
+    mesh axis, scenario and event keys), is refused at load naming it, and
+    the retired ``solver.pressure_tol`` is refused naming ``pressure_rtol``.
+    The thresholds by size are keyed by diameter text: a key that is no
+    diameter is kept, and ``class_thresholds`` passes over it.
     """
 
     def __init__(self, yaml_path: str | PathLike[str]) -> None:
@@ -1397,10 +1433,18 @@ class SimConfig:
             self.scenario = self._parse_scenario(raw, merged, base_path)
             return
 
+        for key in raw:
+            if key not in _ROOT_KEYS:
+                raise ValueError(
+                    f"{key} is not a recognised configuration section; known: "
+                    f"{sorted(_ROOT_KEYS | {SCENARIO_KEY})}"
+                )
+
         # Domain
         domain = self._require_section(raw, "domain")
         if not isinstance(domain, dict):
             raise ValueError("domain must be a mapping")
+        self._reject_unknown_keys(domain, _DOMAIN_KEYS, "domain")
         self.room_width: float = self._require_positive_float(domain, "width", "domain")
         self.room_height: float = self._require_positive_float(
             domain, "height", "domain"
@@ -1428,6 +1472,7 @@ class SimConfig:
         fluid = self._require_section(raw, "fluid")
         if not isinstance(fluid, dict):
             raise ValueError("fluid must be a mapping")
+        self._reject_unknown_keys(fluid, _FLUID_KEYS, "fluid")
         self.rho: float = self._require_positive_float(fluid, "density", "fluid")
         self.mu: float = self._require_positive_float(fluid, "viscosity", "fluid")
         self.temperature: float = self._require_positive_float(
@@ -1438,6 +1483,7 @@ class SimConfig:
         particles = self._require_section(raw, "particles")
         if not isinstance(particles, dict):
             raise ValueError("particles must be a mapping")
+        self._reject_unknown_keys(particles, _PARTICLE_KEYS, "particles")
         self.particle_density: float = self._require_positive_float(
             particles, "density", "particles"
         )
@@ -1457,6 +1503,7 @@ class SimConfig:
         hepa_raw = particles["hepa_reference"]
         if not isinstance(hepa_raw, dict):
             raise ValueError("particles.hepa_reference must be a mapping")
+        self._reject_unknown_keys(hepa_raw, _HEPA_KEYS, "particles.hepa_reference")
         hepa_diameters = self._require_positive_float_list(
             hepa_raw, "diameters", "particles.hepa_reference"
         )
@@ -1838,6 +1885,7 @@ class SimConfig:
             if not isinstance(obs, dict):
                 raise ValueError(f"obstacles[{i}] must be a mapping")
             ctx = f"obstacles[{i}]"
+            self._reject_unknown_keys(obs, _OBSTACLE_KEYS, ctx)
             x0 = self._require_float(obs, "x_start", ctx)
             x1 = self._require_float(obs, "x_end", ctx)
             y0 = self._require_float(obs, "y_start", ctx)
@@ -1888,6 +1936,7 @@ class SimConfig:
             if not isinstance(sensor, dict):
                 raise ValueError(f"sensors[{i}] must be a mapping")
             ctx = f"sensors[{i}]"
+            self._reject_unknown_keys(sensor, _SENSOR_KEYS, ctx)
             # The alert monitor, its table and its checkpoint state name a
             # sensor by its name, so two sensors of one name would be one.
             name = self._require_string(sensor, "name", ctx)
@@ -3258,6 +3307,32 @@ class SimConfig:
                 f"{context}.{key} is only valid on a {allowed} segment, "
                 f"got type '{bc_type}'"
             )
+
+    @staticmethod
+    def _reject_unknown_keys(
+        section: dict, known: frozenset[str], context: str
+    ) -> None:
+        """Raise naming the first key of a section that is not one of its own.
+
+        Parameters
+        ----------
+        section : dict
+            The section or entry as loaded.
+        known : frozenset[str]
+            The keys it takes.
+        context : str
+            Its name in the configuration, for the error.
+
+        Raises
+        ------
+        ValueError
+            If the section holds a key ``known`` does not list.
+        """
+        for key in section:
+            if key not in known:
+                raise ValueError(
+                    f"{context}.{key} is not a recognised key; known: {sorted(known)}"
+                )
 
     @staticmethod
     def _require_section(raw: dict, key: str) -> dict | list:

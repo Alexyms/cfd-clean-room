@@ -1015,9 +1015,14 @@ package CFD_Interfaces {
              * Every key is validated when it is loaded, each refusal naming the
              * key (REQ-C02): a missing key, a wrong type, a bool or a value that
              * is not finite where a number is expected, a value out of range, and
-             * a key that a block listing its keys (the solver, transport,
-             * turbulence, transient and placement blocks, a segment, a mesh
-             * axis, the scenario and its events) does not accept.
+             * a key that its section or entry does not take: an unknown section
+             * of the file, and an unknown key of the domain, fluid, particle,
+             * HEPA reference, solver, transport, turbulence, transient and
+             * placement blocks, of a segment, an obstacle, a sensor or a mesh
+             * axis, and of the scenario and its events (every fixed-form
+             * section since prompt 117). The thresholds by size are keyed by
+             * diameter text, and a key that is no diameter is kept and passed
+             * over where the limits are read.
              */
         }
         assert constraint scenarioIsItsBaseWithItsChanges {

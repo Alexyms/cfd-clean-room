@@ -1306,8 +1306,9 @@ package CFD_Requirements {
 
     requirement def <'OBL-C02-1'> OBL_C02_1 {
         doc /*
-         * A key that the solver, transport, turbulence, transient or placement block, a boundary
-         * segment, a mesh axis, the scenario section or an event's change does not accept shall be
+         * A key that the file's sections, the domain, fluid, particle, HEPA reference, solver,
+         * transport, turbulence, transient or placement block, a boundary segment, an obstacle, a
+         * sensor, a mesh axis, the scenario section or an event's change does not accept shall be
          * refused at load, naming the key; the retired solver.pressure_tol is refused naming
          * pressure_rtol.
          */

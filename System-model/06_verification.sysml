@@ -1474,7 +1474,8 @@ package CFD_Verification {
                 "tests/test_config.py::TestScenarioEvents::test_an_unknown_event_key_is_refused",
                 "tests/test_config.py::TestTransientSection::test_a_bad_key_is_refused",
                 "tests/test_config.py::TestVents::test_an_unknown_key_on_a_vent_is_refused",
-                "tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name"
+                "tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name",
+                "tests/test_config.py::TestUnknownKeysInEverySection"
             );
         }
         subject system : CleanRoomSimulation;

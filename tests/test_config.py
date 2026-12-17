@@ -4247,6 +4247,98 @@ class TestSectionShapeGuards:
 
 
 @pytest.mark.unit
+class TestUnknownKeysInEverySection:
+    """A key a fixed-form section or entry does not take is refused naming it (REQ-C02).
+
+    The blocks that list their keys refused an unknown one before prompt 117;
+    these are the sections that took any key and read only their own, so a
+    misspelt key loaded unread.
+    """
+
+    @pytest.mark.parametrize(
+        ("path", "match"),
+        [
+            ((), r"^wind is not a recognised configuration section; known: \["),
+            (("domain",), r"^domain\.wind is not a recognised key; known: \["),
+            (("fluid",), r"^fluid\.wind is not a recognised key; known: \["),
+            (("particles",), r"^particles\.wind is not a recognised key; known: \["),
+            (
+                ("particles", "hepa_reference"),
+                r"^particles\.hepa_reference\.wind is not a recognised key; known: \[",
+            ),
+            (
+                ("obstacles", 0),
+                r"^obstacles\[0\]\.wind is not a recognised key; known: \[",
+            ),
+            (("sensors", 0), r"^sensors\[0\]\.wind is not a recognised key; known: \["),
+        ],
+        ids=[
+            "root",
+            "domain",
+            "fluid",
+            "particles",
+            "hepa_reference",
+            "obstacle",
+            "sensor",
+        ],
+    )
+    def test_an_unknown_key_is_refused_naming_it(
+        self, tmp_path: Path, path: tuple[str | int, ...], match: str
+    ) -> None:
+        """The same mapping loads without the key, and is refused naming it with it."""
+        raw = _base_raw(tmp_path)
+        SimConfig.from_dict(copy.deepcopy(raw))
+        holder = raw
+        for key in path:
+            holder = holder[key]
+        holder["wind"] = 1.0
+        with pytest.raises(ValueError, match=match):
+            SimConfig.from_dict(raw)
+
+    def test_every_key_each_section_takes_still_loads(self, tmp_path: Path) -> None:
+        """The control: the base mapping states every key of the seven, and loads."""
+        raw = _base_raw(tmp_path)
+        assert set(raw["domain"]) == {"width", "height", "nx", "ny"}
+        assert set(raw["fluid"]) == {"density", "viscosity", "temperature"}
+        assert set(raw["particles"]) == {
+            "density",
+            "sizes",
+            "mean_free_path",
+            "boundary_layer_thickness",
+            "hepa_reference",
+        }
+        assert set(raw["particles"]["hepa_reference"]) == {"diameters", "efficiencies"}
+        assert set(raw["obstacles"][0]) == {
+            "name",
+            "x_start",
+            "x_end",
+            "y_start",
+            "y_end",
+        }
+        assert set(raw["sensors"][0]) == {"name", "x", "y"}
+        assert SimConfig.from_dict(raw).nx == raw["domain"]["nx"]
+
+    def test_a_scenarios_own_unknown_section_is_refused_once_merged(
+        self, tmp_path: Path
+    ) -> None:
+        """A scenario file's own sections merge over its base and are checked there."""
+        raw = _scenario_raw(tmp_path, [_door_open()])
+        _load_scenario(tmp_path, copy.deepcopy(raw))
+        raw["wind"] = {"speed": 1.0}
+        with pytest.raises(
+            ValueError, match=r"^wind is not a recognised configuration"
+        ):
+            _load_scenario(tmp_path, raw)
+
+    def test_every_committed_configuration_still_loads(self) -> None:
+        """No file under configs/ carries a key its section does not take (prompt 117)."""
+        files = sorted(Path("configs").glob("*.yaml"))
+        assert len(files) >= 18
+        for path in files:
+            SimConfig(path)
+
+
+@pytest.mark.unit
 class TestMeshSectionFallbacks:
     """A blank or empty mesh section is uniform; a malformed axis is refused."""
 
