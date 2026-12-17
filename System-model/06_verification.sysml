@@ -1760,6 +1760,7 @@ package CFD_Verification {
                 "tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding",
                 "tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval",
                 "tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads",
+                "tests/test_config.py::TestScenarioEvents::test_two_times_within_one_part_in_a_billion_of_t_end_are_one_instant",
                 "tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place",
                 "tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment",
                 "tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments",

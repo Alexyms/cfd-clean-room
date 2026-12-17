@@ -187,6 +187,52 @@ class TestCellClassification:
         # Interior: 8*8 = 64
         assert np.sum(mesh.cell_type == FLUID) == 64
 
+    @pytest.mark.parametrize("edge", ["x_start", "x_end", "y_start", "y_end"])
+    @pytest.mark.parametrize(
+        ("fraction", "solid"),
+        [(0.7e-9, True), (1.4e-9, False)],
+        ids=["inside", "outside"],
+    )
+    def test_a_centre_within_one_part_in_a_billion_of_its_width_is_inside(
+        self, tmp_path, edge: str, fraction: float, solid: bool
+    ) -> None:
+        """OBSTACLE_EDGE_TOLERANCE is 1e-9 of the cell's width (prompt 117, item b).
+
+        One edge of the block [0.2, 0.6] x [0.2, 0.6] is moved to sit
+        ``fraction`` of a cell width short of the centre of the cell it
+        would otherwise just take, on the outside of that centre. Within 1e-9
+        the cell is still the block's; beyond it, it is not. 0.7e-9 and
+        1.4e-9 put a factor of two either way outside the cases. The number
+        is a literal here, not the module's constant.
+        """
+        plain = Mesh(_make_config(tmp_path))
+        # The cells the block takes on each axis are 2 to 5; the moved edge's
+        # cell is the first (start) or the last (end) of them.
+        index = 2 if edge.endswith("start") else 5
+        centres, widths = (
+            (plain.xc, plain.dx_cell) if edge[0] == "x" else (plain.yc, plain.dy_cell)
+        )
+        shift = fraction * widths[index]
+        assert (shift <= 1.0e-9 * widths[index]) == solid
+        block = {
+            "name": "block",
+            "x_start": 0.2,
+            "x_end": 0.6,
+            "y_start": 0.2,
+            "y_end": 0.6,
+        }
+        block[edge] = float(
+            centres[index] + (shift if edge.endswith("start") else -shift)
+        )
+        mesh = Mesh(_make_config(tmp_path, overrides={"obstacles": [block]}))
+        taken = mesh.cell_type == SOLID
+        cells = [2, 3, 4, 5] if solid else ([3, 4, 5] if index == 2 else [2, 3, 4])
+        other = [2, 3, 4, 5]
+        rows, columns = (other, cells) if edge[0] == "x" else (cells, other)
+        expected = np.zeros_like(taken)
+        expected[np.ix_(rows, columns)] = True
+        assert np.array_equal(taken, expected)
+
     def test_obstacle_cell_is_solid(self, tmp_path) -> None:
         """A cell whose center falls inside an obstacle is SOLID."""
         # 10x10 grid on 1m x 1m domain, dx=dy=0.1

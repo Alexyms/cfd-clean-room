@@ -2796,6 +2796,48 @@ class TestVents:
         raw = self._raw(tmp_path, fan_out={**DISCHARGE, "location": "rack"})
         self._refused(raw, r"fan_out\.location must be one of .* or 'obstacle'")
 
+    @pytest.mark.parametrize(
+        ("mismatch", "loads"),
+        [(0.7e-9, True), (-0.7e-9, True), (1.4e-9, False), (-1.4e-9, False)],
+        ids=[
+            "inside-intake-above",
+            "inside-intake-below",
+            "outside-intake-above",
+            "outside-intake-below",
+        ],
+    )
+    def test_a_discharge_returns_its_intakes_flow_to_one_part_in_a_billion(
+        self, tmp_path: Path, mismatch: float, loads: bool
+    ) -> None:
+        """The recirculation check's tolerance is 1e-9 relative (prompt 117, item b).
+
+        The intake draws (1 + mismatch) times the discharge's flow. A mismatch
+        of 0.7e-9 loads and one of 1.4e-9 is refused, so a tolerance loosened
+        or tightened by a factor of two fails a case. The number is a literal
+        here, not the module's constant.
+        """
+        intake = {**INTAKE, "velocity": 1.0 + mismatch}
+        returned = DISCHARGE["velocity"] * (DISCHARGE["x_end"] - DISCHARGE["x_start"])
+        drawn = intake["velocity"] * (intake["y_end"] - intake["y_start"])
+        relative = abs(returned - drawn) / max(returned, drawn)
+        assert (relative <= 1.0e-9) == loads
+        assert 0.5 < relative / 1.0e-9 < 0.75 or 1.25 < relative / 1.0e-9 < 1.5
+        raw = self._raw(
+            tmp_path,
+            fan_out={**DISCHARGE, "recirculate_from": "fan_in"},
+            fan_in=intake,
+        )
+        if loads:
+            config = SimConfig.from_dict(raw)
+            assert config.boundaries["fan_out"].recirculate_from == "fan_in"
+            assert config.boundaries["fan_in"].velocity == intake["velocity"]
+        else:
+            self._refused(
+                raw,
+                r"fan_out\.recirculate_from: the discharge's flow .* differs from "
+                r"its intake 'fan_in''s",
+            )
+
     def test_recirculate_from_naming_no_segment_is_refused(
         self, tmp_path: Path
     ) -> None:
@@ -3282,6 +3324,51 @@ class TestScenarioEvents:
         # Within the tolerance the two still meet.
         second["start"] = 0.3 - 0.5 * tolerance
         _load_scenario(tmp_path, raw)
+
+    @pytest.mark.parametrize(
+        ("fraction", "one_instant"),
+        [(0.7e-9, True), (1.4e-9, False)],
+        ids=["inside", "outside"],
+    )
+    def test_two_times_within_one_part_in_a_billion_of_t_end_are_one_instant(
+        self, tmp_path: Path, fraction: float, one_instant: bool
+    ) -> None:
+        """EVENT_TIME_RTOL is 1e-9 of t_end in times() and the overlap check (prompt 117, b).
+
+        A second event starts ``fraction`` times t_end after the first ends:
+        within 1e-9 the two meet at one boundary, beyond it a boundary of
+        its own opens. Then the second starts that much before the first
+        ends: within 1e-9 they still meet, beyond it they overlap and are
+        refused. 0.7e-9 and 1.4e-9 put a factor of two either way outside
+        the cases. The number is a literal here, not the module's constant.
+        """
+        t_end = 60.0
+        gap = fraction * t_end
+        assert (gap <= 1.0e-9 * t_end) == one_instant
+        first = self._wall_event("first", 1.0, 2.0)
+        after = self._wall_event("second", 3.0 + gap, 2.0)
+        spec = _load_scenario(
+            tmp_path, _scenario_raw(tmp_path, [first, after])
+        ).scenario
+        assert spec.t_end == t_end
+        middle = () if one_instant else (3.0 + gap,)
+        assert spec.times() == (0.0, 1.0, 3.0, *middle, 5.0 + gap, t_end)
+        before = self._wall_event("second", 3.0 - gap, 2.0)
+        raw = _scenario_raw(tmp_path, [self._wall_event("first", 1.0, 2.0), before])
+        if one_instant:
+            # The second's start is the boundary, and the first's end, within
+            # the tolerance of it, is the same instant.
+            assert _load_scenario(tmp_path, raw).scenario.times() == (
+                0.0,
+                1.0,
+                3.0 - gap,
+                5.0 - gap,
+                t_end,
+            )
+        else:
+            _refused_scenario(
+                tmp_path, raw, r"'first' .* and 'second' .* both change segment 'door'"
+            )
 
     def test_events_on_two_segments_leave_no_sliver_interval(
         self, tmp_path: Path
