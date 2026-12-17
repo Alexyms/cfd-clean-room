@@ -21,7 +21,7 @@ package CFD_Requirements {
     private import CFD_Architecture::*;
     private import CFD_Logical::*;
 
-    /* --- The register: REQ-T01 to REQ-T14, REQ-A06, REQ-N01 --- */
+    /* --- The register: REQ-T01 to REQ-T14, REQ-A06, REQ-N01 (the pilot) --- */
 
     requirement def <'REQ-T01'> REQ_T01 {
         doc /*
@@ -334,6 +334,129 @@ package CFD_Requirements {
          * Unit test (tests/test_solver_transport.py: stable_dt, and a step above it refused)
          */
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    /* --- The foundation (migration slice 1, prompt 116): REQ-C01 to REQ-C04, REQ-S07,
+     * REQ-S11, REQ-S12.1 --- */
+
+    requirement def <'REQ-C01'> REQ_C01 {
+        doc /*
+         * All simulation parameters shall be defined in a single YAML configuration file. No
+         * simulation parameter shall be hardcoded in source modules.
+         */
+        doc rationale /*
+         * Lesson from Stock Transformer: scattered parameters cause synchronization failures.
+         */
+        doc verifiedBy /*
+         * Architecture review
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-C02'> REQ_C02 {
+        doc /*
+         * The configuration loader shall validate all parameters at load time and raise clear
+         * errors for missing keys, out-of-range values, and type mismatches.
+         */
+        doc rationale /*
+         * Fail fast. Do not let invalid config propagate to a solver crash 10 minutes into a run.
+         * Since 2026-10-03 (PR 31, Alex's decisions 1 to 3 on review 31) this covers a boundary
+         * segment carrying a key it does not accept, two segments overlapping on one edge, a
+         * concentration key on an inlet whose normal velocity is zero, and a NaN or infinite value
+         * wherever a number is expected: each would change the physics with no message if it
+         * loaded.
+         */
+        doc verifiedBy /*
+         * Unit test
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-C03'> REQ_C03 {
+        doc /*
+         * Scenario configuration files shall inherit from a base configuration and override
+         * specific parameters only.
+         */
+        doc rationale /*
+         * Avoids duplicating the full config for each scenario. Changes to base config
+         * automatically propagate.
+         */
+        doc verifiedBy /*
+         * Unit test (tests/test_config.py, TestScenarioInheritance and
+         * test_the_reference_scenarios_extend_the_default_room; ADR-014 step 1)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-C04'> REQ_C04 {
+        doc /*
+         * Physical constants (Boltzmann constant, gravity, air properties at standard conditions)
+         * shall be defined in exactly one location.
+         */
+        doc rationale /*
+         * No duplication of constants across modules.
+         */
+        doc verifiedBy /*
+         * Architecture review
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-S07'> REQ_S07 {
+        doc /*
+         * The solver shall use a staggered (MAC) variable arrangement with pressure at cell
+         * centers, u-velocity at east-west cell faces, and v-velocity at north-south cell faces.
+         */
+        doc rationale /*
+         * Staggered arrangement provides natural pressure-velocity coupling without Rhie-Chow
+         * interpolation artifacts. Eliminates checkerboard modes by construction and enables exact
+         * discrete continuity enforcement. Required by ECR-001, whose motivating VAL-002
+         * v-velocity error was later found to be measured against a corrupted Ghia table (ECR-001
+         * erratum, 2026-09-22); the wall mass leak it also cites stands.
+         */
+        doc verifiedBy /*
+         * Architecture review, VAL-001, VAL-002
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S11'> REQ_S11 {
+        doc /*
+         * The mesh shall support independent geometric stretching in x and y directions, clustered
+         * toward both walls of an axis and mirrored about its midpoint, specified per axis by
+         * either the wall-adjacent cell width or the geometric expansion ratio, the other derived
+         * from the cell count.
+         */
+        doc rationale /*
+         * Enables resolution clustering near walls without uniform refinement of the entire
+         * domain. Required by ECR-001. Amended 2026-09-30 (ECR-001 step 9) to what step 1 built.
+         * The earlier text asked for the spacing and the ratio per wall, but at a fixed cell count
+         * a symmetric geometric distribution has one free parameter (ECR-001 criterion 2 note),
+         * and the two walls of an axis share it. Clustering toward one wall of an axis only, or
+         * toward an interior region, is not built.
+         */
+        doc verifiedBy /*
+         * Unit test
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-S12.1'> REQ_S12_1 {
+        doc /*
+         * The interpretation of configured boundary segments (which segment covers a point on a
+         * domain edge, its type, and the velocity it prescribes there) shall be implemented once
+         * and shared by every boundary imposition layer.
+         */
+        doc rationale /*
+         * Derived from REQ-S12, for modularity rather than physics: the staggered velocity layer
+         * reads one configuration interpretation today, and the Phase 3 concentration layer
+         * (`src/boundary_concentration.py`, decided 2026-10-02) will be its second reader; a
+         * second copy could drift between them.
+         */
+        doc verifiedBy /*
+         * Unit test
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
     /* --- Raised from obligations (Alex, 2026-12-11): REQ-T15 to REQ-T24, REQ-A08 --- */
@@ -1004,7 +1127,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 boundary_concentration.py (first paragraph); 3.2 boundary_concentration.py";
-            pendingParent = "REQ-S12.1";
         }
     }
 
@@ -1136,6 +1258,383 @@ package CFD_Requirements {
         }
     }
 
+    /* --- The foundation's obligations (prompt 116) --- */
+
+    requirement def <'OBL-C01-1'> OBL_C01_1 {
+        doc /*
+         * The solver block's accepted keys shall be one ordered list, and the harness shall record
+         * every row's parameters from it, so that a key added to the block is in every row.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (SimConfig, SOLVER_KEYS); 3.2 config.py";
+        }
+    }
+
+    requirement def <'OBL-C01-2'> OBL_C01_2 {
+        doc /*
+         * A field added to, changed in or removed from the configuration shall be handled by every
+         * part that reads it: no part reads a field that no longer exists, and none ignores a new
+         * field it should use.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 config.py";
+        }
+    }
+
+    requirement def <'OBL-C01-3'> OBL_C01_3 {
+        doc /*
+         * The names a key may take (the advection schemes, the pressure preconditioners, the
+         * stopping rules, the deposition and mount surfaces, the placement rules, the backends)
+         * and the bounds on its values shall be the configuration module's constants, which the
+         * parts import and never restate.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 config.py; 4 config.py (SimConfig)";
+        }
+    }
+
+    requirement def <'OBL-C01-4'> OBL_C01_4 {
+        doc /*
+         * A configuration shall keep the mapping it loaded, the file as read or a scenario's
+         * merged base followed by its scenario section as the file states it, and hand a new copy
+         * of it to a run to record.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (merged_mapping)";
+        }
+    }
+
+    requirement def <'OBL-C02-1'> OBL_C02_1 {
+        doc /*
+         * A key that the solver, transport, turbulence, transient or placement block, a boundary
+         * segment, a mesh axis, the scenario section or an event's change does not accept shall be
+         * refused at load, naming the key; the retired solver.pressure_tol is refused naming
+         * pressure_rtol.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (SimConfig: the solver, transport, turbulence, transient and placement blocks); 4 config.py (BoundarySpec and the segment rules)";
+        }
+    }
+
+    requirement def <'OBL-C02-2'> OBL_C02_2 {
+        doc /*
+         * A missing section or key, a section or entry of the wrong shape, a bool or a value that
+         * is not a number where a number is expected, a value that is not finite, and a value out
+         * of its range shall each be refused at load, naming the key.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (SimConfig); 2.3 REQ-C02";
+        }
+    }
+
+    requirement def <'OBL-C02-3'> OBL_C02_3 {
+        doc /*
+         * A boundary segment shall be refused at load, naming it, when it carries a key its type
+         * does not take, a concentration or hepa_filtered key on an inlet whose normal velocity is
+         * zero, a concentration list of the wrong length or with a negative, NaN or infinite
+         * value, or a bool where a number or a string is expected; two segments on one edge whose
+         * ranges overlap in more than a point are refused naming both, and ranges meeting at one
+         * coordinate load.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (BoundarySpec, the paragraph on the concentration keys)";
+        }
+    }
+
+    requirement def <'OBL-C02-4'> OBL_C02_4 {
+        doc /*
+         * The fixed-flow outlets shall leave the flow balance determined: with no pressure outlet,
+         * at least one states no velocity, or the stated outflow equals the inflow on the
+         * configured extents to within 1e-9 relative; with a pressure outlet, every one states its
+         * velocity. A fixed-flow outlet in a file with no velocity inlet, a velocity on a pressure
+         * outlet and a blank velocity on a fixed-flow outlet are refused at load.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (the fixed_flow_outlet paragraphs); 3.2 config.py";
+        }
+    }
+
+    requirement def <'OBL-C02-5'> OBL_C02_5 {
+        doc /*
+         * A vent shall be refused at load, naming the segment, when its obstacle is unknown or
+         * shared by two obstacles, its face is not one of the four, its obstacle, face or velocity
+         * is missing, its extent lies outside the face's span, is empty or is on the other axis,
+         * its face is on the domain edge or has another obstacle against it, it overlaps another
+         * vent on the face, its type is not a velocity inlet or a fixed-flow outlet, it carries
+         * velocity components, a vent key sits on a domain-edge segment, or its recirculate_from
+         * is not on a velocity inlet, names no fixed-flow vent of the same obstacle, comes with a
+         * concentration or names an intake whose flow differs from the discharge's.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (the vent paragraph)";
+        }
+    }
+
+    requirement def <'OBL-C02-6'> OBL_C02_6 {
+        doc /*
+         * Each mesh axis shall give at most one of a ratio of at least 1, a wall spacing in (0,
+         * length / n] or breakpoints; breakpoints from 0 to the axis length, strictly increasing,
+         * each spacing positive and below the segments beside it, are refused unless their faces
+         * give the axis's cell count and no two neighbouring widths differ by a ratio above
+         * MAX_GROWTH_RATIO (1.2).
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (stretch_x, stretch_y); 3.2 mesh.py";
+        }
+    }
+
+    requirement def <'OBL-C02-7'> OBL_C02_7 {
+        doc /*
+         * The solver block's keys shall be checked at load: the relaxation factors in (0, 1],
+         * pressure_rtol in PRESSURE_RTOL_BOUNDS and max_pressure_iter required, the preconditioner
+         * and the stopping rule one of their lists, and the optional counts positive, each absent
+         * key taking its stated default.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (SimConfig, the solver block)";
+        }
+    }
+
+    requirement def <'OBL-C02-8'> OBL_C02_8 {
+        doc /*
+         * The transport section shall be checked at load: cfl_number in (0, CFL_NUMBER_BOUND], the
+         * advection scheme umist or upwind, the implicit solve's cap and tolerance positive,
+         * conservation_limit in (0, 1) and leftover_share in (0, 1], and turbulent_schmidt
+         * positive and finite or absent, with no default in code.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (transport); 3.2 config.py";
+        }
+    }
+
+    requirement def <'OBL-C02-9'> OBL_C02_9 {
+        doc /*
+         * The turbulence section shall be checked at load, every key required but variant and
+         * advection_scheme; with it present the stopping rule must be error_estimate, and every
+         * velocity inlet that admits air states turbulence_intensity in (0, 1) and a positive
+         * dissipation_length, which are refused on any other segment, on an inlet with zero normal
+         * velocity and with the section absent.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (turbulence; the paragraph on the inlet turbulence keys)";
+        }
+    }
+
+    requirement def <'OBL-C02-10'> OBL_C02_10 {
+        doc /*
+         * The transient section shall be checked at load: its scheme one of TRANSIENT_SCHEMES, its
+         * step tolerance and cap positive, its forces naming an obstacle with a positive reference
+         * velocity; it is refused with a scenario section, with the turbulence section, and unless
+         * solver.t_end is a whole number of solver.dt to a relative STEP_COUNT_ROUNDING.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (transient)";
+        }
+    }
+
+    requirement def <'OBL-C02-11'> OBL_C02_11 {
+        doc /*
+         * A scenario's events shall be checked at load against ADR-014 B's rules, and every
+         * interval's merged mapping shall load through the same validation as a file; a
+         * recirculating pair of the base whose intake draws while no discharge returns it is
+         * refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (scenario, EventSpec and the refusals at load)";
+        }
+    }
+
+    requirement def <'OBL-C02-12'> OBL_C02_12 {
+        doc /*
+         * The class limits shall be given by size or by an ISO 14644-1 class number alone, from
+         * which each class's limit is 10^N (0.1 um / D)^2.08 rounded to three significant figures;
+         * a class number not a finite number from 1 to 9, or beside another key, is refused at
+         * load, and a class with no limit of its diameter is refused where the limits are read.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (thresholds, iso_class)";
+        }
+    }
+
+    requirement def <'OBL-C02-13'> OBL_C02_13 {
+        doc /*
+         * The placement section shall be checked at load: its mount a non-empty list of
+         * MOUNT_SURFACES with none twice, the standoff and the count positive, the rule one of
+         * PLACEMENT_RULES, the coverage time positive or absent, the stand height, required when a
+         * stand is named and checked whenever given, two finite heights, the low one non-negative
+         * and below the high one, the high one within the room, and all_clear an int from 0 to the
+         * count less one.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (placement)";
+        }
+    }
+
+    requirement def <'OBL-C02-14'> OBL_C02_14 {
+        doc /*
+         * solver.backend shall be reference, core or cuda, the reference when absent; core and
+         * cuda are refused at load with a transient section, and the compiled module and the
+         * device are looked for where a core solver or march is built, not at load, so a core
+         * run's file is read where the core is not built.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 config.py (solver.backend)";
+        }
+    }
+
+    requirement def <'OBL-C03-1'> OBL_C03_1 {
+        doc /*
+         * A scenario file's own sections shall merge over its base's, mappings merging and lists
+         * replacing whole, every attribute being the merged base's; the file states solver.t_end,
+         * solver.output_interval and transport.cfl_number itself.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (scenario); 3.2 config.py";
+        }
+    }
+
+    requirement def <'OBL-C03-2'> OBL_C03_2 {
+        doc /*
+         * A scenario's interval boundaries, the events active at a time and an interval's
+         * configuration shall each have one derivation, read alike by the loader's check of every
+         * interval and by the scenario manager: two event times within EVENT_TIME_RTOL of t_end of
+         * each other are one instant, an event is active from its start until its end, and an
+         * interval's configuration is the merged base with its active events' replacements and
+         * sets applied, an empty replacement removing a segment.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 config.py (ScenarioSpec); 3.2 config.py";
+        }
+    }
+
+    requirement def <'OBL-C04-1'> OBL_C04_1 {
+        doc /*
+         * Each physical constant shall be defined once, in src/constants.py, in SI units with its
+         * unit named; no module defines its own copy, and a constant's name and value do not
+         * change.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 constants.py; 2.3 REQ-C04";
+        }
+    }
+
+    requirement def <'OBL-S07-1'> OBL_S07_1 {
+        doc /*
+         * The layout shall give u the shape [ny, nx + 1], v [ny + 1, nx] and pressure and every
+         * scalar [ny, nx], allocate them zeroed, float64 and contiguous, and refuse a u and a v
+         * whose shapes do not describe one mesh.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 staggered.py; 3.2 staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S07-2'> OBL_S07_2 {
+        doc /*
+         * The face-to-centre average shall be the plain mean of a cell's two faces, exact on a
+         * constant field, reproducing a linear one and second order on any mesh of the module.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 staggered.py (to_cell_centers); 3.2 staggered.py; 3.2 mesh.py";
+        }
+    }
+
+    requirement def <'OBL-S11-1'> OBL_S11_1 {
+        doc /*
+         * Each axis's faces shall start at 0 and end at the room's width or height exactly, each
+         * cell centre the midpoint of its two faces, and the face distances the centre-to-centre
+         * spacing, with the wall to the first centre at the two boundary faces.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 mesh.py; 3.2 mesh.py";
+        }
+    }
+
+    requirement def <'OBL-S11-2'> OBL_S11_2 {
+        doc /*
+         * A wall-clustered axis given its ratio or its wall spacing shall derive the other,
+         * mirrored about the midpoint; an axis with breakpoints shall take the loader's faces as
+         * they are, each breakpoint a face, never the uniform path; and an axis at the ratio 1
+         * without breakpoints shall be the uniform construction bit for bit.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 mesh.py; 3.2 mesh.py";
+        }
+    }
+
+    requirement def <'OBL-S12.1-2'> OBL_S12_1_2 {
+        doc /*
+         * A segment shall cover a point when it sits on the same edge and the point's coordinate
+         * lies within its range, inclusive at both ends; the first covering segment in
+         * configuration order wins, a point no segment covers is a no-slip wall, and a point whose
+         * cell behind is SOLID is a wall with no segment. The coverage of a run of points refuses
+         * coordinates and SOLID flags of different lengths.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_registry.py; 3.2 boundary_registry.py";
+        }
+    }
+
+    requirement def <'OBL-S12.1-3'> OBL_S12_1_3 {
+        doc /*
+         * A segment's condition shall be its type and its prescribed velocity: an inlet's explicit
+         * components, a missing one zero, or else its magnitude decomposed normal to the edge and
+         * inward; none for a wall or a pressure outlet; and for a fixed-flow outlet its stated
+         * velocity outward and zero tangentially, or zero when it states none, the share being the
+         * velocity layer's to resolve.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_registry.py (condition_of, fixed_flow_condition); 3.2 boundary_registry.py";
+        }
+    }
+
+    requirement def <'OBL-S12.1-4'> OBL_S12_1_4 {
+        doc /*
+         * Every boundary layer shall read the cells behind a domain edge's faces, in face order,
+         * and which of them are SOLID from one derivation, and an equipment vent's faces from one
+         * derivation on the obstacle's cells, so that no two layers disagree about an edge's or a
+         * vent's faces.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 staggered.py (edge_cells, edge_cell_inputs, obstacle_face_inputs); 3.2 staggered.py";
+        }
+    }
+
+    requirement def <'OBL-S12.1-5'> OBL_S12_1_5 {
+        doc /*
+         * On an obstacle face the first covering vent in configuration order shall take a point, a
+         * point no vent covers is a wall, and a vent's condition is the one it prescribes on the
+         * domain edge its face plays to the room, so the sign of its velocity follows that table.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 boundary_registry.py (coverage_on, ROOM_EDGE_OF_FACE); 3.2 boundary_registry.py";
+        }
+    }
+
+    requirement def <'OBL-S12.1-6'> OBL_S12_1_6 {
+        doc /*
+         * The cells an obstacle makes SOLID shall come from one rule, a cell's centre within the
+         * obstacle's bounds to within OBSTACLE_EDGE_TOLERANCE of the cell's width on each edge,
+         * read both by the cell classification and by the vents' faces, so that a change to the
+         * rule moves both together.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 mesh.py (cell_type, obstacle_mask); 3.2 mesh.py";
+        }
+    }
+
+    requirement def <'OBL-S13-1'> OBL_S13_1 {
+        doc /*
+         * The face velocities shall be read-only, contiguous float64 copies that own their data,
+         * the constructor refusing anything else, a read-only view of a writeable array included,
+         * and compared and hashed by identity.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 staggered.py (FaceVelocities); 3.2 staggered.py";
+            pendingParent = "REQ-S13";
+        }
+    }
+
     /* --- Which function or part satisfies what (prompt 115: a capability by a function of
      * CFD_Logical::tool, a design constraint by a part of CFD_Architecture::sim) --- */
 
@@ -1224,6 +1723,46 @@ package CFD_Requirements {
 
     satisfy requirement v04 : REQ_V04 by tool.recordAndPresent;
 
+    satisfy requirement c01 : REQ_C01 by tool.defineTheRoom;
+    satisfy requirement c02 : REQ_C02 by tool.defineTheRoom;
+    satisfy requirement c03 : REQ_C03 by tool.defineTheRoom;
+    satisfy requirement c04 : REQ_C04 by tool.defineTheRoom;
+    satisfy requirement s07 : REQ_S07 by sim.staggered;
+    satisfy requirement s11 : REQ_S11 by sim.mesh;
+    satisfy requirement s12_1 : REQ_S12_1 by tool.defineTheRoom;
+
+    satisfy requirement oblC01_1 : OBL_C01_1 by tool.defineTheRoom;
+    satisfy requirement oblC01_2 : OBL_C01_2 by tool.defineTheRoom;
+    satisfy requirement oblC01_3 : OBL_C01_3 by tool.defineTheRoom;
+    satisfy requirement oblC01_4 : OBL_C01_4 by tool.defineTheRoom;
+    satisfy requirement oblC02_1 : OBL_C02_1 by tool.defineTheRoom;
+    satisfy requirement oblC02_2 : OBL_C02_2 by tool.defineTheRoom;
+    satisfy requirement oblC02_3 : OBL_C02_3 by tool.defineTheRoom;
+    satisfy requirement oblC02_4 : OBL_C02_4 by tool.defineTheRoom;
+    satisfy requirement oblC02_5 : OBL_C02_5 by tool.defineTheRoom;
+    satisfy requirement oblC02_6 : OBL_C02_6 by tool.defineTheRoom;
+    satisfy requirement oblC02_7 : OBL_C02_7 by tool.defineTheRoom;
+    satisfy requirement oblC02_8 : OBL_C02_8 by tool.defineTheRoom;
+    satisfy requirement oblC02_9 : OBL_C02_9 by tool.defineTheRoom;
+    satisfy requirement oblC02_10 : OBL_C02_10 by tool.defineTheRoom;
+    satisfy requirement oblC02_11 : OBL_C02_11 by tool.defineTheRoom;
+    satisfy requirement oblC02_12 : OBL_C02_12 by tool.defineTheRoom;
+    satisfy requirement oblC02_13 : OBL_C02_13 by tool.defineTheRoom;
+    satisfy requirement oblC02_14 : OBL_C02_14 by tool.defineTheRoom;
+    satisfy requirement oblC03_1 : OBL_C03_1 by tool.defineTheRoom;
+    satisfy requirement oblC03_2 : OBL_C03_2 by tool.defineTheRoom;
+    satisfy requirement oblC04_1 : OBL_C04_1 by tool.defineTheRoom;
+    satisfy requirement oblS07_1 : OBL_S07_1 by sim.staggered;
+    satisfy requirement oblS07_2 : OBL_S07_2 by sim.staggered;
+    satisfy requirement oblS11_1 : OBL_S11_1 by sim.mesh;
+    satisfy requirement oblS11_2 : OBL_S11_2 by sim.mesh;
+    satisfy requirement oblS12_1_2 : OBL_S12_1_2 by tool.defineTheRoom;
+    satisfy requirement oblS12_1_3 : OBL_S12_1_3 by tool.defineTheRoom;
+    satisfy requirement oblS12_1_4 : OBL_S12_1_4 by tool.representTheRoomOnAGrid;
+    satisfy requirement oblS12_1_5 : OBL_S12_1_5 by tool.defineTheRoom;
+    satisfy requirement oblS12_1_6 : OBL_S12_1_6 by tool.representTheRoomOnAGrid;
+    satisfy requirement oblS13_1 : OBL_S13_1 by sim.staggered;
+
     /* --- Each obligation under its parent --- */
 
     #derivation connection t01_obligations {
@@ -1277,5 +1816,64 @@ package CFD_Requirements {
     #derivation connection a06_obligations {
         end #original ::> a06;
         end #derive ::> oblA06_1;
+    }
+
+    #derivation connection c01_obligations {
+        end #original ::> c01;
+        end #derive ::> oblC01_1;
+        end #derive ::> oblC01_2;
+        end #derive ::> oblC01_3;
+        end #derive ::> oblC01_4;
+    }
+
+    #derivation connection c02_obligations {
+        end #original ::> c02;
+        end #derive ::> oblC02_1;
+        end #derive ::> oblC02_2;
+        end #derive ::> oblC02_3;
+        end #derive ::> oblC02_4;
+        end #derive ::> oblC02_5;
+        end #derive ::> oblC02_6;
+        end #derive ::> oblC02_7;
+        end #derive ::> oblC02_8;
+        end #derive ::> oblC02_9;
+        end #derive ::> oblC02_10;
+        end #derive ::> oblC02_11;
+        end #derive ::> oblC02_12;
+        end #derive ::> oblC02_13;
+        end #derive ::> oblC02_14;
+    }
+
+    #derivation connection c03_obligations {
+        end #original ::> c03;
+        end #derive ::> oblC03_1;
+        end #derive ::> oblC03_2;
+    }
+
+    #derivation connection c04_obligations {
+        end #original ::> c04;
+        end #derive ::> oblC04_1;
+    }
+
+    #derivation connection s07_obligations {
+        end #original ::> s07;
+        end #derive ::> oblS07_1;
+        end #derive ::> oblS07_2;
+    }
+
+    #derivation connection s11_obligations {
+        end #original ::> s11;
+        end #derive ::> oblS11_1;
+        end #derive ::> oblS11_2;
+    }
+
+    #derivation connection s12_1_obligations {
+        end #original ::> s12_1;
+        end #derive ::> oblS12_1_1;
+        end #derive ::> oblS12_1_2;
+        end #derive ::> oblS12_1_3;
+        end #derive ::> oblS12_1_4;
+        end #derive ::> oblS12_1_5;
+        end #derive ::> oblS12_1_6;
     }
 }
