@@ -152,6 +152,13 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_decision_inputs.svg", f"{VIEWS_PACKAGE}::DecisionInputsView"),
     ("view_foundation.svg", f"{VIEWS_PACKAGE}::FoundationView"),
     ("view_outside_inputs.svg", f"{VIEWS_PACKAGE}::OutsideInputsView"),
+    ("view_flow_config.svg", f"{VIEWS_PACKAGE}::FlowConfigView"),
+    ("view_flow_grid.svg", f"{VIEWS_PACKAGE}::FlowGridView"),
+    ("view_flow_layout.svg", f"{VIEWS_PACKAGE}::FlowLayoutView"),
+    ("view_flow_conditions.svg", f"{VIEWS_PACKAGE}::FlowConditionsView"),
+    ("view_flow_loop.svg", f"{VIEWS_PACKAGE}::FlowLoopView"),
+    ("view_flow_state.svg", f"{VIEWS_PACKAGE}::FlowStateView"),
+    ("view_flow_records.svg", f"{VIEWS_PACKAGE}::FlowRecordsView"),
 )
 # The functions and their links (prompt 115; directed since prompt 116): the
 # logical layer's own definition, drawn whole. It holds eight parts with no

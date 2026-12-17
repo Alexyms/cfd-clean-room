@@ -656,13 +656,6 @@ package CFD_Architecture {
              * It reads nothing of it.
              */
         }
-        dependency runFileStoresFlowStates from io_manager to solver_staggered {
-            doc /*
-             * The run file stores and reads back the flow states and the
-             * steady and transient checkpoints, whose records the flow solver
-             * defines. Their contract is the flow solver slice's.
-             */
-        }
         dependency scenariosBuildConcentrationBoundary from scenarios to boundary_concentration {
             doc /*
              * The scenario manager builds the concentration boundary of each
@@ -675,6 +668,140 @@ package CFD_Architecture {
              * The scenario manager is handed the particle physics, which it
              * passes to each interval's concentration boundary. Its contract
              * is the scenarios slice's.
+             */
+        }
+
+        /* The flow solve (prompt 117): what the configuration, the mesh, the
+         * layout and the registry hand its parts */
+        interface configToVelocityBoundary : ConfigurationContract
+            connect config.configOut to boundary_staggered.configIn;
+        interface configToVents : ConfigurationContract
+            connect config.configOut to boundary_vents.configIn;
+        interface configToMomentum : ConfigurationContract
+            connect config.configOut to momentum.configIn;
+        interface configToPressure : ConfigurationContract
+            connect config.configOut to pressure.configIn;
+        interface configToTurbulence : ConfigurationContract
+            connect config.configOut to turbulence.configIn;
+        interface configToForces : ConfigurationContract
+            connect config.configOut to forces.configIn;
+        interface gridToVelocityBoundary : GridContract
+            connect mesh.gridOut to boundary_staggered.gridIn;
+        interface gridToVents : GridContract
+            connect mesh.gridOut to boundary_vents.gridIn;
+        interface gridToMomentum : GridContract
+            connect mesh.gridOut to momentum.gridIn;
+        interface gridToPressure : GridContract
+            connect mesh.gridOut to pressure.gridIn;
+        interface gridToTurbulence : GridContract
+            connect mesh.gridOut to turbulence.gridIn;
+        interface gridToForces : GridContract
+            connect mesh.gridOut to forces.gridIn;
+        interface layoutToVelocityBoundary : LayoutContract
+            connect staggered.layoutOut to boundary_staggered.layoutIn;
+        interface layoutToVents : LayoutContract
+            connect staggered.layoutOut to boundary_vents.layoutIn;
+        interface layoutToMomentum : LayoutContract
+            connect staggered.layoutOut to momentum.layoutIn;
+        interface layoutToPressure : LayoutContract
+            connect staggered.layoutOut to pressure.layoutIn;
+        interface layoutToTurbulence : LayoutContract
+            connect staggered.layoutOut to turbulence.layoutIn;
+        interface coverageToVelocityBoundary : CoverageContract
+            connect boundary_registry.coverageOut to boundary_staggered.coverageIn;
+        interface coverageToVents : CoverageContract
+            connect boundary_registry.coverageOut to boundary_vents.coverageIn;
+        interface coverageToTurbulence : CoverageContract
+            connect boundary_registry.coverageOut to turbulence.coverageIn;
+
+        /* The flow solve: the velocity conditions and what the loop hands on */
+        interface ventsToVelocityBoundary : VelocityConditionsContract
+            connect boundary_vents.conditionsOut to boundary_staggered.ventsIn;
+        interface ventsToConcentrationBoundary : VelocityConditionsContract
+            connect boundary_vents.conditionsOut to boundary_concentration.ventsIn;
+        interface ventsToTurbulence : VelocityConditionsContract
+            connect boundary_vents.conditionsOut to turbulence.ventsIn;
+        interface conditionsToMomentum : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to momentum.conditionsIn;
+        interface conditionsToPressure : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to pressure.conditionsIn;
+        interface conditionsToFlowSolver : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to solver_staggered.conditionsIn;
+        interface conditionsToTurbulence : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to turbulence.conditionsIn;
+        interface turbulenceToFlowSolver : TurbulenceStateContract
+            connect turbulence.turbulenceOut to solver_staggered.turbulenceIn;
+        interface schemeToTurbulence : ScalarSchemeContract
+            connect scalar_scheme.scheme to turbulence.schemeClient;
+        interface forcesToMarch : ObstacleForceContract
+            connect forces.forcesOut to time_integration.forcesIn;
+        interface flowToRunFile : FlowStateContract
+            connect solver_staggered.flowOut to io_manager.flowIn;
+
+        /* The flow solve: hand-offs inside the outer loop, and uses with no item */
+        dependency pressureReadsThePrediction from pressure to momentum {
+            doc /*
+             * The pressure correction takes the momentum prediction of the same
+             * outer iteration (MomentumPrediction: the predicted faces and the
+             * un-relaxed diagonals, positive exactly at the unknown faces),
+             * which forms d = A / a_p. A hand-off inside the outer loop: no part
+             * outside the flow solve reads it.
+             */
+        }
+        dependency pressurePreconditionedByMultigrid from pressure to multigrid {
+            doc /*
+             * The pressure correction builds the multigrid hierarchy from its
+             * five-point coefficients once per correction and preconditions each
+             * conjugate gradient iteration with one V-cycle; under the jacobi
+             * key it does not call it. Inside the outer loop.
+             */
+        }
+        dependency flowSolverPredictsMomentum from solver_staggered to momentum {
+            doc /*
+             * The outer loop builds the momentum predictor and calls it once per
+             * outer iteration, with the effective and the wall viscosity of the
+             * coupled solve and, for a time step, the time derivative. Inside the
+             * outer loop.
+             */
+        }
+        dependency flowSolverCorrectsPressure from solver_staggered to pressure {
+            doc /*
+             * The outer loop builds the pressure corrector and calls it after
+             * each prediction, keeping its corrected faces and pressure, and
+             * reads its flux scale, its mass imbalance and its counts. Inside
+             * the outer loop.
+             */
+        }
+        dependency flowSolverAsksTheStoppingRule from solver_staggered to stopping {
+            doc /*
+             * The outer loop builds the error_estimate rule and hands it each
+             * outer iteration's velocity step, the continuity readings and, with
+             * the turbulence model, the eddy viscosity's step and scale; the
+             * rule answers whether the solve has stopped. Its window, version
+             * and readings go into the state's convergence record, which the
+             * flow solver hands on.
+             */
+        }
+        dependency schemeBorrowsQuickFaceValues from scalar_scheme to momentum {
+            doc /*
+             * The scalar scheme computes the transport's unlimited QUICK face
+             * value with the momentum predictor's quick_face_values, so the
+             * flow and the particles use one quadratic. A function, no item.
+             */
+        }
+        dependency scenariosCheckTheVents from scenarios to boundary_vents {
+            doc /*
+             * The scenario manager derives each interval's vent faces once, to
+             * refuse a replacement vent that covers no face of the mesh before a
+             * run. It keeps nothing of them. Its contract is the scenarios
+             * slice's.
+             */
+        }
+        dependency marchBuildsTheVelocityBoundary from time_integration to boundary_staggered {
+            doc /*
+             * The march builds each interval's velocity boundary from the
+             * interval's configuration and hands it to the flow solver it
+             * builds. It reads no condition itself.
              */
         }
     }
