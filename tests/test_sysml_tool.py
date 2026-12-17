@@ -42,8 +42,25 @@ import netwatch  # noqa: E402 -- tools/sysml/ is not a package; path set above
 import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set above
 
 MODEL_DIR = ROOT / "System-model"
-LEDGER = ROOT / "docs" / "model_migration" / "ledger_transport.md"
-SLICE_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
+# The migration ledgers, one per slice (ADR-019 G): the pilot's and the
+# foundation's (prompt 116).
+LEDGERS = (
+    ROOT / "docs" / "model_migration" / "ledger_transport.md",
+    ROOT / "docs" / "model_migration" / "ledger_foundation.md",
+)
+PILOT_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
+# Migration slice 1, the foundation (prompt 116): carried from SYSTEM.md's rows.
+FOUNDATION_REQUIREMENTS = [
+    "REQ-C01",
+    "REQ-C02",
+    "REQ-C03",
+    "REQ-C04",
+    "REQ-S07",
+    "REQ-S11",
+    "REQ-S12.1",
+]
+# The requirements the model holds that SYSTEM.md's register still has a row for.
+SLICE_REQUIREMENTS = PILOT_REQUIREMENTS + FOUNDATION_REQUIREMENTS
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
@@ -62,6 +79,13 @@ MODEL_ONLY_REQUIREMENTS = (
 )
 # The design prompt 115 builds to: the functions and the classification.
 LOGICAL_LAYER = ROOT / "docs" / "model_migration" / "logical_layer.md"
+# The design prompt 116 builds to: the foundation's parts, requirements and links.
+SLICE_FOUNDATION = ROOT / "docs" / "model_migration" / "slice_foundation.md"
+
+
+def ledger_text() -> str:
+    """Every migration ledger's text, one after another."""
+    return "\n".join(path.read_text(encoding="utf-8") for path in LEDGERS)
 
 
 # ---------------------------------------------------------------------------
@@ -202,15 +226,24 @@ def model(**changes: object) -> st.ModelFacts:
     """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case.
 
     Its logical layer: one function, ``transport``, every part allocated to
-    it unless the allocations are given.
+    it unless the allocations are given. The interface carries one item, the
+    scheme's ``field`` through ``Port`` (prompt 116: an interface carries an
+    item).
     """
     base = st.ModelFacts(
         model_hash="0123456789abcdef",
         files=("00_model.sysml",),
-        parts=(part("solver"), part("scheme")),
+        parts=(
+            replace(part("solver"), ports=(st.PortFact("in", "Port", True),)),
+            replace(part("scheme"), ports=(st.PortFact("out", "Port", False),)),
+        ),
         connections=(interface("scheme", "solver"),),
         items=(),
-        port_definitions=(),
+        port_definitions=(
+            st.PortDefinitionFact(
+                "Port", "", (st.ItemFlow("field", "out", "Field", True),)
+            ),
+        ),
         interface_definitions=(),
         requirements=(requirement("REQ-T05"),),
         cases=(case(),),
@@ -1274,7 +1307,11 @@ class TestLogicalLayer:
                 allocation("scheme", "transport"),
                 allocation("scheme", "deciding"),
             ),
-            function_connections=(("transport", "deciding"),),
+            function_links=(
+                st.FunctionLinkFact(
+                    "decidingFromTransport", "deciding", "transport", "x"
+                ),
+            ),
             requirements=(self._capability(),),
         )
         text = st.render_allocation(facts)
@@ -1283,8 +1320,72 @@ class TestLogicalLayer:
         assert "| scheme | `src/scheme.py` | X | X |" in text
         assert "| deciding | scheme | `src/x.py` | transport | - |" in text
         assert "| transport | scheme, solver | - | - | REQ-T05 |" in text
+        assert "| `decidingFromTransport` | deciding | transport | x |" in text
         assert text.splitlines()[0].startswith("<!-- GENERATED")
         assert "ALLOCATION.md" in st.VIEW_NAMES
+
+
+@pytest.mark.unit
+class TestFoundationRules:
+    """Prompt 116's two rules, each shown failing on its plant.
+
+    An interface carries an item, and the functions' links are directed
+    dependencies between functions of the tool.
+    """
+
+    def test_the_small_model_carries_its_item(self) -> None:
+        """The control: the scheme's port carries one item."""
+        assert st.check_interfaces_carry_items(model()) == []
+
+    def test_an_interface_whose_item_is_removed_fails(self) -> None:
+        """The plant: the port definition the provider's port names carries nothing."""
+        emptied = model(port_definitions=(st.PortDefinitionFact("Port", "", ()),))
+        assert messages(st.check_interfaces_carry_items(emptied), st.CHECK_RULES) == [
+            "interface schemeToSolver carries no item (Port defines none): a connection "
+            "no item flows across is a dependency"
+        ]
+        assert st.check_interfaces_carry_items(emptied)[0] in st.check_model_rules(
+            emptied
+        )
+
+    def test_a_dependency_needs_no_item(self) -> None:
+        """A use with no item between the two parts is a dependency, not a finding."""
+        used = model(
+            connections=(dependency("solver", "scheme"),),
+            port_definitions=(st.PortDefinitionFact("Port", "", ()),),
+        )
+        assert st.check_interfaces_carry_items(used) == []
+
+    def test_a_link_between_two_functions_passes(self) -> None:
+        """The control: a directed link from one function to another."""
+        facts = model(
+            functions=(function("transport"), function("deciding")),
+            allocations=(
+                allocation("solver", "transport"),
+                allocation("scheme", "deciding"),
+            ),
+            function_links=(
+                st.FunctionLinkFact(
+                    "decidingFromTransport", "deciding", "transport", ""
+                ),
+            ),
+        )
+        assert messages(st.check_allocation(facts), st.CHECK_STRUCTURE) == []
+
+    def test_an_undirected_connection_or_a_link_off_the_tool_fails(self) -> None:
+        """The plants: a connect left from prompt 115, and a link to no function."""
+        facts = model(
+            function_connections=(("transport", "deciding"),),
+            function_links=(
+                st.FunctionLinkFact("transportFromGhost", "transport", "ghost", ""),
+            ),
+        )
+        assert messages(st.check_allocation(facts), st.CHECK_STRUCTURE) == [
+            "the functions transport and deciding are connected with no direction: a "
+            "link is a dependency from the function that receives to the one that "
+            "provides (prompt 116)",
+            "the link transportFromGhost names ghost, which is not a function of tool",
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -2475,7 +2576,7 @@ class TestTheCommittedModel:
     def test_every_docstring_the_ledger_names_exists(self) -> None:
         """ADR-019 G: a destination that is a docstring is one the source holds."""
         named: set[tuple[str, str]] = set()
-        ledger = LEDGER.read_text(encoding="utf-8")
+        ledger = ledger_text()
         for module, symbols in re.findall(
             r"docstring: `src/(\w+)\.py`, ([^<|]*)", ledger
         ):
@@ -2510,8 +2611,9 @@ class TestTheCommittedModel:
         """Each obligation traces to the SYSTEM.md text it was stated in."""
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         obligations = set(st.OBLIGATION_RE.findall(model_text))
-        assert len(obligations) > 30  # 44 in the pilot, 11 raised on 2026-12-11
-        ledger = LEDGER.read_text(encoding="utf-8")
+        # 44 in the pilot, 11 raised on 2026-12-11, 31 of the foundation (prompt 116)
+        assert len(obligations) > 60
+        ledger = ledger_text()
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
         for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
             assert f"{identifier} `CFD_Requirements::" in ledger, identifier
@@ -2519,7 +2621,7 @@ class TestTheCommittedModel:
     def test_the_raised_requirements_retire_their_obligations(self) -> None:
         """Preamble d: no OBL-D14, OBL-D15 or OBL-D18 identifier is left anywhere."""
         texts = [p.read_text(encoding="utf-8") for p in MODEL_DIR.glob("*.sysml")]
-        texts.append(LEDGER.read_text(encoding="utf-8"))
+        texts.append(ledger_text())
         for text in texts:
             assert re.findall(r"OBL-D1[458]-\d", text) == []
         register = _view("REQUIREMENTS.md")
@@ -2609,21 +2711,26 @@ def classification_differences(
     functions: frozenset[str],
     register: dict[str, tuple[str, frozenset[str]]],
     obligations: dict[str, tuple[str, frozenset[str]]],
+    deferred: dict[str, frozenset[str]] | None = None,
 ) -> list[str]:
     """Where the model's kinds and satisfy links depart from the classification.
 
     ``register`` maps each requirement of the model to its kind and the names
     satisfying it; ``obligations`` each obligation to its parent and the
     names satisfying it. A requirement must carry the table's kind and be
-    satisfied by exactly the table's names; an obligation by functions alone
+    satisfied by exactly the table's names, less those a slice's design
+    defers to a later slice (``deferred``: REQ-S07's solver_staggered joins
+    when the flow slice lands, prompt 116); an obligation by functions alone
     when its parent is a capability, by parts alone when a design constraint.
     """
+    deferred = deferred if deferred is not None else foundation_design()[1]
     found: list[str] = []
     for identifier, (kind, by) in sorted(register.items()):
         if identifier not in rows:
             found.append(f"{identifier} is not in the table")
             continue
         expected_kind, expected_by = rows[identifier]
+        expected_by = expected_by - deferred.get(identifier, frozenset())
         if kind != expected_kind:
             found.append(
                 f"{identifier} is {kind or 'of no kind'}, the table says {expected_kind}"
@@ -2648,6 +2755,45 @@ def classification_differences(
 
 def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+
+
+def foundation_design(
+    text: str | None = None,
+) -> tuple[dict[str, tuple[str, frozenset[str]]], dict[str, frozenset[str]]]:
+    """The foundation slice's requirements table (prompt 116), read from its text.
+
+    Returns each requirement's kind and satisfiers, and the satisfiers the
+    design defers to a later slice, read from a cell's "(X joins when ...)".
+    """
+    if text is None:
+        text = SLICE_FOUNDATION.read_text(encoding="utf-8")
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    deferred: dict[str, frozenset[str]] = {}
+    section = text.split("## Requirements carried")[1].split("\n## ")[0]
+    for line in section.splitlines():
+        if not line.startswith("| REQ-"):
+            continue
+        identifier, kind, satisfied = _cells(line)
+        later = re.findall(r"\((\w+) joins when", satisfied)
+        by = re.sub(r"\s*\(.*?\)", "", satisfied)
+        rows[identifier] = (kind, frozenset(n.strip() for n in by.split(",")))
+        if later:
+            deferred[identifier] = frozenset(later)
+    return rows, deferred
+
+
+def foundation_links(text: str | None = None) -> list[tuple[str, str, str, str]]:
+    """The design's directed links (prompt 116): name, receiver, provider, what flows."""
+    if text is None:
+        text = SLICE_FOUNDATION.read_text(encoding="utf-8")
+    section = text.split("## The logical layer: directed links")[1]
+    return [
+        (cells[0], cells[1], cells[2], cells[3])
+        for line in section.splitlines()
+        if line.startswith("| ")
+        and not line.startswith(("| Name |", "|---"))
+        and (cells := _cells(line))
+    ]
 
 
 def view_links(
@@ -2699,7 +2845,7 @@ class TestTheClassification:
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
-        assert len(obligations) == 33
+        assert len(obligations) == 64  # 33 before prompt 116, 31 of the foundation
         assert classification_differences(rows, functions, register, obligations) == []
 
     @pytest.mark.parametrize(
@@ -2749,6 +2895,147 @@ class TestTheClassification:
             target[identifier] = (first, change["by"])
         found = classification_differences(rows, functions, register, obligations)
         assert len(found) == 1 and found[0].startswith(phrase), found
+
+
+FOUNDATION_MODULES = (
+    "src/config.py",
+    "src/constants.py",
+    "src/boundary_registry.py",
+    "src/mesh.py",
+    "src/staggered.py",
+)
+
+
+@pytest.mark.unit
+class TestTheFoundationSlice:
+    """Prompt 116's design against the committed model's generated views.
+
+    The parts, the seven requirements' kinds and satisfiers, and the
+    functions' directed links, each read from the design file and from the
+    views, with a control that one changed entry is found.
+    """
+
+    def test_the_parts_are_the_designs(self) -> None:
+        """Each part of the design's table: its definition, module, role and function."""
+        section = (
+            SLICE_FOUNDATION.read_text(encoding="utf-8")
+            .split("## Physical parts")[1]
+            .split("\n## ")[0]
+        )
+        rows = [
+            _cells(line)
+            for line in section.splitlines()
+            if line.startswith("| ") and not line.startswith(("| Usage", "|---"))
+        ]
+        assert len(rows) == 5
+        icd, allocation = _view("ICD.md"), _view("ALLOCATION.md")
+        functions = allocation.split("## Functions by physical part")[1].splitlines()[2]
+        names = _cells(functions)[2:]
+        for usage, _definition, module, _role, function_name in rows:
+            assert f"| `{usage}` | `{module}` | modelled |" in icd, usage
+            line = next(
+                line
+                for line in allocation.splitlines()
+                if line.startswith(f"| {usage} |")
+            )
+            marks = _cells(line)[2:]
+            assert [n for n, m in zip(names, marks, strict=True) if m] == [
+                function_name
+            ], usage
+
+    def test_the_seven_are_the_designs_table(self) -> None:
+        """Their kinds and satisfiers as the design's table says, its deferral aside."""
+        rows, deferred = foundation_design()
+        assert sorted(rows) == sorted(FOUNDATION_REQUIREMENTS)
+        assert deferred == {"REQ-S07": frozenset({"solver_staggered"})}
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} == rows
+
+    def test_the_seven_comparison_can_fail(self) -> None:
+        """The control: one satisfier of the design's table changed."""
+        rows, _ = foundation_design(
+            SLICE_FOUNDATION.read_text(encoding="utf-8").replace(
+                "| REQ-S11 | designConstraint | mesh |",
+                "| REQ-S11 | designConstraint | staggered |",
+            )
+        )
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} != rows
+
+    def test_the_deferral_is_read_and_without_it_s07_differs(self) -> None:
+        """REQ-S07 is short of the classification by exactly the deferred satisfier."""
+        rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        register, obligations = view_links(_view("REQUIREMENTS.md"))
+        assert classification_differences(
+            rows, functions, register, obligations, deferred={}
+        ) == [
+            "REQ-S07 is satisfied by ['staggered'], the table says "
+            "['solver_staggered', 'staggered']"
+        ]
+
+    def test_the_links_are_the_designs_table(self) -> None:
+        """The sixteen links, each its name, receiver, provider and what flows."""
+        design = foundation_links()
+        assert len(design) == 16
+        table = _view("ALLOCATION.md").split("## The links between the functions")[1]
+        held = sorted(
+            (cells[0].strip("`"), cells[1], cells[2], cells[3])
+            for line in table.split("\n## ")[0].splitlines()
+            if line.startswith("| `") and (cells := _cells(line))
+        )
+        assert held == sorted(design)
+
+    def test_the_links_comparison_can_fail(self) -> None:
+        """The control: one link's direction turned round in the design read."""
+        text = SLICE_FOUNDATION.read_text(encoding="utf-8").replace(
+            "| gridFromRoom | representTheRoomOnAGrid | defineTheRoom |",
+            "| gridFromRoom | defineTheRoom | representTheRoomOnAGrid |",
+        )
+        table = _view("ALLOCATION.md").split("## The links between the functions")[1]
+        held = sorted(
+            (cells[0].strip("`"), cells[1], cells[2], cells[3])
+            for line in table.split("\n## ")[0].splitlines()
+            if line.startswith("| `") and (cells := _cells(line))
+        )
+        assert held != sorted(foundation_links(text))
+
+    def test_every_import_of_the_foundation_is_connected(self) -> None:
+        """Every import touching the five modules, where both ends have parts, is connected.
+
+        Read from DSM.md's import table beside the source graph: each such
+        import is in the table, and none is NOT CONNECTED or unchecked.
+        """
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        table = _view("DSM.md").split("## The source's import graph beside the model")[
+            1
+        ]
+        rows = {
+            (cells[0].strip("`"), cells[1].strip("`")): cells[2]
+            for line in table.split("\n## ")[0].splitlines()
+            if line.startswith("| `") and (cells := _cells(line))
+        }
+        touching = sorted(
+            edge
+            for edge in source.edges
+            if set(edge) & set(FOUNDATION_MODULES) and edge in rows
+        )
+        assert len(touching) >= 20  # 27 at prompt 116
+        assert [edge for edge in touching if not rows[edge].startswith("`")] == []
+
+    def test_the_functions_diagram_is_drawn_whole_from_the_links(self) -> None:
+        """view_functions.svg: drawn from the committed model, not cut short, a link per arrow.
+
+        The renderer labels each dependency it draws, and draws no name: the
+        diagram holds one labelled arrow per link of the design and nothing
+        else between the functions. That the committed model holds exactly the
+        design's links is ``test_the_facts_are_the_models``'s, on the export.
+        """
+        path = MODEL_DIR / "generated" / "diagrams" / "view_functions.svg"
+        svg = path.read_text(encoding="utf-8")
+        current = st.compute_model_hash(st.model_files(MODEL_DIR), MODEL_DIR)
+        assert st.svg_model_hash(path) == current
+        assert st.incomplete_diagram("view_functions.svg", svg) is None
+        assert svg.count("\u00abdepend\u00bb") == len(foundation_links()) == 16
 
 
 @pytest.mark.unit
@@ -2985,7 +3272,7 @@ class TestThroughTheKernel:
         shutil.rmtree(model_dir / "generated" / "diagrams")
         result = _tool(ROOT, model_dir, "viz")
         assert result.returncode == 3, result.stdout + result.stderr
-        assert "view_records.svg (CFD_Views::RecordsView) is marked incomplete" in (
+        assert "view_run_file.svg (CFD_Views::RunFileView) is marked incomplete" in (
             result.stderr
         )
         assert not (model_dir / "generated" / "diagrams").exists()
@@ -2999,14 +3286,19 @@ class TestThroughTheKernel:
         modelled = sorted(p.usage for p in facts.parts if p.role == st.ROLE_MODELLED)
         assert modelled == [
             "boundary_concentration",
+            "boundary_registry",
+            "config",
+            "constants",
             "decision_page",
             "decision_reference",
             "io_manager",
+            "mesh",
             "monitor",
             "particles",
             "release_batch",
             "scalar_scheme",
             "solver_transport",
+            "staggered",
             "time_integration",
         ]
         # The page was planned in prompt 112 and built in prompt 113: no part
@@ -3024,7 +3316,13 @@ class TestThroughTheKernel:
         assert sorted(a.allocated for a in facts.allocations) == sorted(
             f"sim.{p.usage}" for p in facts.parts
         )
-        assert len(facts.function_connections) == 14
+        # The links are directed since prompt 116: sixteen dependencies, the
+        # design's, and no undirected connection left.
+        assert facts.function_connections == ()
+        assert sorted(
+            (link.name, link.receiver, link.provider, link.doc)
+            for link in facts.function_links
+        ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         assert {f.usage for f in facts.functions} == functions
         register = {
@@ -3077,9 +3375,7 @@ class TestThroughTheKernel:
         facts = st.extract_facts(
             json.loads(paths.cache_ast.read_text(encoding="utf-8"))
         )
-        named = set(
-            re.findall(r"`(CFD_\w+::[\w:]+)`", LEDGER.read_text(encoding="utf-8"))
-        )
+        named = set(re.findall(r"`(CFD_\w+::[\w:]+)`", ledger_text()))
         assert len(named) > 100
         assert sorted(named - facts.qualified_names) == []
         # The control: a name the model does not hold is told apart.
@@ -3231,6 +3527,11 @@ class TestThroughTheKernel:
             "allocate CFD_Architecture::sim.mesh to tool.representTheRoomOnAGrid;",
             "allocate CFD_Architecture::sim.mesh to tool.solveTheAirflow;",
         )
+        _edit(
+            logical,
+            "allocate CFD_Architecture::sim.staggered to tool.representTheRoomOnAGrid;",
+            "allocate CFD_Architecture::sim.staggered to tool.solveTheAirflow;",
+        )
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 0, result.stderr[-2000:]
         result = _tool(ROOT, model_dir, "reconcile")
@@ -3248,6 +3549,72 @@ class TestThroughTheKernel:
             assert phrase in report, phrase
         assert "| 1 structure | **FAIL** | 2 |" in report
         assert "| 2 traceability | **FAIL** | 3 |" in report
+
+    def test_the_foundations_plants_are_each_found(self, tmp_path: Path) -> None:
+        """Prompt 116's new connection kinds and links, each on a plant in the real model.
+
+        Two planted copies. In the first, an import the model no longer
+        connects (the registry's coverage to the concentration boundary, taken
+        out of the system and its view) and an undirected connection left
+        among the functions: the copy validates in the kernel and only the
+        reconciliation sees them. In the second, an interface whose item is
+        removed (the layout port's two items): the model's own rules run at
+        validation, so the validation itself refuses it, naming each of the
+        port's four interfaces.
+        """
+        model_dir = _copy_model(tmp_path / "unconnected" / "System-model")
+        for name in ("03_architecture.sysml", "07_views.sysml"):
+            _edit(
+                model_dir / name,
+                "        interface coverageToBoundary : CoverageContract\n"
+                "            connect boundary_registry.coverageOut to "
+                "boundary_concentration.coverageIn;\n",
+                "",
+            )
+        _edit(
+            model_dir / "03_logical.sysml",
+            "        dependency gridFromRoom from representTheRoomOnAGrid to defineTheRoom {",
+            "        connect defineTheRoom to representTheRoomOnAGrid;\n"
+            "        dependency gridFromRoom from representTheRoomOnAGrid to defineTheRoom {",
+        )
+        result = _tool(ROOT, model_dir, "validate")
+        assert result.returncode == 0, result.stderr[-2000:]
+        result = _tool(ROOT, model_dir, "reconcile")
+        assert result.returncode == 1
+        report = result.stdout
+        for phrase in (
+            "src/boundary_concentration.py imports src/boundary_registry.py, and the "
+            "model connects boundary_concentration and boundary_registry by no "
+            "interface or dependency",
+            "the functions defineTheRoom and representTheRoomOnAGrid are connected "
+            "with no direction",
+        ):
+            assert phrase in report, phrase
+        assert "| 1 structure | **FAIL** | 2 |" in report
+        assert "| model rules | PASS | 0 |" in report
+        assert "| 2 traceability | PASS | 0 |" in report
+
+        model_dir = _copy_model(tmp_path / "emptied" / "System-model")
+        _edit(
+            model_dir / "02_interfaces.sysml",
+            "        out constant item layout : StaggeredLayout;\n"
+            "        out constant item edgeCells : EdgeCellInputs[0..*];\n",
+            "",
+        )
+        result = _tool(ROOT, model_dir, "validate")
+        assert result.returncode == 3, result.stdout[-2000:]
+        assert "the model breaks its own rules" in result.stderr
+        for interface_name in (
+            "layoutToBoundary",
+            "layoutToTransport",
+            "layoutToMarch",
+            "layoutToFlowSolver",
+        ):
+            assert (
+                f"interface {interface_name} carries no item (LayoutPort defines none)"
+                in result.stderr
+            ), interface_name
+        assert result.stderr.count("carries no item") == 4
 
     @pytest.mark.parametrize(
         ("plant", "phrase"),

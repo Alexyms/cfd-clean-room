@@ -90,9 +90,11 @@ package CFD_Logical {
 
     part def CleanRoomTool {
         doc /*
-         * The system as its functions. The connections say what each function
-         * needs from another; their data contracts are the interfaces of
-         * CFD_Interfaces between the physical parts allocated to them.
+         * The system as its functions. Each link is a dependency from the
+         * function that receives to the function that provides, and says what
+         * flows, so the functions read as data flow (migration slice 1, prompt
+         * 116); the data contracts are the interfaces of CFD_Interfaces between
+         * the physical parts allocated to them.
          */
 
         part defineTheRoom : DefineTheRoom;
@@ -104,20 +106,54 @@ package CFD_Logical {
         part supportDecisions : SupportDecisions;
         part recordAndPresent : RecordAndPresent;
 
-        connect defineTheRoom to representTheRoomOnAGrid;
-        connect defineTheRoom to solveTheAirflow;
-        connect defineTheRoom to carryTheParticles;
-        connect defineTheRoom to runAScenario;
-        connect defineTheRoom to watchTheSensors;
-        connect representTheRoomOnAGrid to solveTheAirflow;
-        connect representTheRoomOnAGrid to carryTheParticles;
-        connect solveTheAirflow to carryTheParticles;
-        connect runAScenario to solveTheAirflow;
-        connect runAScenario to carryTheParticles;
-        connect runAScenario to watchTheSensors;
-        connect carryTheParticles to watchTheSensors;
-        connect runAScenario to recordAndPresent;
-        connect recordAndPresent to supportDecisions;
+        dependency gridFromRoom from representTheRoomOnAGrid to defineTheRoom {
+            doc /* the room's extent, obstacles and grid settings */
+        }
+        dependency airflowFromRoom from solveTheAirflow to defineTheRoom {
+            doc /* supply, returns, obstacles, fluid properties, solver settings */
+        }
+        dependency airflowFromGrid from solveTheAirflow to representTheRoomOnAGrid {
+            doc /* cells, faces, layout, cell classification */
+        }
+        dependency airflowFromScenario from solveTheAirflow to runAScenario {
+            doc /* the boundary state each interval needs */
+        }
+        dependency particlesFromRoom from carryTheParticles to defineTheRoom {
+            doc /* sizes, particle and surface properties, inlet concentrations */
+        }
+        dependency particlesFromGrid from carryTheParticles to representTheRoomOnAGrid {
+            doc /* cells, faces, layout */
+        }
+        dependency particlesFromAirflow from carryTheParticles to solveTheAirflow {
+            doc /* face velocities and eddy viscosity */
+        }
+        dependency particlesFromScenario from carryTheParticles to runAScenario {
+            doc /* sources and the intervals' timing */
+        }
+        dependency scenarioFromRoom from runAScenario to defineTheRoom {
+            doc /* events and the timeline */
+        }
+        dependency sensorsFromRoom from watchTheSensors to defineTheRoom {
+            doc /* sensor positions, channels, class limits */
+        }
+        dependency sensorsFromParticles from watchTheSensors to carryTheParticles {
+            doc /* the concentration fields, read only */
+        }
+        dependency recordsFromAirflow from recordAndPresent to solveTheAirflow {
+            doc /* flow states and their convergence */
+        }
+        dependency recordsFromParticles from recordAndPresent to carryTheParticles {
+            doc /* frames and budgets */
+        }
+        dependency recordsFromSensors from recordAndPresent to watchTheSensors {
+            doc /* readings and alerts */
+        }
+        dependency decisionsFromRecords from supportDecisions to recordAndPresent {
+            doc /* release records */
+        }
+        dependency decisionsFromRoom from supportDecisions to defineTheRoom {
+            doc /* mountable surfaces, class limits */
+        }
     }
 
     part tool : CleanRoomTool {
