@@ -16,7 +16,14 @@ written before. Its groups:
   ``v_faces``, ``p`` and with the turbulence section ``k``, ``eps``,
   ``nu_t``; attributes ``outer``, ``stop_reason`` (when not None) and
   ``wall_seconds``; child groups ``stage_seconds`` and ``rule_readings``
-  whose attributes are those mappings;
+  whose attributes are those mappings; and, from prompt 117 (REQ-V04), the
+  child group ``convergence``, the solve's ``ConvergenceRecord``: datasets
+  ``residual_history`` [outer], ``velocity_steps`` and ``viscosity_steps``
+  (float64), attributes ``stopping_rule`` and ``rule_version`` (when not
+  None), and its child group ``readings``, whose attributes are the values
+  the rule read at the stop. A state written before it has no
+  ``convergence`` and reads as convergence not recorded, never as an empty
+  series;
 - ``/transport/``: ``steps`` (int64), ``times`` and ``C_<k>`` [n, ny, nx]
   per class (``FieldHistory``'s keys), ``budgets`` [n, classes, terms] with
   the term names ``BUDGET_TERMS`` as its attribute, ``/transport/sensors/``
@@ -97,7 +104,12 @@ import h5py
 import numpy as np
 import yaml
 
-from src.solver_staggered import FlowState, SteadyCheckpoint, TransientResume
+from src.solver_staggered import (
+    ConvergenceRecord,
+    FlowState,
+    SteadyCheckpoint,
+    TransientResume,
+)
 from src.solver_transport import DEPOSIT_SURFACES, MassBudget
 
 CONFIG = "config"
@@ -193,6 +205,11 @@ _FIELDS = ("u", "v", "p")
 _FLOW_FIELDS = ("u_faces", "v_faces", "p")
 _TURBULENCE = ("k", "eps", "nu_t")
 _SERIES = ("residual_history", "velocity_steps", "viscosity_steps")
+# The child of /flow/<fingerprint>/ that holds the solve's ConvergenceRecord
+# (REQ-V04), and how a state whose file has none reads.
+CONVERGENCE = "convergence"
+READINGS = "readings"
+CONVERGENCE_NOT_RECORDED = "convergence not recorded"
 _SHA256_DIGITS = 64
 _HEX_DIGITS = "0123456789abcdef"
 # RecoveryRecord's float64 arrays, stored as datasets of /recovery/ beside its
@@ -263,13 +280,33 @@ class FlowRecord:
     stage_seconds : dict[str, float]
         The solver's ``stage_seconds``.
     rule_readings : dict[str, float]
-        The stopping rule's readings at the stop.
+        What the solver showed of its stop: the last residual, the worst and
+        the signed imbalance over non-SOLID cells and the cap hits.
+    convergence : ConvergenceRecord or None
+        The solve's residual at every outer iteration, the rule's window, its
+        name and version and the values it read at the stop (REQ-V04); None
+        for a state written before prompt 117, whose convergence is not
+        recorded (``convergence_status``).
     """
 
     state: FlowState
     wall_seconds: float
     stage_seconds: dict[str, float]
     rule_readings: dict[str, float]
+    convergence: ConvergenceRecord | None = None
+
+    @property
+    def convergence_status(self) -> str:
+        """``CONVERGENCE_NOT_RECORDED`` for a state written without its record.
+
+        Returns
+        -------
+        str
+            "convergence not recorded", or "convergence recorded".
+        """
+        if self.convergence is None:
+            return CONVERGENCE_NOT_RECORDED
+        return "convergence recorded"
 
 
 @dataclass(frozen=True)
@@ -1206,8 +1243,9 @@ class RunFile:
         wall_seconds: float,
         stage_seconds: Mapping[str, float],
         rule_readings: Mapping[str, float],
+        convergence: ConvergenceRecord | None,
     ) -> None:
-        """Write a solved flow state under its fingerprint.
+        """Write a solved flow state under its fingerprint, with its convergence.
 
         Parameters
         ----------
@@ -1222,15 +1260,23 @@ class RunFile:
             The solver's ``stage_seconds``.
         rule_readings : Mapping[str, float]
             The stopping rule's readings at the stop; empty is allowed.
+        convergence : ConvergenceRecord or None
+            The solve's ``convergence`` (REQ-V04). None only for a state
+            whose record was never kept: a copy of a state read from a file
+            written before prompt 117, which then reads as convergence not
+            recorded here too.
 
         Raises
         ------
         TypeError
-            If ``state`` is not a FlowState, the fingerprint is not a str, or
-            a time or reading is not a real number.
+            If ``state`` is not a FlowState, ``convergence`` neither None nor a
+            ConvergenceRecord, the fingerprint is not a str, or a time or
+            reading is not a real number.
         ValueError
-            If the fingerprint is not a SHA-256, or the file holds that flow
-            state already: each is solved once and reused.
+            If the fingerprint is not a SHA-256, the file holds that flow
+            state already (each is solved once and reused), or the record's
+            residual history does not hold one entry per outer iteration of
+            the state.
         """
         _check_fingerprint(fingerprint)
         if not isinstance(state, FlowState):
@@ -1244,6 +1290,13 @@ class RunFile:
             str(k): real_number(f"rule_readings[{k}]", v)
             for k, v in rule_readings.items()
         }
+        if convergence is not None:
+            if not isinstance(convergence, ConvergenceRecord):
+                raise TypeError(
+                    "convergence must be a ConvergenceRecord or None, got "
+                    f"{type(convergence).__name__}"
+                )
+            _check_convergence(convergence, state)
         with h5py.File(self.path, "a") as run_file:
             flows = run_file.require_group(FLOW)
             if fingerprint in flows:
@@ -1265,6 +1318,8 @@ class RunFile:
                 child = group.create_group(name)
                 for key, value in values.items():
                     child.attrs[key] = value
+            if convergence is not None:
+                _write_convergence(group.create_group(CONVERGENCE), convergence)
 
     def flow_fingerprints(self) -> tuple[str, ...]:
         """The fingerprints of the flow states the file holds, sorted."""
@@ -1278,12 +1333,20 @@ class RunFile:
     def read_flow_state(self, fingerprint: str) -> FlowRecord:
         """Read back a flow state written by ``write_flow_state``.
 
+        Returns
+        -------
+        FlowRecord
+            The state bitwise, with its convergence record bitwise where the
+            file holds one, and None where it was written before prompt 117.
+
         Raises
         ------
         KeyError
             If the file holds no flow state of that fingerprint.
         ValueError
-            If the group holds some but not all of ``k``, ``eps`` and ``nu_t``.
+            If the group holds some but not all of ``k``, ``eps`` and ``nu_t``,
+            or a convergence record whose residual history does not hold one
+            entry per outer iteration of the state.
         """
         with h5py.File(self.path, "r") as run_file:
             if fingerprint not in run_file.get(FLOW, {}):
@@ -1296,13 +1359,20 @@ class RunFile:
             attrs = dict(group.attrs)
             stages = {k: float(v) for k, v in group["stage_seconds"].attrs.items()}
             readings = {k: float(v) for k, v in group["rule_readings"].attrs.items()}
+            convergence = (
+                _read_convergence(group[CONVERGENCE]) if CONVERGENCE in group else None
+            )
         reason = attrs.get("stop_reason")
         state = FlowState(
             **arrays,
             stop_reason=None if reason is None else str(reason),
             outer=int(attrs["outer"]),
         )
-        return FlowRecord(state, float(attrs["wall_seconds"]), stages, readings)
+        if convergence is not None:
+            _check_convergence(convergence, state)
+        return FlowRecord(
+            state, float(attrs["wall_seconds"]), stages, readings, convergence
+        )
 
     # ------------------------------------------------------------------
     # /transport/
@@ -2373,6 +2443,40 @@ def _stages_text(stages: tuple[str, ...] | None) -> str:
     if stages is None:
         return "no list of stages on the device"
     return f"the stages on the device {list(stages)}"
+
+
+def _check_convergence(convergence: ConvergenceRecord, state: FlowState) -> None:
+    """Raise unless the record holds one residual per outer iteration of the state."""
+    if len(convergence.residual_history) != state.outer:
+        raise ValueError(
+            f"the convergence record holds {len(convergence.residual_history)} "
+            f"residuals for a state of {state.outer} outer iterations"
+        )
+
+
+def _write_convergence(group: h5py.Group, convergence: ConvergenceRecord) -> None:
+    """A ConvergenceRecord into ``group``: its three series, rule and readings."""
+    for name in _SERIES:
+        values = np.asarray(getattr(convergence, name), dtype=np.float64)
+        group.create_dataset(name, data=values, dtype="<f8")
+    group.attrs["stopping_rule"] = convergence.stopping_rule
+    if convergence.rule_version is not None:
+        group.attrs["rule_version"] = convergence.rule_version
+    readings = group.create_group(READINGS)
+    for key, value in convergence.readings.items():
+        readings.attrs[key] = value
+
+
+def _read_convergence(group: h5py.Group) -> ConvergenceRecord:
+    """The ConvergenceRecord ``_write_convergence`` wrote, bitwise."""
+    series = {name: tuple(float(x) for x in group[name][()]) for name in _SERIES}
+    version = group.attrs.get("rule_version")
+    return ConvergenceRecord(
+        **series,
+        stopping_rule=str(group.attrs["stopping_rule"]),
+        rule_version=None if version is None else int(version),
+        readings={k: float(v) for k, v in group[READINGS].attrs.items()},
+    )
 
 
 def _check_fingerprint(fingerprint: object) -> None:

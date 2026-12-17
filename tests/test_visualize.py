@@ -165,6 +165,7 @@ def write_run(
             wall_seconds=0.0,
             stage_seconds={},
             rule_readings={},
+            convergence=None,
         )
     budget = MassBudget(initial=1.0, inflow=3.0, source=4.0)
     budget.deposited["floor"] = 0.25

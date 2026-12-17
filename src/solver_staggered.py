@@ -119,10 +119,11 @@ viscosity (ADR-014 decision 1). ``solve_steady`` is untouched by it.
 import hashlib
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from time import perf_counter
+from types import MappingProxyType
 
 import numpy as np
 
@@ -132,6 +133,7 @@ from src.config import (
     ERROR_ESTIMATE,
     IMPLICIT_EULER,
     STEP_COUNT_ROUNDING,
+    STOPPING_RULES,
     TRANSIENT_SCHEMES,
     VELOCITY_STEP,
     SimConfig,
@@ -399,6 +401,80 @@ class SteadyCheckpoint:
 
 
 @dataclass(frozen=True)
+class ConvergenceRecord:
+    """How a steady solve converged, kept with the state it ended at (REQ-V04).
+
+    What the solve holds at its stop on every backend, which the run file
+    writes beside the flow state and reads back bitwise, so the solve's
+    convergence can be plotted and checked from the record
+    (``CFD_Interfaces::ConvergenceRecord``, prompt 117).
+
+    Parameters
+    ----------
+    residual_history : tuple[float, ...]
+        The scaled velocity-change residual after every outer iteration, a
+        resumed solve's from the solve's start: one per outer iteration of
+        the state it belongs to.
+    velocity_steps, viscosity_steps : tuple[float, ...]
+        The error_estimate rule's window at the stop (``SteadyCheckpoint``'s):
+        its last RATE_WINDOW velocity steps, m/s, and with condition (e) its
+        viscosity steps, m^2/s, oldest first; both empty under velocity_step.
+    stopping_rule : str
+        The rule the solve stopped by, one of ``config.STOPPING_RULES``.
+    rule_version : int or None
+        The rule's version (``StaggeredSolver.rule_version``); None under
+        velocity_step.
+    readings : Mapping[str, float]
+        The values the rule read at the outer iteration the solve ended on:
+        under velocity_step ``residual``; under error_estimate ``estimate``
+        (condition (a)'s left side) and the faces' ImbalanceSummary,
+        ``worst``, ``absolute_sum`` and ``signed_sum`` (kg/s per unit
+        depth), and with condition (e) ``viscosity_estimate``. Held
+        read-only.
+
+    Raises
+    ------
+    TypeError
+        If a reading's name is not a str or its value not a real number (a
+        bool refused), or ``rule_version`` is not an int.
+    ValueError
+        If ``stopping_rule`` is not one of ``STOPPING_RULES`` or
+        ``rule_version`` is negative.
+    """
+
+    residual_history: tuple[float, ...]
+    velocity_steps: tuple[float, ...]
+    viscosity_steps: tuple[float, ...]
+    stopping_rule: str
+    rule_version: int | None
+    readings: Mapping[str, float]
+
+    def __post_init__(self) -> None:
+        for name in ("residual_history", "velocity_steps", "viscosity_steps"):
+            object.__setattr__(
+                self, name, tuple(float(value) for value in getattr(self, name))
+            )
+        if self.stopping_rule not in STOPPING_RULES:
+            raise ValueError(
+                f"stopping_rule must be one of {list(STOPPING_RULES)}, got "
+                f"{self.stopping_rule!r}"
+            )
+        if self.rule_version is not None:
+            _count("rule_version", self.rule_version)
+        readings: dict[str, float] = {}
+        for key, value in dict(self.readings).items():
+            if not isinstance(key, str):
+                raise TypeError(f"a reading's name must be a str, got {key!r}")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(
+                    f"readings[{key!r}] must be a real number, got "
+                    f"{type(value).__name__}"
+                )
+            readings[key] = float(value)
+        object.__setattr__(self, "readings", MappingProxyType(readings))
+
+
+@dataclass(frozen=True)
 class TransientStep:
     """One time step of ``solve_transient`` as it ended (ADR-014 decision 5).
 
@@ -595,6 +671,10 @@ class StaggeredSolver:
         fields are not finite. A solve that stopped at max_simple_iter
         continues from it with ``solve_steady(resume=...)`` (ADR-014 D).
         None after a transient solve, which is no steady solve to continue.
+    convergence : ConvergenceRecord or None
+        The last steady solve's convergence record (REQ-V04): the
+        checkpoint's series, the rule's name and version, and the values the
+        rule read at the stop. None as ``steady_checkpoint`` is.
     transient_steps : list[TransientStep]
         One record per time step of the last ``solve_transient``, failed
         step included; empty until one runs and reset by each.
@@ -636,6 +716,7 @@ class StaggeredSolver:
         self.turbulence_state: TurbulenceState | None = None
         self.flow_state: FlowState | None = None
         self.steady_checkpoint: SteadyCheckpoint | None = None
+        self.convergence: ConvergenceRecord | None = None
         self.transient_steps: list[TransientStep] = []
 
         self.reference_velocity: float = self._reference_velocity()
@@ -1001,7 +1082,7 @@ class StaggeredSolver:
         # A diverged solve returns its fields as it always did, for the probe
         # runners that classify a run by what comes back; FlowState refuses
         # non-finite input, and a diverged state is no warm start or resume.
-        self.flow_state = self.steady_checkpoint = None
+        self.flow_state = self.steady_checkpoint = self.convergence = None
         if not self._finite(u, v, p, state):
             logger.warning(
                 "Fields are not finite after %d outer iterations: no flow_state "
@@ -1013,6 +1094,20 @@ class StaggeredSolver:
             u, v, p, state, rule, digest, self.stop_reason
         )
         self.flow_state = self.steady_checkpoint.state
+        self.convergence = self._convergence(
+            u,
+            v,
+            (
+                rule.estimate_history[-1]
+                if rule is not None and rule.estimate_history
+                else None
+            ),
+            (
+                rule.viscosity_estimate_history[-1]
+                if rule is not None and rule.viscosity_estimate_history
+                else None
+            ),
+        )
         return u_c, v_c, p
 
     def solve_transient(
@@ -1164,7 +1259,7 @@ class StaggeredSolver:
         self.last_pressure_iterations = 0
         self.pressure_cap_hits = 0
         self.converged, self.stop_reason = False, None
-        self.flow_state = self.steady_checkpoint = None
+        self.flow_state = self.steady_checkpoint = self.convergence = None
         self.face_velocities = None
         self.turbulence_state = None
         fluid = self._fluid
@@ -1307,6 +1402,56 @@ class StaggeredSolver:
             rule_version=self._rule_version,
             pressure_cap_hits=self.pressure_cap_hits,
             eddy_viscosity_sha256=digest,
+        )
+
+    def _convergence(
+        self,
+        u: np.ndarray,
+        v: np.ndarray,
+        estimate: float | None,
+        viscosity_estimate: float | None,
+    ) -> ConvergenceRecord:
+        """The convergence record of the solve that just ended (REQ-V04).
+
+        The series are ``steady_checkpoint``'s. The readings are what the
+        rule read at the last outer iteration: the residual under
+        velocity_step; under error_estimate the rule's last estimates, as
+        the backend's rule kept them, and the ImbalanceSummary of the faces
+        it stopped on, by the rule's own arithmetic (``_imbalance_summary``).
+
+        Parameters
+        ----------
+        u, v : np.ndarray
+            The final faces, [ny, nx+1] and [ny+1, nx].
+        estimate, viscosity_estimate : float or None
+            The rule's last (a) and (e) left sides; None where it took none.
+
+        Returns
+        -------
+        ConvergenceRecord
+        """
+        checkpoint = self.steady_checkpoint
+        assert checkpoint is not None
+        readings: dict[str, float] = {}
+        if self._stopping_rule == VELOCITY_STEP:
+            if checkpoint.residual_history:
+                readings["residual"] = checkpoint.residual_history[-1]
+        else:
+            if estimate is not None:
+                readings["estimate"] = estimate
+            summary = self._imbalance_summary(u, v)
+            readings["worst"] = summary.worst
+            readings["absolute_sum"] = summary.absolute_sum
+            readings["signed_sum"] = summary.signed_sum
+            if viscosity_estimate is not None:
+                readings["viscosity_estimate"] = viscosity_estimate
+        return ConvergenceRecord(
+            residual_history=checkpoint.residual_history,
+            velocity_steps=checkpoint.velocity_steps,
+            viscosity_steps=checkpoint.viscosity_steps,
+            stopping_rule=self._stopping_rule,
+            rule_version=checkpoint.rule_version,
+            readings=readings,
         )
 
     def _check_state(self, given: object, name: str, kind: type) -> FlowState:

@@ -2157,15 +2157,40 @@ package CFD_Verification {
 
     verification def <'VC-V04'> VC_V04_ConvergenceOnRecord {
         doc /*
-         * Pending on the flow slice (prompt 115): nothing is built for REQ-V04 yet. When it is:
-         * a flow solve's run file read back, its residuals at every outer iteration, its stopping
-         * reason and the values its stopping rule read equal the solve's own, with a plant that
-         * drops one of them failing.
+         * Built by the flow slice (prompt 117): the convergence record written with a flow state
+         * and read back bitwise, an older file read as convergence not recorded, a record one
+         * iteration short refused writing and reading; and on 80x30 the reference's record read
+         * back equal to the solver's own series, its stopping rule's readings the values the rule
+         * stopped on.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            pendingOn = "the flow slice";
+            tests = (
+                "tests/test_io_manager.py::TestConvergenceRecord",
+                "tests/test_time_integration.py::TestConvergenceOnRecord"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v04;
+        }
+    }
+
+    verification def <'VC-V04-M'> VC_V04_CoreAndDevice {
+        doc /*
+         * The same on the compiled backends, run on the machine of record: the CPU core's record
+         * against its solve (a test that skips without the compiled core), and the device's run
+         * of record on 80x30, alone on the device, its fourteen comparisons in the report.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_core_flow.py::test_the_cores_convergence_record_is_its_own";
+            records = (
+                "docs/reports/model_slice_flow.md",
+                "docs/reports/probe117/records/device_v04.json"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {

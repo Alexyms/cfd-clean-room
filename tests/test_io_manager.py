@@ -54,8 +54,11 @@ from src.io_manager import (
     ALERT_TABLE_COLUMNS,
     BUDGET_TERMS,
     CHECKPOINT,
+    CONVERGENCE,
+    CONVERGENCE_NOT_RECORDED,
     COUNTING_ATTR,
     CUMULATIVE,
+    FLOW,
     OPEN_STEP,
     PER_CLASS,
     RESTART_EXCLUDED_KEYS,
@@ -76,7 +79,12 @@ from src.io_manager import (
 from src.mesh import SOLID, Mesh
 from src.particles import ParticlePhysics
 from src.scenarios import flow_fingerprint
-from src.solver_staggered import FlowState, StaggeredSolver, SteadyCheckpoint
+from src.solver_staggered import (
+    ConvergenceRecord,
+    FlowState,
+    StaggeredSolver,
+    SteadyCheckpoint,
+)
 from src.solver_transport import DEPOSIT_SURFACES, MassBudget, TransportSolver
 from src.staggered import FaceVelocities
 from tests.helpers import (
@@ -177,6 +185,28 @@ def _steady(
     )
 
 
+def _convergence(checkpoint: SteadyCheckpoint) -> ConvergenceRecord:
+    """A record of the checkpoint's series, under the rule its version names."""
+    turbulent = checkpoint.rule_version is not None
+    readings = {"residual": checkpoint.residual_history[-1]}
+    if turbulent:
+        readings = {
+            "estimate": 9.5e-9,
+            "worst": 7.25e-14,
+            "absolute_sum": 3.75e-12,
+            "signed_sum": -2.0e-15,
+            "viscosity_estimate": 1e-300,
+        }
+    return ConvergenceRecord(
+        residual_history=checkpoint.residual_history,
+        velocity_steps=checkpoint.velocity_steps,
+        viscosity_steps=checkpoint.viscosity_steps,
+        stopping_rule="error_estimate" if turbulent else "velocity_step",
+        rule_version=checkpoint.rule_version,
+        readings=readings,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Round trips
 # ---------------------------------------------------------------------------
@@ -248,6 +278,149 @@ class TestConfig:
 
 
 @pytest.mark.unit
+class TestConvergenceRecord:
+    """REQ-V04: a flow state's convergence is written with it and read back.
+
+    The record is the solve's residual at every outer iteration, the rule's
+    window, its name and version and the values it read at the stop
+    (``ConvergenceRecord``); a state written before prompt 117 reads as
+    convergence not recorded, never as an empty series.
+    """
+
+    @pytest.mark.parametrize("turbulent", [False, True])
+    def test_what_is_written_is_what_is_read(
+        self, tmp_path: Path, turbulent: bool
+    ) -> None:
+        """Every series bitwise, the rule's name and version and every reading.
+
+        Defects caught: a series written as float32 or one entry short; the
+        version or a reading dropped; the record not written at all.
+        """
+        checkpoint = _steady(turbulent)
+        written = _convergence(checkpoint)
+        run = RunFile(tmp_path / "run.h5")
+        run.write_flow_state(
+            FINGERPRINT,
+            checkpoint.state,
+            wall_seconds=1.0,
+            stage_seconds={},
+            rule_readings={},
+            convergence=written,
+        )
+        record = run.read_flow_state(FINGERPRINT)
+        found = record.convergence
+        assert found is not None
+        assert record.convergence_status == "convergence recorded"
+        for name in ("residual_history", "velocity_steps", "viscosity_steps"):
+            stored = np.asarray(getattr(found, name), dtype=np.float64)
+            given = np.asarray(getattr(written, name), dtype=np.float64)
+            assert stored.tobytes() == given.tobytes(), name
+        assert len(found.residual_history) == record.state.outer == 2
+        assert (found.stopping_rule, found.rule_version) == (
+            written.stopping_rule,
+            written.rule_version,
+        )
+        assert dict(found.readings) == dict(written.readings)
+        with h5py.File(run.path, "r") as handle:
+            group = handle[FLOW][FINGERPRINT][CONVERGENCE]
+            assert group["residual_history"].dtype == np.dtype("<f8")
+            assert ("rule_version" in group.attrs) == turbulent
+
+    def test_a_state_written_before_the_record_reads_as_not_recorded(
+        self, tmp_path: Path
+    ) -> None:
+        """An older file: its group has no convergence child, as prompt 116's wrote it.
+
+        The file is made by removing the child from a state written with one,
+        so its layout is the earlier writer's whatever the writer does now.
+        Defect caught: an older state read as an empty series, which would
+        read as a solve that took no iteration.
+        """
+        checkpoint = _steady(True)
+        run = RunFile(tmp_path / "run.h5")
+        run.write_flow_state(
+            FINGERPRINT,
+            checkpoint.state,
+            wall_seconds=1.0,
+            stage_seconds={},
+            rule_readings={"residual": 0.25},
+            convergence=_convergence(checkpoint),
+        )
+        with h5py.File(run.path, "a") as handle:
+            del handle[FLOW][FINGERPRINT][CONVERGENCE]
+        record = run.read_flow_state(FINGERPRINT)
+        assert record.convergence is None
+        assert record.convergence_status == CONVERGENCE_NOT_RECORDED
+        assert CONVERGENCE_NOT_RECORDED == "convergence not recorded"
+        assert record.rule_readings == {"residual": 0.25}
+        assert record.state.outer == 2
+
+    def test_a_record_one_iteration_short_is_refused_writing_and_reading(
+        self, tmp_path: Path
+    ) -> None:
+        """One residual per outer iteration of the state, checked both ways.
+
+        Defects caught: a record of another solve written with a state; a file
+        whose series lost its last entry read back as the solve's.
+        """
+        checkpoint = _steady(False)
+        short = replace(
+            _convergence(checkpoint),
+            residual_history=checkpoint.residual_history[:-1],
+        )
+        run = RunFile(tmp_path / "run.h5")
+        keys = {"wall_seconds": 1.0, "stage_seconds": {}, "rule_readings": {}}
+        with pytest.raises(ValueError, match=r"holds 1 residuals for a state of 2"):
+            run.write_flow_state(
+                FINGERPRINT, checkpoint.state, **keys, convergence=short
+            )
+        assert run.flow_fingerprints() == ()
+        run.write_flow_state(
+            FINGERPRINT,
+            checkpoint.state,
+            **keys,
+            convergence=_convergence(checkpoint),
+        )
+        with h5py.File(run.path, "a") as handle:
+            group = handle[FLOW][FINGERPRINT][CONVERGENCE]
+            del group["residual_history"]
+            group.create_dataset("residual_history", data=np.array([0.5]), dtype="<f8")
+        with pytest.raises(ValueError, match=r"holds 1 residuals for a state of 2"):
+            run.read_flow_state(FINGERPRINT)
+
+    @pytest.mark.parametrize(
+        ("change", "error", "match"),
+        [
+            ({"stopping_rule": "eyeball"}, ValueError, r"stopping_rule must be one"),
+            ({"rule_version": 1.5}, TypeError, r"rule_version"),
+            ({"readings": {"estimate": True}}, TypeError, r"real number"),
+            ({"readings": {3: 1.0}}, TypeError, r"name must be a str"),
+        ],
+    )
+    def test_a_malformed_record_is_refused(
+        self, change: dict, error: type, match: str
+    ) -> None:
+        """Defects caught: an unknown rule, a fractional version, a bool reading."""
+        with pytest.raises(error, match=match):
+            replace(_convergence(_steady(False)), **change)
+
+    def test_the_record_is_read_only_and_not_a_flow_state(self, tmp_path: Path) -> None:
+        """The readings cannot be changed in place; anything else is refused."""
+        record = _convergence(_steady(True))
+        with pytest.raises(TypeError):
+            record.readings["estimate"] = 0.0  # type: ignore[index]
+        with pytest.raises(TypeError, match=r"convergence must be a ConvergenceRecord"):
+            RunFile(tmp_path / "run.h5").write_flow_state(
+                FINGERPRINT,
+                _steady(True).state,
+                wall_seconds=1.0,
+                stage_seconds={},
+                rule_readings={},
+                convergence={"residual_history": (0.5, 0.25)},  # type: ignore[arg-type]
+            )
+
+
+@pytest.mark.unit
 class TestFlowState:
     @pytest.mark.parametrize("turbulent", [False, True])
     def test_what_is_written_is_what_is_read(
@@ -268,6 +441,7 @@ class TestFlowState:
             wall_seconds=4.0,
             stage_seconds=stages,
             rule_readings=readings,
+            convergence=None,
         )
         record = run.read_flow_state(FINGERPRINT)
         for name in FLOW_FIELDS:
@@ -289,7 +463,12 @@ class TestFlowState:
         """Defects caught: a flow state overwritten; a key that is not a SHA-256."""
         run = RunFile(tmp_path / "run.h5")
         state = _steady(False).state
-        keys = {"wall_seconds": 1.0, "stage_seconds": {}, "rule_readings": {}}
+        keys = {
+            "wall_seconds": 1.0,
+            "stage_seconds": {},
+            "rule_readings": {},
+            "convergence": None,
+        }
         run.write_flow_state(FINGERPRINT, state, **keys)
         with pytest.raises(ValueError, match="holds flow state"):
             run.write_flow_state(FINGERPRINT, state, **keys)
@@ -316,6 +495,7 @@ class TestFlowState:
                 wall_seconds=1.0,
                 stage_seconds={},
                 rule_readings={},
+                convergence=None,
             )
         assert run.flow_fingerprints() == () and not run.path.exists()
 
@@ -333,6 +513,7 @@ class TestFlowState:
                 wall_seconds=1.0,
                 stage_seconds={},
                 rule_readings={},
+                convergence=None,
             )
         assert not run.path.exists()
 
@@ -353,6 +534,7 @@ class TestFlowState:
             wall_seconds=1.0,
             stage_seconds={},
             rule_readings={},
+            convergence=None,
         )
         with pytest.raises(KeyError, match=f"holds no flow state {OTHER_FINGERPRINT}"):
             run.read_flow_state(OTHER_FINGERPRINT)
@@ -373,6 +555,7 @@ class TestFlowState:
             wall_seconds=1.0,
             stage_seconds={},
             rule_readings={},
+            convergence=None,
         )
         with h5py.File(run.path, "r") as handle:
             assert "stop_reason" not in handle[f"flow/{FINGERPRINT}"].attrs
@@ -1268,6 +1451,7 @@ def _start(
         wall_seconds=1.0,
         stage_seconds=room.stage_seconds,
         rule_readings={},
+        convergence=None,
     )
     solver = _transport(room.config, room.mesh)
     run.write_frame(0, 0.0, room.initial, solver.budget)
@@ -1746,6 +1930,7 @@ class TestRecovery:
             wall_seconds=1.0,
             stage_seconds={},
             rule_readings={},
+            convergence=None,
         )
         for step in (0, 5, 10):
             run.write_frame(step, step * 0.1, _fields(step), [_budget(1), _budget(2)])

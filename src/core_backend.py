@@ -2404,7 +2404,7 @@ class CoreSolver(StaggeredSolver):
         self.face_velocities = FaceVelocities.copy_of(u, v)
         self.turbulence_state = state
         p = np.ascontiguousarray(p)
-        self.flow_state = self.steady_checkpoint = None
+        self.flow_state = self.steady_checkpoint = self.convergence = None
         if not self._finite(u, v, p, state):
             solver_logger.warning(
                 "Fields are not finite after %d outer iterations: no flow_state "
@@ -2422,6 +2422,16 @@ class CoreSolver(StaggeredSolver):
             self.stop_reason,
         )
         self.flow_state = self.steady_checkpoint.state
+        # The rule's last estimates as the core's rule kept them, per outer
+        # iteration in ``rule_readings``; (e)'s only where the rule applies it.
+        estimates = self.rule_readings["estimate"]
+        viscosity = self.rule_readings["viscosity_estimate"]
+        self.convergence = self._convergence(
+            u,
+            v,
+            estimates[-1] if rule is not None and estimates else None,
+            viscosity[-1] if self._model is not None and viscosity else None,
+        )
         # The device's solve, whose resident fields are the state's, for the
         # device's march to copy on the device (prompt 105).
         if self._modules.device is not None:

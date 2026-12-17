@@ -952,6 +952,7 @@ class _Run:
                 wall_seconds=record.wall_seconds,
                 stage_seconds=record.stage_seconds,
                 rule_readings=record.rule_readings,
+                convergence=record.convergence,
             )
         self.states[key] = record.state
         self.flows.append(
@@ -1007,6 +1008,7 @@ class _Run:
             wall_seconds=wall,
             stage_seconds=solver.stage_seconds,
             rule_readings=_rule_readings(solver, self.mesh),
+            convergence=solver.convergence,
         )
         self.states[key] = state
         device_flow = getattr(solver, "device_flow", None)

@@ -60,7 +60,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import run_scenario
 
-from src import core_backend, time_integration
+from src import core_backend, solver_staggered, time_integration
 from src.boundary_concentration import (
     ConcentrationBoundary,
 )
@@ -78,10 +78,12 @@ from src.placement import (
     arrival_from_run,
     detection_units,
 )
+from src.pressure import PressureCorrector
 from src.scenarios import Interval, ScenarioManager, flow_fingerprint
 from src.solver_staggered import FlowState, StaggeredSolver
 from src.solver_transport import TransportSolver
 from src.staggered import FaceVelocities, allocate_fields
+from src.stopping import ErrorEstimateRule
 from src.time_integration import (
     DEFINED_RTOL,
     KEPT,
@@ -139,6 +141,124 @@ def coarse_raw(name: str, **solver: object) -> dict:
     raw["solver"]["mass_imbalance_tol"] = COARSE_MASS_IMBALANCE_TOL
     raw["solver"].update(solver)
     return raw
+
+
+def solved_dust_flow(folder: Path, backend: str) -> SimpleNamespace:
+    """The dust scenario's flow state on 80x30, solved on BACKEND by a scenario run.
+
+    The run stops at its first transport step, after its one flow state is
+    solved and written. Returns the configuration, the solver the run built,
+    the state's record read back, and what the reference's stopping rule read
+    at each of its updates, as (stopped, readings) (empty on a compiled
+    backend, whose rule runs in the core). REQ-V04's tests (prompt 117).
+    """
+    config = SimConfig.from_dict(
+        coarse_raw("scenario_equipment_dust.yaml", backend=backend)
+    )
+    solvers: list[StaggeredSolver] = []
+    reads: list[tuple[bool, dict[str, float]]] = []
+    built = time_integration.steady_solver
+
+    def counted(*args: object, **keys: object) -> StaggeredSolver:
+        solver = built(*args, **keys)
+        solvers.append(solver)
+        return solver
+
+    class Watched(ErrorEstimateRule):
+        """The reference's rule, keeping what it read at each update."""
+
+        def update(self, step, imbalance, viscosity_step=None, nu_scale=None):  # type: ignore[no-untyped-def]
+            read: dict[str, float] = {}
+
+            def summary():  # type: ignore[no-untyped-def]
+                found = imbalance()
+                read.update(
+                    worst=found.worst,
+                    absolute_sum=found.absolute_sum,
+                    signed_sum=found.signed_sum,
+                )
+                return found
+
+            stop = super().update(step, summary, viscosity_step, nu_scale)
+            read["estimate"] = self.estimate_history[-1]
+            if self.viscosity_estimate_history:
+                read["viscosity_estimate"] = self.viscosity_estimate_history[-1]
+            reads.append((stop, read))
+            return stop
+
+    def stop(_step: MarchStep) -> None:
+        raise _KilledError
+
+    path = folder / "run.h5"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(time_integration, "steady_solver", counted)
+        patch.setattr(solver_staggered, "ErrorEstimateRule", Watched)
+        with pytest.raises(_KilledError):
+            run(config, path, on_step=stop, provenance=PROVENANCE)
+    stored = RunFile(path)
+    (fingerprint,) = stored.flow_fingerprints()
+    (solver,) = solvers
+    return SimpleNamespace(
+        config=config,
+        solver=solver,
+        record=stored.read_flow_state(fingerprint),
+        reads=reads if backend == "reference" else [],
+    )
+
+
+def check_the_record_is_the_solvers(flow: SimpleNamespace) -> None:
+    """REQ-V04: the convergence record read back is the solve's own, bitwise.
+
+    The residual at every outer iteration, the rule's window, its name and
+    version, against the solver that ran; the stopping readings against the
+    record's own faces, summed as the rule sums them, each below its
+    tolerance, the stop reason the rule's.
+    """
+    solver, record, config = flow.solver, flow.record, flow.config
+    found = record.convergence
+    assert found is not None
+    checkpoint = solver.steady_checkpoint
+    for name, own in (
+        ("residual_history", solver.residual_history),
+        ("velocity_steps", checkpoint.velocity_steps),
+        ("viscosity_steps", checkpoint.viscosity_steps),
+    ):
+        stored = np.asarray(getattr(found, name), dtype=np.float64)
+        assert stored.tobytes() == np.asarray(own, dtype=np.float64).tobytes(), name
+    assert (
+        len(found.residual_history)
+        == record.state.outer
+        == len(solver.residual_history)
+    )
+    assert len(found.velocity_steps) == len(found.viscosity_steps) == 100
+    assert found.stopping_rule == config.stopping_rule == "error_estimate"
+    assert found.rule_version == solver.rule_version == 5
+    assert record.state.stop_reason == solver.stop_reason
+    assert record.state.stop_reason == "error_estimate_and_continuity"
+    # The continuity the rule read, from the stored faces by the test's own sum.
+    mesh = Mesh(config)
+    interval = ScenarioManager(config, mesh).intervals()[0]
+    corrector = PressureCorrector(
+        mesh, interval.config, StaggeredBoundary(mesh, interval.config)
+    )
+    cells = corrector.mass_imbalance(record.state.u, record.state.v)
+    readings = dict(found.readings)
+    assert set(readings) == {
+        "estimate",
+        "worst",
+        "absolute_sum",
+        "signed_sum",
+        "viscosity_estimate",
+    }
+    assert readings["worst"] == float(np.abs(cells).max())
+    assert readings["absolute_sum"] == float(np.abs(cells).sum())
+    assert readings["signed_sum"] == float(cells.sum())
+    error_tol, imbalance_tol = config.iteration_error_tol, config.mass_imbalance_tol
+    assert readings["estimate"] < error_tol
+    assert readings["viscosity_estimate"] < error_tol
+    assert readings["worst"] < imbalance_tol
+    assert readings["absolute_sum"] / solver.flux_scale < error_tol
+    assert abs(readings["signed_sum"]) < imbalance_tol
 
 
 def rescheduled(raw: dict, t_end: float, times: dict[str, tuple[float, float]]) -> dict:
@@ -2987,6 +3107,52 @@ class TestBackendKeyInTheRun:
         raw["solver"]["t_end"] = 1.2
         again = run(SimConfig.from_dict(raw), restart=path)
         assert again.restarted_from == 20
+
+
+@pytest.fixture(scope="module")
+def dust_reference(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    """The dust scenario's 80x30 flow state solved on the reference, and its record."""
+    return solved_dust_flow(tmp_path_factory.mktemp("dust_reference"), "reference")
+
+
+@pytest.mark.integration
+class TestConvergenceOnRecord:
+    """REQ-V04: a flow solve's convergence is kept in its run file with the state.
+
+    On 80x30, the reference's record read back against the solver that ran
+    and its stopping rule's own readings. The CPU core's is
+    tests/test_core_flow.py::test_the_cores_convergence_record_is_its_own,
+    and the device's the run of record of docs/reports/model_slice_flow.md.
+    """
+
+    def test_the_record_read_back_is_the_solvers_own(
+        self, dust_reference: SimpleNamespace
+    ) -> None:
+        """Every series bitwise, the rule's name and version, the readings in tolerance.
+
+        Defects caught: a series written short, as float32, or from another
+        solve; the window or the version dropped; readings of other faces.
+        """
+        check_the_record_is_the_solvers(dust_reference)
+
+    def test_the_readings_are_the_values_the_rule_stopped_on(
+        self, dust_reference: SimpleNamespace
+    ) -> None:
+        """What the rule read at the update that stopped the solve, bit for bit.
+
+        The rule watched in the run returned False until its last update and
+        True there; the record's readings are that update's estimate, (e)'s
+        estimate and imbalance summary. Defects caught: the readings of an
+        earlier iteration, or of the reference's live-cell sums instead of
+        the rule's.
+        """
+        reads = dust_reference.reads
+        assert len(reads) == dust_reference.record.state.outer
+        assert [stopped for stopped, _ in reads[:-1]] == [False] * (len(reads) - 1)
+        stopped, read = reads[-1]
+        assert stopped
+        found = dust_reference.record.convergence
+        assert dict(found.readings) == read
 
 
 @pytest.mark.integration
