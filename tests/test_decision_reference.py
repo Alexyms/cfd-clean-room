@@ -20,6 +20,7 @@ the greedy's tie broken the other way.
 import itertools
 import math
 import types
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -132,6 +133,9 @@ class Synthetic:
             default_floor=1.0,
             tolerance=10.0,
             size_range=(0.1, 10.0),
+            # The candidate rule with no stand among the points: every point
+            # is a candidate (prompt 115; TestTheCandidateRule makes one).
+            point_usable=np.ones(points, dtype=bool),
         )
 
     # -- brute force on the series --------------------------------------
@@ -376,6 +380,7 @@ class TestPlacement:
                     [records.peak_time[:, [best]], records.peak_time], axis=1
                 ),
                 "point_configured": np.zeros(10, dtype=bool),
+                "point_usable": np.ones(10, dtype=bool),
             }
         )
         assert dr.greedy(twin, 1, 20.0, size).sensors[0] == 0  # its twin, index 0
@@ -394,6 +399,79 @@ class TestPlacement:
         got = plant.greedy(records, 9, 20.0, size, weights)
         chosen, _ = brute_greedy(synthetic, 9, LEVELS[22], weights)
         assert list(got.sensors) != chosen
+
+
+@pytest.mark.unit
+class TestTheCandidateRule:
+    """Prompt 115, preamble a: ``greedy`` defaults to the configured candidate rule.
+
+    The rule (prompt 114) leaves out a point only a stand can hold below the
+    lowest stand ``configs/decision/page.yaml`` sets, the value the page's
+    data converter reads. Here the best point of every candidate is made a
+    stand at 0.1 m, the others at 1 m, so a default that ignores the rule
+    picks it and one that keeps it does not.
+    """
+
+    def _ruled(
+        self, synthetic: Synthetic, tmp_path: Path, lowest: float
+    ) -> tuple[dr.ReleaseRecords, int, float]:
+        records = replace(synthetic.records, point_usable=None)
+        size = on_ladder(records, 22, 20.0)
+        every = range(records.peak.shape[1])
+        best = dr.greedy(records, 1, 20.0, size, candidates=every).sensors[0]
+        heights = np.ones(records.peak.shape[1])
+        heights[best] = 0.1
+        centred = replace(
+            records,
+            point_centre=np.stack(
+                [np.arange(heights.size, dtype=float), heights], axis=1
+            ),
+        )
+        stand_only = np.zeros(heights.size, dtype=bool)
+        stand_only[best] = True
+        page = tmp_path / "page.yaml"
+        text = (ROOT / "configs" / "decision" / "page.yaml").read_text(encoding="utf-8")
+        page.write_text(
+            text.replace("lowest_stand: 0.5", f"lowest_stand: {lowest}"),
+            encoding="utf-8",
+        )
+        return dr.with_candidate_rule(centred, stand_only, page), best, size
+
+    def test_the_default_leaves_out_the_low_stand(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        records, best, size = self._ruled(synthetic, tmp_path, 0.5)
+        found = dr.greedy(records, 4, 20.0, size)
+        assert best not in found.sensors
+        usable = [p for p in range(records.peak.shape[1]) if p != best]
+        assert found == dr.greedy(records, 4, 20.0, size, candidates=usable)
+        # The control: with every point allowed the low stand comes first.
+        every = range(records.peak.shape[1])
+        assert dr.greedy(records, 4, 20.0, size, candidates=every).sensors[0] == best
+
+    def test_the_bound_is_the_configurations(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        """A bound below the stand's height keeps it: the value is read, not assumed."""
+        records, best, size = self._ruled(synthetic, tmp_path, 0.05)
+        assert records.point_usable is not None and records.point_usable.all()
+        assert dr.greedy(records, 1, 20.0, size).sensors[0] == best
+
+    def test_no_rule_and_no_candidates_is_refused(self, synthetic: Synthetic) -> None:
+        records = replace(synthetic.records, point_usable=None)
+        with pytest.raises(ValueError, match="no candidate rule"):
+            dr.greedy(records, 1, 20.0, 1.0)
+
+    def test_the_plant_the_old_default_restored_fails(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        """The plant: every point that is no configured sensor, the default before the rule."""
+        plant = planted(
+            "        candidates = np.nonzero(records.point_usable)[0]",
+            "        candidates = np.nonzero(~records.point_configured)[0]",
+        )
+        records, best, size = self._ruled(synthetic, tmp_path, 0.5)
+        assert best in plant.greedy(records, 4, 20.0, size).sensors
 
 
 # ---------------------------------------------------------------------------

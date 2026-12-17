@@ -458,14 +458,22 @@ def node_or_skip() -> str:
 
 
 def cut(records: dr.ReleaseRecords, keep: np.ndarray) -> dr.ReleaseRecords:
-    """The records with only the kept points: the page's own thinning, made here by index."""
+    """The records with only the kept points: the page's own thinning, made here by index.
+
+    The page's data converter has applied the candidate rule to the points
+    it keeps (``TestTheLowestStand``), so every kept point that is no
+    configured sensor is a candidate, and the reference's default
+    candidates are the page's (prompt 115).
+    """
+    configured = records.point_configured[keep]
     return replace(
         records,
         first_reach=records.first_reach[:, keep, :],
         peak=records.peak[:, keep],
         peak_time=records.peak_time[:, keep],
-        point_configured=records.point_configured[keep],
+        point_configured=configured,
         point_centre=records.point_centre[keep],
+        point_usable=~configured,
     )
 
 

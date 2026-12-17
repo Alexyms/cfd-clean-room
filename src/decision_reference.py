@@ -28,7 +28,7 @@ the run's end plus the hold.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import h5py
@@ -77,6 +77,13 @@ class ReleaseRecords:
     point_centre : np.ndarray or None
         [points, 2] float64, metres: each point's cell centre; None where a
         test builds records without it.
+    point_usable : np.ndarray or None
+        [points] bool: the candidates the configured rule allows, every
+        point that is no configured sensor and no stand below the lowest
+        stand (``with_candidate_rule``, prompt 115). None until the rule is
+        applied: the batch file does not say which points only a stand can
+        hold, so ``read_records`` cannot, and ``greedy`` then needs its
+        candidates named.
     """
 
     levels: np.ndarray
@@ -95,6 +102,7 @@ class ReleaseRecords:
     tolerance: float
     size_range: tuple[float, float]
     point_centre: np.ndarray | None = None
+    point_usable: np.ndarray | None = None
 
 
 def read_records(path: str | Path) -> ReleaseRecords:
@@ -430,6 +438,35 @@ def usable_candidates(
     return np.nonzero(~records.point_configured & ~low)[0]
 
 
+def with_candidate_rule(
+    records: ReleaseRecords, stand_only: np.ndarray, page: str | Path
+) -> ReleaseRecords:
+    """The records with the configured candidate rule applied (prompt 115).
+
+    The rule is ``usable_candidates`` at the lowest stand the page's
+    configuration holds (``lowest_stand``), the value the page's data
+    converter reads, so the reference's default candidates are the page's.
+
+    Parameters
+    ----------
+    records : ReleaseRecords
+        With ``point_centre``.
+    stand_only : np.ndarray
+        [points] bool: a point no surface but a stand can hold
+        (``release_batch.stand_only``).
+    page : str or Path
+        The page's configuration, ``configs/decision/page.yaml``.
+
+    Returns
+    -------
+    ReleaseRecords
+        The same records with ``point_usable`` set.
+    """
+    usable = np.zeros(records.point_configured.shape[0], dtype=bool)
+    usable[usable_candidates(records, stand_only, lowest_stand(page))] = True
+    return replace(records, point_usable=usable)
+
+
 def greedy(
     records: ReleaseRecords,
     count: int,
@@ -455,16 +492,28 @@ def greedy(
     weights : np.ndarray or None
     budget : float or None
     candidates : Sequence[int] or None
-        Point indices the search may use; every point that is not a
-        configured sensor when None.
+        Point indices the search may use; when None, the candidates the
+        configured rule allows (``records.point_usable``, prompt 115).
 
     Returns
     -------
     Placement
+
+    Raises
+    ------
+    ValueError
+        If ``candidates`` is None and the records carry no candidate rule
+        (``with_candidate_rule``): the points before the rule, stands at the
+        floor among them, are never a silent default.
     """
     weights = _weights(records, weights)
     if candidates is None:
-        candidates = np.nonzero(~records.point_configured)[0]
+        if records.point_usable is None:
+            raise ValueError(
+                "the records carry no candidate rule: apply with_candidate_rule, "
+                "or name the candidates"
+            )
+        candidates = np.nonzero(records.point_usable)[0]
     candidates = np.asarray(sorted(int(c) for c in candidates), dtype=np.int64)
     if not 1 <= count <= candidates.size:
         raise ValueError(f"count must be 1 to {candidates.size}, got {count}")
