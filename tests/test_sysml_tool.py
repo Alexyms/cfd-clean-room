@@ -106,7 +106,11 @@ def dependency(client: str, supplier: str) -> st.ConnectionFact:
 
 
 def requirement(identifier: str, **changes: object) -> st.RequirementFact:
-    """A requirement satisfied by ``solver`` and verified by the case ``VC-1``."""
+    """A requirement satisfied by ``solver`` and verified by the case ``VC-1``.
+
+    A requirement of the register is a design constraint, as a part satisfies
+    it; an obligation carries no kind of its own.
+    """
     base = st.RequirementFact(
         id=identifier,
         name=identifier.replace("-", "_"),
@@ -121,8 +125,30 @@ def requirement(identifier: str, **changes: object) -> st.RequirementFact:
         derived_from=(),
         satisfied_by=("solver",),
         cases=("VC-1",),
+        kind=""
+        if identifier.startswith(st.OBLIGATION_PREFIX)
+        else st.KIND_DESIGN_CONSTRAINT,
     )
     return replace(base, **changes)
+
+
+def function(usage: str, *pending: str) -> st.FunctionFact:
+    """A function of the logical layer, with the modules it waits on."""
+    return st.FunctionFact(
+        usage=usage,
+        definition=usage[0].upper() + usage[1:],
+        qualified_name=f"{st.LOGICAL_DEFINITION}::{usage}",
+        doc="",
+        pending_modules=tuple(pending),
+    )
+
+
+def allocation(part_usage: str, function_usage: str) -> st.AllocationFact:
+    """``sim.<part>`` allocated to ``tool.<function>``."""
+    return st.AllocationFact(
+        allocated=f"{st.SYSTEM_INSTANCE}.{part_usage}",
+        function=f"{st.LOGICAL_INSTANCE}.{function_usage}",
+    )
 
 
 def case(identifier: str = "VC-1", **changes: object) -> st.CaseFact:
@@ -166,7 +192,11 @@ def small_views(*connections: st.ConnectionFact) -> tuple[st.ViewFact, ...]:
 
 
 def model(**changes: object) -> st.ModelFacts:
-    """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case."""
+    """A two-part model: ``solver`` reads the ``scheme``, one requirement, one case.
+
+    Its logical layer: one function, ``transport``, every part allocated to
+    it unless the allocations are given.
+    """
     base = st.ModelFacts(
         model_hash="0123456789abcdef",
         files=("00_model.sysml",),
@@ -182,7 +212,19 @@ def model(**changes: object) -> st.ModelFacts:
             {f"{st.SYSTEM_DEFINITION}::solver", f"{st.SYSTEM_DEFINITION}::scheme"}
         ),
         texts=("The solver shall conserve mass (REQ-T05).",),
+        functions=(function("transport"),),
+        allocations=(
+            allocation("solver", "transport"),
+            allocation("scheme", "transport"),
+        ),
     )
+    if "allocations" not in changes and "parts" in changes:
+        parts = changes["parts"]
+        assert isinstance(parts, tuple)
+        changes = {
+            **changes,
+            "allocations": tuple(allocation(p.usage, "transport") for p in parts),
+        }
     if "views" not in changes:
         connections = changes.get("connections", base.connections)
         changes = {**changes, "views": small_views(*connections)}
@@ -972,7 +1014,8 @@ class TestTraceability:
             requirements=(requirement("REQ-T05", satisfied_by=("sim.ghost",)),)
         )
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
-            "REQ-T05 is satisfied by sim.ghost, which is not a part"
+            "REQ-T05 is satisfied by sim.ghost, which is not a part of sim or a "
+            "function of tool"
         ]
 
     def test_a_requirement_with_no_verification_case_fails(self) -> None:
@@ -1067,6 +1110,174 @@ class TestTraceability:
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
             "REQ-T05 has no status"
         ]
+
+
+# ---------------------------------------------------------------------------
+# The logical layer (prompt 115)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestLogicalLayer:
+    """Prompt 115: the logical layer's rules, each shown failing on its plant.
+
+    A capability is satisfied only by functions of ``tool``, a design
+    constraint only by parts of ``sim``; every requirement has a kind; every
+    part is allocated to a function, and every function has a part allocated
+    or names the modules it waits on.
+    """
+
+    def _capability(self, **changes: object) -> st.RequirementFact:
+        return requirement(
+            "REQ-T05",
+            **{"kind": st.KIND_CAPABILITY, "satisfied_by": ("transport",), **changes},
+        )
+
+    def test_the_small_model_and_a_capability_on_a_function_pass(self) -> None:
+        """The controls: a part, a design constraint and a capability, each where it belongs."""
+        assert st.check_structure(model(), graph(("solver", "scheme"))) == []
+        assert st.check_traceability(model(), KNOWN) == []
+        facts = model(requirements=(self._capability(),))
+        assert st.check_traceability(facts, KNOWN) == []
+
+    def test_a_capability_satisfied_by_a_physical_part_fails(self) -> None:
+        """The plant: a capability's satisfy link pointed at the part, not the function."""
+        facts = model(requirements=(self._capability(satisfied_by=("sim.solver",)),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is a capability and is satisfied by the physical part sim.solver: "
+            "a capability is satisfied only by functions of tool"
+        ]
+
+    def test_a_design_constraint_satisfied_by_a_function_fails(self) -> None:
+        """The plant: a design constraint's satisfy link pointed at a function."""
+        facts = model(
+            requirements=(requirement("REQ-T05", satisfied_by=("tool.transport",)),)
+        )
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is a design constraint and is satisfied by the function "
+            "tool.transport: a design constraint is satisfied only by parts of sim"
+        ]
+
+    def test_a_requirement_with_no_kind_fails(self) -> None:
+        """The plant: the kind left out of a requirement's metadata."""
+        facts = model(requirements=(requirement("REQ-T05", kind=""),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 has no kind"
+        ]
+
+    def test_an_obligation_is_held_to_its_parents_kind(self) -> None:
+        """An obligation of a capability on a part fails; on the function it passes."""
+        child = requirement(
+            "OBL-T05-1", status="", derived_from=("REQ-T05",), satisfied_by=("solver",)
+        )
+        facts = model(requirements=(self._capability(), child))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-T05-1 is a capability and is satisfied by the physical part solver: "
+            "a capability is satisfied only by functions of tool"
+        ]
+        placed = replace(child, satisfied_by=("transport",))
+        assert (
+            st.check_traceability(
+                model(requirements=(self._capability(), placed)), KNOWN
+            )
+            == []
+        )
+        # Under a design constraint the same obligation belongs on the part.
+        assert (
+            st.check_traceability(
+                model(requirements=(requirement("REQ-T05"), child)), KNOWN
+            )
+            == []
+        )
+
+    def test_an_obligation_whose_parent_is_pending_lies_in_one_layer(self) -> None:
+        """Its kind is not in the model yet: satisfied by both layers it fails."""
+        waiting = requirement(
+            "OBL-S04-1",
+            status="",
+            pending_parents=("REQ-S04",),
+            satisfied_by=("solver", "transport"),
+        )
+        facts = model(requirements=(requirement("REQ-T05"), waiting))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "OBL-S04-1 has no kind the model holds and is satisfied by both functions "
+            "and parts"
+        ]
+        for layer in (("solver",), ("transport",)):
+            one = model(
+                requirements=(
+                    requirement("REQ-T05"),
+                    replace(waiting, satisfied_by=layer),
+                )
+            )
+            assert st.check_traceability(one, KNOWN) == []
+
+    def test_a_part_allocated_to_nothing_fails(self) -> None:
+        """The plant: the scheme's allocation removed."""
+        facts = model(allocations=(allocation("solver", "transport"),))
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == ["part scheme is allocated to no function of tool"]
+
+    def test_a_function_with_nothing_allocated_fails_unless_it_names_its_modules(
+        self,
+    ) -> None:
+        """The plant: a second function given no part; naming its pending modules passes."""
+        idle = function("deciding")
+        facts = model(functions=(function("transport"), idle))
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            "function deciding has no part allocated to it and names no pending module"
+        ]
+        waiting = model(
+            functions=(function("transport"), function("deciding", "src/x.py"))
+        )
+        assert st.check_allocation(waiting) == []
+
+    def test_an_allocation_that_is_not_part_to_function_fails(self) -> None:
+        """An end that is no part of sim, or no function of tool, is named."""
+        for wrong in (
+            st.AllocationFact("sim.ghost", "tool.transport"),
+            st.AllocationFact("sim.solver", "tool.ghost"),
+            st.AllocationFact("tool.transport", "sim.solver"),
+        ):
+            facts = model(allocations=(*model().allocations, wrong))
+            assert messages(st.check_allocation(facts), st.CHECK_STRUCTURE) == [
+                f"the allocation of {wrong.allocated} to {wrong.function} is not of a "
+                "part of sim to a function of tool"
+            ]
+
+    def test_a_function_is_a_satisfier_and_an_unknown_name_is_not(self) -> None:
+        """The satisfier rule reads both layers: a function passes, a ghost fails."""
+        facts = model(requirements=(self._capability(satisfied_by=("tool.ghost",)),))
+        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+            "REQ-T05 is satisfied by tool.ghost, which is not a part of sim or a "
+            "function of tool"
+        ]
+
+    def test_the_allocation_view_marks_each_part_under_its_function(self) -> None:
+        """ALLOCATION.md: the matrix's marks are the allocations, no more."""
+        facts = model(
+            functions=(function("transport"), function("deciding", "src/x.py")),
+            allocations=(
+                allocation("solver", "transport"),
+                allocation("scheme", "transport"),
+                allocation("scheme", "deciding"),
+            ),
+            function_connections=(("transport", "deciding"),),
+            requirements=(self._capability(),),
+        )
+        text = st.render_allocation(facts)
+        assert "| Part | Module | transport | deciding |" in text
+        assert "| solver | `src/solver.py` | X |  |" in text
+        assert "| scheme | `src/scheme.py` | X | X |" in text
+        assert "| deciding | scheme | `src/x.py` | transport | - |" in text
+        assert "| transport | scheme, solver | - | - | REQ-T05 |" in text
+        assert text.splitlines()[0].startswith("<!-- GENERATED")
+        assert "ALLOCATION.md" in st.VIEW_NAMES
 
 
 # ---------------------------------------------------------------------------
@@ -1685,7 +1896,7 @@ class TestIncompleteDiagrams:
         """The control of the render: one stamped diagram per view."""
         self._client(monkeypatch, None)
         diagrams = st.render_diagrams(object(), "0123456789abcdef")
-        assert sorted(diagrams) == sorted(f for f, _ in st.VIEWS)
+        assert sorted(diagrams) == sorted(f for f, _ in st.VIEWS + st.LOGICAL_VIEWS)
         assert all("model hash 0123456789abcdef" in svg for svg in diagrams.values())
 
     def test_an_oversized_view_stops_the_render(

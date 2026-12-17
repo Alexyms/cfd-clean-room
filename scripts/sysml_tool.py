@@ -34,6 +34,11 @@ as a read-only gate. What differs from the origin:
 - The guideline and exception registers, the behaviour allocations and the
   stakeholder needs have no counterpart here and are dropped; the register
   view reproduces docs/SYSTEM.md's rows so the two can be compared.
+- The logical layer (prompt 115, ``CFD_Logical``): a capability is satisfied
+  by functions of ``tool`` and a design constraint by parts of ``sim``, every
+  requirement carries its kind, and every part is allocated to a function
+  (``check_kinds``, ``check_allocation``); ``ALLOCATION.md`` and the functions'
+  diagram are generated views.
 
 When a defect is fixed in one copy, diff against that commit to decide whether
 the fix transfers.
@@ -85,6 +90,15 @@ import gen_system_map
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SYSTEM_DEFINITION = "CFD_Architecture::CleanRoomSimulation"
+# The logical layer (prompt 115; docs/model_migration/logical_layer.md): the
+# system as its functions. A capability is satisfied by a function of its
+# instance, a design constraint by a part of the system's; every part is
+# allocated to a function.
+LOGICAL_DEFINITION = "CFD_Logical::CleanRoomTool"
+SYSTEM_INSTANCE = "sim"
+LOGICAL_INSTANCE = "tool"
+KIND_CAPABILITY = "capability"
+KIND_DESIGN_CONSTRAINT = "designConstraint"
 INTERFACES_PACKAGE = "CFD_Interfaces"
 VERIFICATION_PACKAGE = "CFD_Verification"
 REQUIREMENT_PREFIX = "REQ-"
@@ -131,12 +145,19 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_records.svg", f"{VIEWS_PACKAGE}::RecordsView"),
     ("view_decision.svg", f"{VIEWS_PACKAGE}::DecisionView"),
 )
+# The functions and their connections (prompt 115): the logical layer's own
+# definition, drawn whole. It holds eight parts with no ports and fourteen
+# connections, far below the renderer's limit, so it needs no view of its own;
+# like every drawing it is refused if the renderer marks it incomplete.
+LOGICAL_VIEWS: tuple[tuple[str, str], ...] = (
+    ("view_functions.svg", "CFD_Logical::CleanRoomTool"),
+)
 VIZ_SPECS: tuple[tuple[str, str], ...] = tuple(
     (
         filename,
         f"%viz --view=INTERCONNECTION --style=STDCOLOR --style=ORTHOLINE {view}",
     )
-    for filename, view in VIEWS
+    for filename, view in VIEWS + LOGICAL_VIEWS
 )
 # The title the Pilot's PlantUML writer gives a drawing it stopped short of
 # (SysML2PlantUMLText, MAX_VISITS 1000): "EXCEEDS THE LIMIT!!! ... the
@@ -554,7 +575,7 @@ def incomplete_diagram(filename: str, svg: str) -> str | None:
     """
     if INCOMPLETE_MARK not in svg:
         return None
-    view = dict(VIEWS).get(filename, "an unlisted view")
+    view = dict(VIEWS + LOGICAL_VIEWS).get(filename, "an unlisted view")
     return (
         f"{filename} ({view}) is marked incomplete by the renderer "
         f"('{INCOMPLETE_MARK}'): split the view so it draws whole"
@@ -883,11 +904,40 @@ class RequirementFact:
     derived_from: tuple[str, ...]
     satisfied_by: tuple[str, ...]
     cases: tuple[str, ...]
+    kind: str = ""
 
     @property
     def is_obligation(self) -> bool:
         """Whether this is an obligation and not a row of the register."""
         return self.id.startswith(OBLIGATION_PREFIX)
+
+
+@dataclass(frozen=True)
+class FunctionFact:
+    """A logical function: a part of ``CFD_Logical::CleanRoomTool`` (prompt 115).
+
+    ``pending_modules`` are the modules its definition names as allocated to it
+    when their slice lands, read from a ``PendingModules`` annotation; a
+    function that has no part allocated yet must name them.
+    """
+
+    usage: str
+    definition: str
+    qualified_name: str
+    doc: str
+    pending_modules: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AllocationFact:
+    """One allocation: ``allocated`` (a feature chain, ``sim.config``) to ``function``.
+
+    Each end as the dotted chain the model writes, so an end that is not a
+    part of the system or not a function of the tool can be named.
+    """
+
+    allocated: str
+    function: str
 
 
 @dataclass(frozen=True)
@@ -923,6 +973,9 @@ class ModelFacts:
     qualified_names: frozenset[str]
     texts: tuple[str, ...] = field(default_factory=tuple)
     views: tuple[ViewFact, ...] = field(default_factory=tuple)
+    functions: tuple[FunctionFact, ...] = field(default_factory=tuple)
+    allocations: tuple[AllocationFact, ...] = field(default_factory=tuple)
+    function_connections: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
     def part(self, usage: str) -> PartFact | None:
         """The part of that usage name, or None."""
@@ -1292,6 +1345,62 @@ class SyntaxTree:
                     )
         return sorted(found, key=lambda c: (c.source_part, c.target_part, c.name))
 
+    # -- the logical layer (prompt 115) -------------------------------------
+
+    def _logical(self) -> dict[str, Any]:
+        """The logical layer's part definition, or an empty mapping."""
+        for element in self.of_type("PartDefinition"):
+            if element.get("qualifiedName") == LOGICAL_DEFINITION:
+                return element
+        return {}
+
+    def functions(self) -> list[FunctionFact]:
+        """The functions: the parts of ``LOGICAL_DEFINITION``, each with its pending modules."""
+        found: list[FunctionFact] = []
+        for usage, definition in self._part_usages(self._logical()):
+            pending = self.metadata(definition, "PendingModules") or {}
+            found.append(
+                FunctionFact(
+                    usage=usage.get("declaredName", ""),
+                    definition=definition.get("declaredName", ""),
+                    qualified_name=usage.get("qualifiedName", ""),
+                    doc=self.doc(definition),
+                    pending_modules=tuple(sorted(pending.get("modules", []))),
+                )
+            )
+        return sorted(found, key=lambda f: f.usage)
+
+    def allocations(self) -> list[AllocationFact]:
+        """Every allocation of the model, its two ends as the dotted chains written."""
+        found: list[AllocationFact] = []
+        for usage in self.of_type("AllocationUsage"):
+            if usage.get("isLibraryElement"):
+                continue
+            ends = [
+                ".".join(self._end_chain(self.get(e))[0])
+                for e in self.refs(usage.get("connectorEnd"))
+            ]
+            if len(ends) == 2:
+                found.append(AllocationFact(allocated=ends[0], function=ends[1]))
+            else:
+                found.append(AllocationFact(allocated="?", function="?"))
+        return sorted(found, key=lambda a: (a.allocated, a.function))
+
+    def function_connections(self) -> list[tuple[str, str]]:
+        """The connections between functions ``LOGICAL_DEFINITION`` holds, as written."""
+        found: set[tuple[str, str]] = set()
+        for usage in self.of_type("ConnectionUsage"):
+            owner = self.get(usage.get("owningNamespace")).get("qualifiedName")
+            if owner != LOGICAL_DEFINITION:
+                continue
+            ends = [
+                ".".join(self._end_chain(self.get(e))[0])
+                for e in self.refs(usage.get("connectorEnd"))
+            ]
+            if len(ends) == 2:
+                found.add((ends[0], ends[1]))
+        return sorted(found)
+
     # -- items, ports and interfaces ---------------------------------------
 
     def _supertypes(self, definition: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1472,6 +1581,7 @@ class SyntaxTree:
                     "qualified_name": element.get("qualifiedName", ""),
                     "statement": docs.get("", ""),
                     "status": "".join(requirement.get("status", [])),
+                    "kind": "".join(requirement.get("kind", [])),
                     "rationale": docs.get("rationale", ""),
                     "verified_by_text": docs.get("verifiedBy", ""),
                     "source": " ".join(obligation.get("source", [])),
@@ -1682,6 +1792,9 @@ def extract_facts(payload: Mapping[str, Any]) -> ModelFacts:
         qualified_names=names,
         texts=tuple(tree.texts()),
         views=tuple(tree.views()),
+        functions=tuple(tree.functions()),
+        allocations=tuple(tree.allocations()),
+        function_connections=tuple(tree.function_connections()),
     )
 
 
@@ -1986,6 +2099,62 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
                 f"{first.usage} and {second.usage} by no interface or dependency",
             )
         )
+    return findings + check_allocation(facts)
+
+
+def check_allocation(facts: ModelFacts) -> list[Finding]:
+    """Every part of the system allocated to a function, every function given a part.
+
+    The logical layer (prompt 115): an allocation is of a part of the
+    system's instance (``sim``) to a function of the tool's (``tool``); every
+    part is allocated to at least one function; and every function has at
+    least one part allocated to it, or its definition names the pending
+    modules that will be allocated to it when their slice lands.
+    """
+    findings: list[Finding] = []
+    part_names = {part.usage for part in facts.parts}
+    function_names = {function.usage for function in facts.functions}
+    allocated: dict[str, set[str]] = defaultdict(set)
+    given: dict[str, set[str]] = defaultdict(set)
+    for allocation in facts.allocations:
+        source = allocation.allocated.split(".")
+        target = allocation.function.split(".")
+        if not (
+            len(source) == 2
+            and source[0] == SYSTEM_INSTANCE
+            and source[1] in part_names
+            and len(target) == 2
+            and target[0] == LOGICAL_INSTANCE
+            and target[1] in function_names
+        ):
+            findings.append(
+                Finding(
+                    CHECK_STRUCTURE,
+                    f"the allocation of {allocation.allocated} to {allocation.function} "
+                    f"is not of a part of {SYSTEM_INSTANCE} to a function of "
+                    f"{LOGICAL_INSTANCE}",
+                )
+            )
+            continue
+        allocated[source[1]].add(target[1])
+        given[target[1]].add(source[1])
+    for part in facts.parts:
+        if not allocated[part.usage]:
+            findings.append(
+                Finding(
+                    CHECK_STRUCTURE,
+                    f"part {part.usage} is allocated to no function of {LOGICAL_INSTANCE}",
+                )
+            )
+    for function in facts.functions:
+        if not given[function.usage] and not function.pending_modules:
+            findings.append(
+                Finding(
+                    CHECK_STRUCTURE,
+                    f"function {function.usage} has no part allocated to it and "
+                    "names no pending module",
+                )
+            )
     return findings
 
 
@@ -2057,6 +2226,7 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
     """
     findings: list[Finding] = []
     part_names = {p.usage for p in facts.parts}
+    function_names = {f.usage for f in facts.functions}
     model_ids = {r.id for r in facts.requirements}
     case_ids = {c.id for c in facts.cases}
     for requirement in facts.requirements:
@@ -2065,11 +2235,13 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
                 Finding(CHECK_TRACEABILITY, f"{requirement.id} is satisfied by no part")
             )
         for satisfier in requirement.satisfied_by:
-            if satisfier.split(".")[-1] not in part_names:
+            name = satisfier.split(".")[-1]
+            if name not in part_names and name not in function_names:
                 findings.append(
                     Finding(
                         CHECK_TRACEABILITY,
-                        f"{requirement.id} is satisfied by {satisfier}, which is not a part",
+                        f"{requirement.id} is satisfied by {satisfier}, which is not a "
+                        f"part of {SYSTEM_INSTANCE} or a function of {LOGICAL_INSTANCE}",
                     )
                 )
         if not requirement.cases:
@@ -2137,6 +2309,8 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
                     )
                 )
 
+    findings += check_kinds(facts)
+
     for case in facts.cases:
         if not case.verifies:
             findings.append(
@@ -2168,6 +2342,102 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
                     CHECK_TRACEABILITY, f"{identifier} is cited and nothing defines it"
                 )
             )
+    return findings
+
+
+def obligation_kind(facts: ModelFacts, obligation: RequirementFact) -> str:
+    """The kind an obligation inherits: its parents' in the model, or empty.
+
+    Empty when no parent the model holds has a kind, as for an obligation
+    whose parent is pending: the model cannot say its kind until the parent
+    lands with it.
+    """
+    kinds = {
+        parent.kind
+        for parent in (facts.requirement(i) for i in obligation.derived_from)
+        if parent is not None and parent.kind
+    }
+    return kinds.pop() if len(kinds) == 1 else ""
+
+
+def check_kinds(facts: ModelFacts) -> list[Finding]:
+    """Each requirement's kind, and the layer its satisfiers lie in (prompt 115).
+
+    Every requirement of the register carries a kind. A capability is
+    satisfied only by functions of the tool, a design constraint only by
+    parts of the system. An obligation inherits its parent's kind and is held
+    to it; one whose parent the model does not hold yet has no kind the model
+    can read, and its satisfiers must at least lie in one layer. Obligations
+    derived from parents of two kinds are a finding.
+    """
+    findings: list[Finding] = []
+    part_names = {p.usage for p in facts.parts}
+    function_names = {f.usage for f in facts.functions}
+
+    def layer(satisfier: str) -> str:
+        name = satisfier.split(".")[-1]
+        if name in function_names:
+            return KIND_CAPABILITY
+        if name in part_names:
+            return KIND_DESIGN_CONSTRAINT
+        return ""
+
+    for requirement in facts.requirements:
+        if requirement.is_obligation:
+            parents = {
+                parent.kind
+                for parent in (facts.requirement(i) for i in requirement.derived_from)
+                if parent is not None and parent.kind
+            }
+            if len(parents) > 1:
+                findings.append(
+                    Finding(
+                        CHECK_TRACEABILITY,
+                        f"{requirement.id} derives from parents of two kinds",
+                    )
+                )
+                continue
+            kind = obligation_kind(facts, requirement)
+        else:
+            kind = requirement.kind
+            if not kind:
+                findings.append(
+                    Finding(CHECK_TRACEABILITY, f"{requirement.id} has no kind")
+                )
+                continue
+        layers = {layer(s) for s in requirement.satisfied_by} - {""}
+        if not kind:
+            if len(layers) > 1:
+                findings.append(
+                    Finding(
+                        CHECK_TRACEABILITY,
+                        f"{requirement.id} has no kind the model holds and is satisfied "
+                        "by both functions and parts",
+                    )
+                )
+            continue
+        for satisfier in requirement.satisfied_by:
+            found = layer(satisfier)
+            if found == kind or not found:
+                continue
+            if kind == KIND_CAPABILITY:
+                findings.append(
+                    Finding(
+                        CHECK_TRACEABILITY,
+                        f"{requirement.id} is a capability and is satisfied by the "
+                        f"physical part {satisfier}: a capability is satisfied only by "
+                        f"functions of {LOGICAL_INSTANCE}",
+                    )
+                )
+            else:
+                findings.append(
+                    Finding(
+                        CHECK_TRACEABILITY,
+                        f"{requirement.id} is a design constraint and is satisfied by "
+                        f"the function {satisfier}: a design constraint is satisfied "
+                        f"only by parts of {SYSTEM_INSTANCE}",
+                    )
+                )
     return findings
 
 
@@ -2586,12 +2856,14 @@ def render_requirements(facts: ModelFacts) -> str:
     for requirement in register:
         lines.append(register_row(requirement) + "\n")
     lines.append("\n## Status and links\n\n")
-    lines.append("| ID | Status | Satisfied by | Verification cases | Obligations |\n")
-    lines.append("|---|---|---|---|---|\n")
+    lines.append(
+        "| ID | Status | Kind | Satisfied by | Verification cases | Obligations |\n"
+    )
+    lines.append("|---|---|---|---|---|---|\n")
     for requirement in register:
         children = [o.id for o in obligations if requirement.id in o.derived_from]
         lines.append(
-            f"| {requirement.id} | {requirement.status} | "
+            f"| {requirement.id} | {requirement.status} | {requirement.kind or '**none**'} | "
             f"{', '.join(requirement.satisfied_by) or '**none**'} | "
             f"{', '.join(requirement.cases) or '**none**'} | {', '.join(children) or '-'} |\n"
         )
@@ -2954,6 +3226,7 @@ VIEW_NAMES = (
     "DSM.md",
     "RECONCILIATION.md",
     "RECORDS.json",
+    "ALLOCATION.md",
 )
 # The items that are files other programs read (prompt 112): each is written to
 # RECORDS.json as its datasets, attributes and constraints, so a reader (the
@@ -3015,6 +3288,64 @@ def render_records(facts: ModelFacts) -> str:
     return "{" + lines[1].strip() + "\n" + "\n".join(lines[2:]) + "\n"
 
 
+def render_allocation(facts: ModelFacts) -> str:
+    """The allocation matrix: each physical part against the functions it is allocated to.
+
+    Then each function: the parts allocated to it, the modules it waits on,
+    what it needs from the other functions (the logical layer's connections),
+    and the requirements it satisfies.
+    """
+    lines = [
+        generated_header("Allocation of the physical parts to the functions", facts)
+    ]
+    lines.append(
+        f"The logical layer (`{LOGICAL_DEFINITION}`, prompt 115): what the system does, "
+        "independent of the code that does it. Each part of the system "
+        f"(`{SYSTEM_DEFINITION}`) is allocated to a function; a capability is satisfied "
+        "by a function, a design constraint by a part "
+        "(`docs/model_migration/logical_layer.md`).\n\n"
+    )
+    functions = [f.usage for f in facts.functions]
+    allocated: dict[str, set[str]] = defaultdict(set)
+    for allocation in facts.allocations:
+        part = allocation.allocated.split(".")[-1]
+        allocated[part].add(allocation.function.split(".")[-1])
+    lines.append("## Functions by physical part\n\n")
+    lines.append("| Part | Module | " + " | ".join(functions) + " |\n")
+    lines.append("|---|---|" + "---|" * len(functions) + "\n")
+    for part in facts.parts:
+        marks = ["X" if f in allocated[part.usage] else "" for f in functions]
+        lines.append(
+            f"| {part.usage} | `{part.module}` | " + " | ".join(marks) + " |\n"
+        )
+    lines.append("\n## Each function\n\n")
+    lines.append(
+        "| Function | Parts allocated | Pending modules | Connected from | Satisfies |\n"
+        "|---|---|---|---|---|\n"
+    )
+    for function in facts.functions:
+        parts = sorted(p for p, fs in allocated.items() if function.usage in fs)
+        needs = sorted(a for a, b in facts.function_connections if b == function.usage)
+        satisfies = [
+            r.id
+            for r in facts.requirements
+            if function.usage in {s.split(".")[-1] for s in r.satisfied_by}
+        ]
+        lines.append(
+            f"| {function.usage} | {', '.join(parts) or '**none**'} | "
+            f"{', '.join(f'`{m}`' for m in function.pending_modules) or '-'} | "
+            f"{', '.join(needs) or '-'} | {', '.join(satisfies) or '-'} |\n"
+        )
+    lines.append(
+        "\n## What each function does\n\n| Function | Definition | Doc |\n|---|---|---|\n"
+    )
+    for function in facts.functions:
+        lines.append(
+            f"| {function.usage} | {function.definition} | {_cell(function.doc)} |\n"
+        )
+    return "".join(lines)
+
+
 def render_views(
     facts: ModelFacts, paths: Paths
 ) -> tuple[dict[str, str], list[Finding]]:
@@ -3029,6 +3360,7 @@ def render_views(
             "DSM.md": render_dependencies(facts, source),
             "RECONCILIATION.md": render_reconciliation(facts, findings),
             "RECORDS.json": render_records(facts),
+            "ALLOCATION.md": render_allocation(facts),
         },
         findings,
     )
@@ -3121,7 +3453,8 @@ def print_query(facts: ModelFacts, topic: str, identifier: str | None) -> None:
             if identifier and requirement.id.upper() != identifier.upper():
                 continue
             print(
-                f"{requirement.id} [{requirement.status or 'obligation'}] satisfied by "
+                f"{requirement.id} [{requirement.status or 'obligation'}"
+                f"{', ' + requirement.kind if requirement.kind else ''}] satisfied by "
                 f"{', '.join(requirement.satisfied_by) or 'NONE'}; cases "
                 f"{', '.join(requirement.cases) or 'NONE'}"
             )
