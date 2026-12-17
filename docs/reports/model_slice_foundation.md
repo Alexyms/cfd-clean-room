@@ -261,8 +261,10 @@ names the class whole, so the case and the model are unchanged. The kernel class
 `records/round2_checks.json` (`plants116b.py` and `checks116b.py` make them). P1 to P6 each fail
 the cases the prompt named and no others. P7, the recirculation site's tolerance moved to
 1.0e-2, survives: that site's tolerance is not pinned by this test, and the finding goes to the
-cycle report, as the prompt directs. P6 also fails the existing tests that expect a refusal
-when the outflow is the smaller number by sign alone; they are recorded and left as they are.
+cycle report, as the prompt directs. Under P6 only an outflow smaller than the inflow is
+still refused, so P6 also fails the existing tests that expect a refusal where the outflow is
+the larger number (T1 lists them); they are recorded and left as they are. (Corrected in prompt
+117: this sentence first said the opposite.)
 
 **Decisions made here.**
 

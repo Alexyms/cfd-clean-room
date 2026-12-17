@@ -1348,6 +1348,24 @@ class TestFoundationRules:
             emptied
         )
 
+    def test_an_interface_from_a_port_its_provider_lacks_fails(self) -> None:
+        """The plant of the rule's other arm (prompt 117, d): the provider has no such port.
+
+        The scheme keeps its port definition, which carries the field, but
+        the interface leaves the scheme from a port the part does not have,
+        so no item can be found to flow across it.
+        """
+        unknown = model(
+            parts=(
+                replace(part("solver"), ports=(st.PortFact("in", "Port", True),)),
+                replace(part("scheme"), ports=(st.PortFact("spare", "Port", False),)),
+            )
+        )
+        assert messages(st.check_interfaces_carry_items(unknown), st.CHECK_RULES) == [
+            "interface schemeToSolver carries no item (an unknown port defines none): a "
+            "connection no item flows across is a dependency"
+        ]
+
     def test_a_dependency_needs_no_item(self) -> None:
         """A use with no item between the two parts is a dependency, not a finding."""
         used = model(
@@ -1385,6 +1403,22 @@ class TestFoundationRules:
             "link is a dependency from the function that receives to the one that "
             "provides (prompt 116)",
             "the link transportFromGhost names ghost, which is not a function of tool",
+        ]
+
+    def test_a_link_whose_receiver_is_off_the_tool_fails(self) -> None:
+        """The plant of the link check's other end (prompt 117, d): a ghost receives.
+
+        The control above links two functions, and the plant before this one
+        names a ghost as the provider; here the ghost is the receiver and the
+        provider a function of the tool.
+        """
+        facts = model(
+            function_links=(
+                st.FunctionLinkFact("ghostFromTransport", "ghost", "transport", ""),
+            ),
+        )
+        assert messages(st.check_allocation(facts), st.CHECK_STRUCTURE) == [
+            "the link ghostFromTransport names ghost, which is not a function of tool",
         ]
 
 
