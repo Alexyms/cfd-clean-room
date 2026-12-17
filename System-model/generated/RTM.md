@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 4746178038747ee8). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 76344ffe56cd89e2). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `4746178038747ee8`
+- Model hash: `76344ffe56cd89e2`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -100,7 +100,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-C02-11 | defineTheRoom | VC-C02-11 | Test | ci | `tests/test_config.py::TestScenarioIntervalsLoad`<br>`tests/test_config.py::TestScenarioEvents`<br>`tests/test_config.py::TestScenarioReplace`<br>`tests/test_config.py::TestScenarioSet`<br>`tests/test_config.py::TestScenarioSource`<br>`tests/test_config.py::TestScenarioInitial`<br>`tests/test_config.py::TestScenarioHoldTime` | - |
 | OBL-C02-12 | defineTheRoom | VC-C02-12 | Test | ci | `tests/test_monitor.py::TestIsoClass`<br>`tests/test_config.py::TestClassThresholdsKeys` | - |
 | OBL-C02-13 | defineTheRoom | VC-C02-13 | Test | ci | `tests/test_config.py::TestPlacementSection` | - |
-| OBL-C02-14 | defineTheRoom | VC-C02-14 | Test | ci | `tests/test_config.py::TestBackendKey`<br>`tests/test_config.py::TestCudaBackend` | - |
+| OBL-C02-14 | defineTheRoom | VC-C02-14 | Test | ci | `tests/test_config.py::TestBackendKey::test_absent_is_the_reference_and_reference_is_read`<br>`tests/test_config.py::TestBackendKey::test_another_value_is_refused`<br>`tests/test_config.py::TestBackendKey::test_core_loads_where_its_module_does_not_import`<br>`tests/test_config.py::TestBackendKey::test_core_is_refused_where_it_is_built_and_its_module_does_not_import`<br>`tests/test_config.py::TestBackendKey::test_core_is_refused_with_a_transient_section`<br>`tests/test_config.py::TestBackendKey::test_a_case_copy_names_its_backend_and_is_checked`<br>`tests/test_config.py::TestBackendKey::test_a_copy_writes_its_backend_into_its_mapping`<br>`tests/test_config.py::TestBackendKey::test_a_scenario_copy_names_its_backend_in_every_interval`<br>`tests/test_config.py::TestCudaBackend` | - |
 | OBL-C03-1 | defineTheRoom | VC-C03-1 | Test | ci | `tests/test_config.py::TestScenarioInheritance`<br>`tests/test_config.py::test_the_reference_scenarios_extend_the_default_room` | - |
 | OBL-C03-2 | defineTheRoom | VC-C03-2 | Test | ci | `tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding`<br>`tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval`<br>`tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads`<br>`tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place`<br>`tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment`<br>`tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments`<br>`tests/test_scenarios.py::TestIntervals::test_activation_at_the_start_and_expiry_at_the_end`<br>`tests/test_scenarios.py::TestIntervals::test_the_intervals_cover_the_run_without_gaps` | - |
 | OBL-C04-1 | defineTheRoom | VC-C04-1 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
@@ -179,7 +179,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-C02-11 | The tests that pin OBL-C02-11. | OBL-C02-11 |
 | VC-C02-12 | The tests that pin OBL-C02-12. | OBL-C02-12 |
 | VC-C02-13 | The tests that pin OBL-C02-13. | OBL-C02-13 |
-| VC-C02-14 | The tests that pin OBL-C02-14. | OBL-C02-14 |
+| VC-C02-14 | The tests that pin OBL-C02-14. The class TestBackendKey is named test by test: its test_core_is_read_where_its_module_imports needs the compiled module and skips in CI, and the rule is pinned without it by test_core_loads_where_its_module_does_not_import (the module hidden, so it runs where the core is built as well). | OBL-C02-14 |
 | VC-C02-2 | The tests that pin OBL-C02-2. | OBL-C02-2 |
 | VC-C02-3 | The tests that pin OBL-C02-3. | OBL-C02-3 |
 | VC-C02-4 | The tests that pin OBL-C02-4. | OBL-C02-4 |

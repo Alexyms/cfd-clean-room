@@ -1704,13 +1704,23 @@ package CFD_Verification {
 
     verification def <'VC-C02-14'> VC_C02_14 {
         doc /*
-         * The tests that pin OBL-C02-14.
+         * The tests that pin OBL-C02-14. The class TestBackendKey is named test by test: its
+         * test_core_is_read_where_its_module_imports needs the compiled module and skips in
+         * CI, and the rule is pinned without it by test_core_loads_where_its_module_does_not_import
+         * (the module hidden, so it runs where the core is built as well).
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
             tests = (
-                "tests/test_config.py::TestBackendKey",
+                "tests/test_config.py::TestBackendKey::test_absent_is_the_reference_and_reference_is_read",
+                "tests/test_config.py::TestBackendKey::test_another_value_is_refused",
+                "tests/test_config.py::TestBackendKey::test_core_loads_where_its_module_does_not_import",
+                "tests/test_config.py::TestBackendKey::test_core_is_refused_where_it_is_built_and_its_module_does_not_import",
+                "tests/test_config.py::TestBackendKey::test_core_is_refused_with_a_transient_section",
+                "tests/test_config.py::TestBackendKey::test_a_case_copy_names_its_backend_and_is_checked",
+                "tests/test_config.py::TestBackendKey::test_a_copy_writes_its_backend_into_its_mapping",
+                "tests/test_config.py::TestBackendKey::test_a_scenario_copy_names_its_backend_in_every_interval",
                 "tests/test_config.py::TestCudaBackend"
             );
         }
