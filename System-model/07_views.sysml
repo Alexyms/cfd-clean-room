@@ -532,4 +532,148 @@ package CFD_Views {
         interface forcesToMarch : ObstacleForceContract
             connect forces.forcesOut to time_integration.forcesIn;
     }
+
+    /* --- Migration slice 4 (prompt 119) --- */
+
+    part def CoreView {
+        doc /*
+         * The compiled core and its backend: the backend's calls of the CPU
+         * core and the device through the binding, the march's use of the
+         * backend, and what the backend reads of the reference's parts.
+         */
+        part core_backend;
+        part cpu_core;
+        part device_core;
+        part time_integration;
+        part boundary_concentration;
+        part boundary_staggered;
+        part io_manager;
+        part march_records;
+        part monitor;
+        part multigrid;
+        part particles;
+        part pressure;
+        part scenarios;
+        part solver_staggered;
+        part solver_transport;
+        part stopping;
+        part turbulence;
+
+        dependency backendCallsTheCpuCore from core_backend to cpu_core;
+        dependency backendCallsTheDevice from core_backend to device_core;
+        dependency marchRunsOnTheCore from time_integration to core_backend;
+        dependency backendReadsConcentrationFaces from core_backend to boundary_concentration;
+        dependency backendReadsVelocityBoundary from core_backend to boundary_staggered;
+        dependency backendWritesRunFiles from core_backend to io_manager;
+        dependency backendSharesMarchRecords from core_backend to march_records;
+        dependency backendFeedsTheMonitor from core_backend to monitor;
+        dependency backendReadsMultigridConstants from core_backend to multigrid;
+        dependency backendBuildsParticlePhysics from core_backend to particles;
+        dependency backendReadsPressureCorrector from core_backend to pressure;
+        dependency backendRunsTheScenario from core_backend to scenarios;
+        dependency backendSolvesTheFlow from core_backend to solver_staggered;
+        dependency backendMapsTheBudget from core_backend to solver_transport;
+        dependency backendReadsTheStoppingRule from core_backend to stopping;
+        dependency backendReadsTheTurbulenceModel from core_backend to turbulence;
+    }
+
+    part def CoreInputsView {
+        doc /*
+         * What the core's backend is given: the configuration, the mesh, the
+         * layout and the coverage.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part staggered { port layoutOut : LayoutPort; }
+        part boundary_registry { port coverageOut : CoveragePort; }
+        part core_backend {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+            port layoutIn : ~LayoutPort;
+            port coverageIn : ~CoveragePort;
+        }
+
+        interface configToCoreBackend : ConfigurationContract
+            connect config.configOut to core_backend.configIn;
+        interface gridToCoreBackend : GridContract
+            connect mesh.gridOut to core_backend.gridIn;
+        interface layoutToCoreBackend : LayoutContract
+            connect staggered.layoutOut to core_backend.layoutIn;
+        interface coverageToCoreBackend : CoverageContract
+            connect boundary_registry.coverageOut to core_backend.coverageIn;
+    }
+
+    part def ScriptsView {
+        doc /*
+         * The scripts that are parts of the system: the scenario runner, the
+         * release batch's runner, the page's data and the renderer, and what
+         * each reads of the other parts.
+         */
+        part run_scenario;
+        part release_batch_runner;
+        part page_data;
+        part visual_frames;
+        part visualize;
+        part core_backend;
+        part device_lock;
+        part io_manager;
+        part monitor;
+        part solver_staggered;
+        part solver_transport;
+        part time_integration;
+        part release_batch;
+        part decision_reference;
+        part placement;
+        part scenarios;
+
+        dependency runnerRunsOnTheCore from run_scenario to core_backend;
+        dependency runnerHoldsTheDevice from run_scenario to device_lock;
+        dependency runnerReadsRunFiles from run_scenario to io_manager;
+        dependency runnerReadsAlerts from run_scenario to monitor;
+        dependency runnerReadsTransientFailures from run_scenario to solver_staggered;
+        dependency runnerReadsConservationBreaches from run_scenario to solver_transport;
+        dependency runnerRunsTheMarch from run_scenario to time_integration;
+        dependency batchRunnerRunsTheBatch from release_batch_runner to release_batch;
+        dependency pageDataReadsTheReference from page_data to decision_reference;
+        dependency pageDataReadsTheCandidates from page_data to placement;
+        dependency framesReadRunFiles from visual_frames to io_manager;
+        dependency framesReadTheChannels from visual_frames to monitor;
+        dependency framesReadTheLatency from visual_frames to placement;
+        dependency framesReadTheTimeline from visual_frames to scenarios;
+        dependency framesReadTheBudgets from visual_frames to solver_transport;
+        dependency visualizeDrawsTheFrames from visualize to visual_frames;
+    }
+
+    part def ScriptInputsView {
+        doc /*
+         * What the scripts that are parts are given: the configuration, the
+         * mesh and the release record.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part release_batch { port recordOut : ReleaseRecordPort; }
+        part run_scenario { port configIn : ~ConfigurationPort; }
+        part page_data {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+            port recordIn : ~ReleaseRecordPort;
+        }
+        part visual_frames {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToRunner : ConfigurationContract
+            connect config.configOut to run_scenario.configIn;
+        interface configToPageData : ConfigurationContract
+            connect config.configOut to page_data.configIn;
+        interface gridToPageData : GridContract
+            connect mesh.gridOut to page_data.gridIn;
+        interface recordToPageData : ReleaseRecordContract
+            connect release_batch.recordOut to page_data.recordIn;
+        interface configToFrames : ConfigurationContract
+            connect config.configOut to visual_frames.configIn;
+        interface gridToFrames : GridContract
+            connect mesh.gridOut to visual_frames.gridIn;
+    }
 }

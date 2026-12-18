@@ -1137,6 +1137,267 @@ package CFD_Architecture {
              * the step, MassBudget records copied by copies_of. A type, no item.
              */
         }
+
+        /* Migration slice 4 (prompt 119): what the configuration, the mesh, the
+         * layout, the registry and the release batch hand the core's backend and
+         * the scripts */
+        interface configToCoreBackend : ConfigurationContract
+            connect config.configOut to core_backend.configIn;
+        interface gridToCoreBackend : GridContract
+            connect mesh.gridOut to core_backend.gridIn;
+        interface layoutToCoreBackend : LayoutContract
+            connect staggered.layoutOut to core_backend.layoutIn;
+        interface coverageToCoreBackend : CoverageContract
+            connect boundary_registry.coverageOut to core_backend.coverageIn;
+        interface configToRunner : ConfigurationContract
+            connect config.configOut to run_scenario.configIn;
+        interface configToPageData : ConfigurationContract
+            connect config.configOut to page_data.configIn;
+        interface gridToPageData : GridContract
+            connect mesh.gridOut to page_data.gridIn;
+        interface recordToPageData : ReleaseRecordContract
+            connect release_batch.recordOut to page_data.recordIn;
+        interface configToFrames : ConfigurationContract
+            connect config.configOut to visual_frames.configIn;
+        interface gridToFrames : GridContract
+            connect mesh.gridOut to visual_frames.gridIn;
+
+        /* Migration slice 4: the binding, which no import shows */
+        dependency backendCallsTheCpuCore from core_backend to cpu_core {
+            doc /*
+             * The backend imports _cfdcore inside the functions that call it and
+             * builds the CPU core's modules from the reference's arguments (Grid2,
+             * ScalarScheme2, TransportSolver2, March2, MomentumPredictor2,
+             * PressureCorrector2, KEpsilon2, TurbulenceBoundary2, StoppingRule2,
+             * Flow2), handing them arrays and scalars and mapping the plain data and
+             * the statuses they return to the reference's types and exceptions. The
+             * binding is a compiled module, not a file under src/, so no import of the
+             * source graph shows this connection.
+             */
+        }
+        dependency backendCallsTheDevice from core_backend to device_core {
+            doc /*
+             * Under solver.backend cuda the backend builds the device's march
+             * (DeviceMarch2) and flow solve (DeviceFlow2 on the device's predictor,
+             * corrector, turbulence model and walls) through the same _cfdcore module,
+             * built with CFD_CORE_CUDA, and maps a _cfdcore.DeviceError to the place
+             * the run stood. No import of the source graph shows it, as for the CPU
+             * core.
+             */
+        }
+
+        /* Migration slice 4: the core's backend's uses with no item between the two parts */
+        dependency marchRunsOnTheCore from time_integration to core_backend {
+            doc /*
+             * The march composes the backend's CoreMarch into its CoreRun under a
+             * compiled backend, builds each steady solver through steady_solver and
+             * reads device_stages for the run file; each import is made inside the
+             * call that needs it, so the backend's import of the march's records and
+             * the march's of the backend form no cycle of a module's load.
+             */
+        }
+        dependency backendReadsConcentrationFaces from core_backend to boundary_concentration {
+            doc /*
+             * The backend hands the core a class's ConcentrationFaces and
+             * Recirculation fields by name (set_interval) and the surface codes the
+             * budget books deposition to. No item of the design flows: the fields are
+             * read as the transport solver reads them.
+             */
+        }
+        dependency backendReadsVelocityBoundary from core_backend to boundary_staggered {
+            doc /*
+             * The backend reads a StaggeredBoundary's tangential conditions, outlet
+             * faces, wall faces and vents for the core's predictor, corrector and
+             * walls, in the edges' orders the core holds. A type and its methods, no
+             * item.
+             */
+        }
+        dependency backendWritesRunFiles from core_backend to io_manager {
+            doc /*
+             * The backend's march writes each batch's rows through the run's RunFile,
+             * as the reference's march writes them one by one. It reads no file of its
+             * own.
+             */
+        }
+        dependency backendSharesMarchRecords from core_backend to march_records {
+            doc /*
+             * The backend steps the march's IntervalPlan, hands on_step a MarchStep,
+             * copies the budgets with copies_of and reads the recovery tracker through
+             * RecoveryTrackerView, the records both runs share so that neither imports
+             * the other. Types and constants.
+             */
+        }
+        dependency backendFeedsTheMonitor from core_backend to monitor {
+            doc /*
+             * The backend hands the alert monitor the readings and channels the core's
+             * march returns (update_from_readings, update_from_chunk) and sets the
+             * arrival tracker from the core's state. The monitor still never writes a
+             * field.
+             */
+        }
+        dependency backendReadsMultigridConstants from core_backend to multigrid {
+            doc /*
+             * The backend reads the multigrid's four constants and hands them to the
+             * core's corrector. Constants, no item.
+             */
+        }
+        dependency backendBuildsParticlePhysics from core_backend to particles {
+            doc /*
+             * The backend builds ParticlePhysics from the configuration for the core's
+             * class step, as the march does. A type, no item.
+             */
+        }
+        dependency backendReadsPressureCorrector from core_backend to pressure {
+            doc /*
+             * The backend builds the core's corrector from a PressureCorrector's
+             * arguments, reads its two constants and returns a correction as
+             * PressureCorrection and a breakdown as the reference's error.
+             */
+        }
+        dependency backendRunsTheScenario from core_backend to scenarios {
+            doc /*
+             * The backend's march reads the scenario manager's intervals (Interval)
+             * and the manager itself where the reference's march does.
+             */
+        }
+        dependency backendSolvesTheFlow from core_backend to solver_staggered {
+            doc /*
+             * The backend's CoreSolver subclasses StaggeredSolver, replaces
+             * solve_steady with the core's outer iteration and keeps the reference's
+             * set-up, checkpoints, log lines and FlowState; it refuses
+             * solve_transient.
+             */
+        }
+        dependency backendMapsTheBudget from core_backend to solver_transport {
+            doc /*
+             * The backend makes a MassBudget of a budget's ten terms by name, in
+             * DEPOSIT_SURFACES' order, and a ConservationBreachError of the core's
+             * breach.
+             */
+        }
+        dependency backendReadsTheStoppingRule from core_backend to stopping {
+            doc /*
+             * The backend builds the core's StoppingRule2 from the rule's arguments,
+             * hands it RATE_WINDOW, which the core does not hold, and records the
+             * rule's version.
+             */
+        }
+        dependency backendReadsTheTurbulenceModel from core_backend to turbulence {
+            doc /*
+             * The backend builds the core's KEpsilon2 and TurbulenceBoundary2 from the
+             * reference's arguments and constants, returns their results as
+             * TurbulenceState and TurbulenceConditions and a positivity failure as
+             * PositivityError.
+             */
+        }
+
+        /* Migration slice 4: the scripts' uses with no item between the two parts */
+        dependency runnerRunsOnTheCore from run_scenario to core_backend {
+            doc /*
+             * The runner reads the device's error 719 from a child's failure
+             * (DEVICE_LOST_ERROR, device_error_number, PLACE_ATTR) to resume it, and
+             * sets the test-only fault (inject_device_fault).
+             */
+        }
+        dependency runnerHoldsTheDevice from run_scenario to device_lock {
+            doc /*
+             * A cuda run takes the device's lock before its child starts and hands the
+             * child the lock's file (DeviceLock, hold_for_device, INHERITED_FD_ENV):
+             * the DeviceClaim item. No contract of the model carries the claim, so
+             * this is a dependency.
+             */
+        }
+        dependency runnerReadsRunFiles from run_scenario to io_manager {
+            doc /*
+             * The runner reads the run file it summarises and its recovery record
+             * (RunFile, RecoveryRecord).
+             */
+        }
+        dependency runnerReadsAlerts from run_scenario to monitor {
+            doc /*
+             * The runner prints the alerts the run opened, as the monitor's Alert
+             * records. A type.
+             */
+        }
+        dependency runnerReadsTransientFailures from run_scenario to solver_staggered {
+            doc /*
+             * The runner reports a tier-2 step at its cap (TransientStepError). A
+             * type.
+             */
+        }
+        dependency runnerReadsConservationBreaches from run_scenario to solver_transport {
+            doc /*
+             * The runner reports a class's leftover at REQ-T05's limit
+             * (ConservationBreachError). A type.
+             */
+        }
+        dependency runnerRunsTheMarch from run_scenario to time_integration {
+            doc /*
+             * The runner calls the march's run and reads its records (run, RunRecord,
+             * TransientRunRecord, Provenance, FlowNotConvergedError): the run is the
+             * march's.
+             */
+        }
+        dependency batchRunnerRunsTheBatch from release_batch_runner to release_batch {
+            doc /*
+             * The runner loads the batch's specification, sets up its work folder,
+             * runs each spot and writes the batch file through the release batch's
+             * functions (load_spec, setup, run_batch, write_batch).
+             */
+        }
+        dependency pageDataReadsTheReference from page_data to decision_reference {
+            doc /*
+             * The converter reads the lowest stand height the decision reference reads
+             * (lowest_stand), so the page and the reference agree on it. A function,
+             * no item.
+             */
+        }
+        dependency pageDataReadsTheCandidates from page_data to placement {
+            doc /*
+             * The converter reads placement's candidate cells (candidates) to thin the
+             * record's points along each mounting surface. A function, no item.
+             */
+        }
+        dependency framesReadRunFiles from visual_frames to io_manager {
+            doc /*
+             * The renderer's data side reads a run file's frames, maps, budgets and
+             * configuration (RunFile) and refuses maps of another counting
+             * (CUMULATIVE). It writes nothing to it.
+             */
+        }
+        dependency framesReadTheChannels from visual_frames to monitor {
+            doc /*
+             * The renderer's data side reads the channels by the monitor's rule
+             * (channel_sum), the sensors' cells (sensor_cells) and the contaminating
+             * events (carries_contamination, contaminating_events), so what it draws
+             * is what the sensors read. Functions, no item.
+             */
+        }
+        dependency framesReadTheLatency from visual_frames to placement {
+            doc /*
+             * The renderer's data side reads each layout's first alarm by placement's
+             * latency rule (latency). A function, no item.
+             */
+        }
+        dependency framesReadTheTimeline from visual_frames to scenarios {
+            doc /*
+             * The renderer's data side reads the scenario manager's intervals for the
+             * flow state in force at a time and where each event enters the room
+             * (ScenarioManager).
+             */
+        }
+        dependency framesReadTheBudgets from visual_frames to solver_transport {
+            doc /*
+             * The renderer's data side reads the run file's last budgets as MassBudget
+             * records for each class's deposited share. A type.
+             */
+        }
+        dependency visualizeDrawsTheFrames from visualize to visual_frames {
+            doc /*
+             * The drawing side draws what the data side derives; it derives nothing
+             * itself.
+             */
+        }
     }
 
     part sim : CleanRoomSimulation {

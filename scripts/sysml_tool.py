@@ -159,6 +159,11 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_flow_loop.svg", f"{VIEWS_PACKAGE}::FlowLoopView"),
     ("view_flow_state.svg", f"{VIEWS_PACKAGE}::FlowStateView"),
     ("view_flow_records.svg", f"{VIEWS_PACKAGE}::FlowRecordsView"),
+    # Migration slice 4 (prompt 119): the compiled core and the product scripts.
+    ("view_core.svg", f"{VIEWS_PACKAGE}::CoreView"),
+    ("view_core_inputs.svg", f"{VIEWS_PACKAGE}::CoreInputsView"),
+    ("view_scripts.svg", f"{VIEWS_PACKAGE}::ScriptsView"),
+    ("view_script_inputs.svg", f"{VIEWS_PACKAGE}::ScriptInputsView"),
 )
 # The functions and their links (prompt 115; directed since prompt 116): the
 # logical layer's own definition, drawn whole. It holds eight parts with no
