@@ -968,8 +968,9 @@ class TestStructure:
             st.check_structure(model(), graph(modules=("solver",))), st.CHECK_STRUCTURE
         )
         assert gone == [
-            "part scheme names the module src/scheme.py, which is not under src/ "
-            "or a script of the pages under site/"
+            "part scheme names the module src/scheme.py, which is not under src/, "
+            "a script of scripts/, a directory of core/ or a script of the pages "
+            "under site/"
         ]
 
     def test_a_part_may_name_a_page_script(self) -> None:
@@ -985,8 +986,86 @@ class TestStructure:
         )
         assert found == [
             "part page names the module site/tools/decision.js, which is not under "
-            "src/ or a script of the pages under site/"
+            "src/, a script of scripts/, a directory of core/ or a script of the "
+            "pages under site/"
         ]
+
+    def test_a_part_may_name_a_script_or_a_core_directory(self) -> None:
+        """Prompt 119: the scenario runner is a script, the compiled core a directory."""
+        runner = part("runner", module="scripts/run.py")
+        core = part("core", module="core/")
+        facts = model(parts=(part("solver"), part("scheme"), runner, core))
+        known = replace(
+            graph(("solver", "scheme")),
+            scripts=("scripts/run.py",),
+            directories=("core/", "core/cuda/"),
+        )
+        assert st.check_structure(facts, known) == []
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            f"part {usage} names the module {module}, which is not under src/, a "
+            "script of scripts/, a directory of core/ or a script of the pages under "
+            "site/"
+            for usage, module in (("runner", "scripts/run.py"), ("core", "core/"))
+        ]
+
+    def test_a_script_needs_no_part_and_its_imports_of_parts_are_checked(self) -> None:
+        """A tooling script has no part; a script part's import of a part is a connection."""
+        tooling = replace(
+            graph(("solver", "scheme")),
+            scripts=("scripts/bench.py", "scripts/run.py"),
+            edges=frozenset(
+                {
+                    ("src/solver.py", "src/scheme.py"),
+                    ("scripts/bench.py", "src/solver.py"),
+                    ("scripts/run.py", "src/solver.py"),
+                }
+            ),
+        )
+        runner = part("runner", module="scripts/run.py")
+        facts = model(parts=(part("solver"), part("scheme"), runner))
+        assert messages(st.check_structure(facts, tooling), st.CHECK_STRUCTURE) == [
+            "scripts/run.py imports src/solver.py, and the model connects runner and "
+            "solver by no interface or dependency"
+        ]
+        assert st.unconnected_imports(facts, tooling) == []
+        connected = replace(
+            facts, connections=(*facts.connections, dependency("runner", "solver"))
+        )
+        assert st.check_structure(connected, tooling) == []
+
+    def test_the_graph_reads_the_scripts_imports_and_the_core(
+        self, tmp_path: Path
+    ) -> None:
+        """A script's import of src/ and of another script, dotted or bare (prompt 119)."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "solver.py").write_text('"""Solver."""\n', encoding="utf-8")
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts" / "frames.py").write_text(
+            "from src.solver import x\n", encoding="utf-8"
+        )
+        (tmp_path / "scripts" / "draw.py").write_text(
+            "import frames\nraise RuntimeError('never imported')\n", encoding="utf-8"
+        )
+        (tmp_path / "scripts" / "other.py").write_text(
+            "from scripts.frames import y\n", encoding="utf-8"
+        )
+        (tmp_path / "core" / "cuda").mkdir(parents=True)
+        source = st.SourceGraph.read(tmp_path / "src", tmp_path)
+        assert source.scripts == (
+            "scripts/draw.py",
+            "scripts/frames.py",
+            "scripts/other.py",
+        )
+        assert source.edges == {
+            ("scripts/frames.py", "src/solver.py"),
+            ("scripts/draw.py", "scripts/frames.py"),
+            ("scripts/other.py", "scripts/frames.py"),
+        }
+        assert source.directories == ("core/", "core/cuda/")
+        assert source.modules == ("src/solver.py",)
 
     def test_the_graph_reads_the_pages_scripts(self, tmp_path: Path) -> None:
         """Every .js file under site/, as a path from the repository's root."""

@@ -184,6 +184,13 @@ ROLE_MODELLED = "modelled"
 # The browser pages' folder: a part's module may be one of its scripts
 # (prompt 113: the decision page's arithmetic, site/decision_tools/decision.js).
 PAGES_DIR = "site"
+# Migration slice 4 (prompt 119): a part's module may also be a script of
+# scripts/ (the scenario runner, the batch's runner, the page's data and the
+# renderer) or a directory of core/ (the compiled core and its CUDA port, whose
+# sources are verified module by module by the parity tests and not modelled
+# one by one). The scripts' imports are read as src/'s are.
+SCRIPTS_DIR = "scripts"
+CORE_DIR = "core"
 ROLE_EXTERNAL = "external"
 # A part named before it is built (prompt 112: the decision page of prompt 113):
 # it has no module yet, and names the prompt that builds it.
@@ -2050,12 +2057,20 @@ class SourceGraph:
 
     ``pages`` are the browser scripts under ``site/`` (prompt 113: the
     decision page), which a part may name as its module; they import nothing
-    of ``src/``, so they have no edges.
+    of ``src/``, so they have no edges. ``scripts`` are the Python files of
+    ``scripts/`` and ``directories`` the directories of ``core/``, each as a
+    path from the repository's root with a closing slash (prompt 119): a part
+    may name either as its module, and neither must have a part. ``edges``
+    include each script's imports of ``src/`` and of another script, whether
+    by its dotted name or, as a script that puts its own folder on the path
+    does, by its bare name.
     """
 
     modules: tuple[str, ...]
     edges: frozenset[tuple[str, str]]
     pages: tuple[str, ...] = ()
+    scripts: tuple[str, ...] = ()
+    directories: tuple[str, ...] = ()
 
     @classmethod
     def read(cls, source_root: Path, repo_root: Path) -> SourceGraph:
@@ -2074,6 +2089,17 @@ class SourceGraph:
             for importer, targets in gen_system_map.internal_edges(described).items()
             for imported in targets
         }
+        scripts = gen_system_map.analyse_files(
+            sorted((repo_root / SCRIPTS_DIR).glob("*.py")), repo_root
+        )
+        script_names = {m.short: m.rel_path for m in scripts} | {
+            m.dotted: m.rel_path for m in scripts
+        }
+        for script in scripts:
+            for imported in script.imports:
+                target = by_dotted.get(imported) or script_names.get(imported)
+                if target is not None and target != script.rel_path:
+                    edges.add((script.rel_path, target))
         pages = tuple(
             sorted(
                 path.relative_to(repo_root).as_posix()
@@ -2081,10 +2107,20 @@ class SourceGraph:
                 if path.is_file()
             )
         )
+        core = repo_root / CORE_DIR
+        directories = tuple(
+            sorted(
+                path.relative_to(repo_root).as_posix() + "/"
+                for path in [core, *core.rglob("*")]
+                if path.is_dir()
+            )
+        )
         return cls(
             modules=tuple(sorted(by_dotted.values())),
             edges=frozenset(edges),
             pages=pages,
+            scripts=tuple(sorted(m.rel_path for m in scripts)),
+            directories=directories,
         )
 
 
@@ -2131,12 +2167,15 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
                     CHECK_STRUCTURE, f"part {part.usage} has the role {part.role!r}"
                 )
             )
-        if part.module not in modules and part.module not in source.pages:
+        if part.module not in (
+            modules | set(source.pages) | set(source.scripts) | set(source.directories)
+        ):
             findings.append(
                 Finding(
                     CHECK_STRUCTURE,
                     f"part {part.usage} names the module {part.module}, which is not "
-                    f"under src/ or a script of the pages under {PAGES_DIR}/",
+                    f"under src/, a script of {SCRIPTS_DIR}/, a directory of {CORE_DIR}/ "
+                    f"or a script of the pages under {PAGES_DIR}/",
                 )
             )
         if part.module in by_module:
@@ -2276,7 +2315,10 @@ def unconnected_imports(
     """Imports with a modelled part at one end and a pending module at the other.
 
     Not a failure: the pending module's slice has not landed. Listed in the
-    dependency view so the boundary of the model is visible.
+    dependency view so the boundary of the model is visible. A script with no
+    part that imports a part's module is tooling outside the system's
+    boundary (prompt 119), not a module waiting for a slice, and is not
+    listed; a part's module that imports a script with no part is.
     """
     modelled = {p.module for p in facts.parts if p.role == ROLE_MODELLED}
     with_part = {p.module for p in facts.parts}
@@ -2284,7 +2326,11 @@ def unconnected_imports(
         (importer, imported)
         for importer, imported in source.edges
         if (importer in modelled and imported not in with_part)
-        or (imported in modelled and importer not in with_part)
+        or (
+            imported in modelled
+            and importer not in with_part
+            and importer not in source.scripts
+        )
     )
 
 

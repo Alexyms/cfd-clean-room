@@ -292,6 +292,16 @@ def discover_modules(
     return described, empty
 
 
+def analyse_files(paths: list[Path], repo_root: Path) -> list[ModuleFacts]:
+    """The non-empty files among ``paths``, each parsed and never imported.
+
+    For files outside the package, as the model tool reads the scripts that
+    are parts of the system (prompt 119).
+    """
+    modules = [_analyse_module(p, repo_root) for p in paths]
+    return [m for m in modules if m.source.strip()]
+
+
 def internal_edges(modules: list[ModuleFacts]) -> dict[str, set[str]]:
     """Module -> the described modules it imports. Keyed by dotted name."""
     known = {m.dotted for m in modules}

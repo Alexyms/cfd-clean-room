@@ -12,9 +12,12 @@ package CFD_Logical {
      * Authored by the strategy chat, 2026-12-16. The physical parts the model
      * does not hold yet (visualisation, the compiled core and its CUDA port)
      * are allocated as their slices land (prompt 115); the foundation's
-     * landed with prompt 116, the flow solve's with prompt 117, and
+     * landed with prompt 116, the flow solve's with prompt 117,
      * operating the room's (the scenario manager, placement, the march's
-     * records and the device's lock) with prompt 118.
+     * records and the device's lock) with prompt 118, and the last, the
+     * compiled core, its CUDA port, their backend and the scripts that run a
+     * scenario, run and convert the release batch and draw the frames, with
+     * prompt 119.
      */
 
     private import CFD_Architecture::*;
@@ -194,4 +197,21 @@ package CFD_Logical {
     allocate CFD_Architecture::sim.decision_reference to tool.supportDecisions;
     allocate CFD_Architecture::sim.decision_page to tool.supportDecisions;
     allocate CFD_Architecture::sim.placement to tool.supportDecisions;
+
+    /* --- Migration slice 4 (prompt 119): the compiled core and the product scripts --- */
+
+    allocate CFD_Architecture::sim.cpu_core to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.cpu_core to tool.carryTheParticles;
+    allocate CFD_Architecture::sim.cpu_core to tool.runAScenario;
+    allocate CFD_Architecture::sim.device_core to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.device_core to tool.carryTheParticles;
+    allocate CFD_Architecture::sim.device_core to tool.runAScenario;
+    allocate CFD_Architecture::sim.core_backend to tool.solveTheAirflow;
+    allocate CFD_Architecture::sim.core_backend to tool.carryTheParticles;
+    allocate CFD_Architecture::sim.core_backend to tool.runAScenario;
+    allocate CFD_Architecture::sim.run_scenario to tool.runAScenario;
+    allocate CFD_Architecture::sim.release_batch_runner to tool.supportDecisions;
+    allocate CFD_Architecture::sim.page_data to tool.supportDecisions;
+    allocate CFD_Architecture::sim.visual_frames to tool.recordAndPresent;
+    allocate CFD_Architecture::sim.visualize to tool.recordAndPresent;
 }

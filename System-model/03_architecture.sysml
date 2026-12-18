@@ -549,14 +549,197 @@ package CFD_Architecture {
         port recordIn : ~ReleaseRecordPort;
     }
 
+    /* --- The compiled core and the product scripts (migration slice 4, prompt 119) --- */
+
+    part def CompiledCore {
+        doc /*
+         * The compiled core on the CPU (ADR-017): the C++20 library cfdcore
+         * and its nanobind module _cfdcore, built by CMake from core/ out of
+         * the source tree, with core/cuda/ added only when CFD_CORE_CUDA is on.
+         * Its modules mirror the reference's (reduce, layout, grid, scalar,
+         * transport, channels, arrival, recovery, march, momentum, multigrid,
+         * dense, pressure, elementary, positions, turbulence, walls, stopping,
+         * flow) and are verified module by module by the parity tests, not
+         * modelled one by one (REQ-N03). It holds a run's fields resident: the
+         * class step and the march, and the steady flow solve's outer
+         * iteration, in double precision, allocating nothing inside a step.
+         * It receives arrays and scalars and returns plain data: it knows
+         * nothing of the configuration, the boundary segments' names or types,
+         * file I/O or logging, and reports a condition a run can meet as a
+         * status, which the binding raises as an exception of the core's own
+         * carrying its numbers; a caller's programming error is a
+         * std::invalid_argument. The binding imports nothing from src.
+         */
+        @ModuleAllocation {
+            module = "core/";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def DeviceCore {
+        doc /*
+         * The CUDA port of the compiled core (ADR-018): the library
+         * cfdcore_cuda under core/cuda/, built for sm_89 when CFD_CORE_CUDA is
+         * on and linked into _cfdcore, which then answers cuda_device(). Every
+         * stage of a cuda run is on the device: the march (the class step, the
+         * observation and the recovery) and the flow solve (the momentum
+         * predictor, the pressure correction, the turbulence model and its
+         * walls, the outer iteration), each the CPU core's bit for bit, its
+         * per-element expressions shared with the CPU core or transcribed from
+         * it, under --fmad=false, IEEE division and square root and no flush
+         * of subnormals; a chunk of steps or outer iterations is one CUDA
+         * graph, and the multigrid's coarsest level is formed on the host by
+         * the CPU core's eigensolver. A CUDA error is a status carrying the
+         * runtime's number, which the binding raises as _cfdcore.DeviceError.
+         * Like the CPU core it knows nothing of the configuration, the
+         * segments, files or logging. CI has no device: its tests run on the
+         * machine of record.
+         */
+        @ModuleAllocation {
+            module = "core/cuda/";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def CoreBackend {
+        doc /*
+         * Runs a scenario and its steady solves on the compiled core under
+         * solver.backend core, and under cuda with the whole run on the device
+         * (the march, prompt 102, and the flow solve, prompt 105, whose
+         * resident flow state the device's march copies on the device),
+         * recorded in the run file and refused where the module was built
+         * without CUDA or finds no device. It builds each of the core's
+         * modules from the reference's own arguments, hands the core plain
+         * data and maps what it returns to the reference's types and
+         * exceptions; gives the reference's run its march in the core (the
+         * CoreMarch mixin that time_integration composes into its CoreRun:
+         * batches between output steps, each batch's rows taken on their
+         * arrays and, under cuda, written on a thread of their own while the
+         * device runs the next batch, the alert monitor on the readings the
+         * core returns; a device error marked with where the run stood, and
+         * the scenario runner's test-only fault); solves each steady flow
+         * state's outer iterations in the core with the reference's set-up,
+         * checkpoints and log lines; and gives time_integration and the
+         * benchmark harness the one factory of a steady solver on either
+         * backend. It imports _cfdcore inside the functions that call it, so
+         * it loads where the core is not built; it imports nothing of the
+         * run's module and computes nothing itself.
+         */
+        @ModuleAllocation {
+            module = "src/core_backend.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
+    }
+
+    part def ScenarioRunner {
+        doc /*
+         * Runs a scenario file under tier 1, or a transient file under tier 2,
+         * from the command line and summarises it: the intervals, the flow
+         * states solved and reused, the steps, each class's budget closure,
+         * the recovery outputs, the alerts and each sensor's latency per
+         * contaminating event; it continues a run from its checkpoint
+         * (--restart) and may reuse another run file's flow states
+         * (--flows-from). A cuda run takes the device's lock first and runs
+         * the scenario in a child of its own that inherits the lock, resumed
+         * from the run file's last checkpoint after the device's error 719, at
+         * most twice; an interrupt reaches the runner alone, which passes it
+         * on. The run itself is time_integration's: it solves, marches and
+         * writes nothing of its own.
+         */
+        @ModuleAllocation {
+            module = "scripts/run_scenario.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+    }
+
+    part def ReleaseBatchRunner {
+        doc /*
+         * Runs the release batch (REQ-D01) from the command line: each spot
+         * without a record in its work folder through scripts/run_scenario.py,
+         * which takes the device's lock for a cuda run, its record written
+         * whole, so a killed batch is resumed by the same command; then it
+         * assembles the batch file and copies it out. The batch, its spots
+         * and its records are src/release_batch.py's: it computes nothing of
+         * its own.
+         */
+        @ModuleAllocation {
+            module = "scripts/run_release_batch.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def PageDataConverter {
+        doc /*
+         * Converts the release batch's file into the decision page's data
+         * (REQ-D07): one script file the page loads from its own folder, its
+         * arrays the record's own values bit for bit, only the candidate
+         * points thinned to a stated spacing and the configured sensors always
+         * kept, "never" and "above at the run's end" kept as +inf and -inf.
+         * Its output is deterministic, and its SHA-256 is written beside it.
+         * It computes no answer: the page and the decision reference do.
+         */
+        @ModuleAllocation {
+            module = "scripts/page_data.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port recordIn : ~ReleaseRecordPort;
+    }
+
+    part def VisualFrames {
+        doc /*
+         * The data side of the Phase 7 renderer: reads a scenario's run file
+         * and derives what each frame shows, apart from any drawing: one
+         * counter channel over its limit, each sensor's state on each stored
+         * frame for the configured layout and the searched one, the layouts'
+         * first alarms from the step-resolved arrival maps, the playback
+         * clock, the flow state in force at a time, the tracers the stored
+         * face velocities carry, where each event enters the room and the
+         * share of each class deposited. The channel's classes and limit come
+         * from the run's own configuration. It draws nothing and writes no
+         * run file.
+         */
+        @ModuleAllocation {
+            module = "scripts/visual_frames.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+    }
+
+    part def Visualizer {
+        doc /*
+         * Draws the Phase 7 scenario frames as stills and videos, and the
+         * deposition figure (REQ-V01 to REQ-V03): the room at its true
+         * proportion with one channel over its ISO 14644-1 limit on one
+         * logarithmic scale, the moving air as tracers, the two sensor
+         * layouts with their states, and under the room a strip per layout
+         * with its first alarm. What a frame shows comes from
+         * scripts/visual_frames.py: it derives nothing itself.
+         */
+        @ModuleAllocation {
+            module = "scripts/visualize.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
     part def CleanRoomSimulation {
         doc /*
          * The system, as far as the model holds it: the transport march's
          * seven parts, the foundation's five (prompt 116), the flow solve's
          * nine (prompt 117), the decision tools' batch, reference and page
-         * (prompt 112), and operating the room's four (prompt 118): the
+         * (prompt 112), operating the room's four (prompt 118): the
          * scenario manager, sensor placement, the march's records and the
-         * device's lock.
+         * device's lock, and migration slice 4's eight (prompt 119): the
+         * compiled core, its CUDA port and their backend, and the scripts that
+         * run a scenario, run and convert the release batch and draw the
+         * frames.
          */
 
         part particles : ParticlePhysics;
@@ -591,6 +774,15 @@ package CFD_Architecture {
         part placement : SensorPlacement;
         part march_records : MarchRecords;
         part device_lock : DeviceLock;
+
+        part cpu_core : CompiledCore;
+        part device_core : DeviceCore;
+        part core_backend : CoreBackend;
+        part run_scenario : ScenarioRunner;
+        part release_batch_runner : ReleaseBatchRunner;
+        part page_data : PageDataConverter;
+        part visual_frames : VisualFrames;
+        part visualize : Visualizer;
 
         /* The configuration (REQ-C01) */
         interface configToParticles : ConfigurationContract
