@@ -131,7 +131,7 @@ def part(
         qualified_name=f"{st.SYSTEM_DEFINITION}::{usage}",
         module=f"src/{usage}.py" if module is None else module,
         role=role,
-        doc="",
+        doc=f"Does {usage}.",
         ports=(),
     )
 
@@ -998,6 +998,18 @@ class TestStructure:
             "src/, a script of scripts/, a directory of core/ or a script of the "
             "pages under site/"
         ]
+
+    def test_a_part_with_no_documentation_fails(self) -> None:
+        """Prompt 119: the documentation is the components view's responsibility.
+
+        In place of the annotations file's refusal of an empty responsibility.
+        """
+        bare = model(parts=(part("solver"), replace(part("scheme"), doc=" \n")))
+        assert messages(st.check_structure(bare, graph()), st.CHECK_STRUCTURE) == [
+            "part scheme has no documentation: its responsibility in the components "
+            "view would be empty"
+        ]
+        assert st.check_structure(model(), graph()) == []
 
     def test_a_part_may_name_a_script_or_a_core_directory(self) -> None:
         """Prompt 119: the scenario runner is a script, the compiled core a directory."""
@@ -2446,13 +2458,13 @@ class TestViews:
         paths = workspace(tmp_path)
         st.write_views(model(), paths)
         before = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
-        assert "| `solver` | `src/solver.py` | 1 | **none** |" in before
+        assert "| `solver` | `src/solver.py` | 1 | Does solver. |" in before
         solver = tmp_path / "src" / "solver.py"
         solver.write_text(solver.read_text(encoding="utf-8") + "STEP = 2\n", "utf-8")
         assert st.write_views(model(), paths, check_only=True) is False
         st.write_views(model(), paths)
         after = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
-        assert "| `solver` | `src/solver.py` | 2 | **none** |" in after
+        assert "| `solver` | `src/solver.py` | 2 | Does solver. |" in after
 
     def test_a_stale_fingerprint_fails_the_check(self, tmp_path: Path) -> None:
         """The plant (prompt 119): a change that keeps every line count moves the digest alone."""
@@ -2787,6 +2799,28 @@ def _view(name: str) -> str:
     return (MODEL_DIR / "generated" / name).read_text(encoding="utf-8")
 
 
+def render_components_from(view: str) -> str:
+    """COMPONENTS.md rendered again from the parts a committed copy of it lists."""
+    model_hash = re.search(r"model hash ([0-9a-f]+)\)", view)
+    files = re.search(r"^- Model: `System-model/` \((.*)\)$", view, re.MULTILINE)
+    assert model_hash is not None and files is not None
+    table = view.split("## Components")[1].split("\n## ")[0]
+    parts = tuple(
+        replace(
+            part(cells[0].strip("`"), module=cells[1].strip("`")),
+            doc=cells[3].replace("\\|", "|"),
+        )
+        for line in table.splitlines()
+        if line.startswith("| `") and (cells := _cells(line))
+    )
+    facts = replace(
+        model(parts=parts),
+        model_hash=model_hash.group(1),
+        files=tuple(files.group(1).split(", ")),
+    )
+    return st.render_components(facts, st.Paths(repo_root=ROOT, model_dir=MODEL_DIR))
+
+
 @pytest.mark.unit
 class TestTheCommittedModel:
     """Read from what is committed: no kernel, so it runs in every test job."""
@@ -2830,6 +2864,30 @@ class TestTheCommittedModel:
                 st.svg_model_hash(MODEL_DIR / "generated" / "diagrams" / filename)
                 == current
             )
+
+    def test_the_components_view_matches_the_source(self) -> None:
+        """COMPONENTS.md against the source tree, with no kernel (prompt 119).
+
+        In place of the system map's check in this job: the parts' modules and
+        documentation are read back from the committed view, and the view is
+        rendered again from the source tree; the line counts, the import map,
+        the runtime edges and the fingerprint must be the committed ones.
+        """
+        committed = _view("COMPONENTS.md")
+        assert render_components_from(committed) == committed
+
+    def test_the_components_comparison_can_fail(self) -> None:
+        """The control: one part's line count changed in the committed view."""
+        committed = _view("COMPONENTS.md")
+        planted = re.sub(
+            r"^(\| `constants` \| `src/constants\.py` \| )(\d+)",
+            lambda m: f"{m.group(1)}{int(m.group(2)) + 1}",
+            committed,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert planted != committed
+        assert render_components_from(planted) != planted
 
     def test_the_model_passes_the_local_only_scan(self) -> None:
         """No repository magic and no URL in any model file."""

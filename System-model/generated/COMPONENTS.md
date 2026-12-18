@@ -113,7 +113,7 @@ turbulence             -> boundary_registry, boundary_staggered, boundary_vents,
 
 Cycles of any length: **none**. Checked by depth-first search over the whole graph, not by looking for mutual pairs. A three-module cycle is the one that actually happens and a pair check answers 'none' in its presence.
 
-This matrix is generated from the import statements in `src/` and describes the modules that exist today. Section 3.2 (cascade rules) is hand-authored and stays that way: the generator owns what the structure is, and the cascade rules are a human judgment about what follows from it.
+This matrix is generated from the import statements in `src/` and describes the modules that exist today. What a change of one module asks of the parts that receive from it is the cascade of DSM.md, generated from the model's connections.
 
 ## Runtime edges
 

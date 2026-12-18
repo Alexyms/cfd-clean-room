@@ -8,7 +8,8 @@ Run from the repository root with the project's interpreter:
 
 The steps, in order: ``ruff format --check`` (``ruff format`` with --fix),
 ``ruff check`` (``ruff check --fix`` with --fix), the system map's
-``--check`` (``scripts/gen_system_map.py``), and the unit and integration
+``--check`` (``scripts/gen_system_map.py``, which since prompt 119 runs the
+system model's ``views --check``), and the unit and integration
 tiers of the suite (``pytest tests/ -m "unit or integration"``). The
 validation tier is left to the full suite, which takes far longer and which
 CLAUDE.md asks for before a merge, not before every commit.

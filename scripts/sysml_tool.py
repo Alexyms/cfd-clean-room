@@ -2169,6 +2169,16 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
                 Finding(CHECK_STRUCTURE, f"part {part.usage} is allocated to no module")
             )
             continue
+        if not part.doc.strip():
+            # The components view renders the documentation as the part's
+            # responsibility, which the annotations file held until prompt 119.
+            findings.append(
+                Finding(
+                    CHECK_STRUCTURE,
+                    f"part {part.usage} has no documentation: its responsibility "
+                    "in the components view would be empty",
+                )
+            )
         if part.role not in (ROLE_MODELLED, ROLE_EXTERNAL):
             findings.append(
                 Finding(
