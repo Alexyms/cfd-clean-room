@@ -43,13 +43,14 @@ import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set abo
 
 MODEL_DIR = ROOT / "System-model"
 # The migration ledgers, one per slice (ADR-019 G): the pilot's, the
-# foundation's (prompt 116), the flow solve's (prompt 117) and operating the
-# room's (prompt 118).
+# foundation's (prompt 116), the flow solve's (prompt 117), operating the
+# room's (prompt 118) and the compiled core's with SYSTEM.md retired (prompt 119).
 LEDGERS = (
     ROOT / "docs" / "model_migration" / "ledger_transport.md",
     ROOT / "docs" / "model_migration" / "ledger_foundation.md",
     ROOT / "docs" / "model_migration" / "ledger_flow.md",
     ROOT / "docs" / "model_migration" / "ledger_operate.md",
+    ROOT / "docs" / "model_migration" / "ledger_core_retire.md",
 )
 PILOT_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
 # Migration slice 1, the foundation (prompt 116): carried from SYSTEM.md's rows.
@@ -2927,8 +2928,8 @@ class TestTheCommittedModel:
         obligations = set(st.OBLIGATION_RE.findall(model_text))
         # 44 in the pilot, 11 raised on 2026-12-11, 31 of the foundation (prompt
         # 116), 33 of the flow solve (prompt 117), 16 of operating the room
-        # (prompt 118)
-        assert len(obligations) > 110
+        # (prompt 118), 16 of the compiled core and the scripts (prompt 119)
+        assert len(obligations) > 125
         ledger = ledger_text()
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
         for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
