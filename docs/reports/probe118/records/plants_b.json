@@ -1,0 +1,40 @@
+{
+ "commit": "85d2af2",
+ "group": "b",
+ "runs": [
+  {
+   "id": "clean-test_ci_workflow",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": 6,
+   "must_fail": [],
+   "extra": [],
+   "exit": 0,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "B1",
+   "item": "b",
+   "file": ".github/workflows/ci.yml",
+   "line": 213,
+   "what": "the core job no longer names tests/test_time_integration.py",
+   "tests": 6,
+   "must_fail": [
+    "tests/test_ci_workflow.py::test_the_core_job_names_every_parity_module"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_ci_workflow.py::test_the_core_job_names_every_parity_module"
+   ],
+   "first_message": "AssertionError: assert {'tests/test_...port.py', ...} == {'tests/test_...port.py', ...}",
+   "others_failed": [],
+   "met": true
+  }
+ ]
+}
