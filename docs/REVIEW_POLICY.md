@@ -15,7 +15,7 @@ Either way the reviewer has the checked-out repository, not a diff excerpt. When
 hunk raises a question about a signature, a caller, a test or a contract, open the
 file and read it. Do not infer from the hunk what the file would settle. The three
 documents the sections below refer to are `CLAUDE.md` (coding standards, naming,
-writing style, commit conventions, architecture rules), `docs/SYSTEM.md`
+writing style, commit conventions, architecture rules), the system model, read through its generated views (`System-model/generated/`: REQUIREMENTS.md, RTM.md, ICD.md, DSM.md, ALLOCATION.md and the components table)
 (requirements, module dependency and cascade map, interface contracts, scope
 boundaries) and `docs/PROJECT_PLAN.md` (current phase, deliverables, validation
 gates). Read them before reading the diff.
@@ -69,7 +69,7 @@ pass or fail. Check the rest of the diff against CLAUDE.md:
 
 ### 2. Architecture Compliance
 
-Check the diff against SYSTEM.md:
+Check the diff against the system model's interface contracts (ICD.md) and its items:
 - Does the code follow the interface contracts? Do function signatures match?
 - Does the code respect separation of concerns? (C handles compute only, Python handles orchestration, monitor never modifies concentration fields, etc.)
 - Is configuration centralized? Are there hardcoded parameters that should be in YAML?
@@ -80,7 +80,7 @@ Check the diff against SYSTEM.md:
 
 ### 3. Cascade Analysis
 
-Check the diff against the module dependency map in SYSTEM.md:
+Check the diff against the model's dependency views (DSM.md) and the obligations of each modified part:
 - Which modules are modified in this PR?
 - For each modified module, which downstream modules could be affected?
 - Are those downstream modules also updated in this PR, or do they need to be?
@@ -99,7 +99,7 @@ Check the diff against PROJECT_PLAN.md:
 
 ### 5. Requirements Traceability
 
-Check whether the changes in this PR advance any specific requirements from SYSTEM.md:
+Check whether the changes in this PR advance any specific requirements from the model (REQUIREMENTS.md, RTM.md):
 - Which requirements (REQ-XXX) does this PR address?
 - If the PR adds or modifies a test, does it reference a validation ID (VAL-XXX)?
 - Are there requirements that this PR should address but does not?
@@ -115,7 +115,7 @@ General code quality observations:
 
 ### 7. Documentation Impact
 
-- Does this PR require updates to SYSTEM.md? (interface changes, new modules, scope changes)
+- Does this PR need a model change? If so it is model feedback for the strategy chat, not an edit in this PR
 - Does this PR require updates to PROJECT_PLAN.md? (deliverable status changes)
 - Does this PR require a new or updated ADR?
 - Are docstrings present and accurate for new/changed functions?
@@ -179,18 +179,17 @@ Issue **VERDICT: REQUEST_CHANGES** when there is at least one Critical or Bug fi
 
 Examples of correctly classified findings:
 
-- Interface contract in SYSTEM.md does not match implementation -> Critical
+- Interface contract in the model does not match implementation -> Critical
 - Simulation parameter hardcoded in solver logic with no config path -> Critical
 - Missing validation test for a new public method -> Bug
 - Unit conversion inside a module that violates SI cross-cutting rule -> Critical
 - Off-by-one in array indexing -> Bug
 - Unreachable return that silently swallows errors -> Bug
 - Class name says "Validation" but marker is @pytest.mark.unit -> Suggestion
-- Last Updated date in SYSTEM.md is stale -> Suggestion
 - Docstring summary slightly inaccurate but not misleading -> Suggestion
 - HEPA reference data stored as module constant with documented TODO -> Suggestion (documented tech debt with clear resolution path is not a violation)
 
-**Constructor defaults with documented resolution paths** (e.g., a parameter that will flow from SimConfig once config.py exists) are not violations of REQ-C01 when the deviation is explicitly documented in the PR description and SYSTEM.md. Do not block merges for interim design decisions that are acknowledged and have a planned resolution.
+**Constructor defaults with documented resolution paths** (e.g., a parameter that will flow from SimConfig once config.py exists) are not violations of REQ-C01 when the deviation is explicitly documented in the PR description and the model. Do not block merges for interim design decisions that are acknowledged and have a planned resolution.
 
 ## Tone
 

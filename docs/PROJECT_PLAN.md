@@ -37,7 +37,7 @@ Status values: NOT STARTED, IN PROGRESS, GATE REVIEW, COMPLETE
 |-------------|--------|
 | GitHub repository (public) | DONE |
 | CLAUDE.md (coding standards) | DONE |
-| docs/SYSTEM.md (architecture) | DONE |
+| docs/SYSTEM.md (architecture) | RETIRED 2026-12-18 (prompt 119): the system model holds it; archived as `docs/archive/SYSTEM_2026-12-18.md` |
 | docs/PROJECT_PLAN.md (this file) | DONE |
 | pyproject.toml (ruff config, pytest markers) | DONE |
 | requirements.txt | DONE |
@@ -474,7 +474,7 @@ Note (issue 53 D5, 2026-10-07): `FieldHistory.record` keeps frames at `step % ev
 **Goal:** The true three-dimensional room on the per-direction core (ADR-017 decision 4), with
 the validation a 2D slice could not have, VAL-021's turbulent spreading against a published
 measurement first among it. Added 2026-11-16 by Alex's answer to ADR-017's question 11. 3D
-simulation is outside v1's scope (`docs/SYSTEM.md`, section 5), so the phase opens with an ECR
+simulation is outside v1's scope (the system model's `CFD_Context`, outOfScope; `docs/archive/SYSTEM_2026-12-18.md`, section 5), so the phase opens with an ECR
 that changes the scope, with its own design pass, steps and gates.
 
 **Branch prefix:** `phase8/`
