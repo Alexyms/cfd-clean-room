@@ -1,0 +1,154 @@
+{
+ "commit": "7520f4d",
+ "kept_file_flow_states": 1,
+ "new_test": "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record",
+ "runs": [
+  {
+   "id": "clean",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": 543,
+   "must_fail": [],
+   "extra": [],
+   "exit": 0,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "X1",
+   "item": "F1",
+   "file": "src/time_integration.py",
+   "line": 955,
+   "what": "the copy is written with no convergence record (test 117's X10)",
+   "tests": 543,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "first_message": "AssertionError: the copy of 22ac4cb0815d holds no record",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "X2",
+   "item": "F1",
+   "file": "src/time_integration.py",
+   "line": 955,
+   "what": "the copy keeps its record but the rule's readings are emptied",
+   "tests": 543,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "first_message": "AssertionError: assert {} == {'absolute_su...5296e-07, ...}",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "X3",
+   "item": "F1",
+   "file": "src/time_integration.py",
+   "line": 955,
+   "what": "the copy's residual series is written reversed",
+   "tests": 543,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "first_message": "AssertionError: residual_history",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "X4",
+   "item": "F1",
+   "file": "src/time_integration.py",
+   "line": 947,
+   "what": "the copy takes the record of the first key the source holds",
+   "tests": 543,
+   "must_fail": [],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_checkpoint_without_the_maps_refuses_the_restart",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_damaged_arrival_group_falls_back_to_the_frames_saying_why[member-^KeyError: .*onsets]",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_damaged_arrival_group_falls_back_to_the_frames_saying_why[onsets-^ValueError: the onsets must be in order]",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_damaged_arrival_group_falls_back_to_the_frames_saying_why[t_final-^ValueError: t_final must be finite, got nan$]",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_per_class_checkpoint_refuses_the_restart",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_phase_4_file_is_read_from_its_frames_and_flagged",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_restart_across_a_partly_filled_map_is_the_uninterrupted_run",
+    "tests/test_time_integration.py::TestArrivalMaps::test_a_restart_rewrites_the_maps_from_its_checkpoint_at_once",
+    "tests/test_time_integration.py::TestArrivalMaps::test_the_maps_are_the_rule_on_every_steps_fields",
+    "tests/test_time_integration.py::TestArrivalMaps::test_the_sensors_latencies_from_the_map_equal_the_monitors",
+    "tests/test_time_integration.py::TestArrivalMaps::test_the_step_map_against_the_frames_map",
+    "tests/test_time_integration.py::TestRestart::test_a_checkpoint_on_an_intervals_last_step",
+    "tests/test_time_integration.py::TestRestart::test_a_file_written_without_or_under_other_placement_restarts[other_value]",
+    "tests/test_time_integration.py::TestRestart::test_a_file_written_without_or_under_other_placement_restarts[without]",
+    "tests/test_time_integration.py::TestRestart::test_a_later_t_end_divides_the_last_interval_again",
+    "tests/test_time_integration.py::TestRestart::test_a_restart_without_a_clean_out_restores_no_tracker",
+    "tests/test_time_integration.py::TestRestart::test_a_second_restart_continues_on_the_extensions_plan",
+    "tests/test_time_integration.py::TestRestart::test_a_t_end_at_or_before_the_checkpoint_is_refused[3.5]",
+    "tests/test_time_integration.py::TestRestart::test_a_t_end_at_or_before_the_checkpoint_is_refused[4.0]",
+    "tests/test_time_integration.py::TestRestart::test_after_a_switch_the_restart_is_the_uninterrupted_run",
+    "tests/test_time_integration.py::TestRestart::test_without_a_checkpoint_the_march_runs_again"
+   ],
+   "met": true
+  },
+  {
+   "id": "X5",
+   "item": "F1",
+   "file": "src/time_integration.py",
+   "line": 955,
+   "what": "the copy's residual series is narrowed to float32 on the way",
+   "tests": 543,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "first_message": "AssertionError: residual_history",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "X6",
+   "item": "F1",
+   "file": "src/time_integration.py",
+   "line": 955,
+   "what": "the copy's rule version is dropped",
+   "tests": 543,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record"
+   ],
+   "first_message": "AssertionError: assert None == 5",
+   "others_failed": [],
+   "met": true
+  }
+ ]
+}

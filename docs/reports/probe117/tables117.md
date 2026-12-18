@@ -111,3 +111,32 @@ A scratch copy of `11685aa` under WSL2 with the compiled core: the core's test o
 | tests/test_ci_workflow.py, tests/test_system_map.py | 58 passed |
 | The ledger: covered lines of SYSTEM.md at 5b0e827 with no row (blank lines, code fences and the register's header excepted) | none |
 | Docstrings the ledger names, each present | 102 of 102 |
+
+## T6. Prompt 117b's plants on the copy of a kept flow state
+
+Each plant is one line of `src/time_integration.py` changed in a scratch copy of `7520f4d` (`plants117b.py`), the four test files that run `flows_from` run there on Windows. The watched test is the new one, `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record`; the kept file of its fixture holds 1 flow state(s), so a plant that takes the record of the first key (X4) differs from the head only if the file holds more than one.
+
+| Plant | Item | File, line | Defect | Tests run | Must fail | Watched tests that fail | Met | First failure | Other tests that fail |
+|---|---|---|---|---|---|---|---|---|---|
+| clean | - | - | no plant | 543 | none | none | True | - | none |
+| X1 | F1 | `src/time_integration.py` 955 | the copy is written with no convergence record (test 117's X10) | 543 | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | True | AssertionError: the copy of 22ac4cb0815d holds no record | none |
+| X2 | F1 | `src/time_integration.py` 955 | the copy keeps its record but the rule's readings are emptied | 543 | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | True | AssertionError: assert {} == {'absolute_su...5296e-07, ...} | none |
+| X3 | F1 | `src/time_integration.py` 955 | the copy's residual series is written reversed | 543 | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | True | AssertionError: residual_history | none |
+| X4 | F1 | `src/time_integration.py` 947 | the copy takes the record of the first key the source holds | 543 | none | none | True | - | 21: `TestArrivalMaps::test_a_checkpoint_without_the_maps_refuses_the_restart`<br>`TestArrivalMaps::test_a_damaged_arrival_group_falls_back_to_the_frames_saying_why[member-^KeyError: .*onsets]`<br>`TestArrivalMaps::test_a_damaged_arrival_group_falls_back_to_the_frames_saying_why[onsets-^ValueError: the onsets must be in order]`<br>`TestArrivalMaps::test_a_damaged_arrival_group_falls_back_to_the_frames_saying_why[t_final-^ValueError: t_final must be finite, got nan$]`<br>`TestArrivalMaps::test_a_per_class_checkpoint_refuses_the_restart`<br>`TestArrivalMaps::test_a_phase_4_file_is_read_from_its_frames_and_flagged`<br>`TestArrivalMaps::test_a_restart_across_a_partly_filled_map_is_the_uninterrupted_run`<br>`TestArrivalMaps::test_a_restart_rewrites_the_maps_from_its_checkpoint_at_once`<br>`TestArrivalMaps::test_the_maps_are_the_rule_on_every_steps_fields`<br>`TestArrivalMaps::test_the_sensors_latencies_from_the_map_equal_the_monitors`<br>`TestArrivalMaps::test_the_step_map_against_the_frames_map`<br>`TestRestart::test_a_checkpoint_on_an_intervals_last_step`<br>`TestRestart::test_a_file_written_without_or_under_other_placement_restarts[other_value]`<br>`TestRestart::test_a_file_written_without_or_under_other_placement_restarts[without]`<br>`TestRestart::test_a_later_t_end_divides_the_last_interval_again`<br>`TestRestart::test_a_restart_without_a_clean_out_restores_no_tracker`<br>`TestRestart::test_a_second_restart_continues_on_the_extensions_plan`<br>`TestRestart::test_a_t_end_at_or_before_the_checkpoint_is_refused[3.5]`<br>`TestRestart::test_a_t_end_at_or_before_the_checkpoint_is_refused[4.0]`<br>`TestRestart::test_after_a_switch_the_restart_is_the_uninterrupted_run`<br>`TestRestart::test_without_a_checkpoint_the_march_runs_again` |
+| X5 | F1 | `src/time_integration.py` 955 | the copy's residual series is narrowed to float32 on the way | 543 | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | True | AssertionError: residual_history | none |
+| X6 | F1 | `src/time_integration.py` 955 | the copy's rule version is dropped | 543 | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record` | True | AssertionError: assert None == 5 | none |
+
+## T7. Counts and checks of prompt 117b
+
+| Check | Value |
+|---|---|
+| Step 0: the four files with the finding's plant X10 applied, in a git archive of 53c4d95 (Windows) | 541 passed, 1 skipped (9 min 59 s): the plant survives the head's tests |
+| Step 0: a flows_from run over a kept file read by hand, in a git archive of 53c4d95 (the clean-out, then a 6 s run of scenario_clean_out) | source and copy each hold one flow state; the copy's origin is kept; its record is present and equals the source's: 1021 residuals, 100 velocity steps, 100 viscosity steps, rule error_estimate version 5, five readings, all equal |
+| Collected on Windows, before (53c4d95) then after (7520f4d) | 4065, 4066 (1 id added, none removed) |
+| Collected on WSL2, before (a git archive of 53c4d95) then after (7520f4d) | 12028, 12029 (1 id added, none removed) |
+| The four files that run flows_from, a git archive of 7520f4d, Windows (the clean run of plants_copy.json) | 543 tests, exit 0: the 542 of Step 0's run and the new test |
+| tests/test_system_map.py, tests/test_ci_workflow.py | 58 passed |
+| ruff format --check ., ruff check . | 458 files formatted; all checks passed |
+| scripts/gen_system_map.py --check | SYSTEM.md matches the source tree |
+| VC-V04 (System-model/06_verification.sysml, lines 2169 to 2172) | names tests/test_time_integration.py::TestConvergenceOnRecord whole; the model is unchanged, so the case needs no edit and the views no regeneration |
+| The kernel class of tests/test_sysml_tool.py | not run: the model did not change |

@@ -248,6 +248,32 @@ copied state). No docstring of the nine modules changed.
    the three factors; the register text could name them.
 9. **The covered text's table headers and code fences** carry no sentence and have no row.
 
+## Round 1 fix (prompt 117b)
+
+Test 117's F1: a flow state that `flows_from` copies into a run file is written with the source's
+convergence record in `_Run._read` (`src/time_integration.py`), and no test compared the copy's
+record with the source's, so plant X10 (`convergence=None`) left 541 tests passing. This round adds
+the test and the plants and changes nothing under `src/`.
+
+- **Step 0.** The four files that run `flows_from` pass with X10 applied to a git archive of
+  53c4d95. `write_flow_state` has two callers in `src/`, the march's solve (line 1005) and the copy
+  (line 949); only the copy takes a record from another file. The restart path reads the run's own
+  file with `copy=False` and writes nothing, so it needs no record handling. A `flows_from` run read
+  by hand in a scratch copy of 53c4d95 held the source's record, series, rule and readings in the
+  copy, so the code is right and nothing in `src/` is changed. Counts: T7.
+- **The test.** `TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record`
+  (VC-V04 already names the class whole, so the model is unchanged). Its expected values are the
+  source file's own read. It first asserts that every source key holds a record with something in
+  each series and in its readings, that the new run's flow list reports exactly those keys as KEPT,
+  and that the new file holds exactly those keys; then it compares rule name and version, the three
+  series as float64 bytes, and the readings as dicts.
+- **Plants.** T6, by `docs/reports/probe117/plants117b.py`, one line of `src/time_integration.py`
+  each: X1 to X3 are the three prompted defects, X5 (a float32 narrowing) and X6 (the rule version
+  dropped) are this builder's own. X4 takes the record of the first key the source holds; the kept
+  file of the fixture holds one state, so X4 cannot differ from the head in the new test and is
+  recorded as surviving it, not as a catch. The other tests X4 fails are on the restart path, which
+  shares the plant's line, through a run file of several states, and say nothing of the copy.
+
 ## Stop conditions
 
 None was met. No configuration file carries a key its section does not take; every sentence of the

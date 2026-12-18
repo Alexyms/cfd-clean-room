@@ -101,10 +101,10 @@ def device_table(record: dict) -> list[str]:
     return lines
 
 
-def counts_table(record: dict) -> list[str]:
+def counts_table(record: dict, title: str = "## T5. Counts and checks") -> list[str]:
     """The suite's collected counts and the checks run at the end."""
     lines = [
-        "## T5. Counts and checks",
+        title,
         "",
         "| Check | Value |",
         "|---|---|",
@@ -161,6 +161,24 @@ def render() -> str:
     counts = load("counts.json")
     if counts:
         lines += counts_table(counts)
+        lines.append("")
+    copy = load("plants_copy.json")
+    if copy:
+        lines += plants_table(
+            "## T6. Prompt 117b's plants on the copy of a kept flow state",
+            copy,
+            "Each plant is one line of `src/time_integration.py` changed in a scratch copy "
+            "of `{commit}` (`plants117b.py`), the four test files that run `flows_from` run "
+            "there on Windows. The watched test is the new one, "
+            "`TestConvergenceOnRecord::test_a_kept_state_is_copied_with_its_convergence_record`; "
+            f"the kept file of its fixture holds {copy['kept_file_flow_states']} flow "
+            "state(s), so a plant that takes the record of the first key (X4) differs "
+            "from the head only if the file holds more than one.",
+        )
+        lines.append("")
+    after = load("counts_copy.json")
+    if after:
+        lines += counts_table(after, "## T7. Counts and checks of prompt 117b")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
