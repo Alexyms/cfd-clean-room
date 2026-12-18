@@ -1,0 +1,13 @@
+{
+ "tree": "git archive of c679e99, Windows, no compiled core, no results/",
+ "pytest summary": "3953 passed, 134 skipped in 2183.68s",
+ "JUnit testcases passed": 3953,
+ "JUnit testcases skipped": 116,
+ "JUnit testcases not run here (platform)": 18,
+ "JUnit testcases failed": 0,
+ "views --check --junit": "exit 0: views and diagrams current, reconciliation passes",
+ "reconcile --junit": "exit 0; model rules, 1 structure, 2 traceability, 3 verification, 4 drawings PASS 0",
+ "named tests not run here (VC-S06-1, VC-S06-7)": 17,
+ "tests/test_sysml_tool.py through the kernel, WSL2, CFD_REQUIRE_SYSML=1 (at c679e99)": "272 passed, 2 failed in 2809.82s: test_the_facts_are_the_models and test_the_foundations_plants_are_each_found listed the parts and layout interfaces before the slice",
+ "the two, rerun with their lists updated": "2 passed in 1169.82s"
+}

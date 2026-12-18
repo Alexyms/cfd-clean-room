@@ -244,6 +244,20 @@ convergence record is now checked under both stopping rules on both CPU backends
 core's checks of it; the run comparison says that it leaves the record out, and why. Its ledger is
 `docs/model_migration/ledger_operate.md`.
 
+The fourth and last slice (prompt 119, 2026-12-18, `docs/reports/model_slice_core_retire.md`)
+carried the compiled core, its CUDA port and their backend, and the scripts that run a scenario,
+run and convert the release batch and draw the frames, with REQ-S06, REQ-N02, REQ-N03 and REQ-V01
+to REQ-V03; no obligation waits on a parent any more, and the model holds every requirement the
+register held. With it `docs/SYSTEM.md` is retired: it is archived unchanged as
+`docs/archive/SYSTEM_2026-12-18.md`, and nothing reads it. Its system description and scope are
+the model's `CFD_Context`; its requirements, cascade and contracts are the model's
+(`System-model/generated/`: REQUIREMENTS.md, RTM.md, DSM.md, ICD.md); its dependency graph,
+components, runtime edges and fingerprint are the generated `COMPONENTS.md`, which `views
+--check` compares with the source; its decision table is `docs/ADR/INDEX.md`, generated from the
+ADR and ECR files, ADR-001 to ADR-007 among them as files transcribed from its rows; the scope
+change process is the charter's section 5; and its history stays with the archive. Where each
+sentence went is `docs/model_migration/ledger_core_retire.md`.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the
