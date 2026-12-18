@@ -4,15 +4,17 @@ package CFD_Requirements {
      * for word (ADR-019 B and H.3): each requirement's statement is its documentation, its
      * rationale with the dated history of its amendments is the documentation named rationale, and
      * the register's own account of what verifies it is the documentation named verifiedBy. Each
-     * keeps its status. The suite compares the three with SYSTEM.md's row while SYSTEM.md still
-     * holds it. The requirements raised from obligations on 2026-12-11 (Alex) have no row
+     * keeps its status. The suite compares the three with the rows of SYSTEM.md, archived as
+     * docs/archive/SYSTEM_2026-12-18.md when the last slice landed (prompt 119); the model is the
+     * register now. The requirements raised from obligations on 2026-12-11 (Alex) had no row
      * there: the model is their only copy.
      *
      * Below them are the obligations: what a part takes on at a boundary, stated in SYSTEM.md's
      * interface contracts and cascade rules, each a requirement derived from its parent and each
      * with a verification case (CFD_Verification). An obligation whose parent requirement the
-     * model does not hold yet names it as pending; one whose origin is a decision record and no
-     * requirement of the register names the record.
+     * model did not hold yet named it as pending until prompt 119, when the last waiting one was
+     * derived; one whose origin is a decision record and no requirement of the register names
+     * the record.
      */
 
     private import ScalarValues::*;

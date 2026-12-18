@@ -8,7 +8,7 @@ that passes on its small model is always paired with the plant that must make
 it fail, since a check that reads nothing passes too.
 
 The tests of the repository's own model read what is committed: the generated
-register against docs/SYSTEM.md's rows, the views' and diagrams' model hash
+register against the archived docs/SYSTEM.md's rows, the views' and diagrams' model hash
 against the model files, and every test the verification cases name against
 the test files.
 
@@ -310,7 +310,6 @@ def graph(
 
 
 KNOWN = st.KnownIdentifiers(
-    register=frozenset({"REQ-T05", "REQ-S04"}),
     validation=frozenset({"VAL-007"}),
     decisions=frozenset({"ADR-014"}),
 )
@@ -1195,21 +1194,28 @@ class TestTraceability:
                 "See REQ-T99, OBL-T05-9, VAL-999, ADR-099 and ECR-099; and REQ-S04.",
             )
         )
+        # REQ-S04 is not the small model's: since prompt 119 no register beside
+        # the model defines a requirement.
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
             "ADR-099 is cited and nothing defines it",
             "ECR-099 is cited and nothing defines it",
             "OBL-T05-9 is cited and nothing defines it",
+            "REQ-S04 is cited and nothing defines it",
             "REQ-T99 is cited and nothing defines it",
             "VAL-999 is cited and nothing defines it",
         ]
 
     def test_identifiers_the_records_define_may_be_cited(self) -> None:
-        """The control: the register's, the plan's and the decisions' identifiers pass."""
-        facts = model(texts=("REQ-S04 bounds it (ADR-014; VAL-007).",))
+        """The control: the model's, the plan's and the decisions' identifiers pass."""
+        facts = model(texts=("REQ-T05 bounds it (ADR-014; VAL-007).",))
         assert st.check_traceability(facts, KNOWN) == []
 
     def test_an_obligation_needs_a_parent(self) -> None:
-        """Derived from a requirement of the model, a pending one, or a decision."""
+        """Derived from a requirement of the model, or resting on a decision.
+
+        A pending parent no longer places one: the model is the register since
+        prompt 119 (``test_a_parent_that_nothing_defines_fails``).
+        """
         orphan = requirement("OBL-T05-1", status="")
         facts = model(requirements=(requirement("REQ-T05"), orphan))
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
@@ -1217,7 +1223,6 @@ class TestTraceability:
         ]
         for parent in (
             {"derived_from": ("REQ-T05",)},
-            {"pending_parents": ("REQ-S04",)},
             {"decisions": ("ADR-014",)},
         ):
             placed = model(
@@ -1226,7 +1231,7 @@ class TestTraceability:
             assert st.check_traceability(placed, KNOWN) == []
 
     def test_a_parent_that_nothing_defines_fails(self) -> None:
-        """A pending parent outside the register, and a decision with no record."""
+        """A pending parent the model does not hold, and a decision with no record."""
         pending = requirement("OBL-S99-1", status="", pending_parents=("REQ-S99",))
         facts = model(requirements=(requirement("REQ-T05"), pending))
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
@@ -1358,7 +1363,9 @@ class TestLogicalLayer:
             satisfied_by=("solver", "transport"),
         )
         facts = model(requirements=(requirement("REQ-T05"), waiting))
-        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+        # Read through check_kinds: the pending parent itself is a finding of
+        # check 2 since prompt 119.
+        assert messages(st.check_kinds(facts), st.CHECK_TRACEABILITY) == [
             "OBL-S04-1 has no kind the model holds and is satisfied by both functions "
             "and parts"
         ]
@@ -1369,7 +1376,7 @@ class TestLogicalLayer:
                     replace(waiting, satisfied_by=layer),
                 )
             )
-            assert st.check_traceability(one, KNOWN) == []
+            assert st.check_kinds(one) == []
 
     def test_a_part_allocated_to_nothing_fails(self) -> None:
         """The plant: the scheme's allocation removed."""
@@ -1954,52 +1961,15 @@ class TestDrawings:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
-class TestRegisterText:
-    """A requirement's words in the model are its words in SYSTEM.md."""
-
-    DOCUMENT = (
-        "## 2. Requirements\n\n| ID | Requirement | Rationale | Verified By |\n|--|--|--|--|\n"
-        "| REQ-T05 | The solver shall   conserve mass. | Conservation is the method's "
-        "point. Amended 2026-01-02: reworded. | tests/test_solver.py |\n"
-        "| REQ-S04 | Another. | Because. | Unit test |\n\n## 3. Map\n"
-    )
-
-    def test_equal_text_passes_whatever_its_whitespace(self) -> None:
-        """Wrapping and runs of spaces are not differences."""
-        assert st.check_register_text(model(), self.DOCUMENT) == []
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            {"statement": "The solver shall conserve particles."},
-            {
-                "rationale": "Conservation is the method's point. Amended 2026-01-03: reworded."
-            },
-            {"verified_by_text": "tests/test_other.py"},
-        ],
-    )
-    def test_a_requirements_text_changed_in_the_model_only_fails(
-        self, change: dict[str, str]
-    ) -> None:
-        """The plant, in each of the three cells: a word, a date, a test's name."""
-        facts = model(requirements=(requirement("REQ-T05", **change),))
-        assert messages(
-            st.check_register_text(facts, self.DOCUMENT), st.CHECK_REGISTER
-        ) == [
-            "REQ-T05: the model's text differs from its row in docs/SYSTEM.md section 2"
-        ]
-
-    def test_a_requirement_the_document_no_longer_holds_is_not_compared(self) -> None:
-        """Once a slice's text has left SYSTEM.md the model is the only copy."""
-        facts = model(requirements=(requirement("REQ-T77", statement="Anything."),))
-        assert st.check_register_text(facts, self.DOCUMENT) == []
-        assert st.check_register_text(facts, None) == []
-
-    def test_an_obligation_is_not_a_row_of_the_register(self) -> None:
-        """Obligations are the model's own and have no row to equal."""
-        facts = model(requirements=(requirement("OBL-T05-1", statement="Anything."),))
-        assert st.check_register_text(facts, self.DOCUMENT) == []
+# One register row in the register's form, as docs/SYSTEM.md section 2 held
+# them: the small model's REQ-T05 with its whitespace run (prompt 119 dropped the
+# register-text check with the document; the view keeps the form).
+REGISTER_DOCUMENT = (
+    "## 2. Requirements\n\n| ID | Requirement | Rationale | Verified By |\n|--|--|--|--|\n"
+    "| REQ-T05 | The solver shall   conserve mass. | Conservation is the method's "
+    "point. Amended 2026-01-02: reworded. | tests/test_solver.py |\n"
+    "| REQ-S04 | Another. | Because. | Unit test |\n\n## 3. Map\n"
+)
 
 
 def array_item(name: str, **changes: object) -> st.ItemFact:
@@ -2422,9 +2392,6 @@ def workspace(tmp_path: Path) -> st.Paths:
     (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "src" / "solver.py").write_text("import src.scheme\n", encoding="utf-8")
     (tmp_path / "src" / "scheme.py").write_text("STEP = 1\n", encoding="utf-8")
-    (tmp_path / "docs" / "SYSTEM.md").write_text(
-        TestRegisterText.DOCUMENT, encoding="utf-8"
-    )
     (tmp_path / "docs" / "ADR").mkdir()
     (tmp_path / "docs" / "ADR" / "ADR-014-scenarios.md").write_text(
         "# ADR-014: Scenarios and Time Integration\n\n## Status\nAccepted.\n",
@@ -2606,13 +2573,13 @@ class TestViews:
     def test_the_register_view_reproduces_the_documents_row(
         self, tmp_path: Path
     ) -> None:
-        """The generated row equals SYSTEM.md's, whitespace aside."""
+        """The generated row is the register's form, whitespace aside."""
         paths = workspace(tmp_path)
         st.write_views(model(), paths)
         generated = st.document_rows(
             (paths.gen_dir / "REQUIREMENTS.md").read_text("utf-8")
         )
-        document = st.document_rows(TestRegisterText.DOCUMENT)
+        document = st.document_rows(REGISTER_DOCUMENT)
         assert st.squeeze(generated["REQ-T05"]) == st.squeeze(document["REQ-T05"])
 
     def test_the_cascade_follows_each_items_direction(self) -> None:
@@ -2826,13 +2793,17 @@ class TestTheCommittedModel:
     """Read from what is committed: no kernel, so it runs in every test job."""
 
     def test_the_generated_register_equals_system_mds_rows(self) -> None:
-        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside.
+        """ADR-019 F.2: every row SYSTEM.md's register held, exactly, whitespace aside.
 
-        The requirements the model alone holds have no row in SYSTEM.md.
+        Read from the archived copy (prompt 119); the requirements the model
+        alone holds have no row there. A requirement Alex amends after the
+        archive leaves its row behind, and is listed here when that happens.
         """
         generated = st.document_rows(_view("REQUIREMENTS.md"))
         document = st.document_rows(
-            (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+            (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+                encoding="utf-8"
+            )
         )
         assert sorted(generated) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         assert [i for i in MODEL_ONLY_REQUIREMENTS if i in document] == []
@@ -2845,7 +2816,9 @@ class TestTheCommittedModel:
         """The control: one word of one generated row changed."""
         generated = st.document_rows(_view("REQUIREMENTS.md"))
         document = st.document_rows(
-            (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+            (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+                encoding="utf-8"
+            )
         )
         planted = generated["REQ-T05"].replace("0.01%", "0.1%", 1)
         assert planted != generated["REQ-T05"]
@@ -4072,8 +4045,10 @@ class TestTheCoreSlice:
         ]
 
     def test_the_model_holds_every_requirement_of_the_register(self) -> None:
-        """SYSTEM.md's register, every row, against the model's requirements."""
-        document = (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+        """The archived SYSTEM.md's register, every row, against the model's."""
+        document = (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+            encoding="utf-8"
+        )
         held = set(st.document_rows(_view("REQUIREMENTS.md")))
         ids = register_ids(document)
         assert len(ids) == 51
@@ -4081,7 +4056,9 @@ class TestTheCoreSlice:
 
     def test_the_holding_check_can_fail(self) -> None:
         """The control: a requirement of the register the model does not hold."""
-        document = (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+        document = (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+            encoding="utf-8"
+        )
         held = set(st.document_rows(_view("REQUIREMENTS.md"))) - {"REQ-N02"}
         assert [i for i in register_ids(document) if i not in held] == ["REQ-N02"]
 
@@ -4538,12 +4515,16 @@ class TestThroughTheKernel:
             shutil.rmtree(drawings)
 
     def test_three_plants_in_the_model_are_each_found(self, tmp_path: Path) -> None:
-        """Checks 1 and 3 and the register's text, each on a defect planted in the model.
+        """Checks 1, 2 and 3, each on a defect planted in the model.
 
         One validation of one planted copy: an interface between two slice
-        modules removed, a named test renamed in a case, and one word of a
-        requirement's statement changed. The copy still validates in the
-        kernel, which is the point: only the reconciliation can see them.
+        modules removed, a named test renamed in a case, and an obligation
+        given a pending parent the model holds (prompt 119; until then the
+        third plant was one word of a requirement's statement, which the
+        register-text check against docs/SYSTEM.md found and which the
+        archive's comparison in ``TestTheCommittedModel`` finds now). The copy
+        still validates in the kernel, which is the point: only the
+        reconciliation can see them.
         """
         model_dir = _copy_model(tmp_path / "System-model")
         for name in ("03_architecture.sysml", "07_views.sysml"):
@@ -4561,8 +4542,11 @@ class TestThroughTheKernel:
         )
         _edit(
             model_dir / "05_requirements.sysml",
-            "The simulation shall enforce the CFL condition",
-            "The simulation should enforce the CFL condition",
+            '            source = "SYSTEM.md 4 time_integration.py (run; plan_interval; '
+            'IntervalPlan); 3.2 time_integration.py";\n',
+            '            source = "SYSTEM.md 4 time_integration.py (run; plan_interval; '
+            'IntervalPlan); 3.2 time_integration.py";\n'
+            '            pendingParent = "REQ-N01";\n',
         )
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 0, result.stderr[-2000:]
@@ -4578,12 +4562,13 @@ class TestThroughTheKernel:
             "TestArgumentChecks::test_a_step_above_stable_dt_is_fine" in report
         )
         assert (
-            "REQ-N01: the model's text differs from its row in docs/SYSTEM.md" in report
+            "OBL-N01-1 lists REQ-N01 as a pending parent, and the model defines it: "
+            "derive from it instead" in report
         )
         assert "| 1 structure | **FAIL** | 1 |" in report
         assert "| 3 verification | **FAIL** | 1 |" in report
-        assert "| register text | **FAIL** | 1 |" in report
-        assert "| 2 traceability | PASS | 0 |" in report
+        assert "| 2 traceability | **FAIL** | 1 |" in report
+        assert "register text" not in report
 
     def test_the_logical_layers_plants_are_each_found(self, tmp_path: Path) -> None:
         """Prompt 115's five rules, each on a defect planted in the real model.

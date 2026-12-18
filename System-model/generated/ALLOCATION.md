@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash c32c780c3db9da8f). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash d4c9f498b792fcc9). Do not edit by hand. -->
 # Allocation of the physical parts to the functions
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `c32c780c3db9da8f`
+- Model hash: `d4c9f498b792fcc9`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system does, independent of the code that does it. Each part of the system (`CFD_Architecture::CleanRoomSimulation`) is allocated to a function; a capability is satisfied by a function, a design constraint by a part (`docs/model_migration/logical_layer.md`).

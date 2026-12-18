@@ -95,7 +95,7 @@ INERT_DECORATORS = frozenset(
 
 
 class GeneratorError(Exception):
-    """A structural problem: an unparsable file, an empty source tree, no register."""
+    """A structural problem: an unparsable file or an empty source tree."""
 
 
 # ---------------------------------------------------------------------------
@@ -283,48 +283,6 @@ def find_cycles(edges: dict[str, set[str]]) -> list[tuple[str, ...]]:
     for start in sorted(edges):
         walk(start)
     return sorted(found)
-
-
-def parse_requirement_ids(document_text: str) -> list[str]:
-    """Requirement identifiers declared in the section 2 register, in document order.
-
-    Only rows of the register count, not every mention in the file. A
-    requirement is declared by having a row of its own; referring to one in
-    prose does not create it, and a parser that could not tell the difference
-    would report a typo as a requirement.
-    """
-    section = _register_section(document_text)
-    ids: list[str] = []
-    for line in section.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("|"):
-            continue
-        cells = [c.strip() for c in stripped.strip("|").split("|")]
-        if not cells:
-            continue
-        if REQ_RE.fullmatch(cells[0]):
-            ids.append(cells[0])
-    if not ids:
-        raise GeneratorError(
-            "SYSTEM.md: no requirement rows found in section 2. Either the register is "
-            "empty or the table format changed, and the second is a documentation "
-            "decision rather than something this script may paper over."
-        )
-    return ids
-
-
-def _register_section(document_text: str) -> str:
-    start = re.search(r"^##\s*2\.", document_text, re.MULTILINE)
-    if start is None:
-        raise GeneratorError(
-            "SYSTEM.md: cannot find the '## 2.' requirements register heading."
-        )
-    end = re.search(r"^##\s*3\.", document_text[start.end() :], re.MULTILINE)
-    return (
-        document_text[start.end() : start.end() + end.start()]
-        if end
-        else document_text[start.end() :]
-    )
 
 
 # ---------------------------------------------------------------------------

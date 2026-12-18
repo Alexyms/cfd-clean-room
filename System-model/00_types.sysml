@@ -116,8 +116,9 @@ package CFD_Types {
          * Where an obligation was stated in docs/SYSTEM.md, and what it comes
          * from when that is not a requirement the model holds. A parent the
          * model holds is linked by a derivation connection, not named here.
-         * pendingParent names a requirement docs/SYSTEM.md's register still
-         * holds and the model does not yet. decision names the decision
+         * pendingParent named a requirement docs/SYSTEM.md's register held and
+         * the model did not yet; since the last migration slice (prompt 119)
+         * none is left, and the tool reads one as a finding. decision names the decision
          * record an obligation rests on when no requirement of the register
          * states it.
          */

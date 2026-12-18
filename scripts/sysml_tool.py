@@ -33,7 +33,10 @@ as a read-only gate. What differs from the origin:
   by the scan, not ``%publish`` alone.
 - The guideline and exception registers, the behaviour allocations and the
   stakeholder needs have no counterpart here and are dropped; the register
-  view reproduces docs/SYSTEM.md's rows so the two can be compared.
+  view keeps the form of docs/SYSTEM.md section 2's rows. Since prompt 119
+  that document is archived (docs/archive/SYSTEM_2026-12-18.md) and the tool
+  reads it nowhere: the model is the register, and the decision records are
+  the files of docs/ADR/ and docs/ECR/.
 - The logical layer (prompt 115, ``CFD_Logical``): a capability is satisfied
   by functions of ``tool`` and a design constraint by parts of ``sim``, every
   requirement carries its kind, and every part is allocated to a function
@@ -263,11 +266,6 @@ class Paths:
     def source_root(self) -> Path:
         """The package the structure check reads."""
         return self.repo_root / "src"
-
-    @property
-    def system_document(self) -> Path:
-        """The legacy document whose register the model is compared with."""
-        return self.repo_root / "docs" / "SYSTEM.md"
 
     def relative(self, path: Path) -> str:
         """``path`` relative to the checkout, with forward slashes."""
@@ -1889,23 +1887,21 @@ CHECK_STRUCTURE = "1 structure"
 CHECK_TRACEABILITY = "2 traceability"
 CHECK_VERIFICATION = "3 verification"
 CHECK_DRAWINGS = "4 drawings"
-CHECK_REGISTER = "register text"
 ALL_CHECKS = (
     CHECK_RULES,
     CHECK_STRUCTURE,
     CHECK_TRACEABILITY,
     CHECK_VERIFICATION,
     CHECK_DRAWINGS,
-    CHECK_REGISTER,
 )
 
 
 def check_model_rules(facts: ModelFacts) -> list[Finding]:
     """The cross-cutting rules the kernel does not enforce by itself.
 
-    SYSTEM.md 3.3's layout rule is a bound value on the base array item, which
-    the kernel refuses to see overridden, and a dtype or unit of the wrong type
-    is a kernel warning. What is left for the tool: every array item states its
+    The layout rule (FieldArray, from SYSTEM.md 3.3) is a bound value on the
+    base array item, which the kernel refuses to see overridden, and a dtype
+    or unit of the wrong type is a kernel warning. What is left for the tool: every array item states its
     shape, dtype and unit, and its unit is built from the SI library alone.
     """
     findings: list[Finding] = []
@@ -1927,7 +1923,7 @@ def check_model_rules(facts: ModelFacts) -> list[Finding]:
                 Finding(
                     CHECK_RULES,
                     f"array item {item.name} has the unit {item.unit}, built from "
-                    f"{', '.join(sorted(packages))}: SI throughout (SYSTEM.md 3.3)",
+                    f"{', '.join(sorted(packages))}: SI throughout (FieldArray::siUnits)",
                 )
             )
     return findings + check_interfaces_carry_items(facts) + check_views(facts)
@@ -2354,22 +2350,20 @@ def unconnected_imports(
 
 @dataclass(frozen=True)
 class KnownIdentifiers:
-    """The identifiers a model text may cite, read from the repository's records."""
+    """The identifiers a model text may cite, read from the repository's records.
 
-    register: frozenset[str]
+    A requirement is defined by the model alone since prompt 119, so none is
+    read here.
+    """
+
     validation: frozenset[str]
     decisions: frozenset[str]
 
     @classmethod
     def read(cls, paths: Paths) -> KnownIdentifiers:
-        """Read SYSTEM.md's register and ADR table, the plan and the record folders."""
-        register: set[str] = set()
+        """Read the ADR and ECR files and the plan's validation tables."""
         decisions: set[str] = set()
         validation: set[str] = set()
-        if paths.system_document.exists():
-            text = paths.system_document.read_text(encoding="utf-8")
-            register |= set(gen_system_map.parse_requirement_ids(text))
-            decisions |= set(re.findall(r"^\|\s*(ADR-\d{3})\s*\|", text, re.MULTILINE))
         for folder, pattern in (("ADR", ADR_RE), ("ECR", ECR_RE)):
             directory = paths.repo_root / "docs" / folder
             if directory.is_dir():
@@ -2386,18 +2380,18 @@ class KnownIdentifiers:
                     re.MULTILINE,
                 )
             )
-        return cls(frozenset(register), frozenset(validation), frozenset(decisions))
+        return cls(frozenset(validation), frozenset(decisions))
 
 
 def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Finding]:
     """Check 2: every requirement satisfied and verified, every cited identifier defined.
 
-    A requirement identifier is defined by the model or, while the migration
-    is under way, by SYSTEM.md's register; a VAL identifier by a case of the
-    model or a row of the plan's validation tables; an ADR or ECR by its file
-    or its row in SYSTEM.md section 6. An obligation needs a parent: a
-    derivation from a requirement of the model, a pending parent the register
-    defines, or the decision record it rests on where no requirement states it. A test file the register's own "Verified By" text names
+    A requirement identifier is defined by the model; a VAL identifier by a
+    case of the model or a row of the plan's validation tables; an ADR or ECR
+    by its file. An obligation needs a parent: a derivation from a
+    requirement of the model, or the decision record it rests on where no
+    requirement states it; a pending parent, which the migration allowed, is
+    a finding since it landed (prompt 119). A test file the register's own "Verified By" text names
     must be named by one of the requirement's cases.
     """
     findings: list[Finding] = []
@@ -2455,7 +2449,7 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
                             "model defines it: derive from it instead",
                         )
                     )
-                elif parent not in known.register:
+                else:
                     findings.append(
                         Finding(
                             CHECK_TRACEABILITY,
@@ -2505,7 +2499,7 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
             for match in pattern.finditer(text):
                 cited[kind].add(match.group(0))
     defined = {
-        "REQ": model_ids | known.register,
+        "REQ": model_ids,
         "OBL": model_ids,
         "VAL": case_ids | known.validation,
         "ADR": known.decisions,
@@ -2960,7 +2954,7 @@ def squeeze(text: str) -> str:
 
 
 def register_row(requirement: RequirementFact) -> str:
-    """A requirement as a row of SYSTEM.md's register: id, text, rationale, verified by."""
+    """A requirement as a row of the register: id, text, rationale, verified by."""
     return (
         f"| {requirement.id} | {requirement.statement} | {requirement.rationale} | "
         f"{requirement.verified_by_text} |"
@@ -2968,7 +2962,7 @@ def register_row(requirement: RequirementFact) -> str:
 
 
 def document_rows(document_text: str) -> dict[str, str]:
-    """The register's rows of a SYSTEM.md text, by requirement identifier.
+    """The register's rows of a text in the register's form, by requirement identifier.
 
     A requirement's row is the first line that opens with its identifier as a
     table cell: a later table that lists the identifier again does not
@@ -2982,40 +2976,10 @@ def document_rows(document_text: str) -> dict[str, str]:
     return rows
 
 
-def check_register_text(facts: ModelFacts, document_text: str | None) -> list[Finding]:
-    """A requirement's text in the model equals its row in SYSTEM.md, whitespace aside.
-
-    Applies to a requirement the document still holds: once a slice's text
-    has left SYSTEM.md the model is the only copy and there is nothing to
-    compare. With no document, nothing is compared.
-    """
-    findings: list[Finding] = []
-    if document_text is None:
-        return findings
-    rows = document_rows(document_text)
-    for requirement in facts.requirements:
-        if requirement.is_obligation or requirement.id not in rows:
-            continue
-        if squeeze(register_row(requirement)) != squeeze(rows[requirement.id]):
-            findings.append(
-                Finding(
-                    CHECK_REGISTER,
-                    f"{requirement.id}: the model's text differs from its row in "
-                    "docs/SYSTEM.md section 2",
-                )
-            )
-    return findings
-
-
 def reconcile(
     facts: ModelFacts, paths: Paths, results: Sequence[TestResult] | None = None
 ) -> list[Finding]:
     """Run every check against the repository and, when given, a test run."""
-    document = (
-        paths.system_document.read_text(encoding="utf-8")
-        if paths.system_document.exists()
-        else None
-    )
     source = SourceGraph.read(paths.source_root, paths.repo_root)
     return (
         check_model_rules(facts)
@@ -3023,7 +2987,6 @@ def reconcile(
         + check_traceability(facts, KnownIdentifiers.read(paths))
         + check_verification(facts, paths.repo_root, results)
         + check_drawings(facts, paths.drawings_dir)
-        + check_register_text(facts, document)
     )
 
 
@@ -3050,15 +3013,15 @@ def generated_header(title: str, facts: ModelFacts) -> str:
 
 
 def render_requirements(facts: ModelFacts) -> str:
-    """The requirements register: SYSTEM.md's rows, then status and the obligations."""
+    """The requirements register: the rows, then status and the obligations."""
     lines = [generated_header("Requirements register", facts)]
     register = [r for r in facts.requirements if not r.is_obligation]
     obligations = [r for r in facts.requirements if r.is_obligation]
     lines.append(
         "The rows below are the model's requirements in the form of docs/SYSTEM.md "
-        "section 2: the statement, the rationale with its dated history, and the "
-        "register's own account of what verifies it. `tests/test_sysml_tool.py` "
-        "compares them with SYSTEM.md's rows.\n\n"
+        "section 2, which the model replaced (archived as "
+        "docs/archive/SYSTEM_2026-12-18.md): the statement, the rationale with its "
+        "dated history, and the register's own account of what verifies it.\n\n"
     )
     lines.append("| ID | Requirement | Rationale | Verified By |\n")
     lines.append("|----|-------------|-----------|-------------|\n")
@@ -3079,10 +3042,10 @@ def render_requirements(facts: ModelFacts) -> str:
     lines.append("\n## Obligations\n\n")
     lines.append(
         "What a part takes on at a boundary, each derived from its parent requirement "
-        "and each with a verification case. A parent marked pending is a requirement "
-        "docs/SYSTEM.md still holds and the model does not yet; one marked decision "
-        "is a decision record, where no requirement of the register states the "
-        "obligation.\n\n"
+        "and each with a verification case. A parent marked decision is a decision "
+        "record, where no requirement of the register states the obligation; one "
+        "marked pending, a requirement the model did not yet hold, is a finding "
+        "since the migration ended.\n\n"
     )
     lines.append(
         "| ID | Obligation | Parent | From | Satisfied by | Verification cases |\n"
@@ -3293,7 +3256,7 @@ def render_dependencies(facts: ModelFacts, source: SourceGraph) -> str:
 
     lines.append("\n## Cascade: if you change a part, check what it hands to\n\n")
     lines.append(
-        "Generated from the connections above, in place of SYSTEM.md 3.2's "
+        "Generated from the connections above, in place of the archived SYSTEM.md 3.2's "
         "hand-kept rows: for each part, the parts that receive an item from it, "
         "whichever end of the interface provides. What to check is each item's "
         "constraints and the obligations on the part that hands it over (the "

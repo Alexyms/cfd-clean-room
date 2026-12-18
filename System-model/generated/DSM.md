@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash c32c780c3db9da8f). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash d4c9f498b792fcc9). Do not edit by hand. -->
 # Dependency matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `c32c780c3db9da8f`
+- Model hash: `d4c9f498b792fcc9`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.
@@ -193,7 +193,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 
 ## Cascade: if you change a part, check what it hands to
 
-Generated from the connections above, in place of SYSTEM.md 3.2's hand-kept rows: for each part, the parts that receive an item from it, whichever end of the interface provides. What to check is each item's constraints and the obligations on the part that hands it over (the interface view and the requirements register).
+Generated from the connections above, in place of the archived SYSTEM.md 3.2's hand-kept rows: for each part, the parts that receive an item from it, whichever end of the interface provides. What to check is each item's constraints and the obligations on the part that hands it over (the interface view and the requirements register).
 
 | Changed part | Check these parts | Through |
 |---|---|---|
