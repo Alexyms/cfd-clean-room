@@ -2617,6 +2617,12 @@ class TestResult:
 PASSED = "passed"
 FAILED = "failed"
 SKIPPED = "skipped"
+# A skip whose reason is the platform (prompt 119): the test runs on another
+# platform the suite runs on, as a Linux-only test does in CI's Linux job and
+# not in a Windows run. Its reason opens with PLATFORM_SKIP_PREFIX. Read as not
+# run here: not a pass, and not a failure of the case that names it.
+NOT_RUN_HERE = "not run here"
+PLATFORM_SKIP_PREFIX = "platform: "
 
 
 def read_junit(path: Path) -> list[TestResult]:
@@ -2627,8 +2633,10 @@ def read_junit(path: Path) -> list[TestResult]:
     list[TestResult]
         ``node`` is ``tests/file.py::Class::name`` with a parametrised name
         kept whole. A module skipped whole is one result whose node is the
-        file. ``outcome`` is ``failed`` for a failure or an error, ``skipped``
-        for a skip, else ``passed``.
+        file. ``outcome`` is ``failed`` for a failure or an error,
+        ``not run here`` for a skip whose reason (the ``message`` pytest
+        writes) opens with ``PLATFORM_SKIP_PREFIX``, ``skipped`` for any
+        other skip, else ``passed``.
     """
     results: list[TestResult] = []
     for case in ElementTree.parse(path).getroot().iter("testcase"):
@@ -2647,9 +2655,14 @@ def read_junit(path: Path) -> list[TestResult]:
                 node += f"::{owner}"
             node += f"::{name}"
         tags = {child.tag for child in case}
+        skip = case.find("skipped")
         if tags & {"failure", "error"}:
             outcome = FAILED
-        elif "skipped" in tags:
+        elif skip is not None and (skip.get("message") or "").startswith(
+            PLATFORM_SKIP_PREFIX
+        ):
+            outcome = NOT_RUN_HERE
+        elif skip is not None:
             outcome = SKIPPED
         else:
             outcome = PASSED
@@ -2680,8 +2693,11 @@ def check_verification(
     whatever their outcome short of a failure. A case settled at review is
     not a test and names the rule the reviewer applies. A case pending on the
     prompt that builds its part names no test and no record until that prompt
-    gives them (prompt 113: the page's usability cases). Without a JUnit file
-    only existence is checked, which is all a generated view may depend on.
+    gives them (prompt 113: the page's usability cases). A test skipped because
+    of the platform is not run here (prompt 119): neither a pass nor a
+    failure, so it settles nothing either way and ``not_run_here`` lists it;
+    a skip for any other reason fails a CI case. Without a JUnit file only
+    existence is checked, which is all a generated view may depend on.
     """
     findings: list[Finding] = []
     harness_rows: set[str] | None = None
@@ -2782,6 +2798,23 @@ def check_verification(
                     )
                 )
     return findings
+
+
+def not_run_here(
+    facts: ModelFacts, results: Sequence[TestResult]
+) -> list[tuple[str, str]]:
+    """The (case, test) pairs a run skipped because of its platform, in case order.
+
+    Not a finding: the test runs on another platform the suite runs on. Listed
+    so a run on one platform says what it did not settle.
+    """
+    found: list[tuple[str, str]] = []
+    for case in facts.cases:
+        for node in case.tests:
+            for result in results_for(node, results):
+                if result.outcome == NOT_RUN_HERE:
+                    found.append((case.id, result.node))
+    return found
 
 
 def read_harness_rows(repo_root: Path) -> set[str]:
@@ -3316,17 +3349,19 @@ def render_verification(
     """
     lines = [f"# Verification against {junit_name} (model hash {facts.model_hash})\n\n"]
     lines.append(
-        "| Case | Runs on | Test | Passed | Failed | Skipped |\n|---|---|---|---|---|---|\n"
+        "| Case | Runs on | Test | Passed | Failed | Skipped | Not run here |\n"
+        "|---|---|---|---|---|---|---|\n"
     )
     for case in facts.cases:
         for node in case.tests:
             found = results_for(node, results)
             counts = {
-                o: sum(r.outcome == o for r in found) for o in (PASSED, FAILED, SKIPPED)
+                o: sum(r.outcome == o for r in found)
+                for o in (PASSED, FAILED, SKIPPED, NOT_RUN_HERE)
             }
             lines.append(
                 f"| {case.id} | {case.runs_on} | `{node}` | {counts[PASSED]} | "
-                f"{counts[FAILED]} | {counts[SKIPPED]} |\n"
+                f"{counts[FAILED]} | {counts[SKIPPED]} | {counts[NOT_RUN_HERE]} |\n"
             )
     return "".join(lines)
 
@@ -3511,6 +3546,8 @@ def write_views(
     views, findings = render_views(facts, paths)
     if results is not None:
         findings = reconcile(facts, paths, results=results)
+        for case_id, node in not_run_here(facts, results):
+            print(f"NOT RUN HERE: case {case_id}: {node}", file=sys.stderr)
     for finding in findings:
         print(f"RECONCILIATION {finding.check}: {finding.message}", file=sys.stderr)
 
@@ -3704,6 +3741,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             findings = reconcile(facts, paths, results=results)
             print(render_reconciliation(facts, findings))
             if results is not None:
+                for case_id, node in not_run_here(facts, results):
+                    print(f"NOT RUN HERE: case {case_id}: {node}")
                 record = paths.cache_ast.parent / "VERIFICATION.md"
                 record.write_text(
                     render_verification(facts, results, junit.name),

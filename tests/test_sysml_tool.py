@@ -1608,6 +1608,64 @@ class TestVerification:
         )
         assert st.check_verification(recorded, tmp_path, results) == []
 
+    def test_a_platform_skip_is_not_run_here_and_fails_no_case(
+        self, tmp_path: Path
+    ) -> None:
+        """A skip whose reason names the platform is neither a pass nor a failure.
+
+        The control of the plant below: the two lock tests that run on Linux
+        alone skip on Windows with such a reason (prompt 119), and a CI case
+        naming them reads them as not run here.
+        """
+        path = tmp_path / "junit.xml"
+        path.write_text(
+            "<testsuites><testsuite><testcase classname='tests.test_solver.TestBudget' "
+            "name='test_it_closes'><skipped type='pytest.skip' "
+            f"message='{st.PLATFORM_SKIP_PREFIX}on Linux only'/></testcase>"
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        results = st.read_junit(path)
+        assert results == [
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes", st.NOT_RUN_HERE
+            )
+        ]
+        facts = model()
+        assert st.check_verification(facts, repo(tmp_path), results) == []
+        assert st.not_run_here(facts, results) == [
+            ("VC-1", "tests/test_solver.py::TestBudget::test_it_closes")
+        ]
+        record = st.render_verification(facts, results, "junit.xml")
+        assert (
+            "| VC-1 | ci | `tests/test_solver.py::TestBudget::test_it_closes` | 0 | 0 | 0 | 1 |"
+            in record
+        )
+
+    @pytest.mark.parametrize(
+        "message",
+        ["the core is not built", "on Linux only; platform: later", "Platform: Linux"],
+    )
+    def test_a_skip_for_another_reason_still_fails_a_ci_case(
+        self, tmp_path: Path, message: str
+    ) -> None:
+        """The plant: a skip whose reason does not open with the platform's prefix."""
+        path = tmp_path / "junit.xml"
+        path.write_text(
+            "<testsuites><testsuite><testcase classname='tests.test_solver.TestBudget' "
+            f"name='test_it_closes'><skipped type='pytest.skip' message='{message}'/>"
+            "</testcase></testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        results = st.read_junit(path)
+        assert [r.outcome for r in results] == [st.SKIPPED]
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert len(found) == 1 and "did not run in this test run" in found[0]
+        assert st.not_run_here(model(), results) == []
+
     def test_a_module_skipped_whole_counts_as_its_tests_skipped(
         self, tmp_path: Path
     ) -> None:

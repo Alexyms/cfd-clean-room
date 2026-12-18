@@ -3612,9 +3612,10 @@ package CFD_Verification {
 
     verification def <'VC-S06-1'> VC_S06_1 {
         doc /*
-          * The tests that pin OBL-S06-1. Two tests of the lock run on Linux alone (the child's
-         * inherited file, the file held by another process) and skip elsewhere; the case names
-         * the tests that run on every platform the suite runs on.
+         * The tests that pin OBL-S06-1. Two of them run on Linux alone (the child's inherited
+         * file, the file held by another process), as CI's test job does; elsewhere they skip
+         * with a reason that names the platform, which the tool reads as not run here, neither a
+         * pass nor a failure (prompt 119).
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -3625,10 +3626,12 @@ package CFD_Verification {
                 "tests/test_device_safeguards.py::TestTheLock::test_an_unheld_lock_has_no_file_to_hand_on",
                 "tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released",
                 "tests/test_device_safeguards.py::TestTheLock::test_a_holder_whose_file_cannot_be_read_is_unknown",
+                "tests/test_device_safeguards.py::TestTheLock::test_a_lock_handed_to_a_child_is_held_through_its_file",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_of_another_file_is_refused",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_that_is_not_open_is_refused",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it",
+                "tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_file_held_by_another_process_is_refused",
                 "tests/test_device_safeguards.py::TestTheOrder"
             );
         }
