@@ -2210,8 +2210,10 @@ package CFD_Verification {
          * The demonstration on the device (prompt 117): the dust scenario's flow state on 80x30
          * solved on the device, alone and under the device's lock, on the machine of record, its
          * record read back from the run file and compared with the solve's own, the three series
-         * bitwise. Its report is docs/reports/model_slice_flow.md, which states the commit the run
-         * ran on as its run file records it. A demonstration is settled at review: the reviewer
+         * bitwise. Its report is docs/reports/model_slice_flow.md. The run file records the commit
+         * as unknown: the run started at 10:07:56 local time on 2026-12-17, from a scratch tree
+         * outside git, and commit 11685aa is dated 10:16:38; compared afterwards (prompt 118), the
+         * tree's sources equal that commit's. A demonstration is settled at review: the reviewer
          * reads the run's record against its report.
          */
         @VerifyMeta {

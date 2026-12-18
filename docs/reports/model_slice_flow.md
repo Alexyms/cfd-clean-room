@@ -150,12 +150,15 @@ Every import was explained by the design: none is a finding.
   outer iteration, the rule's name and version, the stop reason, the solver the core's on the
   device); and one finds the device's stages recorded. Corrected by prompt 118: this line said
   only that every comparison held with the series bitwise, which was read as fourteen bitwise.
-  The commit it ran on, read from its run file: `/config` records the commit as `unknown`,
-  started 2026-12-17T10:07:56 on AILaptop, since the script ran from a scratch tree outside
-  git. The tree's sources are commit `11685aa`'s: each of its 173 Python sources,
-  configurations, validation cases and core sources equals that commit's, line endings set
-  aside (`docs/reports/probe118/records/device_commit.json`, by
-  `docs/reports/probe118/device_commit118.py`, prompt 118).
+  The commit it ran on: the run file's `/config` records the commit as `unknown`, since the
+  script ran from a scratch tree outside git. The run started at 10:07:56 local time on
+  2026-12-17 (AILaptop), and commit `11685aa` is dated 10:16:38 that morning, about nine
+  minutes later. Compared afterwards, in prompt 118, each of the scratch tree's 173 Python
+  sources, configurations, validation cases and core sources equals that commit's, line
+  endings set aside (`docs/reports/probe118/records/device_commit.json`, by
+  `docs/reports/probe118/device_commit118.py`). That shows the tree as it was compared, not as
+  it stood when the run started. Corrected by prompt 119: this paragraph said the run's commit
+  was read from its run file and that the tree's sources are `11685aa`'s.
 
 ## Checks run
 
