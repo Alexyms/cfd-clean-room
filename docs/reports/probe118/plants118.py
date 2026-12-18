@@ -139,7 +139,7 @@ GROUPS = {
             "C1",
             "c",
             COMPARE,
-            1813,
+            1818,
             "the report's statement that the convergence record is not compared dropped",
             "    lines.append(NOT_COMPARED)\n",
             "",
