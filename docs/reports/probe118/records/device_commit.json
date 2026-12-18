@@ -1,0 +1,12 @@
+{
+ "run_file": {
+  "commit": "unknown",
+  "started": "2026-12-17T10:07:56",
+  "machine": "AILaptop",
+  "device_stages": "[\"march\", \"flow\"]"
+ },
+ "compared_with": "11685aa",
+ "files": 173,
+ "missing": [],
+ "differ": []
+}

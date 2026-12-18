@@ -3288,12 +3288,15 @@ def require_the_core() -> None:
 
 
 @pytest.mark.integration
+@pytest.mark.parity
 class TestConvergenceOnRecordOnTheCore:
     """REQ-V04 on the CPU core: the record read back is the core solve's own.
 
     Needs the compiled core, which CI's test job does not build: the tests
-    skip there (an error under ``CFD_CORE_REQUIRED=1``), so their case,
-    VC-V04-M, runs on the machine of record with the device's run.
+    skip there (an error under ``CFD_CORE_REQUIRED=1``). CI's core job, which
+    builds the core, runs them as parity tests (prompt 118's preamble b). The
+    model's reconciliation reads the test job's results alone, so their case,
+    VC-V04-M, also names the machine of record's run of them.
     """
 
     def test_the_cpu_cores_velocity_step_record_is_its_own(

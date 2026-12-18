@@ -2159,9 +2159,11 @@ package CFD_Verification {
         doc /*
          * Built by the flow slice (prompt 117): the convergence record written with a flow state
          * and read back bitwise, an older file read as convergence not recorded, a record one
-         * iteration short refused writing and reading; and on 80x30 the reference's record read
-         * back equal to the solver's own series, its stopping rule's readings the values the rule
-         * stopped on.
+         * iteration short refused writing and reading; on 80x30 the reference's record read back
+         * equal to the solver's own series, its stopping rule's readings the values the rule
+         * stopped on; and (prompt 118) the cavity's laminar solve under velocity_step, its residual
+         * series and the residual it stopped on read back. The reference backend's test evidence,
+         * run in CI's test job.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2179,9 +2181,11 @@ package CFD_Verification {
 
     verification def <'VC-V04-M'> VC_V04_CoreAndDevice {
         doc /*
-         * The same on the compiled backends, run on the machine of record: the CPU core's record
-         * against its solve (a test that skips without the compiled core), and the device's run
-         * of record on 80x30, alone on the device, its fourteen comparisons in the report.
+         * The same on the CPU core, the second CPU backend's test evidence: the core's record
+         * against its solve under error_estimate (the dust scenario on 80x30) and under
+         * velocity_step (the cavity on 16x16). The tests skip without the compiled core, as in
+         * CI's test job, whose results the reconciliation reads; CI's core job runs them as
+         * parity tests (prompt 118), and the machine of record's run of them is in the reports.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2189,7 +2193,31 @@ package CFD_Verification {
             tests = "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore";
             records = (
                 "docs/reports/model_slice_flow.md",
-                "docs/reports/probe117/records/device_v04.json"
+                "docs/reports/model_slice_operate.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v04;
+        }
+    }
+
+    verification def <'VC-V04-D'> VC_V04_DeviceRunOfRecord {
+        doc /*
+         * The demonstration on the device (prompt 117): the dust scenario's flow state on 80x30
+         * solved on the device, alone and under the device's lock, on the machine of record, its
+         * record read back from the run file and compared with the solve's own, the three series
+         * bitwise. Its report is docs/reports/model_slice_flow.md, which states the commit the run
+         * ran on as its run file records it. A demonstration is settled at review: the reviewer
+         * reads the run's record against its report.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Demonstration;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/reports/model_slice_flow.md",
+                "docs/reports/probe117/records/device_v04.json",
+                "docs/reports/probe118/records/device_commit.json"
             );
         }
         subject system : CleanRoomSimulation;

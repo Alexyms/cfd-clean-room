@@ -142,6 +142,12 @@ Every import was explained by the design: none is a finding.
 - **The device**, T4: the run of record, the dust scenario's flow state on 80x30 on the device,
   alone (Alex confirmed the GPU free through the orchestrator) under the device's lock, the
   `CoreSolver` kept and its record read back: every comparison holds, the series bitwise.
+  The commit it ran on, read from its run file: `/config` records the commit as `unknown`,
+  started 2026-12-17T10:07:56 on AILaptop, since the script ran from a scratch tree outside
+  git. The tree's sources are commit `11685aa`'s: each of its 173 Python sources,
+  configurations, validation cases and core sources equals that commit's, line endings set
+  aside (`docs/reports/probe118/records/device_commit.json`, by
+  `docs/reports/probe118/device_commit118.py`, prompt 118).
 
 ## Checks run
 
