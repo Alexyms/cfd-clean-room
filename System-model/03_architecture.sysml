@@ -49,6 +49,11 @@ package CFD_Architecture {
          * the configured boundary segments and the particle properties, as
          * read-only data for the transport solver. It reads no concentration
          * field and writes none.
+         *
+         * Each face's condition is the concentration an inlet carries, the
+         * deposition velocity and surface code at every wall and obstacle face,
+         * and whether the face carries the settling increment, derived from the
+         * registry's shared coverage and the particle physics.
          */
         @ModuleAllocation {
             module = "src/boundary_concentration.py";
@@ -69,6 +74,13 @@ package CFD_Architecture {
          * turbulence model share: QUICK's face value bounded by the UMIST
          * limiter, the advective flux along one axis, and the backward Euler
          * solve of diffusion with a non-negative sink.
+         *
+         * The flux takes the inflow value or the upwind cell at a domain face;
+         * the diffusion solve is Jacobi or, for k and eps,
+         * diagonal-preconditioned conjugate gradients that fall back to Jacobi
+         * on the cap or a non-positive value, on per-face conductances with one
+         * step or a step per cell, with an optional mask of cells held at their
+         * value.
          */
         @ModuleAllocation {
             module = "src/scalar_scheme.py";
@@ -84,6 +96,13 @@ package CFD_Architecture {
          * velocities: bounded advection under forward Euler, implicit
          * diffusion and deposition, settling on the faces marked for it,
          * sources added and booked, and one budget per class.
+         *
+         * Advection is QUICK's face value bounded by the UMIST limiter at a
+         * Courant number the configuration sets; diffusion and deposition are
+         * solved by Jacobi on per-face conductances, the Brownian coefficient
+         * plus nu_t / Sc_t on interior faces when it is handed an eddy
+         * viscosity field; SOLID cells stay zero; and it defines FieldHistory,
+         * the output contract for the animation.
          */
         @ModuleAllocation {
             module = "src/solver_transport.py";
@@ -111,6 +130,17 @@ package CFD_Architecture {
          * runs the flow itself through the flow solver's time-accurate solve
          * and writes its frames, per-step counts and forces through the run
          * file (operating the room, prompt 118).
+         *
+         * Each interval is divided into equal steps under the stable step; the
+         * run writes each step's sweep counts and the alert monitor's table,
+         * continues from its checkpoint, keeps the arrival maps of every run
+         * every step and a clean-out's recovery outputs, and gives each
+         * sensor's latency per contaminating event from the monitor and from
+         * the maps. Under solver.backend core or cuda it composes the core's
+         * backend's march into its own run and builds each steady solver
+         * through the backend's factory; under tier 2 it writes the lift and
+         * drag and two-level checkpoints, restarts bitwise and reads the
+         * Strouhal number and the drag coefficient at the end.
          */
         @ModuleAllocation {
             module = "src/time_integration.py";
@@ -134,6 +164,16 @@ package CFD_Architecture {
          * keeps the alerts and the arrival maps. It reads the fields and never
          * writes them (REQ-A06). Its alert and latency rules are REQ-A01 to
          * REQ-A04's (operating the room, prompt 118).
+         *
+         * It reads a sensor's cell by ADR-014 C's cell rule and sums the
+         * counter's channels, each class and every larger one (ISO 14644-1's
+         * cumulative counts); opens an alert at the first channel reading at or
+         * above its threshold and closes it at the first below, keeping each
+         * alert's times, opening reading and peak; gives each sensor's latency
+         * from each event onset; keeps the arrival maps, per contaminating
+         * event, channel and non-SOLID cell the first step time at or after the
+         * onset at or above the threshold, by the same rule; and carries both
+         * states for the checkpoint.
          */
         @ModuleAllocation {
             module = "src/monitor.py";
@@ -153,6 +193,14 @@ package CFD_Architecture {
          * its transport datasets; the flow slice (prompt 117) its flow states,
          * each with its convergence record; operating the room (prompt 118)
          * the transient group, tier 2's frames, per-step series and checkpoint.
+         *
+         * The run file holds the merged configuration with its restart hash,
+         * the flow states, the transport frames, budgets, sensor readings, the
+         * implicit solve's sweep counts per step and class, the alert table, a
+         * clean-out's recovery outputs and the arrival maps; the checkpoint
+         * file holds the march's checkpoint and the steady solve's. It refuses
+         * a restart under a changed configuration, so a killed or capped run
+         * continues to what the uninterrupted run reaches.
          */
         @ModuleAllocation {
             module = "src/io_manager.py";
@@ -201,6 +249,8 @@ package CFD_Architecture {
          * face, its type, and the velocity it prescribes there (REQ-S12.1). It
          * reads the configuration and the edge-cell inputs it is handed, and
          * never a mesh or a field.
+         *
+         * SOLID cells read as walls.
          */
         @ModuleAllocation {
             module = "src/boundary_registry.py";
@@ -216,6 +266,10 @@ package CFD_Architecture {
          * stretched per axis (REQ-S11), and classifies each cell as FLUID,
          * SOLID or BOUNDARY by the one obstacle rule. It holds no field value
          * and imposes no boundary condition.
+         *
+         * A stretched axis is geometrically clustered at the walls or between
+         * interior breakpoints the loader derives, and the grid gives the face,
+         * centre, width and centre-to-centre arrays a face-based stencil needs.
          */
         @ModuleAllocation {
             module = "src/mesh.py";
@@ -254,6 +308,10 @@ package CFD_Architecture {
          * to the parts that read them. Which segment covers each face is the
          * registry's coverage; it writes nothing outside the domain and
          * nothing to the pressure.
+         *
+         * What it hands on is the tangential wall values and wall distances,
+         * the pressure outlets and the wall faces, for the momentum and
+         * pressure steps and the wall functions.
          */
         @ModuleAllocation {
             module = "src/boundary_staggered.py";
@@ -275,6 +333,10 @@ package CFD_Architecture {
          * layers alike. It reads the mesh and the registry and no field, and
          * refuses a vent that covers no face or a recirculating pair whose
          * flows differ on the faces.
+         *
+         * The faces come from the staggered layout's obstacle-face inputs and
+         * the registry's first-match coverage, with the face masks the three
+         * layers read.
          */
         @ModuleAllocation {
             module = "src/boundary_vents.py";
@@ -295,6 +357,11 @@ package CFD_Architecture {
          * wall functions' wall viscosity and, for a time-accurate step, the
          * time derivative. It reads the boundary entries as given and never
          * writes them, and corrects no pressure.
+         *
+         * With an effective viscosity it adds the face rule's stress source;
+         * obstacle faces take the domain edge's wall stencil; the time
+         * derivative is implicit Euler or BDF2 at the unknown faces; and it
+         * returns the diagonal coefficients the pressure correction needs.
          */
         @ModuleAllocation {
             module = "src/momentum.py";
@@ -314,6 +381,10 @@ package CFD_Architecture {
          * V-cycle, or its diagonal on request, from p' = 0 to a relative
          * residual, a rounding floor or a reported cap. Walls contribute no
          * coefficient; it predicts no momentum.
+         *
+         * It assembles the equation from the momentum diagonals, chooses the
+         * preconditioner by the pressure_preconditioner key, and corrects the
+         * face velocities and updates the pressure.
          */
         @ModuleAllocation {
             module = "src/pressure.py";
@@ -332,6 +403,10 @@ package CFD_Architecture {
          * preconditioner: symmetric, positive on the range and zero at cells
          * with no equation. It knows the system it is handed and nothing else
          * of the solver.
+         *
+         * Its hierarchy is built by 2x2 aggregation, its coarse operators the
+         * exact Galerkin sums with no probing; the V-cycle smooths by weighted
+         * Jacobi and solves the coarsest level by a dense pseudo-inverse.
          */
         @ModuleAllocation {
             module = "src/multigrid.py";
@@ -348,6 +423,12 @@ package CFD_Architecture {
          * on a state with its convergence record and its faces on their
          * staggered storage locations (REQ-S13), and never a state its rule
          * did not stop. It discretises nothing itself.
+         *
+         * It returns cell-centred fields in the harness's callback shape; stops
+         * by the velocity-step rule or, when configured, the error-estimate
+         * rule; and marches a laminar flow state through implicit time steps,
+         * BDF2 after an implicit Euler first step, each to a velocity-step
+         * criterion with a cap that fails the run.
          */
         @ModuleAllocation {
             module = "src/solver_staggered.py";
@@ -369,6 +450,16 @@ package CFD_Architecture {
          * with the turbulence model, the eddy viscosity's estimate; and the
          * snapshot each outer iteration reports. It has no solver dependency,
          * so it is tested on synthetic histories.
+         *
+         * Its conditions: (a) the iteration error estimated from the step and
+         * its fitted geometric rate, over a physical velocity scale; (b) the
+         * worst per-cell mass imbalance against its own tolerance; (c) the
+         * summed imbalance over the through-flow, which shares (a)'s tolerance;
+         * (d) the signed imbalance summed over the domain, which shares (b)'s;
+         * and with the turbulence model (e), the same estimate on the eddy
+         * viscosity over the molecular viscosity plus the median eddy viscosity
+         * of the FLUID cells, which the solver passes each outer iteration. The
+         * snapshot is IterationState.
          */
         @ModuleAllocation {
             module = "src/stopping.py";
@@ -383,6 +474,13 @@ package CFD_Architecture {
          * quantity, nothing clipped, and the wall functions at walls and
          * obstacle faces (REQ-S17). It keeps k and eps positive or raises
          * (REQ-S15), and never moves the faces it is given.
+         *
+         * The model is standard or RNG, each variant's constants module data;
+         * its boundary values come from a conditions object the caller builds
+         * each step, and it gives the kinematic eddy viscosity; the scalable
+         * wall functions build those conditions, the wall viscosity of the
+         * momentum wall faces and the inlet values the coupled solve starts
+         * from.
          */
         @ModuleAllocation {
             module = "src/turbulence.py";
@@ -404,6 +502,11 @@ package CFD_Architecture {
          * pressure and shear, by the momentum predictor's own stencils, and
          * the Strouhal number of the lift (ADR-014 F). It reads the fields it
          * is given and writes none.
+         *
+         * It gives the drag and lift coefficients beside the forces, and reads
+         * the Strouhal number from the lift's last ten periods' interpolated
+         * zero crossings, with the spectrum's peak as the cross-check, refusing
+         * fewer than ten.
          */
         @ModuleAllocation {
             module = "src/forces.py";
@@ -449,6 +552,13 @@ package CFD_Architecture {
          * searches and ranks; and reads each all-clear unit's clear times from
          * the stored frames (REQ-A07). It writes no run file and never
          * compares two countings.
+         *
+         * The search is exact for one and two sensors, and for the worst case
+         * at any count by a set cover; for the all-clear role it gives a
+         * layout's and the room's clear times and the premature interval
+         * between them and adds all-clear sensors to a detection layout one at
+         * a time; and it marks a latency that falls after an event's end has
+         * changed the scenario's flow state.
          */
         @ModuleAllocation {
             module = "src/placement.py";
@@ -485,6 +595,9 @@ package CFD_Architecture {
          * waits for it and says so, and a child handed its parent's lock holds
          * it through the inherited file. It serves nothing and listens on
          * nothing, and the test suites take no lock.
+         *
+         * The scenario runner, which holds it across its child's resumes after
+         * the device's error 719, and the validation harness take it.
          */
         @ModuleAllocation {
             module = "src/device_lock.py";
@@ -504,6 +617,9 @@ package CFD_Architecture {
          * the first time each candidate point reaches each level of a ladder,
          * and the last time the room was at or above each. It writes one
          * record per spot whole, so a killed batch resumes.
+         *
+         * Each run goes in segments until the room holds clean or a cap, and
+         * the batch file is assembled from the spots' records (REQ-D01).
          */
         @ModuleAllocation {
             module = "src/release_batch.py";
@@ -523,6 +639,9 @@ package CFD_Architecture {
          * and the whole room's clean time. Between ladder levels it
          * interpolates in the logarithm of the level. The page must give its
          * answers.
+         *
+         * Detection is read over a release size, and greedy placement breaks
+         * ties to the lowest index (REQ-D02 to REQ-D06).
          */
         @ModuleAllocation {
             module = "src/decision_reference.py";

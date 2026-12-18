@@ -646,17 +646,16 @@ package CFD_Views {
 
     part def ScriptInputsView {
         doc /*
-         * What the scripts that are parts are given: the configuration, the
-         * mesh and the release record.
+         * What the scripts that are parts are given: the configuration and
+         * the mesh. The release record the page's data reads is
+         * PageDataView's, which keeps each drawing under the renderer's limit.
          */
         part config { port configOut : ConfigurationPort; }
         part mesh { port gridOut : GridPort; }
-        part release_batch { port recordOut : ReleaseRecordPort; }
         part run_scenario { port configIn : ~ConfigurationPort; }
         part page_data {
             port configIn : ~ConfigurationPort;
             port gridIn : ~GridPort;
-            port recordIn : ~ReleaseRecordPort;
         }
         part visual_frames {
             port configIn : ~ConfigurationPort;
@@ -669,11 +668,22 @@ package CFD_Views {
             connect config.configOut to page_data.configIn;
         interface gridToPageData : GridContract
             connect mesh.gridOut to page_data.gridIn;
-        interface recordToPageData : ReleaseRecordContract
-            connect release_batch.recordOut to page_data.recordIn;
         interface configToFrames : ConfigurationContract
             connect config.configOut to visual_frames.configIn;
         interface gridToFrames : GridContract
             connect mesh.gridOut to visual_frames.gridIn;
+    }
+
+    part def PageDataView {
+        doc /*
+         * The release record the page's data reads from the release batch
+         * (split from ScriptInputsView, whose drawing it took past the
+         * renderer's limit).
+         */
+        part release_batch { port recordOut : ReleaseRecordPort; }
+        part page_data { port recordIn : ~ReleaseRecordPort; }
+
+        interface recordToPageData : ReleaseRecordContract
+            connect release_batch.recordOut to page_data.recordIn;
     }
 }

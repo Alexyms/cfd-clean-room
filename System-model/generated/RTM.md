@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 5611fc644d5e7af4). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash c32c780c3db9da8f). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `5611fc644d5e7af4`
+- Model hash: `c32c780c3db9da8f`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -32,6 +32,8 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-D07 | decision_page | VC-D07 | Test | ci | `tests/test_decision_page.py::TestParity`<br>`tests/test_decision_page.py::TestNoNetwork` | - |
 | REQ-D08 | supportDecisions | VC-D08 | Test | ci | - | - |
 | REQ-N01 | solver_transport | VC-N01 | Test | ci | `tests/test_solver_transport.py::TestStableDt`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises` | - |
+| REQ-N02 | carryTheParticles | VAL-008 | Test | ci | `tests/test_grid_convergence.py::TestInstrument`<br>`tests/test_grid_convergence.py::test_front_converges_at_second_order_val008`<br>`tests/test_grid_convergence.py::test_upwind_control_reads_first_order_on_the_front_val008`<br>`tests/test_grid_convergence.py::test_limiter_forced_to_upwind_fails_the_criterion_and_not_the_control_val008`<br>`tests/test_grid_convergence.py::test_courant_number_held_fixed_fails_the_criterion_val008`<br>`tests/test_grid_convergence.py::test_exact_front_shifted_by_one_cell_fails_the_criterion_val008` | - |
+| REQ-N03 | cpu_core, device_core | VC-N03 | Test | machineOfRecord | `tests/test_core_parity.py`<br>`tests/test_core_march.py`<br>`tests/test_core_momentum.py`<br>`tests/test_core_pressure.py`<br>`tests/test_core_turbulence.py`<br>`tests/test_core_flow.py`<br>`tests/test_core_cuda_transport.py`<br>`tests/test_core_cuda_march.py`<br>`tests/test_core_cuda_momentum.py`<br>`tests/test_core_cuda_pressure.py`<br>`tests/test_core_cuda_turbulence.py`<br>`tests/test_core_cuda_flow.py` | `docs/reports/phase6_end_to_end.md`<br>`docs/reports/phase6_gate_report.md` |
 | REQ-N04 | solver_staggered | VAL-023 | Test | ci | `tests/test_time_order.py` | - |
 | REQ-S01 | solveTheAirflow | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
 | REQ-S01 | solveTheAirflow | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
@@ -44,6 +46,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-S04 | solveTheAirflow | VAL-007 | Test | ci | `tests/test_conservation.py` | - |
 | REQ-S04 | solveTheAirflow | VC-S04 | Test | ci | `tests/test_pressure.py::TestCorrection`<br>`tests/test_pressure.py::TestMassImbalance` | - |
 | REQ-S05 | solver_staggered | VC-S05-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-S06 | cpu_core, device_core, solver_staggered, solver_transport | VC-S06 | Test | machineOfRecord | `tests/test_core_parity.py`<br>`tests/test_core_backend.py` | `docs/reports/phase6_end_to_end.md`<br>`docs/reports/phase6_gate_report.md` |
 | REQ-S07 | solver_staggered, staggered | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
 | REQ-S07 | solver_staggered, staggered | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
 | REQ-S07 | solver_staggered, staggered | VC-S07-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
@@ -112,6 +115,10 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-U02 | supportDecisions | VC-U02 | Inspection | review | - | `docs/reports/probe113/default_state.png` |
 | REQ-U03 | supportDecisions | VC-U03 | Test | machineOfRecord | `tests/test_decision_page.py::TestWhatThePageShows`<br>`tests/test_decision_page.py::TestSizesOutsideTheRecords`<br>`tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse`<br>`tests/test_decision_page.py::TestTracingBelowTheRecords`<br>`tests/test_decision_page.py::TestFiredSensorsNeedTimes`<br>`tests/test_decision_page.py::TestTheEdgesOfTheRules`<br>`tests/test_decision_page.py::TestParity::test_every_answer_is_the_references` | `docs/reports/phase7_decision_page.md` |
 | REQ-U04 | supportDecisions | VC-U04 | Demonstration | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/records/browser_served.json` |
+| REQ-V01 | recordAndPresent | VC-V01 | Inspection | review | - | `docs/reports/phase7_visualize.md` |
+| REQ-V02 | recordAndPresent | VC-V02 | Inspection | review | - | `docs/reports/phase7_visualize.md`<br>`docs/reports/phase7_deposition.png` |
+| REQ-V03 | recordAndPresent | VC-V03 | Inspection | review | - | `docs/reports/phase7_visualize.md` |
+| REQ-V03 | recordAndPresent | VC-V03-T | Test | ci | `tests/test_visualize.py::TestChannel` | - |
 | REQ-V04 | recordAndPresent | VC-V04 | Test | ci | `tests/test_io_manager.py::TestConvergenceRecord`<br>`tests/test_time_integration.py::TestConvergenceOnRecord` | - |
 | REQ-V04 | recordAndPresent | VC-V04-D | Demonstration | review | - | `docs/reports/model_slice_flow.md`<br>`docs/reports/probe117/records/device_v04.json`<br>`docs/reports/probe118/records/device_commit.json` |
 | REQ-V04 | recordAndPresent | VC-V04-M | Test | machineOfRecord | `tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore` | `docs/reports/model_slice_flow.md`<br>`docs/reports/probe118/records/plants_a_core.json` |
@@ -156,6 +163,13 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-C03-2 | defineTheRoom | VC-C03-2 | Test | ci | `tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding`<br>`tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval`<br>`tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads`<br>`tests/test_config.py::TestScenarioEvents::test_two_times_within_one_part_in_a_billion_of_t_end_are_one_instant`<br>`tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place`<br>`tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment`<br>`tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments`<br>`tests/test_scenarios.py::TestIntervals::test_activation_at_the_start_and_expiry_at_the_end`<br>`tests/test_scenarios.py::TestIntervals::test_the_intervals_cover_the_run_without_gaps` | - |
 | OBL-C04-1 | defineTheRoom | VC-C04-1 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | OBL-N01-1 | time_integration | VC-N01-1 | Test | ci | `tests/test_time_integration.py::TestPlan`<br>`tests/test_time_integration.py::TestDoor::test_every_interval_is_divided_and_every_switch_is_a_step` | - |
+| OBL-N03-1 | cpu_core | VC-N03-1 | Test | machineOfRecord | `tests/test_core_parity.py` | `docs/reports/phase6_gate_report.md` |
+| OBL-N03-2 | cpu_core | VC-N03-2 | Test | machineOfRecord | `tests/test_core_parity.py`<br>`tests/test_core_march.py`<br>`tests/test_core_momentum.py`<br>`tests/test_core_pressure.py`<br>`tests/test_core_turbulence.py`<br>`tests/test_core_flow.py` | `docs/reports/phase6_gate_report.md` |
+| OBL-N03-3 | core_backend, cpu_core | VC-N03-3 | Test | machineOfRecord | `tests/test_core_parity.py`<br>`tests/test_core_march.py`<br>`tests/test_core_pressure.py`<br>`tests/test_core_turbulence.py`<br>`tests/test_core_backend.py` | `docs/reports/phase6_gate_report.md` |
+| OBL-N03-4 | core_backend, cpu_core | VC-N03-4 | Test | machineOfRecord | `tests/test_core_momentum.py`<br>`tests/test_core_pressure.py`<br>`tests/test_core_turbulence.py`<br>`tests/test_core_flow.py` | `docs/reports/phase6_gate_report.md` |
+| OBL-N03-5 | cpu_core, device_core | VC-N03-5 | Test | machineOfRecord | `tests/test_core_turbulence.py`<br>`tests/test_core_cuda_turbulence.py` | `docs/reports/phase6_gate_report.md`<br>`docs/reports/phase6_device_elementary.md` |
+| OBL-N03-6 | device_core | VC-N03-6 | Test | machineOfRecord | `tests/test_core_cuda_transport.py`<br>`tests/test_core_cuda_march.py`<br>`tests/test_core_cuda_momentum.py`<br>`tests/test_core_cuda_pressure.py`<br>`tests/test_core_cuda_turbulence.py`<br>`tests/test_core_cuda_flow.py` | `docs/reports/phase6_gate_report.md`<br>`docs/reports/phase6_device_flow.md` |
+| OBL-N03-7 | cpu_core, device_core | VC-N03-7 | Test | machineOfRecord | `tests/test_compare_runs.py` | `docs/reports/phase6_end_to_end.md`<br>`docs/reports/phase6_gate_report.md` |
 | OBL-N04-1 | momentum | VC-N04-1 | Test | ci | `tests/test_momentum.py::TestTransientTerm` | - |
 | OBL-N04-2 | solver_staggered | VC-N04-2 | Test | ci | `tests/test_transient.py::TestArguments`<br>`tests/test_transient.py::TestSteps`<br>`tests/test_transient.py::TestBoundaries`<br>`tests/test_transient.py::TestResume`<br>`tests/test_transient.py::TestFixedPoint` | - |
 | OBL-N04-3 | forces | VC-N04-3 | Test | ci | `tests/test_forces.py::TestByHand`<br>`tests/test_forces.py::TestSteadyFlows`<br>`tests/test_forces.py::TestStrouhal`<br>`tests/test_forces.py::TestStrouhalEdges` | - |
@@ -165,7 +179,13 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-S04-1 | solveTheAirflow | VC-S04-1 | Test | ci | `tests/test_pressure.py::TestMassImbalance`<br>`tests/test_pressure.py::TestCorrection` | - |
 | OBL-S05-1 | solver_staggered | VC-S05-1 | Test | ci | `tests/test_solver_staggered.py::TestContract`<br>`tests/test_solver_staggered.py::TestReferenceVelocity` | - |
 | OBL-S05-2 | solver_staggered | VC-S05-2 | Test | ci | `tests/test_warm_start.py::TestFlowState`<br>`tests/test_warm_start.py::TestSteadyCheckpoint`<br>`tests/test_warm_start.py::TestTheSolveState`<br>`tests/test_warm_start.py::TestWarmStart`<br>`tests/test_warm_start.py::TestResume`<br>`tests/test_warm_start.py::TestPeriodicCheckpoint` | - |
-| OBL-S06-1 | device_lock | VC-S06-1 | Test | ci | `tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_lock_is_freed_when_its_holder_is_killed`<br>`tests/test_device_safeguards.py::TestTheLock::test_an_unheld_lock_has_no_file_to_hand_on`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_holder_whose_file_cannot_be_read_is_unknown`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_of_another_file_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_that_is_not_open_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it`<br>`tests/test_device_safeguards.py::TestTheOrder` | - |
+| OBL-S06-1 | device_lock | VC-S06-1 | Test | ci | `tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_lock_is_freed_when_its_holder_is_killed`<br>`tests/test_device_safeguards.py::TestTheLock::test_an_unheld_lock_has_no_file_to_hand_on`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_holder_whose_file_cannot_be_read_is_unknown`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_lock_handed_to_a_child_is_held_through_its_file`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_of_another_file_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_that_is_not_open_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_file_held_by_another_process_is_refused`<br>`tests/test_device_safeguards.py::TestTheOrder` | - |
+| OBL-S06-2 | core_backend | VC-S06-2 | Test | machineOfRecord | `tests/test_core_backend.py`<br>`tests/test_config.py` | `docs/reports/phase6_backend.md` |
+| OBL-S06-3 | core_backend | VC-S06-3 | Test | machineOfRecord | `tests/test_core_backend.py` | `docs/reports/phase6_backend.md`<br>`docs/reports/phase6_gate_report.md` |
+| OBL-S06-4 | core_backend, cpu_core | VC-S06-4 | Test | machineOfRecord | `tests/test_core_march.py` | `docs/reports/phase6_march.md` |
+| OBL-S06-5 | core_backend, device_core | VC-S06-5 | Test | machineOfRecord | `tests/test_core_backend.py` | `docs/reports/phase6_gate_report.md` |
+| OBL-S06-6 | run_scenario | VC-S06-6 | Test | machineOfRecord | `tests/test_device_safeguards.py::TestTheResume`<br>`tests/test_device_safeguards.py::test_an_error_that_is_not_the_devices_has_no_number_and_no_place`<br>`tests/test_device_safeguards.py::test_the_resume_record_round_trips_and_is_refused_where_not_json` | `docs/reports/phase6_host_work.md` |
+| OBL-S06-7 | run_scenario | VC-S06-7 | Test | ci | `tests/test_run_scenario_interrupt.py::TestTheInterrupt`<br>`tests/test_run_scenario_interrupt.py::TestTheChildEndsWithItsParent`<br>`tests/test_run_scenario_interrupt.py::test_a_child_not_started_by_the_runner_makes_no_request`<br>`tests/test_run_scenario_interrupt.py::test_a_parent_that_is_not_a_process_id_is_refused`<br>`tests/test_run_scenario_interrupt.py::test_a_grace_period_that_is_not_a_time_is_refused`<br>`tests/test_run_scenario_interrupt.py::test_the_grace_period_is_thirty_seconds_unless_switched` | - |
 | OBL-S07-1 | staggered | VC-S07-1 | Test | ci | `tests/test_staggered.py::TestShapesAndAllocation` | - |
 | OBL-S07-2 | staggered | VC-S07-2 | Test | ci | `tests/test_staggered.py::TestFaceToCenterAveraging` | - |
 | OBL-S08-1 | pressure | VC-S08-1 | Test | ci | `tests/test_pressure.py::TestConjugateGradient` | - |
@@ -228,6 +248,9 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-T16-4 | runAScenario | VC-T16-4 | Test | ci | `tests/test_scenarios.py::TestIntervals::test_a_configuration_without_a_scenario_is_refused`<br>`tests/test_scenarios.py::TestIntervals::test_a_mesh_of_another_grid_is_refused`<br>`tests/test_scenarios.py::TestVentFailures` | - |
 | OBL-T17-1 | runAScenario | VC-T17-1 | Test | ci | `tests/test_scenarios.py::TestSources` | - |
 | OBL-V01-1 | carryTheParticles, recordAndPresent | VC-V01-1 | Test | ci | `tests/test_solver_transport.py::TestFieldHistory`<br>`tests/test_io_manager.py::TestFrames::test_what_is_written_is_what_is_read` | - |
+| OBL-V01-2 | recordAndPresent | VC-V01-2 | Test | ci | `tests/test_visualize.py::TestClock`<br>`tests/test_visualize.py::TestFlow` | - |
+| OBL-V02-1 | recordAndPresent | VC-V02-1 | Test | ci | `tests/test_visualize.py::TestTable`<br>`tests/test_visualize.py::TestDeposition` | - |
+| OBL-V03-1 | recordAndPresent | VC-V03-1 | Test | ci | `tests/test_visualize.py::TestChannel`<br>`tests/test_visualize.py::TestLatency` | - |
 
 ## Verification cases
 
@@ -240,6 +263,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VAL-005 | The Stokes settling velocity of every class within 0.1% of the analytical value. | REQ-T03 |
 | VAL-006 | The Brownian diffusion coefficient of every class within 0.1% of the analytical value. | REQ-T04 |
 | VAL-007 | The solver's own budget closes on an arbitrary face field and on the VAL-001 faces, with and without an eddy viscosity field. | REQ-S04, REQ-T05, REQ-T13 |
+| VAL-008 | The observed order of the limited transport scheme on a smooth monotone front, the Courant number halved per refinement, within 0.2 of 2 between the grid pairs whose coarser grid holds at least ten cells across the front; the upwind control, the instrument's own tests and the plants that must fail the criterion. | REQ-N02 |
 | VAL-009 | The alert's step is the crossing step, and the fields the monitor reads are not writeable and are unchanged across every update of a run. | REQ-A01, REQ-A06 |
 | VAL-010 | The deposition velocity by surface within 0.1% of the analytical values. | REQ-T09 |
 | VAL-011 | The HEPA efficiency's interpolation within 0.1% of the algebraic reference. | REQ-T10 |
@@ -321,6 +345,14 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-D18-1 | The tests that pin REQ-T24. | REQ-T24 |
 | VC-N01 | The stable step is cfl_number over the sum of the directional rates in the worst cell, and a step above it is refused. | REQ-N01 |
 | VC-N01-1 | The tests that pin OBL-N01-1. | OBL-N01-1 |
+| VC-N03 | Level 1: the parity modules of the CPU core and the device, each block against the reference given the same inputs; level 2: the run comparison of the five product scenarios on 80x30 and of the probe's runs on 320x120 within ADR-017 H's band (docs/reports/phase6_end_to_end.md). Run on the machine of record and, for the CPU core, in CI's core job. | REQ-N03 |
+| VC-N03-1 | The tests that pin OBL-N03-1. | OBL-N03-1 |
+| VC-N03-2 | The tests that pin OBL-N03-2. | OBL-N03-2 |
+| VC-N03-3 | The tests that pin OBL-N03-3. | OBL-N03-3 |
+| VC-N03-4 | The tests that pin OBL-N03-4. | OBL-N03-4 |
+| VC-N03-5 | The tests that pin OBL-N03-5. | OBL-N03-5 |
+| VC-N03-6 | The tests that pin OBL-N03-6. | OBL-N03-6 |
+| VC-N03-7 | The tests that pin OBL-N03-7. | OBL-N03-7 |
 | VC-N04-1 | The tests that pin OBL-N04-1. | OBL-N04-1 |
 | VC-N04-2 | The tests that pin OBL-N04-2. | OBL-N04-2 |
 | VC-N04-3 | The tests that pin OBL-N04-3. | OBL-N04-3 |
@@ -334,7 +366,14 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-S05-1 | The tests that pin OBL-S05-1. | OBL-S05-1 |
 | VC-S05-2 | The tests that pin OBL-S05-2. | OBL-S05-2 |
 | VC-S05-I | Architecture review: the outer loop is SIMPLE, a momentum prediction then a pressure correction keeping the corrected fields. | REQ-S05 |
-| VC-S06-1 | The tests that pin OBL-S06-1. Two tests of the lock run on Linux alone (the child's inherited file, the file held by another process) and skip elsewhere; the case names the tests that run on every platform the suite runs on. | OBL-S06-1 |
+| VC-S06 | The register's Verified By: tests/test_core_parity.py, the building blocks against the reference, and the Phase 6 end-to-end benchmark, whole runs of the five product scenarios on the core against the reference's; with the backend's run of a scenario on both backends. The core is not built in CI's test job, so its tests are collected there and run in the core job and on the machine of record. | REQ-S06 |
+| VC-S06-1 | The tests that pin OBL-S06-1. Two of them run on Linux alone (the child's inherited file, the file held by another process), as CI's test job does; elsewhere they skip with a reason that names the platform, which the tool reads as not run here, neither a pass nor a failure (prompt 119). | OBL-S06-1 |
+| VC-S06-2 | The tests that pin OBL-S06-2. | OBL-S06-2 |
+| VC-S06-3 | The tests that pin OBL-S06-3. | OBL-S06-3 |
+| VC-S06-4 | The tests that pin OBL-S06-4. | OBL-S06-4 |
+| VC-S06-5 | The tests that pin OBL-S06-5. | OBL-S06-5 |
+| VC-S06-6 | The tests that pin OBL-S06-6. | OBL-S06-6 |
+| VC-S06-7 | The tests that pin OBL-S06-7. | OBL-S06-7 |
 | VC-S07-1 | The tests that pin OBL-S07-1. | OBL-S07-1 |
 | VC-S07-2 | The tests that pin OBL-S07-2. | OBL-S07-2 |
 | VC-S07-I | Architecture review: pressure at the cell centres, u on the east-west faces and v on the north-south faces. | REQ-S07 |
@@ -418,7 +457,14 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-U02 | Every input that sets an answer shown beside the answers with its value, its default and the default's source, in the screenshot of the default state. | REQ-U02 |
 | VC-U03 | The words the page shows, read from the page running in a stand-in for the browser's document (tests/js/page.mjs) and compared with text made from the batch file and the configuration files: a capped spot not shown clean within the run and only the bound its run confirms, its end less the hold (prompt 114, "longer than" before it); a release size outside the records' range, a traced range reaching outside it, and a level below the ladder each refused in words with no number from the records; and an input no answer can use shown as no answer, with a visible message naming it. Each test of these classes runs on the 80x30 trial in CI ([trial]) and on the product's records on the machine of record ([product]); the product runs skip in CI, so the case is marked as run on the machine of record, where the reconciliation reads a failure of any run and the report holds the product's results. | REQ-U03 |
 | VC-U04 | The page opened in Chrome with its networking refused, double-clicked from its folder and served from a local static server, and every control timed from its change to the next frame painted, on Alex's machine. | REQ-U04 |
+| VC-V01 | Manual review: the reviewer watches each scenario's video and checks that it shows the contamination's evolution over the run (docs/reports/phase7_visualize.md, prompt 109). | REQ-V01 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |
+| VC-V01-2 | The tests that pin OBL-V01-2. | OBL-V01-2 |
+| VC-V02 | Manual review: the videos show the 0.5 um channel in the air, and the deposition figure compares the smallest and largest classes by the share each deposits, from the run files' last budgets. | REQ-V02 |
+| VC-V02-1 | The tests that pin OBL-V02-1. | OBL-V02-1 |
+| VC-V03 | Manual review: the configured and the searched layouts are drawn over the room, each sensor's state changing when the channel shown reaches its threshold. | REQ-V03 |
+| VC-V03-1 | The tests that pin OBL-V03-1. | OBL-V03-1 |
+| VC-V03-T | The register's test: a sensor on at or above the channel's limit, read as the channel's sum, each layout reading its own cells. | REQ-V03 |
 | VC-V04 | Built by the flow slice (prompt 117): the convergence record written with a flow state and read back bitwise, an older file read as convergence not recorded, a record one iteration short refused writing and reading; on 80x30 the reference's record read back equal to the solver's own series, its stopping rule's readings the values the rule stopped on; and (prompt 118) the cavity's laminar solve under velocity_step, its residual series and the residual it stopped on read back. The reference backend's test evidence, run in CI's test job. | REQ-V04 |
-| VC-V04-D | The demonstration on the device (prompt 117): the dust scenario's flow state on 80x30 solved on the device, alone and under the device's lock, on the machine of record, its record read back from the run file and compared with the solve's own, the three series bitwise. Its report is docs/reports/model_slice_flow.md, which states the commit the run ran on as its run file records it. A demonstration is settled at review: the reviewer reads the run's record against its report. | REQ-V04 |
+| VC-V04-D | The demonstration on the device (prompt 117): the dust scenario's flow state on 80x30 solved on the device, alone and under the device's lock, on the machine of record, its record read back from the run file and compared with the solve's own, the three series bitwise. Its report is docs/reports/model_slice_flow.md. The run file records the commit as unknown: the run started at 10:07:56 local time on 2026-12-17, from a scratch tree outside git, and commit 11685aa is dated 10:16:38; compared afterwards (prompt 118), the tree's sources equal that commit's. A demonstration is settled at review: the reviewer reads the run's record against its report. | REQ-V04 |
 | VC-V04-M | The same on the CPU core, the second CPU backend's test evidence: the core's record against its solve under error_estimate (the dust scenario on 80x30) and under velocity_step (the cavity on 16x16). The tests skip without the compiled core, as in CI's test job, whose results the reconciliation reads; CI's core job runs them as parity tests (prompt 118), and the machine of record's run of them is in the records: slice 2's report for the dust scenario's, and the clean run of prompt 118's plants for both. | REQ-V04 |

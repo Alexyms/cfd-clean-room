@@ -621,10 +621,21 @@ def source_fingerprint(modules: list[ModuleFacts], empty: list[ModuleFacts]) -> 
     the check fails for a reason unrelated to what it checks. A check that
     fails spuriously gets deleted, and the staleness detection goes with it.
     """
+    return content_fingerprint([(m.rel_path, m.source) for m in modules + empty])
+
+
+def content_fingerprint(files: list[tuple[str, bytes]]) -> str:
+    """SHA-256 over (path, bytes) pairs, in path order, as ``source_fingerprint`` hashes.
+
+    Any file, not only a parsed module: the model tool hashes every file its
+    components table counts, the compiled core's sources among them (prompt
+    119). Line endings are normalised to LF first, for the reason
+    ``source_fingerprint`` gives.
+    """
     digest = hashlib.sha256()
-    for module in sorted(modules + empty, key=lambda m: m.rel_path):
-        source = module.source.replace(b"\r\n", b"\n")
-        digest.update(module.rel_path.encode("utf-8"))
+    for rel_path, raw in sorted(files):
+        source = raw.replace(b"\r\n", b"\n")
+        digest.update(rel_path.encode("utf-8"))
         digest.update(b"\0")
         digest.update(str(len(source)).encode("ascii"))
         digest.update(b"\0")

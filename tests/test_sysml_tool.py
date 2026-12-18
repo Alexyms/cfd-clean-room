@@ -2413,6 +2413,11 @@ def workspace(tmp_path: Path) -> st.Paths:
     (tmp_path / "docs" / "SYSTEM.md").write_text(
         TestRegisterText.DOCUMENT, encoding="utf-8"
     )
+    (tmp_path / "docs" / "ADR").mkdir()
+    (tmp_path / "docs" / "ADR" / "ADR-014-scenarios.md").write_text(
+        "# ADR-014: Scenarios and Time Integration\n\n## Status\nAccepted.\n",
+        encoding="utf-8",
+    )
     paths = st.Paths(repo_root=tmp_path, model_dir=tmp_path / "System-model")
     paths.diag_dir.mkdir(parents=True)
     for filename, _ in st.VIZ_SPECS:
@@ -2433,7 +2438,86 @@ class TestViews:
         assert sorted(p.name for p in paths.gen_dir.glob("*.*")) == sorted(
             st.VIEW_NAMES
         )
+        assert (tmp_path / st.DECISION_INDEX).is_file()
         assert st.write_views(model(), paths, check_only=True) is True
+
+    def test_a_stale_components_table_fails_the_check(self, tmp_path: Path) -> None:
+        """The plant (prompt 119): a module gains a line after the views were written."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        before = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
+        assert "| `solver` | `src/solver.py` | 1 | **none** |" in before
+        solver = tmp_path / "src" / "solver.py"
+        solver.write_text(solver.read_text(encoding="utf-8") + "STEP = 2\n", "utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+        st.write_views(model(), paths)
+        after = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
+        assert "| `solver` | `src/solver.py` | 2 | **none** |" in after
+
+    def test_a_stale_fingerprint_fails_the_check(self, tmp_path: Path) -> None:
+        """The plant (prompt 119): a change that keeps every line count moves the digest alone."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        before = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
+        (tmp_path / "src" / "scheme.py").write_text("STEP = 2\n", encoding="utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+        after = st.render_components(model(), paths)
+        changed = [
+            (old, new)
+            for old, new in zip(before.splitlines(), after.splitlines(), strict=True)
+            if old != new
+        ]
+        assert len(changed) == 1 and changed[0][0].startswith("| Digest | `sha256:")
+
+    def test_a_stale_decision_index_fails_the_check(self, tmp_path: Path) -> None:
+        """The plant (prompt 119): a record added after the index was written."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        (tmp_path / "docs" / "ECR").mkdir()
+        (tmp_path / "docs" / "ECR" / "ECR-004-a-change.md").write_text(
+            "# ECR-004: A Change\n", encoding="utf-8"
+        )
+        assert st.write_views(model(), paths, check_only=True) is False
+        st.write_views(model(), paths)
+        index = (tmp_path / st.DECISION_INDEX).read_text(encoding="utf-8")
+        assert "| ECR-004 | A Change | `ECR/ECR-004-a-change.md` |" in index
+
+    def test_the_decision_index_reads_each_records_file(self, tmp_path: Path) -> None:
+        """Identifier from the name, title from the first heading; other files left out."""
+        adr = tmp_path / "docs" / "ADR"
+        adr.mkdir(parents=True)
+        (adr / "ADR-010-grid.md").write_text(
+            "Preamble\n# ADR-010: Staggered | Grid\n## Status\n", encoding="utf-8"
+        )
+        (adr / "ADR-002-two-d.md").write_text("# ADR-002: 2D\n", encoding="utf-8")
+        (adr / "INDEX.md").write_text("# Decision records\n", encoding="utf-8")
+        (adr / "ADR-020-untitled.md").write_text("no heading\n", encoding="utf-8")
+        rows = [
+            line
+            for line in st.render_decision_index(tmp_path).splitlines()
+            if line.startswith("| ADR")
+        ]
+        assert rows == [
+            "| ADR-002 | 2D | `ADR/ADR-002-two-d.md` |",
+            "| ADR-010 | Staggered \\| Grid | `ADR/ADR-010-grid.md` |",
+            "| ADR-020 | **no title** | `ADR/ADR-020-untitled.md` |",
+        ]
+
+    def test_a_core_directorys_lines_leave_out_another_parts_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """The CPU core's ``core/`` counts its sources less ``core/cuda/``, the device's."""
+        (tmp_path / "core" / "src").mkdir(parents=True)
+        (tmp_path / "core" / "cuda").mkdir()
+        (tmp_path / "core" / "src" / "a.cpp").write_text("1\r\n2\r\n", "utf-8")
+        (tmp_path / "core" / "CMakeLists.txt").write_text("x\n", "utf-8")
+        (tmp_path / "core" / "cuda" / "b.cu").write_text("1\n2\n3\n", "utf-8")
+        cpu = part("cpu", module="core/")
+        device = part("device", module="core/cuda/")
+        facts = model(parts=(cpu, device))
+        assert [p.name for p in st.part_files(cpu, facts, tmp_path)] == ["a.cpp"]
+        assert [p.name for p in st.part_files(device, facts, tmp_path)] == ["b.cu"]
+        assert st.count_lines((tmp_path / "core" / "src" / "a.cpp").read_bytes()) == 2
 
     def test_the_check_writes_nothing(self, tmp_path: Path) -> None:
         """``views --check`` is read-only, also when it fails."""

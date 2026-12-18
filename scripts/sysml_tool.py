@@ -64,7 +64,9 @@ Invariants:
   the run before a kernel is started.
 - Every generated view is a function of the exported model, the source tree
   and the tests' source, never of a test run, so a view is the same on every
-  machine and ``views --check`` can compare it byte for byte.
+  machine and ``views --check`` can compare it byte for byte. The decision
+  index (``docs/ADR/INDEX.md``, prompt 119) is a function of the ADR and ECR
+  files alone, and is compared the same way.
 - ``views --check`` never starts the kernel and never writes.
 """
 
@@ -164,6 +166,7 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_core_inputs.svg", f"{VIEWS_PACKAGE}::CoreInputsView"),
     ("view_scripts.svg", f"{VIEWS_PACKAGE}::ScriptsView"),
     ("view_script_inputs.svg", f"{VIEWS_PACKAGE}::ScriptInputsView"),
+    ("view_page_data.svg", f"{VIEWS_PACKAGE}::PageDataView"),
 )
 # The functions and their links (prompt 115; directed since prompt 116): the
 # logical layer's own definition, drawn whole. It holds eight parts with no
@@ -3425,7 +3428,15 @@ VIEW_NAMES = (
     "RECONCILIATION.md",
     "RECORDS.json",
     "ALLOCATION.md",
+    "COMPONENTS.md",
 )
+# The decision index (prompt 119, from docs/SYSTEM.md section 6): generated
+# from the ADR and ECR files, written beside them, compared by views --check.
+DECISION_INDEX = Path("docs") / "ADR" / "INDEX.md"
+DECISION_FOLDERS = (("ADR", ADR_RE), ("ECR", ECR_RE))
+# The files of a part whose module is a directory of core/ that its line count
+# and the source fingerprint read: the C and C++ and CUDA sources and headers.
+CORE_SOURCE_SUFFIXES = (".c", ".h", ".hpp", ".cpp", ".cu", ".cuh")
 # The items that are files other programs read (prompt 112): each is written to
 # RECORDS.json as its datasets, attributes and constraints, so a reader (the
 # batch's tests, prompt 113's page) is checked against the model and not prose.
@@ -3560,6 +3571,141 @@ def render_allocation(facts: ModelFacts) -> str:
     return "".join(lines)
 
 
+def count_lines(raw: bytes) -> int:
+    """A file's lines, line endings normalised, so every checkout counts the same."""
+    return len(raw.replace(b"\r\n", b"\n").splitlines())
+
+
+def part_files(part: PartFact, facts: ModelFacts, repo_root: Path) -> list[Path]:
+    """The files a part's module is: its one file, or a core directory's sources.
+
+    A directory's sources are its files whose suffix is one of
+    ``CORE_SOURCE_SUFFIXES``, less those under a directory another part names
+    (the CPU core's ``core/`` leaves ``core/cuda/`` to the device's part).
+    """
+    if not part.module.endswith("/"):
+        path = repo_root / part.module
+        return [path] if path.is_file() else []
+    others = [
+        p.module
+        for p in facts.parts
+        if p.module != part.module
+        and p.module.endswith("/")
+        and p.module.startswith(part.module)
+    ]
+    found = []
+    for path in sorted((repo_root / part.module).rglob("*")):
+        relative = path.relative_to(repo_root).as_posix()
+        if (
+            path.is_file()
+            and path.suffix in CORE_SOURCE_SUFFIXES
+            and not any(relative.startswith(other) for other in others)
+        ):
+            found.append(path)
+    return found
+
+
+def render_components(facts: ModelFacts, paths: Paths) -> str:
+    """The components view: each part, its module, its lines and its responsibility.
+
+    In place of docs/SYSTEM.md sections 3.1, 3.4, 3.5 and 3.6 (prompt 119):
+    the responsibility is the part's documentation, the import map and the
+    runtime edges are the package's, read by ``scripts/gen_system_map.py``'s
+    functions, and the fingerprint hashes every file the table counts, the
+    package's empty files included, so ``views --check`` finds a view the
+    source has moved past.
+    """
+    lines = [generated_header("Components and the source tree", facts)]
+    lines.append(
+        "## Components\n\nEach part of the system, the module it is allocated to, "
+        "its lines (a directory's C, C++ and CUDA sources, less a directory "
+        "another part names) and its responsibility, which is the part's "
+        "documentation in the model. Which requirements a part satisfies is in "
+        "REQUIREMENTS.md and RTM.md.\n\n"
+    )
+    lines.append("| Part | Module | Lines | Responsibility |\n|---|---|---|---|\n")
+    hashed: dict[str, bytes] = {}
+    total = 0
+    for part in facts.parts:
+        files = part_files(part, facts, paths.repo_root)
+        count = 0
+        for path in files:
+            raw = path.read_bytes()
+            hashed[path.relative_to(paths.repo_root).as_posix()] = raw
+            count += count_lines(raw)
+        total += count
+        lines.append(
+            f"| `{part.usage}` | `{part.module}` | {count} | "
+            f"{_cell(_one_line(part.doc)) or '**none**'} |\n"
+        )
+    described, empty = gen_system_map.discover_modules(
+        paths.source_root, paths.repo_root
+    )
+    for module in described + empty:
+        hashed.setdefault(module.rel_path, module.source)
+    lines.append(f"\nTotal {len(facts.parts)} parts, {total} lines in their modules.\n")
+    edges = gen_system_map.internal_edges(described)
+    lines.append("\n## The package's import map\n\n")
+    lines.append("\n".join(gen_system_map.render_dsm(described, edges)) + "\n")
+    lines.append("\n## Runtime edges\n\n")
+    lines.append(
+        "Static import analysis cannot see a function bound into a registry by a "
+        "decorator, so this table lists every non-inert decorator application in "
+        "`src/`.\n\n"
+    )
+    lines.append("\n".join(gen_system_map.render_runtime_edges(described)) + "\n")
+    lines.append("\n## Source fingerprint\n\n")
+    lines.append(
+        "| Property | Value |\n|---|---|\n"
+        "| Scope | the parts' modules and `src/**/*.py` |\n"
+        f"| Files hashed | {len(hashed)} |\n"
+        "| Digest | "
+        f"`sha256:{gen_system_map.content_fingerprint(sorted(hashed.items()))}` |\n\n"
+        "A content hash of every file above, path and length included, line endings "
+        "normalised: `views --check` compares this view byte for byte, so a change "
+        "to any of them fails it until the view is written again.\n"
+    )
+    return "".join(lines)
+
+
+def render_decision_index(repo_root: Path) -> str:
+    """The decision index: every ADR and ECR file, its identifier and its title.
+
+    In place of docs/SYSTEM.md section 6 (prompt 119). Read from the files
+    alone: an identifier at the start of the name, the title from the first
+    heading, which reads ``# ADR-NNN: Title``.
+    """
+    lines = [
+        "<!-- GENERATED from docs/ADR/ and docs/ECR/ by scripts/sysml_tool.py views. "
+        "Do not edit by hand. -->\n",
+        "# Decision records\n\n",
+        "Every architecture decision record (`docs/ADR/`) and engineering change "
+        "request (`docs/ECR/`), from its file. `sysml_tool.py views --check` "
+        "compares this index with the files.\n\n",
+        "| Record | Title | File |\n|---|---|---|\n",
+    ]
+    for folder, pattern in DECISION_FOLDERS:
+        directory = repo_root / "docs" / folder
+        for path in sorted(directory.glob("*.md")) if directory.is_dir() else []:
+            match = pattern.match(path.name)
+            if match is None:
+                continue
+            identifier = match.group(0)
+            heading = next(
+                (
+                    line[2:].strip()
+                    for line in path.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("# ")
+                ),
+                "",
+            )
+            title = heading.removeprefix(f"{identifier}:").strip() or "**no title**"
+            lines.append(
+                f"| {identifier} | {_cell(title)} | `{folder}/{path.name}` |\n"
+            )
+    return "".join(lines)
+
+
 def render_views(
     facts: ModelFacts, paths: Paths
 ) -> tuple[dict[str, str], list[Finding]]:
@@ -3575,6 +3721,7 @@ def render_views(
             "RECONCILIATION.md": render_reconciliation(facts, findings),
             "RECORDS.json": render_records(facts),
             "ALLOCATION.md": render_allocation(facts),
+            "COMPONENTS.md": render_components(facts, paths),
         },
         findings,
     )
@@ -3602,12 +3749,16 @@ def write_views(
     for finding in findings:
         print(f"RECONCILIATION {finding.check}: {finding.message}", file=sys.stderr)
 
+    index = render_decision_index(paths.repo_root)
+    index_path = paths.repo_root / DECISION_INDEX
     if check_only:
         stale = []
         for name, content in views.items():
             path = paths.gen_dir / name
             if not path.exists() or path.read_text(encoding="utf-8") != content:
                 stale.append(paths.relative(path))
+        if not index_path.exists() or index_path.read_text(encoding="utf-8") != index:
+            stale.append(paths.relative(index_path))
         bad_diagrams = []
         for filename, _ in VIZ_SPECS:
             path = paths.diag_dir / filename
@@ -3635,6 +3786,9 @@ def write_views(
     for name, content in views.items():
         (paths.gen_dir / name).write_text(content, encoding="utf-8", newline="\n")
         print(f"Wrote {paths.relative(paths.gen_dir / name)}")
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text(index, encoding="utf-8", newline="\n")
+    print(f"Wrote {paths.relative(index_path)}")
     return not findings
 
 

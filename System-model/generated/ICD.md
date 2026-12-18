@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 5611fc644d5e7af4). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash c32c780c3db9da8f). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `5611fc644d5e7af4`
+- Model hash: `c32c780c3db9da8f`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -31,8 +31,14 @@
 | `boundary_vents` | `src/boundary_vents.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `config` | `src/config.py` | modelled | `configOut` | `ConfigurationPort` | out `Configuration`, read-only |
 | `constants` | `src/constants.py` | modelled | `constantsOut` | `ConstantsPort` | out `PhysicalConstants`, read-only |
+| `core_backend` | `src/core_backend.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `core_backend` | `src/core_backend.py` | modelled | `coverageIn` | `~CoveragePort` | in `EdgeCoverage[0..*]`, read-only |
+| `core_backend` | `src/core_backend.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `core_backend` | `src/core_backend.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
+| `cpu_core` | `core/` | modelled | - | - | - |
 | `decision_page` | `site/decision_tools/decision.js` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `decision_reference` | `src/decision_reference.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
+| `device_core` | `core/cuda/` | modelled | - | - | - |
 | `device_lock` | `src/device_lock.py` | modelled | `claimOut` | `DeviceClaimPort` | out `DeviceClaim` |
 | `forces` | `src/forces.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `forces` | `src/forces.py` | modelled | `forcesOut` | `ObstacleForcePort` | out `ObstacleForceSeries` |
@@ -54,6 +60,9 @@
 | `monitor` | `src/monitor.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `monitor` | `src/monitor.py` | modelled | `recordOut` | `SensorRecordPort` | out `SensorReadings`; out `AlertTable` |
 | `multigrid` | `src/multigrid.py` | modelled | - | - | - |
+| `page_data` | `scripts/page_data.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `page_data` | `scripts/page_data.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `page_data` | `scripts/page_data.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `particles` | `src/particles.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `particles` | `src/particles.py` | modelled | `constantsIn` | `~ConstantsPort` | in `PhysicalConstants`, read-only |
 | `particles` | `src/particles.py` | modelled | `propertiesOut` | `ParticlePropertiesPort` | out `ParticleProperties`, read-only |
@@ -69,11 +78,13 @@
 | `release_batch` | `src/release_batch.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `recordOut` | `ReleaseRecordPort` | out `ReleaseRecord`, read-only |
+| `release_batch_runner` | `scripts/run_release_batch.py` | modelled | - | - | - |
+| `run_scenario` | `scripts/run_scenario.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `scheme` | `ScalarSchemePort` | in `ClassField`, read-only; in `SchemeInputs`, read-only; out `AdvectiveFlux`; out `ImplicitResult` |
 | `scenarios` | `src/scenarios.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `scenarios` | `src/scenarios.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
-| `scenarios` | `src/scenarios.py` | modelled | `planOut` | `IntervalPlanPort` | out `ScenarioTimeline`, read-only; out `IntervalPlan[1..*]`, read-only |
+| `scenarios` | `src/scenarios.py` | modelled | `planOut` | `IntervalPlanPort` | out `IntervalPlan[1..*]`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `conditionsIn` | `~VelocityConditionsPort` | in `VelocityConditions`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `flowOut` | `FlowStatePort` | out `FlowState`, read-only; out `ConvergenceRecord[0..1]`, read-only |
@@ -98,7 +109,7 @@
 | `time_integration` | `src/time_integration.py` | modelled | `forcesIn` | `~ObstacleForcePort` | in `ObstacleForceSeries` |
 | `time_integration` | `src/time_integration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
-| `time_integration` | `src/time_integration.py` | modelled | `planIn` | `~IntervalPlanPort` | in `ScenarioTimeline`, read-only; in `IntervalPlan[1..*]`, read-only |
+| `time_integration` | `src/time_integration.py` | modelled | `planIn` | `~IntervalPlanPort` | in `IntervalPlan[1..*]`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `recordsOut` | `TransportRecordsPort` | out `TransportFrames`; out `SensorReadings[0..1]`; out `SweepCounts`; out `AlertTable[0..1]`; out `MarchCheckpoint`; in `MarchCheckpoint[0..1]` |
 | `time_integration` | `src/time_integration.py` | modelled | `sensorIn` | `~SensorRecordPort` | in `SensorReadings`; in `AlertTable` |
 | `time_integration` | `src/time_integration.py` | modelled | `stepClient` | `~TransportStepPort` | out `FaceVelocities`, read-only; out `ClassField`, read-only; out `TimeStep`; out `SourceRate[0..1]`, read-only; out `EddyViscosity[0..1]`, read-only; out `FaceDrift[0..1]`, read-only; in `ClassField`; in `MassBudget`; in `StableStep` |
@@ -110,6 +121,9 @@
 | `turbulence` | `src/turbulence.py` | modelled | `schemeClient` | `~ScalarSchemePort` | out `ClassField`, read-only; out `SchemeInputs`, read-only; in `AdvectiveFlux`; in `ImplicitResult` |
 | `turbulence` | `src/turbulence.py` | modelled | `turbulenceOut` | `TurbulenceStatePort` | out `TurbulenceState`, read-only |
 | `turbulence` | `src/turbulence.py` | modelled | `ventsIn` | `~VelocityConditionsPort` | in `VelocityConditions`, read-only |
+| `visual_frames` | `scripts/visual_frames.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `visual_frames` | `scripts/visual_frames.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `visualize` | `scripts/visualize.py` | modelled | - | - | - |
 
 ## Items
 
@@ -322,7 +336,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `DeviceClaimPort` | out `claim: DeviceClaim` | The device's claim, taken by a run before it opens the device. |
 | `FlowStatePort` | out `solved: FlowState` (read-only)<br>out `convergence: ConvergenceRecord[0..1]` (read-only) | A flow state its stopping rule stopped, with the convergence record kept with it (prompt 117: FlowState in place of the faces and the eddy viscosity it carried). |
 | `GridPort` | out `grid: Grid` (read-only) | The mesh, to a part that shapes its arrays on it. |
-| `IntervalPlanPort` | out `timeline: ScenarioTimeline` (read-only)<br>out `plan: IntervalPlan[1..*]` (read-only) | A scenario's timeline and the intervals derived from it, each with its sources (prompt 118: the timeline beside the intervals). |
+| `IntervalPlanPort` | out `plan: IntervalPlan[1..*]` (read-only) | The intervals the march receives from the scenario manager, each with its sources (src/scenarios.py, ScenarioManager.intervals and sources_at). The timeline they are derived from is the manager's own and does not cross to the march (prompt 119; it was carried here beside the intervals by prompt 118). |
 | `LayoutPort` | out `layout: StaggeredLayout` (read-only)<br>out `edgeCells: EdgeCellInputs[0..*]` (read-only) | The staggered layout, to a part that makes, passes or reads face and centre arrays on it, with the edge-cell inputs of every domain edge and obstacle face. |
 | `ObservedFieldsPort` | out `fields: ClassField[1..*]` (read-only) | The class fields after a step, for an observer that reads them. |
 | `ObstacleForcePort` | out `forces: ObstacleForceSeries` | The forces on a named obstacle per step, and the Strouhal reading. |
