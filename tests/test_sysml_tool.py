@@ -3343,6 +3343,104 @@ OPERATE_ITEMS = (
     "ClearScore",
     "DeviceClaim",
 )
+# Every import touching the four modules whose other end had a part at prompt
+# 118, as (importer, imported): the scenario manager's six imports and its three
+# importers, placement's six further imports and its one importer, the march's
+# records' two imports and the march's import of them (prompt 119, review 118's
+# S7: each edge checked, not a count).
+OPERATE_EDGES = (
+    *(
+        ("src/scenarios.py", f"src/{m}.py")
+        for m in (
+            "boundary_concentration",
+            "boundary_registry",
+            "boundary_vents",
+            "config",
+            "mesh",
+            "particles",
+        )
+    ),
+    ("src/placement.py", "src/scenarios.py"),
+    ("src/release_batch.py", "src/scenarios.py"),
+    ("src/time_integration.py", "src/scenarios.py"),
+    *(
+        ("src/placement.py", f"src/{m}.py")
+        for m in (
+            "boundary_registry",
+            "config",
+            "io_manager",
+            "mesh",
+            "monitor",
+            "staggered",
+        )
+    ),
+    ("src/release_batch.py", "src/placement.py"),
+    ("src/march_records.py", "src/monitor.py"),
+    ("src/march_records.py", "src/solver_transport.py"),
+    ("src/time_integration.py", "src/march_records.py"),
+)
+# The pilot's obligations that waited on REQ-A01 to REQ-A04 (prompt 118).
+OPERATE_WAITING = {
+    "OBL-A01-1": "REQ-A01",
+    "OBL-A01-2": "REQ-A01",
+    "OBL-A02-1": "REQ-A02",
+    "OBL-A03-1": "REQ-A03",
+    "OBL-A03-2": "REQ-A03",
+    "OBL-A04-1": "REQ-A04",
+    "OBL-A04-2": "REQ-A04",
+    "OBL-A04-3": "REQ-A04",
+}
+
+
+def import_rows(dsm: str) -> dict[tuple[str, str], str]:
+    """DSM.md's import table: each (importer, imported) and what connects it."""
+    table = dsm.split("## The source's import graph beside the model")[1]
+    return {
+        (cells[0].strip("`"), cells[1].strip("`")): cells[2]
+        for line in table.split("\n## ")[0].splitlines()
+        if line.startswith("| `") and (cells := _cells(line))
+    }
+
+
+def unconnected_edges(
+    dsm: str, edges: Sequence[tuple[str, str]], source: st.SourceGraph
+) -> list[str]:
+    """Each listed import that the source lacks, the table lacks, or the model leaves open."""
+    rows = import_rows(dsm)
+    problems: list[str] = []
+    for edge in edges:
+        if edge not in source.edges:
+            problems.append(f"{edge}: not an import of the source")
+        elif edge not in rows:
+            problems.append(f"{edge}: not in DSM.md's import table")
+        elif not rows[edge].startswith("`"):
+            problems.append(f"{edge}: {rows[edge]}")
+    return problems
+
+
+def obligation_parents(requirements: str) -> dict[str, str]:
+    """Each obligation's parent cell in REQUIREMENTS.md."""
+    tail = requirements.split("## Obligations")[1]
+    return {
+        cells[0]: cells[2]
+        for line in tail.splitlines()
+        if line.startswith("| OBL-") and (cells := _cells(line))
+    }
+
+
+def item_problems(icd: str) -> list[str]:
+    """The design's items the interface view does not describe, and the interval port's faults."""
+    described = icd.split("## What each item is")[1].split("\n## ")[0]
+    problems = [item for item in OPERATE_ITEMS if f"- `{item}`: " not in described]
+    port = next(
+        line for line in icd.splitlines() if line.startswith("| `IntervalPlanPort` |")
+    )
+    if "out `plan: IntervalPlan[1..*]`" not in port:
+        problems.append("IntervalPlanPort carries no intervals")
+    # Prompt 119 (review 118's S4): the march reads no timeline.
+    if "ScenarioTimeline" in port:
+        problems.append("IntervalPlanPort carries the timeline")
+    return problems
 
 
 def operate_parts(
@@ -3441,65 +3539,83 @@ class TestTheOperateSlice:
 
     def test_the_pilots_waiting_obligations_are_derived(self) -> None:
         """OBL-A01-1 to OBL-A04-3 derive from REQ-A01 to REQ-A04; none waits on one."""
-        tail = _view("REQUIREMENTS.md").split("## Obligations")[1]
-        parents = {
-            cells[0]: cells[2]
-            for line in tail.splitlines()
-            if line.startswith("| OBL-") and (cells := _cells(line))
-        }
-        waiting = {
-            "OBL-A01-1": "REQ-A01",
-            "OBL-A01-2": "REQ-A01",
-            "OBL-A02-1": "REQ-A02",
-            "OBL-A03-1": "REQ-A03",
-            "OBL-A03-2": "REQ-A03",
-            "OBL-A04-1": "REQ-A04",
-            "OBL-A04-2": "REQ-A04",
-            "OBL-A04-3": "REQ-A04",
-        }
-        assert {o: parents[o] for o in waiting} == waiting
+        parents = obligation_parents(_view("REQUIREMENTS.md"))
+        assert {o: parents[o] for o in OPERATE_WAITING} == OPERATE_WAITING
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         pending = set(re.findall(r'pendingParent = "(REQ-[^"]+)";', model_text))
         held = set(re.findall(r"requirement def <'(REQ-[^']+)'>", model_text))
         assert pending and pending & held == set()
 
+    def test_the_waiting_comparison_can_fail(self) -> None:
+        """The control: one obligation still waiting on its parent (prompt 119)."""
+        view = _view("REQUIREMENTS.md")
+        planted = re.sub(
+            r"^(\| OBL-A02-1 \|.*?\| )REQ-A02( \|)",
+            r"\1REQ-A02 (pending)\2",
+            view,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert planted != view
+        parents = obligation_parents(planted)
+        assert {o: parents[o] for o in OPERATE_WAITING} != OPERATE_WAITING
+
     def test_the_items_are_the_designs(self) -> None:
         """The design's five items described in the interface view."""
+        assert item_problems(_view("ICD.md")) == []
+
+    def test_the_items_comparison_can_fail(self) -> None:
+        """The controls: an item's description gone, the timeline back on the port."""
         icd = _view("ICD.md")
-        described = icd.split("## What each item is")[1].split("\n## ")[0]
-        for item in OPERATE_ITEMS:
-            assert f"- `{item}`: " in described, item
+        gone = icd.replace("- `ClearScore`: ", "- `ClearScores`: ", 1)
+        assert item_problems(gone) == ["ClearScore"]
         port = next(
             line
             for line in icd.splitlines()
             if line.startswith("| `IntervalPlanPort` |")
         )
-        assert "out `plan: IntervalPlan[1..*]`" in port
-        # Prompt 119 (review 118's S4): the march reads no timeline.
-        assert "ScenarioTimeline" not in port
+        back = icd.replace(
+            port,
+            port.replace(
+                "out `plan:",
+                "out `timeline: ScenarioTimeline` (read-only)<br>out `plan:",
+            ),
+        )
+        assert item_problems(back) == ["IntervalPlanPort carries the timeline"]
 
     def test_every_import_of_the_operate_slice_is_connected(self) -> None:
-        """Every import touching the four modules, where both ends have parts, is connected.
+        """Each of the nineteen imports listed is the source's and connected in DSM.md.
 
-        Read from DSM.md's import table beside the source graph: each such
-        import is in the table, and none is NOT CONNECTED or unchecked.
+        Read from DSM.md's import table beside the source graph: each listed
+        import is in the table with the connection that answers it, and none
+        is NOT CONNECTED or unchecked.
         """
         source = st.SourceGraph.read(ROOT / "src", ROOT)
-        table = _view("DSM.md").split("## The source's import graph beside the model")[
-            1
-        ]
-        rows = {
-            (cells[0].strip("`"), cells[1].strip("`")): cells[2]
-            for line in table.split("\n## ")[0].splitlines()
-            if line.startswith("| `") and (cells := _cells(line))
-        }
-        touching = sorted(
-            edge
-            for edge in source.edges
-            if set(edge) & set(OPERATE_MODULES) and edge in rows
+        assert len(set(OPERATE_EDGES)) == 19
+        assert unconnected_edges(_view("DSM.md"), OPERATE_EDGES, source) == []
+
+    def test_the_imports_comparison_can_fail(self) -> None:
+        """The controls: a listed import's row dropped, one left unconnected (prompt 119)."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        dsm = _view("DSM.md")
+        row = next(
+            line
+            for line in dsm.splitlines()
+            if line.startswith("| `src/march_records.py` | `src/monitor.py` |")
         )
-        assert len(touching) >= 19  # 19 at prompt 118
-        assert [edge for edge in touching if not rows[edge].startswith("`")] == []
+        dropped = dsm.replace(row + "\n", "")
+        assert unconnected_edges(dropped, OPERATE_EDGES, source) == [
+            "('src/march_records.py', 'src/monitor.py'): not in DSM.md's import table"
+        ]
+        loose = dsm.replace(
+            row, "| `src/march_records.py` | `src/monitor.py` | **NOT CONNECTED** |"
+        )
+        assert unconnected_edges(loose, OPERATE_EDGES, source) == [
+            "('src/march_records.py', 'src/monitor.py'): **NOT CONNECTED**"
+        ]
+        assert unconnected_edges(
+            dsm, (("src/monitor.py", "src/march_records.py"),), source
+        ) == ["('src/monitor.py', 'src/march_records.py'): not an import of the source"]
 
 
 @pytest.mark.unit
