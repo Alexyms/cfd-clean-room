@@ -16,7 +16,9 @@ package CFD_Architecture {
      * prompt 117): the velocity boundary, the vents, the momentum
      * predictor, the pressure correction and its multigrid preconditioner,
      * the outer loop, the stopping rule, the turbulence model and the
-     * obstacle forces. No behaviour is modelled.
+     * obstacle forces. Operating the room (migration slice 3, prompt 118):
+     * the scenario manager, sensor placement, the march's records and the
+     * device's lock. No behaviour is modelled.
      */
 
     private import ScalarValues::*;
@@ -103,8 +105,12 @@ package CFD_Architecture {
          * src/time_integration.py): every class at one step through the
          * intervals, the fields and budgets carried across each switch, and
          * the frames, readings and checkpoints written through the run file.
-         * It discretises nothing. The module's flow solves and its tier 2 are
-         * the scenarios slice's.
+         * It discretises nothing. Each interval's flow state is solved once,
+         * warm-started from the state before it, or kept from another run
+         * file, on the scenario manager's intervals; under tier 2 the march
+         * runs the flow itself through the flow solver's time-accurate solve
+         * and writes its frames, per-step counts and forces through the run
+         * file (operating the room, prompt 118).
          */
         @ModuleAllocation {
             module = "src/time_integration.py";
@@ -126,8 +132,8 @@ package CFD_Architecture {
         doc /*
          * Reads each sensor's cell of every class field after every step and
          * keeps the alerts and the arrival maps. It reads the fields and never
-         * writes them (REQ-A06). Its alert and latency rules are the alert
-         * monitor and placement slice's.
+         * writes them (REQ-A06). Its alert and latency rules are REQ-A01 to
+         * REQ-A04's (operating the room, prompt 118).
          */
         @ModuleAllocation {
             module = "src/monitor.py";
@@ -145,8 +151,8 @@ package CFD_Architecture {
          * Writes a run's HDF5 run file by appending and its checkpoint file by
          * atomic replacement, and reads each back bit for bit. The pilot holds
          * its transport datasets; the flow slice (prompt 117) its flow states,
-         * each with its convergence record; the transient group is the
-         * scenarios' slice's.
+         * each with its convergence record; operating the room (prompt 118)
+         * the transient group, tier 2's frames, per-step series and checkpoint.
          */
         @ModuleAllocation {
             module = "src/io_manager.py";
@@ -408,21 +414,83 @@ package CFD_Architecture {
         port forcesOut : ObstacleForcePort;
     }
 
-    /* --- Parts outside the slices: named, tied to their modules, not modelled inside --- */
+    /* --- Operating the room (migration slice 3, prompt 118) --- */
 
     part def ScenarioManager {
         doc /*
-         * Turns a scenario's events into intervals between event boundaries,
-         * and gives each interval's source rates, its concentration boundary
-         * and the initial fields; it solves and marches nothing (ADR-014 A).
+         * Turns a loaded scenario into its timeline and the intervals between
+         * event boundaries (ADR-014 A): an event's start and end are interval
+         * boundaries, active from its start and expired at its end. Keys each
+         * interval's flow state by a fingerprint of the segment keys the
+         * velocity layer reads, so an event that changes only what the
+         * transport reads never adds a state, and gives the source rate of
+         * every class at a time, an interval's concentration boundary and the
+         * initial fields on the mesh, zero in SOLID cells. It solves, marches
+         * and writes nothing.
          */
         @ModuleAllocation {
             module = "src/scenarios.py";
-            role = ModuleRole::external;
+            role = ModuleRole::modelled;
         }
         port configIn : ~ConfigurationPort;
         port gridIn : ~GridPort;
         port planOut : IntervalPlanPort;
+    }
+
+    part def SensorPlacement {
+        doc /*
+         * Scores sensor layouts over a set of scenario run files and searches
+         * for the best (REQ-A05): reads each run's arrival maps, or rebuilds
+         * them from its stored frames and says so; stacks the runs into units
+         * of scenario, contaminating event and counter channel; scores any
+         * layout under the worst-case, mean and coverage rules; states the
+         * candidate cells from the configured surfaces, standoff and stand
+         * band, away from every scored scenario's openings and source boxes;
+         * searches and ranks; and reads each all-clear unit's clear times from
+         * the stored frames (REQ-A07). It writes no run file and never
+         * compares two countings.
+         */
+        @ModuleAllocation {
+            module = "src/placement.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
+        port placementOut : SensorPlacementPort;
+    }
+
+    part def MarchRecords {
+        doc /*
+         * Holds the records and constants the reference's march and the
+         * core's share: an interval as the march steps it, what on_step is
+         * handed after each step, the recovery challenge's 100:1 constants,
+         * the copy of a budget list and the two methods the core asks of a
+         * recovery tracker, so that the march and the core's backend need not
+         * import each other. It computes nothing and writes nothing.
+         */
+        @ModuleAllocation {
+            module = "src/march_records.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def DeviceLock {
+        doc /*
+         * Holds the shared device's lock (prompt 107): an exclusive lock on a
+         * file under the user's home that a cuda run takes before it opens the
+         * device, the operating system's lock on the open file, so that it
+         * ends with the last process holding the file open; a second run
+         * waits for it and says so, and a child handed its parent's lock holds
+         * it through the inherited file. It serves nothing and listens on
+         * nothing, and the test suites take no lock.
+         */
+        @ModuleAllocation {
+            module = "src/device_lock.py";
+            role = ModuleRole::modelled;
+        }
+        port claimOut : DeviceClaimPort;
     }
 
     /* --- The decision tools (prompt 112; REQ-D01 to REQ-D07) --- */
@@ -486,8 +554,9 @@ package CFD_Architecture {
          * The system, as far as the model holds it: the transport march's
          * seven parts, the foundation's five (prompt 116), the flow solve's
          * nine (prompt 117), the decision tools' batch, reference and page
-         * (prompt 112), and the part outside the slices that they meet, the
-         * scenario manager.
+         * (prompt 112), and operating the room's four (prompt 118): the
+         * scenario manager, sensor placement, the march's records and the
+         * device's lock.
          */
 
         part particles : ParticlePhysics;
@@ -518,6 +587,10 @@ package CFD_Architecture {
         part release_batch : ReleaseBatch;
         part decision_reference : DecisionReference;
         part decision_page : DecisionPage;
+
+        part placement : SensorPlacement;
+        part march_records : MarchRecords;
+        part device_lock : DeviceLock;
 
         /* The configuration (REQ-C01) */
         interface configToParticles : ConfigurationContract
@@ -607,8 +680,8 @@ package CFD_Architecture {
             doc /*
              * The scenario manager builds each interval's boundary registry from
              * the interval's configuration and hands it to the vents' runs and
-             * to the concentration boundary. It reads no coverage itself. Its
-             * contract is the scenarios slice's.
+             * to the concentration boundary. It reads no coverage itself, so no
+             * item flows to it (prompt 118).
              */
         }
 
@@ -659,15 +732,16 @@ package CFD_Architecture {
         dependency scenariosBuildConcentrationBoundary from scenarios to boundary_concentration {
             doc /*
              * The scenario manager builds the concentration boundary of each
-             * interval from the interval's boundary segments. Its contract is
-             * the scenarios slice's.
+             * interval from the interval's boundary segments and hands it to
+             * the march, which hands its conditions to the transport solver. It
+             * reads none of them (prompt 118).
              */
         }
         dependency scenariosReadParticlePhysics from scenarios to particles {
             doc /*
              * The scenario manager is handed the particle physics, which it
-             * passes to each interval's concentration boundary. Its contract
-             * is the scenarios slice's.
+             * passes to each interval's concentration boundary. It reads none
+             * of the properties (prompt 118).
              */
         }
 
@@ -793,8 +867,8 @@ package CFD_Architecture {
             doc /*
              * The scenario manager derives each interval's vent faces once, to
              * refuse a replacement vent that covers no face of the mesh before a
-             * run. It keeps nothing of them. Its contract is the scenarios
-             * slice's.
+             * run. It keeps nothing of them, so no item flows to it (prompt
+             * 118).
              */
         }
         dependency marchBuildsTheVelocityBoundary from time_integration to boundary_staggered {
@@ -802,6 +876,73 @@ package CFD_Architecture {
              * The march builds each interval's velocity boundary from the
              * interval's configuration and hands it to the flow solver it
              * builds. It reads no condition itself.
+             */
+        }
+
+        /* Operating the room (prompt 118): what the configuration, the mesh, the
+         * layout and the registry hand placement */
+        interface configToPlacement : ConfigurationContract
+            connect config.configOut to placement.configIn;
+        interface gridToPlacement : GridContract
+            connect mesh.gridOut to placement.gridIn;
+        interface layoutToPlacement : LayoutContract
+            connect staggered.layoutOut to placement.layoutIn;
+        interface coverageToPlacement : CoverageContract
+            connect boundary_registry.coverageOut to placement.coverageIn;
+
+        /* Operating the room: uses with no item of this design between the two parts */
+        dependency placementReadsRunFiles from placement to io_manager {
+            doc /*
+             * Placement reads each scored run's file: its arrival maps, or its
+             * stored frames when the maps are absent or refused, the
+             * configuration it records, and its frames again for the all-clear
+             * units. It writes nothing to it, and the checks of the thresholds,
+             * the onsets and the real numbers it applies are the run file's own.
+             */
+        }
+        dependency placementReadsTheChannels from placement to monitor {
+            doc /*
+             * Placement reads the counter's channels by the monitor's rule (each
+             * class and every larger one, channel_sum and checked_channels) and
+             * which events carry contamination and when they start
+             * (contaminating_events), so that its maps and the monitor's read the
+             * same channels from the same onsets. Functions, no item.
+             */
+        }
+        dependency placementReadsFlowFingerprint from placement to scenarios {
+            doc /*
+             * Placement reads each interval's flow fingerprint
+             * (flow_fingerprint) to find the times an event's end changes the
+             * scenario's flow state, and marks a latency that falls after such a
+             * switch. A function, no item.
+             */
+        }
+        dependency batchReadsTheCandidates from release_batch to placement {
+            doc /*
+             * The release batch takes placement's candidate cells (candidates)
+             * over the mountable set and the free air as the record's points,
+             * before the configured sensors are added. It reads no layout or
+             * score: the decision reference and the page answer from the record.
+             */
+        }
+        dependency marchKeepsItsRecords from time_integration to march_records {
+            doc /*
+             * The march steps each interval by the march's records' IntervalPlan,
+             * hands on_step a MarchStep after each step's writes, copies the
+             * budgets with copies_of and reads the recovery challenge's 100:1
+             * constants. The records are types and constants: no data flows.
+             */
+        }
+        dependency marchRecordsHoldAlerts from march_records to monitor {
+            doc /*
+             * A MarchStep holds the alerts the step opened or closed, as the
+             * monitor's Alert records. A type, no item.
+             */
+        }
+        dependency marchRecordsCopyBudgets from march_records to solver_transport {
+            doc /*
+             * A MarchStep holds copies of the transport solver's budgets after
+             * the step, MassBudget records copied by copies_of. A type, no item.
              */
         }
     }

@@ -1,16 +1,22 @@
-<!-- GENERATED from System-model/*.sysml (model hash d890fef1fc1d0ec3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 5611fc644d5e7af4). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `d890fef1fc1d0ec3`
+- Model hash: `5611fc644d5e7af4`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
 
 | Requirement | Satisfied by | Case | Method | Runs on | Tests | Records |
 |---|---|---|---|---|---|---|
+| REQ-A01 | watchTheSensors | VAL-009 | Test | ci | `tests/test_alert_latency.py` | - |
+| REQ-A02 | watchTheSensors | VC-A02 | Test | ci | `tests/test_config.py::TestSimConfigValid::test_sensors_parsed`<br>`tests/test_config.py::TestSimConfigInvalidValues::test_sensor_out_of_domain_x_raises`<br>`tests/test_config.py::TestSimConfigInvalidValues::test_sensor_out_of_domain_y_raises`<br>`tests/test_config.py::TestSimConfigInvalidValues::test_two_sensors_of_one_name_are_refused`<br>`tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells` | - |
+| REQ-A03 | watchTheSensors | VC-A03 | Test | ci | `tests/test_config.py::TestSimConfigValid::test_thresholds_parsed`<br>`tests/test_config.py::TestClassThresholdsKeys`<br>`tests/test_monitor.py::TestIsoClass`<br>`tests/test_cumulative_counting.py`<br>`tests/test_alert_latency.py::TestCumulativeMaps`<br>`tests/test_io_manager.py::TestCountingMarks`<br>`tests/test_placement.py::TestRank`<br>`tests/test_placement.py::TestAddAllClear` | - |
+| REQ-A04 | watchTheSensors | VC-A04 | Test | ci | `tests/test_time_integration.py::TestArrivalMaps`<br>`tests/test_monitor.py::TestLatencies` | - |
+| REQ-A05 | supportDecisions | VC-A05 | Test | ci | `tests/test_sensor_evaluation.py`<br>`tests/test_placement.py::TestScore`<br>`tests/test_placement.py::TestSearch`<br>`tests/test_placement.py::TestRank`<br>`tests/test_placement.py::TestCandidates` | - |
 | REQ-A06 | watchTheSensors | VAL-009 | Test | ci | `tests/test_alert_latency.py` | - |
 | REQ-A06 | watchTheSensors | VC-A06-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-A07 | supportDecisions | VC-A07 | Test | ci | `tests/test_placement.py::TestClearTimes`<br>`tests/test_placement.py::TestClearScore`<br>`tests/test_placement.py::TestClearUnitsFromRuns` | - |
 | REQ-A08 | watchTheSensors | VC-D15-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_stored_readings_are_the_frames_cell_values`<br>`tests/test_alert_latency.py::TestScenarioRun::test_the_alert_table_is_the_one_the_sensor_series_implies`<br>`tests/test_alert_latency.py::TestRestart`<br>`tests/test_monitor.py::TestState`<br>`tests/test_io_manager.py::TestAlerts` | - |
 | REQ-C01 | defineTheRoom | VC-C01-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | REQ-C02 | defineTheRoom | VC-C02 | Test | ci | `tests/test_config.py::TestSimConfigMissingSections`<br>`tests/test_config.py::TestSimConfigMissingKeys`<br>`tests/test_config.py::TestSimConfigInvalidValues`<br>`tests/test_config.py::TestFiniteNumbers` | - |
@@ -107,16 +113,27 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-U03 | supportDecisions | VC-U03 | Test | machineOfRecord | `tests/test_decision_page.py::TestWhatThePageShows`<br>`tests/test_decision_page.py::TestSizesOutsideTheRecords`<br>`tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse`<br>`tests/test_decision_page.py::TestTracingBelowTheRecords`<br>`tests/test_decision_page.py::TestFiredSensorsNeedTimes`<br>`tests/test_decision_page.py::TestTheEdgesOfTheRules`<br>`tests/test_decision_page.py::TestParity::test_every_answer_is_the_references` | `docs/reports/phase7_decision_page.md` |
 | REQ-U04 | supportDecisions | VC-U04 | Demonstration | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/records/browser_served.json` |
 | REQ-V04 | recordAndPresent | VC-V04 | Test | ci | `tests/test_io_manager.py::TestConvergenceRecord`<br>`tests/test_time_integration.py::TestConvergenceOnRecord` | - |
-| REQ-V04 | recordAndPresent | VC-V04-M | Test | machineOfRecord | `tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore` | `docs/reports/model_slice_flow.md`<br>`docs/reports/probe117/records/device_v04.json` |
+| REQ-V04 | recordAndPresent | VC-V04-D | Demonstration | review | - | `docs/reports/model_slice_flow.md`<br>`docs/reports/probe117/records/device_v04.json`<br>`docs/reports/probe118/records/device_commit.json` |
+| REQ-V04 | recordAndPresent | VC-V04-M | Test | machineOfRecord | `tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore` | `docs/reports/model_slice_flow.md`<br>`docs/reports/probe118/records/plants_a_core.json` |
 | OBL-A01-1 | watchTheSensors | VC-A01-1 | Test | ci | `tests/test_alert_latency.py::TestPlantedSeries`<br>`tests/test_monitor.py::TestUpdate` | - |
 | OBL-A01-2 | watchTheSensors | VC-A01-2 | Test | ci | `tests/test_monitor.py::TestUpdateFromReadings`<br>`tests/test_monitor.py::TestUpdateFromChunk` | - |
 | OBL-A02-1 | watchTheSensors | VC-A02-1 | Test | ci | `tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_on_a_face_reads_the_cell_below_and_left_of_it`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_face_that_rounds_below_its_sensor_is_still_the_sensors_face`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_in_a_solid_cell_is_refused`<br>`tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells` | - |
 | OBL-A03-1 | runAScenario, watchTheSensors | VC-A03-1 | Test | ci | `tests/test_cumulative_counting.py::TestChannels`<br>`tests/test_cumulative_counting.py::TestMonitorOnTheSum`<br>`tests/test_cumulative_counting.py::TestMapsAndRecoveryOnTheSum` | - |
 | OBL-A03-2 | recordAndPresent, watchTheSensors | VC-A03-2 | Test | ci | `tests/test_io_manager.py::TestCountingMarks`<br>`tests/test_cumulative_counting.py::TestRecords`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_per_class_checkpoint_refuses_the_restart` | - |
+| OBL-A03-3 | supportDecisions | VC-A03-3 | Test | ci | `tests/test_cumulative_counting.py::TestRecords`<br>`tests/test_placement.py::TestRank::test_layouts_scored_over_two_countings_are_not_ranked`<br>`tests/test_placement.py::TestAddAllClear::test_detection_and_all_clear_units_of_two_countings_are_refused` | - |
 | OBL-A04-1 | watchTheSensors | VC-A04-1 | Test | ci | `tests/test_monitor.py::TestLatencies`<br>`tests/test_monitor.py::TestArrivalTracker::test_the_maps_and_the_monitor_agree_at_the_sensors_to_the_step`<br>`tests/test_time_integration.py::TestArrivalMaps::test_the_sensors_latencies_from_the_map_equal_the_monitors` | - |
 | OBL-A04-2 | watchTheSensors | VC-A04-2 | Test | ci | `tests/test_monitor.py::TestContaminatingEvents` | - |
 | OBL-A04-3 | runAScenario, watchTheSensors | VC-A04-3 | Test | ci | `tests/test_time_integration.py::TestArrivalMaps::test_the_maps_are_the_rule_on_every_steps_fields`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_restart_across_a_partly_filled_map_is_the_uninterrupted_run`<br>`tests/test_time_integration.py::TestArrivalMaps::test_a_restart_rewrites_the_maps_from_its_checkpoint_at_once`<br>`tests/test_time_integration.py::TestArrivalMaps::test_every_run_has_maps_and_no_sensors_no_latencies`<br>`tests/test_monitor.py::TestArrivalTracker::test_a_restored_tracker_continues_bitwise` | - |
+| OBL-A05-1 | supportDecisions | VC-A05-1 | Test | ci | `tests/test_placement.py::TestArrivalFromFrames`<br>`tests/test_placement.py::TestArrivalFromRun` | - |
+| OBL-A05-2 | supportDecisions | VC-A05-2 | Test | ci | `tests/test_placement.py::TestLatencyAndUnits` | - |
+| OBL-A05-3 | supportDecisions | VC-A05-3 | Test | ci | `tests/test_placement.py::TestScore`<br>`tests/test_placement.py::TestSearch` | - |
+| OBL-A05-4 | supportDecisions | VC-A05-4 | Test | ci | `tests/test_placement.py::TestRank` | - |
+| OBL-A05-5 | supportDecisions | VC-A05-5 | Test | ci | `tests/test_placement.py::TestCandidates`<br>`tests/test_placement.py::TestCandidatesOverScenarios` | - |
+| OBL-A05-6 | supportDecisions | VC-A05-6 | Test | ci | `tests/test_placement.py::TestFlowSwitch` | - |
 | OBL-A06-1 | runAScenario, watchTheSensors | VC-A06-1 | Test | ci | `tests/test_alert_latency.py::TestScenarioRun::test_the_fields_are_read_only_and_unchanged_across_every_update`<br>`tests/test_alert_latency.py::TestPlantedSeries::test_a_writeable_field_is_left_bitwise_as_it_was`<br>`tests/test_monitor.py::TestArrivalTracker::test_update_leaves_a_writeable_field_bitwise_as_it_was` | - |
+| OBL-A07-1 | supportDecisions | VC-A07-1 | Test | ci | `tests/test_placement.py::TestClearTimes`<br>`tests/test_placement.py::TestScenarioEnd`<br>`tests/test_placement.py::TestClearUnitsFromRuns` | - |
+| OBL-A07-2 | supportDecisions | VC-A07-2 | Test | ci | `tests/test_placement.py::TestClearScore` | - |
+| OBL-A07-3 | supportDecisions | VC-A07-3 | Test | ci | `tests/test_placement.py::TestAddAllClear` | - |
 | OBL-C01-1 | defineTheRoom | VC-C01-1 | Test | ci | `tests/test_config.py::TestPressureKeys::test_solver_keys_is_the_one_ordered_list`<br>`tests/test_config.py::TestMomentumSweepsKey::test_it_is_a_solver_key_after_the_required_ones`<br>`tests/test_config.py::TestCheckpointIntervalKey::test_it_is_the_last_solver_key`<br>`tests/test_benchmark.py::test_every_solver_key_is_recorded_from_the_one_list` | - |
 | OBL-C01-2 | defineTheRoom | VC-C01-2 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | OBL-C01-3 | defineTheRoom | VC-C01-3 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
@@ -148,6 +165,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-S04-1 | solveTheAirflow | VC-S04-1 | Test | ci | `tests/test_pressure.py::TestMassImbalance`<br>`tests/test_pressure.py::TestCorrection` | - |
 | OBL-S05-1 | solver_staggered | VC-S05-1 | Test | ci | `tests/test_solver_staggered.py::TestContract`<br>`tests/test_solver_staggered.py::TestReferenceVelocity` | - |
 | OBL-S05-2 | solver_staggered | VC-S05-2 | Test | ci | `tests/test_warm_start.py::TestFlowState`<br>`tests/test_warm_start.py::TestSteadyCheckpoint`<br>`tests/test_warm_start.py::TestTheSolveState`<br>`tests/test_warm_start.py::TestWarmStart`<br>`tests/test_warm_start.py::TestResume`<br>`tests/test_warm_start.py::TestPeriodicCheckpoint` | - |
+| OBL-S06-1 | device_lock | VC-S06-1 | Test | ci | `tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_lock_is_freed_when_its_holder_is_killed`<br>`tests/test_device_safeguards.py::TestTheLock::test_an_unheld_lock_has_no_file_to_hand_on`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_holder_whose_file_cannot_be_read_is_unknown`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_of_another_file_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_that_is_not_open_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it`<br>`tests/test_device_safeguards.py::TestTheOrder` | - |
 | OBL-S07-1 | staggered | VC-S07-1 | Test | ci | `tests/test_staggered.py::TestShapesAndAllocation` | - |
 | OBL-S07-2 | staggered | VC-S07-2 | Test | ci | `tests/test_staggered.py::TestFaceToCenterAveraging` | - |
 | OBL-S08-1 | pressure | VC-S08-1 | Test | ci | `tests/test_pressure.py::TestConjugateGradient` | - |
@@ -204,6 +222,11 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-T10-1 | carryTheParticles | VC-T10-1 | Test | ci | `tests/test_boundary_concentration.py::TestProduct::test_a_filtered_supply_carries_the_value_times_one_minus_its_efficiency`<br>`tests/test_boundary_concentration.py::TestProduct::test_clean_supply_carries_nothing_in`<br>`tests/test_boundary_concentration.py::TestSynthetic::test_inflow_is_zero_everywhere_with_no_concentration_key` | - |
 | OBL-T12-1 | carryTheParticles | VC-T12-1 | Test | ci | `tests/test_solver_transport.py::TestLimiter`<br>`tests/test_scalar_scheme.py::TestUniformField` | - |
 | OBL-T12-2 | carryTheParticles | VC-T12-2 | Test | ci | `tests/test_scalar_scheme.py::TestPositivity`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_the_transport_solver_asks_for_jacobi`<br>`tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_deposition_sink_is_implicit_so_a_thin_cell_cannot_go_negative` | - |
+| OBL-T16-1 | runAScenario | VC-T16-1 | Test | ci | `tests/test_scenarios.py::TestIntervals` | - |
+| OBL-T16-2 | runAScenario | VC-T16-2 | Test | ci | `tests/test_scenarios.py::TestFlowStates`<br>`tests/test_scenarios.py::test_the_seal_leaks_slot_and_the_returns_that_take_it`<br>`tests/test_scenarios.py::test_the_joined_supply_is_the_base_velocity_layer_to_rounding` | - |
+| OBL-T16-3 | runAScenario | VC-T16-3 | Test | ci | `tests/test_scenarios.py::TestFieldsAndConditions` | - |
+| OBL-T16-4 | runAScenario | VC-T16-4 | Test | ci | `tests/test_scenarios.py::TestIntervals::test_a_configuration_without_a_scenario_is_refused`<br>`tests/test_scenarios.py::TestIntervals::test_a_mesh_of_another_grid_is_refused`<br>`tests/test_scenarios.py::TestVentFailures` | - |
+| OBL-T17-1 | runAScenario | VC-T17-1 | Test | ci | `tests/test_scenarios.py::TestSources` | - |
 | OBL-V01-1 | carryTheParticles, recordAndPresent | VC-V01-1 | Test | ci | `tests/test_solver_transport.py::TestFieldHistory`<br>`tests/test_io_manager.py::TestFrames::test_what_is_written_is_what_is_read` | - |
 
 ## Verification cases
@@ -217,7 +240,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VAL-005 | The Stokes settling velocity of every class within 0.1% of the analytical value. | REQ-T03 |
 | VAL-006 | The Brownian diffusion coefficient of every class within 0.1% of the analytical value. | REQ-T04 |
 | VAL-007 | The solver's own budget closes on an arbitrary face field and on the VAL-001 faces, with and without an eddy viscosity field. | REQ-S04, REQ-T05, REQ-T13 |
-| VAL-009 | The alert's step is the crossing step, and the fields the monitor reads are not writeable and are unchanged across every update of a run. | REQ-A06 |
+| VAL-009 | The alert's step is the crossing step, and the fields the monitor reads are not writeable and are unchanged across every update of a run. | REQ-A01, REQ-A06 |
 | VAL-010 | The deposition velocity by surface within 0.1% of the analytical values. | REQ-T09 |
 | VAL-011 | The HEPA efficiency's interpolation within 0.1% of the algebraic reference. | REQ-T10 |
 | VAL-012 | A uniform field stays uniform to the bound the stopping rule's imbalance sets, with and without an eddy viscosity field. | REQ-S13, REQ-T11, REQ-T13 |
@@ -228,14 +251,29 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VAL-024-R | The same comparison on the harness rows of 280x50 and 560x100, run on the machine of record and stored with the benchmarks. | REQ-T14 |
 | VC-A01-1 | The tests that pin OBL-A01-1. | OBL-A01-1 |
 | VC-A01-2 | The tests that pin OBL-A01-2. | OBL-A01-2 |
+| VC-A02 | The register's Verified By says Unit test: the loader's tests of the sensors section (read from the YAML, refused outside the domain or named twice) and the monitor's reading of each sensor at the cell of its position. | REQ-A02 |
 | VC-A02-1 | The tests that pin OBL-A02-1. | OBL-A02-1 |
+| VC-A03 | The two forms of the thresholds and their cumulative comparison: the size mapping and the ISO class number read by the loader, the channels formed, an alert, a map, the recovery and the frames' readers opening on the sum exactly at the limit, a run's maps the channels of its own fields, each record's counting read back, and no ranking or role search over two countings. | REQ-A03 |
 | VC-A03-1 | The tests that pin OBL-A03-1. | OBL-A03-1 |
 | VC-A03-2 | The tests that pin OBL-A03-2. | OBL-A03-2 |
+| VC-A03-3 | The tests that pin OBL-A03-3. | OBL-A03-3 |
+| VC-A04 | On an 80x30 door opened twice, the run record's latencies from the monitor and from the arrival maps at the sensors' cells agree bitwise and equal the stored sensor series' rule; the rule on planted series. | REQ-A04 |
 | VC-A04-1 | The tests that pin OBL-A04-1. | OBL-A04-1 |
 | VC-A04-2 | The tests that pin OBL-A04-2. | OBL-A04-2 |
 | VC-A04-3 | The tests that pin OBL-A04-3. | OBL-A04-3 |
+| VC-A05 | The door, the breach and the dust release on 80x30, the units from the run files alone, the file's four sensors and the searched four scored over the same units and ranked, the searched no worse under each rule, the free optimum bounding the mountable; the rules, the search against brute force and the candidates on planted maps and a small mesh. | REQ-A05 |
+| VC-A05-1 | The tests that pin OBL-A05-1. | OBL-A05-1 |
+| VC-A05-2 | The tests that pin OBL-A05-2. | OBL-A05-2 |
+| VC-A05-3 | The tests that pin OBL-A05-3. | OBL-A05-3 |
+| VC-A05-4 | The tests that pin OBL-A05-4. | OBL-A05-4 |
+| VC-A05-5 | The tests that pin OBL-A05-5. | OBL-A05-5 |
+| VC-A05-6 | The tests that pin OBL-A05-6. | OBL-A05-6 |
 | VC-A06-1 | The tests that pin OBL-A06-1. | OBL-A06-1 |
 | VC-A06-I | Architecture review: the monitor reads concentration fields and holds no reference it writes through. | REQ-A06 |
+| VC-A07 | The per-cell clear times, the layout's and the room's clear times, the premature interval and the area fraction, read from run files, among them one whose frames put a channel at its limit by the sum alone. | REQ-A07 |
+| VC-A07-1 | The tests that pin OBL-A07-1. | OBL-A07-1 |
+| VC-A07-2 | The tests that pin OBL-A07-2. | OBL-A07-2 |
+| VC-A07-3 | The tests that pin OBL-A07-3. | OBL-A07-3 |
 | VC-C01-1 | The tests that pin OBL-C01-1. | OBL-C01-1 |
 | VC-C01-2 | Architecture review: a change of a configuration field reaches every part that reads it. | OBL-C01-2 |
 | VC-C01-3 | Architecture review: a key's choices and bounds are the configuration module's constants, imported where they are read. | OBL-C01-3 |
@@ -296,6 +334,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-S05-1 | The tests that pin OBL-S05-1. | OBL-S05-1 |
 | VC-S05-2 | The tests that pin OBL-S05-2. | OBL-S05-2 |
 | VC-S05-I | Architecture review: the outer loop is SIMPLE, a momentum prediction then a pressure correction keeping the corrected fields. | REQ-S05 |
+| VC-S06-1 | The tests that pin OBL-S06-1. Two tests of the lock run on Linux alone (the child's inherited file, the file held by another process) and skip elsewhere; the case names the tests that run on every platform the suite runs on. | OBL-S06-1 |
 | VC-S07-1 | The tests that pin OBL-S07-1. | OBL-S07-1 |
 | VC-S07-2 | The tests that pin OBL-S07-2. | OBL-S07-2 |
 | VC-S07-I | Architecture review: pressure at the cell centres, u on the east-west faces and v on the north-south faces. | REQ-S07 |
@@ -370,10 +409,16 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-T12-1 | The tests that pin OBL-T12-1. | OBL-T12-1 |
 | VC-T12-2 | The tests that pin OBL-T12-2. | OBL-T12-2, REQ-T12 |
 | VC-T13 | The face diffusivity with an eddy viscosity field: a dense solve with a piecewise diffusivity, the face rule by hand, the refusals, positivity, and the path without a field. | REQ-T01, REQ-T13 |
+| VC-T16-1 | The tests that pin OBL-T16-1. | OBL-T16-1 |
+| VC-T16-2 | The tests that pin OBL-T16-2. | OBL-T16-2 |
+| VC-T16-3 | The tests that pin OBL-T16-3. | OBL-T16-3 |
+| VC-T16-4 | The tests that pin OBL-T16-4. | OBL-T16-4 |
+| VC-T17-1 | The tests that pin OBL-T17-1. | OBL-T17-1 |
 | VC-U01 | Each answer's sentence read against the reference's value for the page's default state, by a reader who did not build the page: the sentences as a browser showed them, and the screenshot of the default state. | REQ-U01 |
 | VC-U02 | Every input that sets an answer shown beside the answers with its value, its default and the default's source, in the screenshot of the default state. | REQ-U02 |
 | VC-U03 | The words the page shows, read from the page running in a stand-in for the browser's document (tests/js/page.mjs) and compared with text made from the batch file and the configuration files: a capped spot not shown clean within the run and only the bound its run confirms, its end less the hold (prompt 114, "longer than" before it); a release size outside the records' range, a traced range reaching outside it, and a level below the ladder each refused in words with no number from the records; and an input no answer can use shown as no answer, with a visible message naming it. Each test of these classes runs on the 80x30 trial in CI ([trial]) and on the product's records on the machine of record ([product]); the product runs skip in CI, so the case is marked as run on the machine of record, where the reconciliation reads a failure of any run and the report holds the product's results. | REQ-U03 |
 | VC-U04 | The page opened in Chrome with its networking refused, double-clicked from its folder and served from a local static server, and every control timed from its change to the next frame painted, on Alex's machine. | REQ-U04 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |
-| VC-V04 | Built by the flow slice (prompt 117): the convergence record written with a flow state and read back bitwise, an older file read as convergence not recorded, a record one iteration short refused writing and reading; and on 80x30 the reference's record read back equal to the solver's own series, its stopping rule's readings the values the rule stopped on. | REQ-V04 |
-| VC-V04-M | The same on the compiled backends, run on the machine of record: the CPU core's record against its solve (a test that skips without the compiled core), and the device's run of record on 80x30, alone on the device, its fourteen comparisons in the report. | REQ-V04 |
+| VC-V04 | Built by the flow slice (prompt 117): the convergence record written with a flow state and read back bitwise, an older file read as convergence not recorded, a record one iteration short refused writing and reading; on 80x30 the reference's record read back equal to the solver's own series, its stopping rule's readings the values the rule stopped on; and (prompt 118) the cavity's laminar solve under velocity_step, its residual series and the residual it stopped on read back. The reference backend's test evidence, run in CI's test job. | REQ-V04 |
+| VC-V04-D | The demonstration on the device (prompt 117): the dust scenario's flow state on 80x30 solved on the device, alone and under the device's lock, on the machine of record, its record read back from the run file and compared with the solve's own, the three series bitwise. Its report is docs/reports/model_slice_flow.md, which states the commit the run ran on as its run file records it. A demonstration is settled at review: the reviewer reads the run's record against its report. | REQ-V04 |
+| VC-V04-M | The same on the CPU core, the second CPU backend's test evidence: the core's record against its solve under error_estimate (the dust scenario on 80x30) and under velocity_step (the cavity on 16x16). The tests skip without the compiled core, as in CI's test job, whose results the reconciliation reads; CI's core job runs them as parity tests (prompt 118), and the machine of record's run of them is in the records: slice 2's report for the dust scenario's, and the clean run of prompt 118's plants for both. | REQ-V04 |

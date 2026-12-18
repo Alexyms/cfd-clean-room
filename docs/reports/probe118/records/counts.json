@@ -1,0 +1,11 @@
+{
+ "Collected on Windows, before (50dedcd) then after (76e0357)": "4066, 4076 (10 ids added, none removed)",
+ "Collected on WSL2, before (a git archive of 50dedcd) then after (76e0357)": "12029, 12039",
+ "The whole suite on Windows in a git archive of 76e0357 (no compiled core, no results/), as CI's test job": "3955 passed, 134 skipped, 0 failed (47 min 15 s)",
+ "sysml_tool.py views --check --junit on that JUnit file, with ca7b5b0's model": "exit 0: views and diagrams current, the reconciliation passes",
+ "sysml_tool.py all": "0 errors, 0 warnings; 18 diagrams drawn whole; every check PASS, 0 findings",
+ "tests/test_sysml_tool.py under WSL2 with CFD_REQUIRE_SYSML=1, at 76e0357": "252 passed (46 min 19 s)",
+ "tests/test_sysml_tool.py, tests/test_system_map.py, tests/test_ci_workflow.py on Windows, at ca7b5b0": "290 passed, 20 skipped (the kernel's tests)",
+ "ruff format --check ., ruff check .": "461 files formatted; all checks passed",
+ "scripts/gen_system_map.py --check": "SYSTEM.md matches the source tree"
+}

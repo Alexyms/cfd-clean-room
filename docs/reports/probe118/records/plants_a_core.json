@@ -1,0 +1,80 @@
+{
+ "commit": "85d2af2",
+ "group": "a-core",
+ "runs": [
+  {
+   "id": "clean-test_time_integration",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": 2,
+   "must_fail": [],
+   "extra": [],
+   "exit": 0,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "A1-core",
+   "item": "a",
+   "file": "src/io_manager.py",
+   "line": 2460,
+   "what": "the residual series written one entry short (the prompt's plant)",
+   "tests": 2,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_record_is_its_own",
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_velocity_step_record_is_its_own"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_record_is_its_own",
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_velocity_step_record_is_its_own"
+   ],
+   "first_message": "ValueError: the convergence record holds 1020 residuals for a state of 1021 outer iterations",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "A2-core",
+   "item": "a",
+   "file": "src/solver_staggered.py",
+   "line": 1438,
+   "what": "the velocity_step reading takes the first residual (test 117's V7)",
+   "tests": 2,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_velocity_step_record_is_its_own"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_velocity_step_record_is_its_own"
+   ],
+   "first_message": "AssertionError: assert {'residual': ...3124138569875} == {'residual': ...528323461e-07}",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "A3-core",
+   "item": "a",
+   "file": "src/solver_staggered.py",
+   "line": 1438,
+   "what": "the velocity_step reading left out of the record",
+   "tests": 2,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_velocity_step_record_is_its_own"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_velocity_step_record_is_its_own"
+   ],
+   "first_message": "AssertionError: assert {} == {'residual': ...528323461e-07}",
+   "others_failed": [],
+   "met": true
+  }
+ ]
+}

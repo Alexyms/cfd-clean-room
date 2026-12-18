@@ -10,10 +10,11 @@ package CFD_Logical {
      * function's requirements and verification do not move.
      *
      * Authored by the strategy chat, 2026-12-16. The physical parts the model
-     * does not hold yet (placement, visualisation, the compiled core and its
-     * CUDA port) are allocated as their slices land (prompt 115); the
-     * foundation's landed with prompt 116 and the flow solve's with prompt
-     * 117.
+     * does not hold yet (visualisation, the compiled core and its CUDA port)
+     * are allocated as their slices land (prompt 115); the foundation's
+     * landed with prompt 116, the flow solve's with prompt 117, and
+     * operating the room's (the scenario manager, placement, the march's
+     * records and the device's lock) with prompt 118.
      */
 
     private import CFD_Architecture::*;
@@ -167,6 +168,7 @@ package CFD_Logical {
     allocate CFD_Architecture::sim.constants to tool.defineTheRoom;
     allocate CFD_Architecture::sim.boundary_registry to tool.defineTheRoom;
     allocate CFD_Architecture::sim.scenarios to tool.defineTheRoom;
+    allocate CFD_Architecture::sim.scenarios to tool.runAScenario;
     allocate CFD_Architecture::sim.mesh to tool.representTheRoomOnAGrid;
     allocate CFD_Architecture::sim.staggered to tool.representTheRoomOnAGrid;
     allocate CFD_Architecture::sim.solver_staggered to tool.solveTheAirflow;
@@ -184,9 +186,12 @@ package CFD_Logical {
     allocate CFD_Architecture::sim.scalar_scheme to tool.carryTheParticles;
     allocate CFD_Architecture::sim.solver_transport to tool.carryTheParticles;
     allocate CFD_Architecture::sim.time_integration to tool.runAScenario;
+    allocate CFD_Architecture::sim.device_lock to tool.runAScenario;
     allocate CFD_Architecture::sim.monitor to tool.watchTheSensors;
     allocate CFD_Architecture::sim.io_manager to tool.recordAndPresent;
+    allocate CFD_Architecture::sim.march_records to tool.recordAndPresent;
     allocate CFD_Architecture::sim.release_batch to tool.supportDecisions;
     allocate CFD_Architecture::sim.decision_reference to tool.supportDecisions;
     allocate CFD_Architecture::sim.decision_page to tool.supportDecisions;
+    allocate CFD_Architecture::sim.placement to tool.supportDecisions;
 }

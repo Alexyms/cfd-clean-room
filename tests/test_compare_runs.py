@@ -471,6 +471,38 @@ def test_a_copy_passes_bit_for_bit(dust: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.integration
+def test_the_report_says_the_convergence_record_is_not_compared(
+    dust: Path, tmp_path: Path
+) -> None:
+    """Prompt 118's preamble c: the record's silence never reads as convergence matched.
+
+    Against a copy whose flow state's convergence record holds another path
+    to the same stop (its residual series reversed, its readings changed),
+    the verdict is unchanged and the report's last line says the record is
+    not compared and why. Defects caught: the line dropped from the report;
+    the record read into a verdict the report does not say it reads.
+    """
+
+    def other_path(handle: h5py.File) -> None:
+        record = _flow_group(handle)["convergence"]
+        residuals = record["residual_history"][()]
+        assert residuals.size > 1
+        record["residual_history"][...] = residuals[::-1]
+        readings = record["readings"].attrs
+        for name in list(readings):
+            readings[name] = 2.0 * float(readings[name])
+
+    other = _planted(dust, tmp_path, "other_path", other_path)
+    comparison = compare(dust, other)
+    assert comparison.verdict == compare(dust, dust).verdict == "PASS"
+    lines = compare_runs.report(comparison)
+    assert lines[-1] == compare_runs.NOT_COMPARED
+    assert "convergence record" in lines[-1]
+    assert "different orders" in lines[-1]
+    assert [line for line in lines[:-1] if "convergence" in line] == []
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("factor", "level"),
     [(1.0e-8, INSIDE), (3.0e-7, BETWEEN), (1.0e-5, BEYOND)],

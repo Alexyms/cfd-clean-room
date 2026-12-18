@@ -233,6 +233,17 @@ the stop), on the reference, the CPU core and the device, and a file written bef
 convergence not recorded. Its ledger is `docs/model_migration/ledger_flow.md`. Every configuration
 section now refuses a key it does not take.
 
+The third slice (prompt 118, 2026-12-17, `docs/reports/model_slice_operate.md`) carried what
+turns a room and a solver into a run someone acts on: the scenario manager, sensor placement and
+its scores, the march's records and the device's lock are parts of the model, with the scenario's
+timeline, a sensor layout, its score, its all-clear reading and the device's claim as their items,
+every import connected, and the alert requirements REQ-A01 to REQ-A05 and REQ-A07 carried word for
+word, the eight obligations that waited on them derived. Every part the architecture names is now
+modelled; the compiled core's backend is the one module left for the last slice. A flow solve's
+convergence record is now checked under both stopping rules on both CPU backends, and CI runs the
+core's checks of it; the run comparison says that it leaves the record out, and why. Its ledger is
+`docs/model_migration/ledger_operate.md`.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

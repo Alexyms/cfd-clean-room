@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash d890fef1fc1d0ec3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 5611fc644d5e7af4). Do not edit by hand. -->
 # Allocation of the physical parts to the functions
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `d890fef1fc1d0ec3`
+- Model hash: `5611fc644d5e7af4`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system does, independent of the code that does it. Each part of the system (`CFD_Architecture::CleanRoomSimulation`) is allocated to a function; a capability is satisfied by a function, a design constraint by a part (`docs/model_migration/logical_layer.md`).
@@ -19,17 +19,20 @@ The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system do
 | constants | `src/constants.py` |  | X |  |  |  |  |  |  |
 | decision_page | `site/decision_tools/decision.js` |  |  |  |  |  |  | X |  |
 | decision_reference | `src/decision_reference.py` |  |  |  |  |  |  | X |  |
+| device_lock | `src/device_lock.py` |  |  |  |  | X |  |  |  |
 | forces | `src/forces.py` |  |  |  |  |  | X |  |  |
 | io_manager | `src/io_manager.py` |  |  | X |  |  |  |  |  |
+| march_records | `src/march_records.py` |  |  | X |  |  |  |  |  |
 | mesh | `src/mesh.py` |  |  |  | X |  |  |  |  |
 | momentum | `src/momentum.py` |  |  |  |  |  | X |  |  |
 | monitor | `src/monitor.py` |  |  |  |  |  |  |  | X |
 | multigrid | `src/multigrid.py` |  |  |  |  |  | X |  |  |
 | particles | `src/particles.py` | X |  |  |  |  |  |  |  |
+| placement | `src/placement.py` |  |  |  |  |  |  | X |  |
 | pressure | `src/pressure.py` |  |  |  |  |  | X |  |  |
 | release_batch | `src/release_batch.py` |  |  |  |  |  |  | X |  |
 | scalar_scheme | `src/scalar_scheme.py` | X |  |  |  |  | X |  |  |
-| scenarios | `src/scenarios.py` |  | X |  |  |  |  |  |  |
+| scenarios | `src/scenarios.py` |  | X |  |  | X |  |  |  |
 | solver_staggered | `src/solver_staggered.py` |  |  |  |  |  | X |  |  |
 | solver_transport | `src/solver_transport.py` | X |  |  |  |  |  |  |  |
 | staggered | `src/staggered.py` |  |  |  | X |  |  |  |  |
@@ -43,12 +46,12 @@ The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system do
 |---|---|---|---|---|
 | carryTheParticles | boundary_concentration, particles, scalar_scheme, solver_transport | - | defineTheRoom, representTheRoomOnAGrid, runAScenario, solveTheAirflow | REQ-T01, REQ-T02, REQ-T03, REQ-T04, REQ-T05, REQ-T07, REQ-T08, REQ-T09, REQ-T10, REQ-T11, REQ-T12, REQ-T13, REQ-T14, REQ-T15, OBL-S12.1-1, OBL-T01-1, OBL-T01-2, OBL-T01-3, OBL-T01-4, OBL-T01-5, OBL-T03-1, OBL-T03-2, OBL-T05-1, OBL-T05-2, OBL-T05-3, OBL-T05-4, OBL-T05-5, OBL-T05-6, OBL-T09-1, OBL-T09-2, OBL-T10-1, OBL-T12-1, OBL-T12-2, OBL-V01-1 |
 | defineTheRoom | boundary_registry, config, constants, scenarios | - | - | REQ-C01, REQ-C02, REQ-C03, REQ-C04, REQ-S12.1, OBL-C01-1, OBL-C01-2, OBL-C01-3, OBL-C01-4, OBL-C02-1, OBL-C02-2, OBL-C02-3, OBL-C02-4, OBL-C02-5, OBL-C02-6, OBL-C02-7, OBL-C02-8, OBL-C02-9, OBL-C02-10, OBL-C02-11, OBL-C02-12, OBL-C02-13, OBL-C02-14, OBL-C03-1, OBL-C03-2, OBL-C04-1, OBL-S12.1-2, OBL-S12.1-3, OBL-S12.1-5 |
-| recordAndPresent | io_manager | - | carryTheParticles, solveTheAirflow, watchTheSensors | REQ-T18, REQ-T20, REQ-T22, REQ-V04, OBL-A03-2, OBL-T05-7, OBL-V01-1 |
+| recordAndPresent | io_manager, march_records | - | carryTheParticles, solveTheAirflow, watchTheSensors | REQ-T18, REQ-T20, REQ-T22, REQ-V04, OBL-A03-2, OBL-T05-7, OBL-V01-1 |
 | representTheRoomOnAGrid | mesh, staggered | - | defineTheRoom | OBL-S12.1-4, OBL-S12.1-6 |
-| runAScenario | time_integration | - | defineTheRoom | REQ-T16, REQ-T17, REQ-T19, REQ-T21, REQ-T23, OBL-A03-1, OBL-A04-3, OBL-A06-1, OBL-T05-3, OBL-T05-5 |
+| runAScenario | device_lock, scenarios, time_integration | - | defineTheRoom | REQ-T16, REQ-T17, REQ-T19, REQ-T21, REQ-T23, OBL-A03-1, OBL-A04-3, OBL-A06-1, OBL-T05-3, OBL-T05-5, OBL-T16-1, OBL-T16-2, OBL-T16-3, OBL-T16-4, OBL-T17-1 |
 | solveTheAirflow | boundary_staggered, boundary_vents, forces, momentum, multigrid, pressure, scalar_scheme, solver_staggered, stopping, turbulence | - | defineTheRoom, representTheRoomOnAGrid, runAScenario | REQ-S01, REQ-S02, REQ-S03, REQ-S04, REQ-S18, OBL-S01-1, OBL-S01-2, OBL-S01-3, OBL-S04-1, OBL-S12.1-7, OBL-S18-1 |
-| supportDecisions | decision_page, decision_reference, release_batch | - | defineTheRoom, recordAndPresent | REQ-D01, REQ-D02, REQ-D03, REQ-D04, REQ-D05, REQ-D06, REQ-D08, REQ-U01, REQ-U02, REQ-U03, REQ-U04 |
-| watchTheSensors | monitor | - | carryTheParticles, defineTheRoom | REQ-A06, REQ-A08, OBL-A01-1, OBL-A01-2, OBL-A02-1, OBL-A03-1, OBL-A03-2, OBL-A04-1, OBL-A04-2, OBL-A04-3, OBL-A06-1 |
+| supportDecisions | decision_page, decision_reference, placement, release_batch | - | defineTheRoom, recordAndPresent | REQ-A05, REQ-A07, REQ-D01, REQ-D02, REQ-D03, REQ-D04, REQ-D05, REQ-D06, REQ-D08, REQ-U01, REQ-U02, REQ-U03, REQ-U04, OBL-A03-3, OBL-A05-1, OBL-A05-2, OBL-A05-3, OBL-A05-4, OBL-A05-5, OBL-A05-6, OBL-A07-1, OBL-A07-2, OBL-A07-3 |
+| watchTheSensors | monitor | - | carryTheParticles, defineTheRoom | REQ-A01, REQ-A02, REQ-A03, REQ-A04, REQ-A06, REQ-A08, OBL-A01-1, OBL-A01-2, OBL-A02-1, OBL-A03-1, OBL-A03-2, OBL-A04-1, OBL-A04-2, OBL-A04-3, OBL-A06-1 |
 
 ## The links between the functions
 

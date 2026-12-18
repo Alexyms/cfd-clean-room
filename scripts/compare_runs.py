@@ -28,6 +28,16 @@ items are its three criteria:
    supply on every stored frame, not tiered;
 3. *every stop within one*: each flow state's outer count and stop reason.
 
+Each flow state's convergence record (REQ-V04: its residual at every outer
+iteration, its stopping rule's window and the values the rule read at the stop)
+is not compared, and the report says so in a line of its own
+(``NOT_COMPARED``), so that its silence never reads as the convergence
+matching. Two backends do the same arithmetic in different orders, so the
+residuals of two runs can differ in their last bits at any iteration, and the
+paths to a stop legitimately differ with them; what a comparison of
+backends reads of a solve is its stop (criterion 3) and the fields it ended at
+(criterion 2).
+
 A field between its measured spread and its limit passes only when the stop
 counts explain it (ADR-017 H). A flow field is explained when some flow state's
 outer count differs by one and none by more, the kind of change that moved the
@@ -237,6 +247,12 @@ RUN_RECORD_ATTRS: tuple[str, ...] = (DEVICE_STAGES_ATTR, DEVICE_RESUMES_ATTR)
 # comparison: /config's provenance, and a flow state's times.
 PROVENANCE_ATTRS: tuple[str, ...] = ("commit", "started", "machine", "concurrent")
 TIMING_ATTRS: tuple[str, ...] = ("wall_seconds",)
+# The report's line on what the comparison leaves out (prompt 118, preamble c).
+NOT_COMPARED = (
+    "not compared: each flow state's convergence record (REQ-V04), since two "
+    "backends do the arithmetic in different orders and their residuals and "
+    "paths to a stop legitimately differ; the stops and the fields are compared"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1772,7 +1788,11 @@ def compare_placement(pairs: Mapping[str, tuple[str | Path, str | Path]]) -> lis
 
 
 def report(comparison: Comparison) -> list[str]:
-    """The comparison's lines: the verdict, then one line per item."""
+    """The comparison's lines: the verdict, one line per item, and what is not compared.
+
+    The last line is ``NOT_COMPARED``: each flow state's convergence record is
+    left out, and the line says so and why (prompt 118, preamble c).
+    """
     lines = [f"verdict: {comparison.verdict}"]
     flips = comparison.flips
     if flips is None:
@@ -1795,6 +1815,7 @@ def report(comparison: Comparison) -> list[str]:
             for name, same in comparison.bitwise.items()
         )
     )
+    lines.append(NOT_COMPARED)
     return lines
 
 

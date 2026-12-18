@@ -262,6 +262,66 @@ def check_the_record_is_the_solvers(flow: SimpleNamespace) -> None:
     assert abs(readings["signed_sum"]) < imbalance_tol
 
 
+def solved_velocity_step(folder: Path, backend: str) -> SimpleNamespace:
+    """The lid-driven cavity on 16x16 solved under velocity_step on BACKEND, read back.
+
+    A laminar steady solve stopped by the velocity_step rule, the other rule
+    the solver supports, on the factory a scenario run builds its solver with
+    (``core_backend.steady_solver``), its state and record written to a run
+    file as the march writes a solved state and read back. Returns the
+    configuration, the solver and the state's record read back. Prompt 118's
+    preamble a (test 117's F2: the rule's readings never read back from a real
+    solve).
+    """
+    raw = yaml.safe_load(
+        (CONFIGS / "validation_cavity.yaml").read_text(encoding="utf-8")
+    )
+    raw["domain"].update(nx=16, ny=16)
+    raw["solver"].update(stopping_rule="velocity_step", backend=backend)
+    config = SimConfig.from_dict(raw)
+    mesh = Mesh(config)
+    solver = core_backend.steady_solver(mesh, config, StaggeredBoundary(mesh, config))
+    solver.solve_steady()
+    assert solver.flow_state is not None and solver.converged
+    stored = RunFile(folder / "run.h5")
+    key = flow_fingerprint(config)
+    stored.write_flow_state(
+        key,
+        solver.flow_state,
+        wall_seconds=0.0,
+        stage_seconds=solver.stage_seconds,
+        rule_readings=time_integration._rule_readings(solver, mesh),
+        convergence=solver.convergence,
+    )
+    return SimpleNamespace(
+        config=config, solver=solver, record=stored.read_flow_state(key)
+    )
+
+
+def check_the_velocity_step_record(flow: SimpleNamespace) -> None:
+    """REQ-V04 under velocity_step: the record read back is the solve's own.
+
+    The residual at every outer iteration bitwise against the solver's own
+    series, no window and no version (the rule keeps none), and the one
+    reading the rule takes: the residual of the outer iteration the solve
+    stopped on, below the tolerance where the one before it was not.
+    """
+    solver, record, config = flow.solver, flow.record, flow.config
+    found = record.convergence
+    assert found is not None
+    assert record.state.stop_reason == solver.stop_reason == "velocity_step_below_tol"
+    stored = np.asarray(found.residual_history, dtype=np.float64)
+    own = np.asarray(solver.residual_history, dtype=np.float64)
+    assert stored.tobytes() == own.tobytes()
+    assert len(found.residual_history) == record.state.outer == own.size > 1
+    assert found.velocity_steps == found.viscosity_steps == ()
+    assert (found.stopping_rule, found.rule_version) == ("velocity_step", None)
+    assert solver.rule_version is None
+    assert dict(found.readings) == {"residual": solver.residual_history[-1]}
+    assert solver.residual_history[-1] < config.convergence_tol
+    assert solver.residual_history[-2] >= config.convergence_tol
+
+
 def rescheduled(raw: dict, t_end: float, times: dict[str, tuple[float, float]]) -> dict:
     """RAW with t_end and the named events' (start, duration) replaced."""
     raw["solver"]["t_end"] = t_end
@@ -3155,6 +3215,18 @@ class TestConvergenceOnRecord:
         found = dust_reference.record.convergence
         assert dict(found.readings) == read
 
+    def test_a_velocity_step_solves_record_is_its_own(self, tmp_path: Path) -> None:
+        """The cavity's laminar solve under velocity_step, its record read back.
+
+        ``check_the_velocity_step_record``. Defects caught: the residual series
+        written or read one entry short or from another solve; the reading of
+        another outer iteration than the one the solve stopped on (test 117's
+        V7); a window or a version written for a rule that keeps none.
+        """
+        flow = solved_velocity_step(tmp_path, "reference")
+        assert type(flow.solver) is StaggeredSolver
+        check_the_velocity_step_record(flow)
+
     def test_a_kept_state_is_copied_with_its_convergence_record(
         self, tmp_path: Path, clean_out: SimpleNamespace
     ) -> None:
@@ -3170,9 +3242,11 @@ class TestConvergenceOnRecord:
         The copy's rule name and version, its three series as bytes, and its
         readings as a dict then equal the source's.
 
-        Defects caught: a copy written with no record ("not recorded"), with
-        another key's record, with a series reversed, shortened or narrowed to
-        float32, or with the readings or the rule's version dropped.
+        Defects caught: a copy written with no record ("not recorded"), with a
+        series reversed, shortened or narrowed to float32, or with the readings
+        or the rule's version dropped. The clean-out's kept file holds one flow
+        state, so a copy given another key's record would be given its own
+        here: this test does not tell that defect apart (test 117b's X4).
         """
         keys = clean_out.run.flow_fingerprints()
         assert keys
@@ -3199,22 +3273,50 @@ class TestConvergenceOnRecord:
             assert found is not None, f"the copy of {key[:12]} holds no record"
             assert found.stopping_rule == source.stopping_rule
             assert found.rule_version == source.rule_version
+            # A record holds its series as Python floats and the file stores them
+            # as "<f8", so the series have no dtype of their own to compare: a
+            # narrowing on the way shows as changed bytes.
             for name in ("residual_history", "velocity_steps", "viscosity_steps"):
                 mine = np.asarray(getattr(found, name), dtype=np.float64)
                 theirs = np.asarray(getattr(source, name), dtype=np.float64)
-                assert mine.dtype == theirs.dtype, name
                 assert mine.tobytes() == theirs.tobytes(), name
             assert dict(found.readings) == dict(source.readings)
 
 
+def require_the_core() -> None:
+    """Skip without the compiled core; under ``CFD_CORE_REQUIRED=1`` an error instead."""
+    if os.environ.get("CFD_CORE_REQUIRED") == "1":
+        import _cfdcore  # noqa: F401 -- a missing core is an error here
+    else:
+        pytest.importorskip("_cfdcore", reason="the compiled core is not built")
+
+
 @pytest.mark.integration
+@pytest.mark.parity
 class TestConvergenceOnRecordOnTheCore:
     """REQ-V04 on the CPU core: the record read back is the core solve's own.
 
-    Needs the compiled core, which CI's test job does not build: the test
-    skips there (an error under ``CFD_CORE_REQUIRED=1``), so its case,
-    VC-V04-M, runs on the machine of record with the device's run.
+    Needs the compiled core, which CI's test job does not build: the tests
+    skip there (an error under ``CFD_CORE_REQUIRED=1``). CI's core job, which
+    builds the core, runs them as parity tests (prompt 118's preamble b). The
+    model's reconciliation reads the test job's results alone, so their case,
+    VC-V04-M, also names the machine of record's run of them.
     """
+
+    def test_the_cpu_cores_velocity_step_record_is_its_own(
+        self, tmp_path: Path
+    ) -> None:
+        """The cavity's laminar solve by a ``CoreSolver`` under velocity_step.
+
+        ``check_the_velocity_step_record``, as the reference's
+        (TestConvergenceOnRecord). Defects caught: the core's residual series
+        written or read one entry short; the reading of another outer
+        iteration than the one the core stopped on.
+        """
+        require_the_core()
+        flow = solved_velocity_step(tmp_path, "core")
+        assert type(flow.solver).__name__ == "CoreSolver"
+        check_the_velocity_step_record(flow)
 
     def test_the_cpu_cores_record_is_its_own(self, tmp_path: Path) -> None:
         """The dust scenario's 80x30 state solved by a ``CoreSolver`` in a scenario run.
@@ -3225,10 +3327,7 @@ class TestConvergenceOnRecordOnTheCore:
         iteration it stopped on. Defects caught: the core's records left out
         of the readings, or the reference's estimate history read on the core.
         """
-        if os.environ.get("CFD_CORE_REQUIRED") == "1":
-            import _cfdcore  # noqa: F401 -- a missing core is an error here
-        else:
-            pytest.importorskip("_cfdcore", reason="the compiled core is not built")
+        require_the_core()
         flow = solved_dust_flow(tmp_path, "core")
         assert type(flow.solver).__name__ == "CoreSolver"
         check_the_record_is_the_solvers(flow)

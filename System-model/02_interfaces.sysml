@@ -6,9 +6,11 @@ package CFD_Interfaces {
      * boundary registry) and the flow solve (the velocity boundary, the
      * vents, the momentum predictor, the pressure correction and its
      * multigrid, the outer loop, the stopping rule, the turbulence model and
-     * the obstacle forces, prompt 117). The items that cross between their
-     * parts, the ports that carry them and the interfaces that pair a
-     * provider with a consumer.
+     * the obstacle forces, prompt 117), and operating the room (the
+     * scenario's timeline, sensor placement and its scores, the march's
+     * records and the device's lock, prompt 118). The items that cross
+     * between their parts, the ports that carry them and the interfaces that
+     * pair a provider with a consumer.
      *
      * An item is a contract, not a signature. It carries what a consumer
      * relies on: an array's shape in terms of the grid, its element type, its
@@ -1439,6 +1441,204 @@ package CFD_Interfaces {
         }
     }
 
+    /* --- Operating the room (migration slice 3, prompt 118) --- */
+
+    item def TimelineEvent {
+        doc /*
+         * One event of a scenario's timeline (src/config.py, EventSpec): its
+         * name, its start, its duration or none for an initial state, and the
+         * change it makes.
+         */
+        attribute name : String;
+        attribute startsAt : DurationValue {
+            doc /* Seconds from the run's start; 0 for an initial state. */
+        }
+        attribute duration : DurationValue[0..1] {
+            doc /* Seconds; none for an initial state, which holds from the start. */
+        }
+        attribute change : String {
+            doc /*
+             * A boundary state (a segment replaced, or a segment's keys set) or
+             * a source (a particle source over a box, or the initial
+             * concentration).
+             */
+        }
+    }
+
+    item def ScenarioTimeline {
+        doc /*
+         * The events of a scenario in time order, each with its start, its
+         * duration or none for an initial state, and the change it makes (a
+         * boundary state or a source); the run's end. IntervalPlan is derived
+         * from it (src/scenarios.py, ScenarioManager; ADR-014 A and B).
+         */
+        item events : TimelineEvent[0..*];
+        attribute runEnd : DurationValue {
+            doc /* The run's end, t_end, seconds. */
+        }
+        assert constraint inTimeOrder {
+            doc /* The events are in the order of their starts, and each ends at or before the run's end. */
+        }
+        assert constraint intervalsAtEventBoundaries {
+            doc /*
+             * The intervals derived from it cover the run from 0 to its end
+             * without gaps, and their boundaries are every event's start and
+             * end: an event is active from its start and has expired at its
+             * end, and none starts or ends inside an interval.
+             */
+        }
+        assert constraint flowStatesByTheVelocityKeys {
+            doc /*
+             * An interval's flow state is keyed by a fingerprint of the segment
+             * keys the velocity layer reads, over the segments in configuration
+             * order with contiguous pieces of one segment joined, so an event
+             * that changes only what the transport reads adds no flow state.
+             */
+        }
+    }
+
+    item def SensorLayout {
+        doc /*
+         * A set of sensor positions on the candidate set the configuration
+         * allows (the mountable surfaces, stands from the configured lower
+         * bound), each with its cell (src/placement.py, candidates and Layout).
+         */
+        attribute cells : Natural[0..*] {
+            doc /* Each sensor's cell as (j, i), a searched layout's sorted by (j, i). */
+        }
+        attribute surfaces : String[1..*] {
+            doc /*
+             * The mountable surfaces of the candidate set: walls, ceiling,
+             * obstacle tops, obstacle sides, a floor stand or free air.
+             */
+        }
+        assert constraint onTheCandidates {
+            doc /*
+             * Every position is a candidate: a cell that is not SOLID, within
+             * the standoff of a named surface's faces to the room, or a stand
+             * cell whose centre's height above the floor lies in the
+             * configured band with no SOLID cell below it; never a cell with a
+             * face on an opening or within the standoff of one, or inside or
+             * within the standoff of a source box, under any scored scenario.
+             */
+        }
+        assert constraint distinctCells {
+            doc /* No cell twice, none SOLID and none off the grid. */
+        }
+    }
+
+    item def LayoutScore {
+        doc /*
+         * For a layout over a set of runs: each sensor's detection latency per
+         * run, the rule it was ranked by (worst case, mean, coverage within a
+         * stated time) and its rank (REQ-A05; src/placement.py, Units, Score,
+         * Layout and rank).
+         */
+        attribute latencies : DurationValue[0..*] {
+            doc /*
+             * Per unit (scenario, contaminating event, counter channel), the
+             * least latency over the layout's cells, seconds after the event's
+             * onset; infinite where no cell detects it.
+             */
+        }
+        attribute rule : String {
+            doc /* worst_case or mean; coverage is read beside them at a stated time. */
+        }
+        attribute worst : DurationValue {
+            doc /* The largest latency over the units; infinite when a unit is undetected. */
+        }
+        attribute mean : DurationValue {
+            doc /* The mean over the units of the latency capped at the unit's run's remaining time. */
+        }
+        attribute coverage : Real[0..1] {
+            doc /* The fraction of the units detected at or within the stated time; none without one. */
+        }
+        attribute rank : Natural {
+            doc /* Its place among the layouts ranked with it: by the worst case, then the mean. */
+        }
+        assert constraint oneUnitSetOneCounting {
+            doc /*
+             * Layouts are ranked over one set of units and one counting; two
+             * unit sets or two countings are refused, never compared.
+             */
+        }
+        assert constraint frameResolvedFlagged {
+            doc /*
+             * A score over maps rebuilt from stored frames says so: its
+             * latencies are upper bounds on the step's.
+             */
+        }
+    }
+
+    item def ClearScore {
+        doc /*
+         * For a layout: each all-clear unit's clear time, the room's clear time
+         * with the cell that sets it, and the premature interval between them,
+         * frame-resolved with the frame spacing stated (REQ-A07;
+         * src/placement.py, ClearUnits and ClearScore).
+         */
+        attribute layoutClear : DurationValue[0..*] {
+            doc /* Per unit, the layout's clear time, the latest of its cells'; infinite when one is not clear. */
+        }
+        attribute roomClear : DurationValue[0..*] {
+            doc /* Per unit, the room's clear time, the latest over the live cells. */
+        }
+        attribute roomCells : Natural[0..*] {
+            doc /* Per unit, (j, i) of the live cell that sets the room's clear time. */
+        }
+        attribute premature : DurationValue[0..*] {
+            doc /* Per unit, the room's clear time less the layout's; not a number where either is not clear. */
+        }
+        attribute spacing : DurationValue[0..*] {
+            doc /* Per unit, the largest spacing of the stored frames after the scenario's last event: the clear times' resolution. */
+        }
+        assert constraint frameResolved {
+            doc /*
+             * Every clear time is read from the stored frames at or after the
+             * end of the scenario's last event, and is late by up to the frame
+             * spacing.
+             */
+        }
+    }
+
+    item def DeviceClaim {
+        doc /*
+         * Which run holds the device, from when; held by one run at a time;
+         * released when the run ends or its process dies (src/device_lock.py,
+         * DeviceLock, hold_for_device and inherited_fd; prompt 107).
+         */
+        attribute holder : String {
+            doc /* The process that holds it, by its id, as the lock's file names it. */
+        }
+        attribute since : String {
+            doc /* When it was taken, as the lock's file states it. */
+        }
+        attribute waited : DurationValue {
+            doc /* The seconds the run waited for it. */
+        }
+        assert constraint oneRunAtATime {
+            doc /*
+             * The claim is the operating system's exclusive lock on one file
+             * under the user's home, or the file a variable names for a test;
+             * a second run waits for it and says so.
+             */
+        }
+        assert constraint releasedWithItsProcess {
+            doc /*
+             * It ends with the last process holding the file open, however
+             * that process ends; nothing serves it and nothing listens.
+             */
+        }
+        assert constraint handedToTheChild {
+            doc /*
+             * A child the holder starts holds it through the inherited open
+             * file and takes no other; a handed descriptor that is not the
+             * lock's file, or is that file where another process holds the
+             * lock, is refused.
+             */
+        }
+    }
+
     /* --- The decision tools' release record (prompt 112; REQ-D01) --- */
 
     abstract item def RecordArray :> FieldArray {
@@ -1738,8 +1938,27 @@ package CFD_Interfaces {
     }
 
     port def IntervalPlanPort {
-        doc /* The intervals of a scenario, each with its sources. */
+        doc /*
+         * A scenario's timeline and the intervals derived from it, each with
+         * its sources (prompt 118: the timeline beside the intervals).
+         */
+        out constant item timeline : ScenarioTimeline;
         out constant item plan : IntervalPlan[1..*];
+    }
+
+    port def SensorPlacementPort {
+        doc /*
+         * What placement gives a reader of the run files: a layout, its score
+         * over the runs' units and its all-clear reading.
+         */
+        out item layout : SensorLayout[0..*];
+        out item score : LayoutScore[0..*];
+        out item clear : ClearScore[0..*];
+    }
+
+    port def DeviceClaimPort {
+        doc /* The device's claim, taken by a run before it opens the device. */
+        out item claim : DeviceClaim;
     }
 
     port def ParticlePropertiesPort {

@@ -1,0 +1,40 @@
+{
+ "commit": "85d2af2",
+ "group": "c",
+ "runs": [
+  {
+   "id": "clean-test_compare_runs",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": 206,
+   "must_fail": [],
+   "extra": [],
+   "exit": 0,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "C1",
+   "item": "c",
+   "file": "scripts/compare_runs.py",
+   "line": 1818,
+   "what": "the report's statement that the convergence record is not compared dropped",
+   "tests": 206,
+   "must_fail": [
+    "tests/test_compare_runs.py::test_the_report_says_the_convergence_record_is_not_compared"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_compare_runs.py::test_the_report_says_the_convergence_record_is_not_compared"
+   ],
+   "first_message": "AssertionError: assert 'bitwise: flo..., sensors yes' == 'not compared... are compared'",
+   "others_failed": [],
+   "met": true
+  }
+ ]
+}
