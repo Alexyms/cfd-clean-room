@@ -71,8 +71,9 @@ package CFD_Views {
 
     part def MarchView {
         doc /*
-         * What the march is given and what it steps: the intervals, the
-         * transport solver's class step, and the particle physics it builds
+         * What the march is given and what it steps: the scenario's timeline
+         * and its intervals, the transport solver's class step, and the
+         * particle physics it builds
          * for the step's parts. The flow states it is given are
          * FlowStateView's since prompt 117: a FlowState with its convergence
          * record took the view past the renderer's limit.
@@ -139,7 +140,8 @@ package CFD_Views {
     part def RecordsView {
         doc /*
          * What is observed: the fields the monitor reads after each step, the
-         * readings it hands back, and the arrival maps the run file keeps.
+         * readings it hands back, the arrival maps the run file keeps, and the
+         * march's records that carry a step's alerts and budgets (prompt 118).
          * What the run file keeps of the march is RunFileView's: the grid's
          * arrays (prompt 116) took the two past the renderer's limit together.
          */
@@ -153,6 +155,8 @@ package CFD_Views {
             port arrivalOut : ArrivalRecordPort;
         }
         part io_manager { port arrivalIn : ~ArrivalRecordPort; }
+        part march_records;
+        part solver_transport;
 
         interface fieldsToMonitor : ObservedFieldsContract
             connect time_integration.fieldsOut to monitor.fieldsIn;
@@ -160,6 +164,10 @@ package CFD_Views {
             connect monitor.recordOut to time_integration.sensorIn;
         interface arrivalToRunFile : ArrivalRecordContract
             connect monitor.arrivalOut to io_manager.arrivalIn;
+
+        dependency marchKeepsItsRecords from time_integration to march_records;
+        dependency marchRecordsHoldAlerts from march_records to monitor;
+        dependency marchRecordsCopyBudgets from march_records to solver_transport;
     }
 
     part def RunFileView {
@@ -203,15 +211,24 @@ package CFD_Views {
 
     part def DecisionInputsView {
         doc /*
-         * What the release batch is given, the configuration and the mesh, and
-         * what it reads of the other parts (split from DecisionView, prompt
-         * 116).
+         * What the release batch and placement are given, the configuration,
+         * the mesh, the layout and the coverage, and what they read of the
+         * other parts (split from DecisionView, prompt 116; placement since
+         * prompt 118).
          */
         part config { port configOut : ConfigurationPort; }
         part mesh { port gridOut : GridPort; }
+        part staggered { port layoutOut : LayoutPort; }
+        part boundary_registry { port coverageOut : CoveragePort; }
         part release_batch {
             port configIn : ~ConfigurationPort;
             port gridIn : ~GridPort;
+        }
+        part placement {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+            port layoutIn : ~LayoutPort;
+            port coverageIn : ~CoveragePort;
         }
         part monitor;
         part scenarios;
@@ -221,10 +238,22 @@ package CFD_Views {
             connect config.configOut to release_batch.configIn;
         interface gridToBatch : GridContract
             connect mesh.gridOut to release_batch.gridIn;
+        interface configToPlacement : ConfigurationContract
+            connect config.configOut to placement.configIn;
+        interface gridToPlacement : GridContract
+            connect mesh.gridOut to placement.gridIn;
+        interface layoutToPlacement : LayoutContract
+            connect staggered.layoutOut to placement.layoutIn;
+        interface coverageToPlacement : CoverageContract
+            connect boundary_registry.coverageOut to placement.coverageIn;
 
         dependency batchReadsSensorCells from release_batch to monitor;
         dependency batchReadsFlowFingerprint from release_batch to scenarios;
         dependency batchReadsRunFiles from release_batch to io_manager;
+        dependency batchReadsTheCandidates from release_batch to placement;
+        dependency placementReadsRunFiles from placement to io_manager;
+        dependency placementReadsTheChannels from placement to monitor;
+        dependency placementReadsFlowFingerprint from placement to scenarios;
     }
 
     part def FoundationView {
