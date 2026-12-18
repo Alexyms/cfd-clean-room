@@ -3474,7 +3474,9 @@ class TestTheOperateSlice:
             for line in icd.splitlines()
             if line.startswith("| `IntervalPlanPort` |")
         )
-        assert "out `timeline: ScenarioTimeline`" in port
+        assert "out `plan: IntervalPlan[1..*]`" in port
+        # Prompt 119 (review 118's S4): the march reads no timeline.
+        assert "ScenarioTimeline" not in port
 
     def test_every_import_of_the_operate_slice_is_connected(self) -> None:
         """Every import touching the four modules, where both ends have parts, is connected.
