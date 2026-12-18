@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash eb04ad0be3fda585). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 5611fc644d5e7af4). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `eb04ad0be3fda585`
+- Model hash: `5611fc644d5e7af4`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -165,7 +165,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-S04-1 | solveTheAirflow | VC-S04-1 | Test | ci | `tests/test_pressure.py::TestMassImbalance`<br>`tests/test_pressure.py::TestCorrection` | - |
 | OBL-S05-1 | solver_staggered | VC-S05-1 | Test | ci | `tests/test_solver_staggered.py::TestContract`<br>`tests/test_solver_staggered.py::TestReferenceVelocity` | - |
 | OBL-S05-2 | solver_staggered | VC-S05-2 | Test | ci | `tests/test_warm_start.py::TestFlowState`<br>`tests/test_warm_start.py::TestSteadyCheckpoint`<br>`tests/test_warm_start.py::TestTheSolveState`<br>`tests/test_warm_start.py::TestWarmStart`<br>`tests/test_warm_start.py::TestResume`<br>`tests/test_warm_start.py::TestPeriodicCheckpoint` | - |
-| OBL-S06-1 | device_lock | VC-S06-1 | Test | ci | `tests/test_device_safeguards.py::TestTheLock`<br>`tests/test_device_safeguards.py::TestTheInheritedFile`<br>`tests/test_device_safeguards.py::TestTheOrder` | - |
+| OBL-S06-1 | device_lock | VC-S06-1 | Test | ci | `tests/test_device_safeguards.py::TestTheLock::test_a_second_process_waits_for_the_lock_then_runs`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_lock_is_freed_when_its_holder_is_killed`<br>`tests/test_device_safeguards.py::TestTheLock::test_an_unheld_lock_has_no_file_to_hand_on`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released`<br>`tests/test_device_safeguards.py::TestTheLock::test_a_holder_whose_file_cannot_be_read_is_unknown`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_of_another_file_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_that_is_not_open_is_refused`<br>`tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it`<br>`tests/test_device_safeguards.py::TestTheOrder` | - |
 | OBL-S07-1 | staggered | VC-S07-1 | Test | ci | `tests/test_staggered.py::TestShapesAndAllocation` | - |
 | OBL-S07-2 | staggered | VC-S07-2 | Test | ci | `tests/test_staggered.py::TestFaceToCenterAveraging` | - |
 | OBL-S08-1 | pressure | VC-S08-1 | Test | ci | `tests/test_pressure.py::TestConjugateGradient` | - |
@@ -334,7 +334,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-S05-1 | The tests that pin OBL-S05-1. | OBL-S05-1 |
 | VC-S05-2 | The tests that pin OBL-S05-2. | OBL-S05-2 |
 | VC-S05-I | Architecture review: the outer loop is SIMPLE, a momentum prediction then a pressure correction keeping the corrected fields. | REQ-S05 |
-| VC-S06-1 | The tests that pin OBL-S06-1. | OBL-S06-1 |
+| VC-S06-1 | The tests that pin OBL-S06-1. Two tests of the lock run on Linux alone (the child's inherited file, the file held by another process) and skip elsewhere; the case names the tests that run on every platform the suite runs on. | OBL-S06-1 |
 | VC-S07-1 | The tests that pin OBL-S07-1. | OBL-S07-1 |
 | VC-S07-2 | The tests that pin OBL-S07-2. | OBL-S07-2 |
 | VC-S07-I | Architecture review: pressure at the cell centres, u on the east-west faces and v on the north-south faces. | REQ-S07 |

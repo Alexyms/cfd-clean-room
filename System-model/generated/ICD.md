@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash eb04ad0be3fda585). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 5611fc644d5e7af4). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `eb04ad0be3fda585`
+- Model hash: `5611fc644d5e7af4`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
