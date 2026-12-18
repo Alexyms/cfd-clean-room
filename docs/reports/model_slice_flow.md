@@ -141,7 +141,15 @@ Every import was explained by the design: none is a finding.
   estimate.
 - **The device**, T4: the run of record, the dust scenario's flow state on 80x30 on the device,
   alone (Alex confirmed the GPU free through the orchestrator) under the device's lock, the
-  `CoreSolver` kept and its record read back: every comparison holds, the series bitwise.
+  `CoreSolver` kept and its record read back: each of T4's fourteen comparisons holds. Three
+  are bitwise, the residual series, the velocity steps and the viscosity steps compared as
+  float64 bytes. Of the other eleven, one is within tolerances (the five readings each below
+  its tolerance); five compare a reading exactly with the value it must be (the two estimates
+  with the core's last, and the worst, absolute and signed imbalance with the script's own
+  sums over the stored faces); four compare a count, a name or an identity (one residual per
+  outer iteration, the rule's name and version, the stop reason, the solver the core's on the
+  device); and one finds the device's stages recorded. Corrected by prompt 118: this line said
+  only that every comparison held with the series bitwise, which was read as fourteen bitwise.
   The commit it ran on, read from its run file: `/config` records the commit as `unknown`,
   started 2026-12-17T10:07:56 on AILaptop, since the script ran from a scratch tree outside
   git. The tree's sources are commit `11685aa`'s: each of its 173 Python sources,

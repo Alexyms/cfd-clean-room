@@ -3242,9 +3242,11 @@ class TestConvergenceOnRecord:
         The copy's rule name and version, its three series as bytes, and its
         readings as a dict then equal the source's.
 
-        Defects caught: a copy written with no record ("not recorded"), with
-        another key's record, with a series reversed, shortened or narrowed to
-        float32, or with the readings or the rule's version dropped.
+        Defects caught: a copy written with no record ("not recorded"), with a
+        series reversed, shortened or narrowed to float32, or with the readings
+        or the rule's version dropped. The clean-out's kept file holds one flow
+        state, so a copy given another key's record would be given its own
+        here: this test does not tell that defect apart (test 117b's X4).
         """
         keys = clean_out.run.flow_fingerprints()
         assert keys
@@ -3271,10 +3273,12 @@ class TestConvergenceOnRecord:
             assert found is not None, f"the copy of {key[:12]} holds no record"
             assert found.stopping_rule == source.stopping_rule
             assert found.rule_version == source.rule_version
+            # A record holds its series as Python floats and the file stores them
+            # as "<f8", so the series have no dtype of their own to compare: a
+            # narrowing on the way shows as changed bytes.
             for name in ("residual_history", "velocity_steps", "viscosity_steps"):
                 mine = np.asarray(getattr(found, name), dtype=np.float64)
                 theirs = np.asarray(getattr(source, name), dtype=np.float64)
-                assert mine.dtype == theirs.dtype, name
                 assert mine.tobytes() == theirs.tobytes(), name
             assert dict(found.readings) == dict(source.readings)
 
