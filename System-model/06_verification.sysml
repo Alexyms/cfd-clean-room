@@ -2186,7 +2186,9 @@ package CFD_Verification {
          * against its solve under error_estimate (the dust scenario on 80x30) and under
          * velocity_step (the cavity on 16x16). The tests skip without the compiled core, as in
          * CI's test job, whose results the reconciliation reads; CI's core job runs them as
-         * parity tests (prompt 118), and the machine of record's run of them is in the reports.
+         * parity tests (prompt 118), and the machine of record's run of them is in the records:
+         * slice 2's report for the dust scenario's, and the clean run of prompt 118's plants for
+         * both.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2194,7 +2196,7 @@ package CFD_Verification {
             tests = "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore";
             records = (
                 "docs/reports/model_slice_flow.md",
-                "docs/reports/model_slice_operate.md"
+                "docs/reports/probe118/records/plants_a_core.json"
             );
         }
         subject system : CleanRoomSimulation;
