@@ -1,0 +1,41 @@
+{
+ "commit": "11685aa",
+ "group": "v04-core",
+ "how": "git archive of 11685aa extracted under WSL2 with tests/test_time_integration.py as the branch has it after the test moved there (the next commit), one line of src/core_backend.py changed in the plant's copy, the test run under CFD_CORE_REQUIRED=1 and NPY_DISABLE_CPU_FEATURES=X86_V4",
+ "runs": [
+  {
+   "id": "clean-core",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_record_is_its_own"
+   ],
+   "must_fail": [],
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "V5",
+   "item": "REQ-V04",
+   "file": "src/core_backend.py",
+   "line": 2432,
+   "what": "the core's readings take the first estimate the core recorded, not the last",
+   "tests": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_record_is_its_own"
+   ],
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_record_is_its_own"
+   ],
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore::test_the_cpu_cores_record_is_its_own"
+   ],
+   "first_message": "assert inf < 1e-06",
+   "others_failed": [],
+   "met": true
+  }
+ ]
+}

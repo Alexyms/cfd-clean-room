@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 76344ffe56cd89e2). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash d890fef1fc1d0ec3). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `76344ffe56cd89e2`
+- Model hash: `d890fef1fc1d0ec3`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -26,11 +26,44 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-D07 | decision_page | VC-D07 | Test | ci | `tests/test_decision_page.py::TestParity`<br>`tests/test_decision_page.py::TestNoNetwork` | - |
 | REQ-D08 | supportDecisions | VC-D08 | Test | ci | - | - |
 | REQ-N01 | solver_transport | VC-N01 | Test | ci | `tests/test_solver_transport.py::TestStableDt`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_a_step_above_stable_dt_raises` | - |
-| REQ-S07 | staggered | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
-| REQ-S07 | staggered | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
-| REQ-S07 | staggered | VC-S07-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-N04 | solver_staggered | VAL-023 | Test | ci | `tests/test_time_order.py` | - |
+| REQ-S01 | solveTheAirflow | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S01 | solveTheAirflow | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S01 | solveTheAirflow | VC-S01 | Test | ci | `tests/test_stopping.py`<br>`tests/test_coupled_solve.py::TestWhatTheSolverExposes`<br>`tests/test_turbulent_channel.py` | - |
+| REQ-S01 | solveTheAirflow | VC-S01-R | Test | machineOfRecord | `tests/test_annex20.py` | `benchmarks/results.jsonl#val017_216x72`<br>`benchmarks/results.jsonl#val018_320x120`<br>`docs/reports/ecr002_step8_product.md` |
+| REQ-S02 | solveTheAirflow | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S03 | solveTheAirflow | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S04 | solveTheAirflow | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S04 | solveTheAirflow | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S04 | solveTheAirflow | VAL-007 | Test | ci | `tests/test_conservation.py` | - |
+| REQ-S04 | solveTheAirflow | VC-S04 | Test | ci | `tests/test_pressure.py::TestCorrection`<br>`tests/test_pressure.py::TestMassImbalance` | - |
+| REQ-S05 | solver_staggered | VC-S05-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-S07 | solver_staggered, staggered | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S07 | solver_staggered, staggered | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S07 | solver_staggered, staggered | VC-S07-I | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
+| REQ-S08 | multigrid, pressure | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S08 | multigrid, pressure | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S08 | multigrid, pressure | VC-S08 | Test | ci | `tests/test_pressure.py::TestConjugateGradient`<br>`tests/test_multigrid.py` | - |
+| REQ-S09 | momentum | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S09 | momentum | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S10 | solver_staggered | VC-S10 | Test | ci | `tests/test_config.py::TestSimConfigInvalidValues::test_alpha_velocity_zero_raises`<br>`tests/test_config.py::TestSimConfigInvalidValues::test_alpha_velocity_too_large_raises`<br>`tests/test_config.py::TestSimConfigInvalidValues::test_alpha_pressure_negative_raises`<br>`tests/test_config.py::TestSimConfigInvalidValues::test_alpha_velocity_at_one_accepted`<br>`tests/test_config.py::TestTurbulenceSection`<br>`tests/test_momentum.py::TestMomentumSweeps` | - |
 | REQ-S11 | mesh | VC-S11 | Test | ci | `tests/test_mesh.py::TestGeometricClustering`<br>`tests/test_mesh.py::TestInteriorClustering`<br>`tests/test_config.py::TestMeshStretching`<br>`tests/test_config.py::TestMeshBreakpoints` | - |
+| REQ-S12 | boundary_staggered | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S12 | boundary_staggered | VC-S12 | Test | ci | `tests/test_boundary_staggered.py::TestNormalImposition`<br>`tests/test_boundary_staggered.py::TestTangentialData` | - |
 | REQ-S12.1 | defineTheRoom | VC-S12.1 | Test | ci | `tests/test_boundary_registry.py`<br>`tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets` | - |
+| REQ-S13 | solver_staggered | VAL-012 | Test | ci | `tests/test_constancy.py` | - |
+| REQ-S13 | solver_staggered | VC-S13 | Test | ci | `tests/test_solver_staggered.py::TestFaceVelocities`<br>`tests/test_solver_staggered.py::test_val001_40x20_continuity_remeasured_from_the_exposed_faces` | - |
+| REQ-S14 | turbulence | VAL-024 | Test | ci | `tests/test_line_source.py::TestVal024`<br>`tests/test_line_source.py::TestCriterion`<br>`tests/test_line_source.py::TestReaders`<br>`tests/test_line_source.py::TestReferenceData` | - |
+| REQ-S14 | turbulence | VC-S14 | Test | ci | `tests/test_decaying_turbulence.py`<br>`tests/test_turbulent_channel.py`<br>`tests/test_coupled_solve.py`<br>`tests/test_viscosity_channel.py`<br>`tests/test_momentum.py::TestViscosityFaceRule`<br>`tests/test_momentum.py::TestStressSource`<br>`tests/test_momentum.py::TestFieldPathAgainstTheProbe`<br>`tests/test_line_source.py::TestVal024` | - |
+| REQ-S14 | turbulence | VC-S14-R | Test | machineOfRecord | `tests/test_annex20.py`<br>`tests/test_backward_step.py`<br>`tests/test_impinging_jet.py` | `benchmarks/results.jsonl#val017_216x72`<br>`benchmarks/results.jsonl#val019_656x60`<br>`benchmarks/results.jsonl#val020_272x90`<br>`benchmarks/results.jsonl#val018_320x120`<br>`docs/reports/ecr002_val017_annex20.md`<br>`docs/reports/ecr002_val019_backstep.md`<br>`docs/reports/ecr002_val020_impinging_jet.md`<br>`docs/reports/ecr002_step8_product.md` |
+| REQ-S15 | turbulence | VC-S15 | Test | ci | `tests/test_coupled_solve.py::TestRefusals::test_a_positivity_error_names_the_outer_iteration`<br>`tests/test_turbulence.py::TestPositivity`<br>`tests/test_decaying_turbulence.py` | - |
+| REQ-S16 | solver_staggered, solver_transport | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S16 | solver_staggered, solver_transport | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S16 | solver_staggered, solver_transport | VC-S16 | Test | ci | `tests/test_solver_staggered.py::TestEddyViscosity`<br>`tests/test_momentum.py::TestFieldPathLimits` | - |
+| REQ-S17 | turbulence | VC-S17 | Test | ci | `tests/test_turbulent_channel.py`<br>`tests/test_wall_functions.py`<br>`tests/test_momentum.py::TestObstacleWallStencil`<br>`tests/test_momentum.py::TestObstacleStencilOnEverySide`<br>`tests/test_momentum.py::test_solid_walls_solve_as_the_domain_edges`<br>`tests/test_momentum.py::test_an_obstacle_corner_face_adds_nothing_to_the_deferred_source`<br>`tests/test_momentum.py::TestWallViscosity` | - |
+| REQ-S18 | solveTheAirflow | VAL-001 | Test | ci | `tests/test_poiseuille.py` | - |
+| REQ-S18 | solveTheAirflow | VAL-002 | Test | ci | `tests/test_lid_cavity.py` | - |
+| REQ-S18 | solveTheAirflow | VC-S18 | Test | ci | `tests/test_fixed_flow_outlet.py`<br>`tests/test_fixed_flow_product.py` | - |
 | REQ-T01 | carryTheParticles | VAL-003 | Test | ci | `tests/test_diffusion.py` | - |
 | REQ-T01 | carryTheParticles | VAL-004 | Test | ci | `tests/test_advection.py` | - |
 | REQ-T01 | carryTheParticles | VC-T13 | Test | ci | `tests/test_scalar_scheme.py::TestPiecewiseDiffusivity`<br>`tests/test_solver_transport.py::TestEddyViscosityFaceRule`<br>`tests/test_solver_transport.py::TestEddyViscosityRefusals`<br>`tests/test_solver_transport.py::TestEddyViscosityPositivity`<br>`tests/test_solver_transport.py::TestEddyViscosityNoneAndZero`<br>`tests/test_solver_transport.py::TestEddyViscosityIsADiffusivity` | - |
@@ -73,7 +106,8 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-U02 | supportDecisions | VC-U02 | Inspection | review | - | `docs/reports/probe113/default_state.png` |
 | REQ-U03 | supportDecisions | VC-U03 | Test | machineOfRecord | `tests/test_decision_page.py::TestWhatThePageShows`<br>`tests/test_decision_page.py::TestSizesOutsideTheRecords`<br>`tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse`<br>`tests/test_decision_page.py::TestTracingBelowTheRecords`<br>`tests/test_decision_page.py::TestFiredSensorsNeedTimes`<br>`tests/test_decision_page.py::TestTheEdgesOfTheRules`<br>`tests/test_decision_page.py::TestParity::test_every_answer_is_the_references` | `docs/reports/phase7_decision_page.md` |
 | REQ-U04 | supportDecisions | VC-U04 | Demonstration | review | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/records/browser_served.json` |
-| REQ-V04 | recordAndPresent | VC-V04 | Test | ci | - | - |
+| REQ-V04 | recordAndPresent | VC-V04 | Test | ci | `tests/test_io_manager.py::TestConvergenceRecord`<br>`tests/test_time_integration.py::TestConvergenceOnRecord` | - |
+| REQ-V04 | recordAndPresent | VC-V04-M | Test | machineOfRecord | `tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore` | `docs/reports/model_slice_flow.md`<br>`docs/reports/probe117/records/device_v04.json` |
 | OBL-A01-1 | watchTheSensors | VC-A01-1 | Test | ci | `tests/test_alert_latency.py::TestPlantedSeries`<br>`tests/test_monitor.py::TestUpdate` | - |
 | OBL-A01-2 | watchTheSensors | VC-A01-2 | Test | ci | `tests/test_monitor.py::TestUpdateFromReadings`<br>`tests/test_monitor.py::TestUpdateFromChunk` | - |
 | OBL-A02-1 | watchTheSensors | VC-A02-1 | Test | ci | `tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_on_a_face_reads_the_cell_below_and_left_of_it`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_face_that_rounds_below_its_sensor_is_still_the_sensors_face`<br>`tests/test_time_integration.py::TestSensorsAndInputs::test_a_sensor_in_a_solid_cell_is_refused`<br>`tests/test_monitor.py::TestConstruction::test_each_sensor_reads_the_cell_of_sensor_cells` | - |
@@ -87,7 +121,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-C01-2 | defineTheRoom | VC-C01-2 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | OBL-C01-3 | defineTheRoom | VC-C01-3 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | OBL-C01-4 | defineTheRoom | VC-C01-4 | Test | ci | `tests/test_config.py::TestMergedMapping` | - |
-| OBL-C02-1 | defineTheRoom | VC-C02-1 | Test | ci | `tests/test_config.py::TestStoppingRuleKeys::test_an_unknown_solver_key_is_rejected`<br>`tests/test_config.py::TestPressureKeys::test_the_retired_pressure_tol_is_refused_naming_the_new_key`<br>`tests/test_config.py::TestTransportSection::test_unknown_key_and_non_mapping_are_rejected`<br>`tests/test_config.py::TestTurbulenceSection::test_unknown_key_and_non_mapping_are_rejected`<br>`tests/test_config.py::TestSegmentRules::test_an_unknown_segment_key_raises_naming_the_segment`<br>`tests/test_config.py::TestMeshStretching::test_unknown_axis_or_key_raises`<br>`tests/test_config.py::TestScenarioInheritance::test_an_unknown_scenario_key_is_refused`<br>`tests/test_config.py::TestScenarioEvents::test_an_unknown_event_key_is_refused`<br>`tests/test_config.py::TestTransientSection::test_a_bad_key_is_refused`<br>`tests/test_config.py::TestVents::test_an_unknown_key_on_a_vent_is_refused`<br>`tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name` | - |
+| OBL-C02-1 | defineTheRoom | VC-C02-1 | Test | ci | `tests/test_config.py::TestStoppingRuleKeys::test_an_unknown_solver_key_is_rejected`<br>`tests/test_config.py::TestPressureKeys::test_the_retired_pressure_tol_is_refused_naming_the_new_key`<br>`tests/test_config.py::TestTransportSection::test_unknown_key_and_non_mapping_are_rejected`<br>`tests/test_config.py::TestTurbulenceSection::test_unknown_key_and_non_mapping_are_rejected`<br>`tests/test_config.py::TestSegmentRules::test_an_unknown_segment_key_raises_naming_the_segment`<br>`tests/test_config.py::TestMeshStretching::test_unknown_axis_or_key_raises`<br>`tests/test_config.py::TestScenarioInheritance::test_an_unknown_scenario_key_is_refused`<br>`tests/test_config.py::TestScenarioEvents::test_an_unknown_event_key_is_refused`<br>`tests/test_config.py::TestTransientSection::test_a_bad_key_is_refused`<br>`tests/test_config.py::TestVents::test_an_unknown_key_on_a_vent_is_refused`<br>`tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name`<br>`tests/test_config.py::TestUnknownKeysInEverySection` | - |
 | OBL-C02-2 | defineTheRoom | VC-C02-2 | Test | ci | `tests/test_config.py::TestSimConfigMissingSections`<br>`tests/test_config.py::TestSimConfigMissingKeys`<br>`tests/test_config.py::TestSimConfigInvalidValues`<br>`tests/test_config.py::TestFiniteNumbers`<br>`tests/test_config.py::TestSectionShapeGuards`<br>`tests/test_config.py::TestObstacleBoundsInY`<br>`tests/test_config.py::TestFromDict::test_validates_like_the_file_constructor` | - |
 | OBL-C02-3 | defineTheRoom | VC-C02-3 | Test | ci | `tests/test_config.py::TestSegmentKeys`<br>`tests/test_config.py::TestSegmentRules` | - |
 | OBL-C02-4 | defineTheRoom | VC-C02-4 | Test | ci | `tests/test_fixed_flow_outlet.py::TestConfiguration`<br>`tests/test_config.py::TestBalanceWithComponentInlets`<br>`tests/test_config.py::TestVents::test_a_closed_box_of_equal_stated_flows_loads_and_an_unequal_one_is_refused` | - |
@@ -102,22 +136,55 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-C02-13 | defineTheRoom | VC-C02-13 | Test | ci | `tests/test_config.py::TestPlacementSection` | - |
 | OBL-C02-14 | defineTheRoom | VC-C02-14 | Test | ci | `tests/test_config.py::TestBackendKey::test_absent_is_the_reference_and_reference_is_read`<br>`tests/test_config.py::TestBackendKey::test_another_value_is_refused`<br>`tests/test_config.py::TestBackendKey::test_core_loads_where_its_module_does_not_import`<br>`tests/test_config.py::TestBackendKey::test_core_is_refused_where_it_is_built_and_its_module_does_not_import`<br>`tests/test_config.py::TestBackendKey::test_core_is_refused_with_a_transient_section`<br>`tests/test_config.py::TestBackendKey::test_a_case_copy_names_its_backend_and_is_checked`<br>`tests/test_config.py::TestBackendKey::test_a_copy_writes_its_backend_into_its_mapping`<br>`tests/test_config.py::TestBackendKey::test_a_scenario_copy_names_its_backend_in_every_interval`<br>`tests/test_config.py::TestCudaBackend` | - |
 | OBL-C03-1 | defineTheRoom | VC-C03-1 | Test | ci | `tests/test_config.py::TestScenarioInheritance`<br>`tests/test_config.py::test_the_reference_scenarios_extend_the_default_room` | - |
-| OBL-C03-2 | defineTheRoom | VC-C03-2 | Test | ci | `tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding`<br>`tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval`<br>`tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads`<br>`tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place`<br>`tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment`<br>`tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments`<br>`tests/test_scenarios.py::TestIntervals::test_activation_at_the_start_and_expiry_at_the_end`<br>`tests/test_scenarios.py::TestIntervals::test_the_intervals_cover_the_run_without_gaps` | - |
+| OBL-C03-2 | defineTheRoom | VC-C03-2 | Test | ci | `tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding`<br>`tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval`<br>`tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads`<br>`tests/test_config.py::TestScenarioEvents::test_two_times_within_one_part_in_a_billion_of_t_end_are_one_instant`<br>`tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place`<br>`tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment`<br>`tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments`<br>`tests/test_scenarios.py::TestIntervals::test_activation_at_the_start_and_expiry_at_the_end`<br>`tests/test_scenarios.py::TestIntervals::test_the_intervals_cover_the_run_without_gaps` | - |
 | OBL-C04-1 | defineTheRoom | VC-C04-1 | Inspection | review | - | `docs/REVIEW_POLICY.md`<br>`CLAUDE.md` |
 | OBL-N01-1 | time_integration | VC-N01-1 | Test | ci | `tests/test_time_integration.py::TestPlan`<br>`tests/test_time_integration.py::TestDoor::test_every_interval_is_divided_and_every_switch_is_a_step` | - |
+| OBL-N04-1 | momentum | VC-N04-1 | Test | ci | `tests/test_momentum.py::TestTransientTerm` | - |
+| OBL-N04-2 | solver_staggered | VC-N04-2 | Test | ci | `tests/test_transient.py::TestArguments`<br>`tests/test_transient.py::TestSteps`<br>`tests/test_transient.py::TestBoundaries`<br>`tests/test_transient.py::TestResume`<br>`tests/test_transient.py::TestFixedPoint` | - |
+| OBL-N04-3 | forces | VC-N04-3 | Test | ci | `tests/test_forces.py::TestByHand`<br>`tests/test_forces.py::TestSteadyFlows`<br>`tests/test_forces.py::TestStrouhal`<br>`tests/test_forces.py::TestStrouhalEdges` | - |
+| OBL-S01-1 | solveTheAirflow | VC-S01-1 | Test | ci | `tests/test_solver_staggered.py::TestStoppingRule`<br>`tests/test_solver_staggered.py::TestCappedCorrections` | - |
+| OBL-S01-2 | solveTheAirflow | VC-S01-2 | Test | ci | `tests/test_stopping.py::test_estimate_is_step_rho_over_one_minus_rho`<br>`tests/test_stopping.py::test_no_estimate_one_short_of_the_window_and_one_at_exactly_the_window`<br>`tests/test_stopping.py::test_a_stall_never_converges`<br>`tests/test_stopping.py::test_continuity_decides_once_the_estimate_is_met`<br>`tests/test_stopping.py::test_summed_imbalance_decides_once_the_estimate_and_worst_cell_are_met`<br>`tests/test_stopping.py::test_signed_domain_sum_decides_once_the_other_three_are_met`<br>`tests/test_stopping.py::test_condition_e_holds_the_stop_until_the_viscosity_settles` | - |
+| OBL-S01-3 | solveTheAirflow | VC-S01-3 | Test | ci | `tests/test_stopping.py::test_the_version_is_the_rules`<br>`tests/test_stopping.py::test_a_restored_window_answers_as_the_rule_it_came_from`<br>`tests/test_stopping.py::test_a_window_that_cannot_have_come_from_a_rule_is_refused`<br>`tests/test_stopping.py::test_iteration_state_has_its_seven_fields_in_order`<br>`tests/test_solver_staggered.py::TestStoppingRule::test_rule_version_names_the_rule_the_configuration_stops_by` | - |
+| OBL-S04-1 | solveTheAirflow | VC-S04-1 | Test | ci | `tests/test_pressure.py::TestMassImbalance`<br>`tests/test_pressure.py::TestCorrection` | - |
+| OBL-S05-1 | solver_staggered | VC-S05-1 | Test | ci | `tests/test_solver_staggered.py::TestContract`<br>`tests/test_solver_staggered.py::TestReferenceVelocity` | - |
+| OBL-S05-2 | solver_staggered | VC-S05-2 | Test | ci | `tests/test_warm_start.py::TestFlowState`<br>`tests/test_warm_start.py::TestSteadyCheckpoint`<br>`tests/test_warm_start.py::TestTheSolveState`<br>`tests/test_warm_start.py::TestWarmStart`<br>`tests/test_warm_start.py::TestResume`<br>`tests/test_warm_start.py::TestPeriodicCheckpoint` | - |
 | OBL-S07-1 | staggered | VC-S07-1 | Test | ci | `tests/test_staggered.py::TestShapesAndAllocation` | - |
 | OBL-S07-2 | staggered | VC-S07-2 | Test | ci | `tests/test_staggered.py::TestFaceToCenterAveraging` | - |
+| OBL-S08-1 | pressure | VC-S08-1 | Test | ci | `tests/test_pressure.py::TestConjugateGradient` | - |
+| OBL-S08-2 | pressure | VC-S08-2 | Test | ci | `tests/test_pressure.py::TestPinCell`<br>`tests/test_pressure.py::TestOutletRowsOnAOneCellAxis`<br>`tests/test_pressure.py::TestCoefficients` | - |
+| OBL-S08-3 | pressure | VC-S08-3 | Test | ci | `tests/test_pressure.py::TestCorrection`<br>`tests/test_stopping_probe.py` | - |
+| OBL-S08-4 | multigrid | VC-S08-4 | Test | ci | `tests/test_multigrid.py::TestCoarseOperator`<br>`tests/test_multigrid.py::TestCycle` | - |
+| OBL-S08-5 | multigrid | VC-S08-5 | Test | ci | `tests/test_multigrid.py::TestPreconditionerChoice`<br>`tests/test_multigrid.py::TestMultigridSolve` | - |
+| OBL-S09-1 | momentum | VC-S09-1 | Test | ci | `tests/test_momentum.py::TestPrediction`<br>`tests/test_momentum.py::TestCoefficients` | - |
+| OBL-S09-2 | momentum | VC-S09-2 | Test | ci | `tests/test_momentum.py::TestQuickFaceValues` | - |
+| OBL-S09-3 | momentum | VC-S09-3 | Test | ci | `tests/test_momentum.py::TestMomentumSweeps` | - |
 | OBL-S11-1 | mesh | VC-S11-1 | Test | ci | `tests/test_mesh.py::TestMeshGeometry`<br>`tests/test_mesh.py::TestGeometricClustering::test_closes_on_the_domain_length_exactly`<br>`tests/test_mesh.py::TestGeometricClustering::test_centers_are_face_midpoints`<br>`tests/test_mesh.py::TestGeometricClustering::test_face_distances_convention`<br>`tests/test_mesh.py::TestInteriorClustering::test_centres_are_midpoints_and_the_stencil_lengths_follow` | - |
 | OBL-S11-2 | mesh | VC-S11-2 | Test | ci | `tests/test_mesh.py::TestUniformArraysArePreserved`<br>`tests/test_mesh.py::TestGeometricClustering`<br>`tests/test_mesh.py::TestWallSpacingRefusals`<br>`tests/test_mesh.py::TestInteriorClustering` | - |
+| OBL-S12-1 | boundary_staggered | VC-S12-1 | Test | ci | `tests/test_boundary_staggered.py::TestNormalImposition` | - |
+| OBL-S12-2 | boundary_staggered | VC-S12-2 | Test | ci | `tests/test_boundary_staggered.py::TestTangentialData`<br>`tests/test_boundary_staggered.py::TestPressureOutletData` | - |
+| OBL-S12-3 | boundary_staggered | VC-S12-3 | Test | ci | `tests/test_boundary_staggered.py::TestFluxAndScales`<br>`tests/test_boundary_staggered.py::TestSeededCases` | - |
+| OBL-S12-4 | boundary_staggered | VC-S12-4 | Test | ci | `tests/test_boundary_staggered.py::TestVents`<br>`tests/test_boundary_staggered.py::TestVentOrientations` | - |
+| OBL-S12-5 | momentum | VC-S12-5 | Test | ci | `tests/test_momentum.py::TestVents`<br>`tests/test_pressure.py::TestVents`<br>`tests/test_solver_staggered.py::TestVents` | - |
 | OBL-S12.1-1 | carryTheParticles | VC-S12.1-1 | Test | ci | `tests/test_boundary_concentration.py::test_both_layers_agree_on_which_faces_are_inlets`<br>`tests/test_boundary_concentration.py::test_the_cavity_lid_is_a_ceiling_to_the_scalar_layer` | - |
 | OBL-S12.1-2 | defineTheRoom | VC-S12.1-2 | Test | ci | `tests/test_boundary_registry.py::TestCoverage`<br>`tests/test_boundary_registry.py::TestRegistryLookup`<br>`tests/test_boundary_registry.py::TestCoverageAlong` | - |
 | OBL-S12.1-3 | defineTheRoom | VC-S12.1-3 | Test | ci | `tests/test_boundary_registry.py::TestConditionOf`<br>`tests/test_fixed_flow_outlet.py::TestRegistryCondition` | - |
 | OBL-S12.1-4 | representTheRoomOnAGrid | VC-S12.1-4 | Test | ci | `tests/test_staggered.py::TestEdgeCells`<br>`tests/test_staggered.py::TestObstacleFaceInputs`<br>`tests/test_boundary_staggered.py::TestVents::test_the_box_faces_are_the_faces_between_its_cells_and_the_room` | - |
 | OBL-S12.1-5 | defineTheRoom | VC-S12.1-5 | Test | ci | `tests/test_boundary_registry.py::TestObstacleFaces`<br>`tests/test_boundary_staggered.py::TestVents::test_the_first_vent_in_configuration_order_takes_a_shared_point`<br>`tests/test_boundary_staggered.py::TestVentOrientations::test_each_vent_writes_its_velocity_with_the_sign_its_face_gives` | - |
 | OBL-S12.1-6 | representTheRoomOnAGrid | VC-S12.1-6 | Test | ci | `tests/test_mesh.py::TestCellClassification`<br>`tests/test_mesh.py::TestInteriorClustering::test_an_obstacle_on_breakpoints_takes_exactly_its_cells` | - |
+| OBL-S12.1-7 | solveTheAirflow | VC-S12.1-7 | Test | ci | `tests/test_boundary_staggered.py::TestVents::test_the_box_faces_are_the_faces_between_its_cells_and_the_room`<br>`tests/test_boundary_staggered.py::TestVents::test_the_vent_masks_mark_the_normal_and_tangential_faces`<br>`tests/test_boundary_staggered.py::TestVentOrientations::test_the_vent_masks_mark_every_orientation`<br>`tests/test_boundary_staggered.py::TestVentOrientations::test_two_obstacles_with_vents_on_one_face_name_keep_their_own_faces`<br>`tests/test_wall_functions.py::TestVents` | - |
 | OBL-S13-1 | staggered | VC-S13-1 | Test | ci | `tests/test_staggered.py::TestFaceVelocities` | - |
+| OBL-S13-2 | solver_staggered | VC-S13-2 | Test | ci | `tests/test_solver_staggered.py::TestFaceVelocities` | - |
+| OBL-S14-1 | momentum | VC-S14-1 | Test | ci | `tests/test_momentum.py::TestFieldPathLimits`<br>`tests/test_momentum.py::TestViscosityFaceRule`<br>`tests/test_momentum.py::TestStressSource`<br>`tests/test_momentum.py::TestWallViscosity` | - |
+| OBL-S14-2 | turbulence | VC-S14-2 | Test | ci | `tests/test_turbulence.py::TestTwoKindsOfStep`<br>`tests/test_turbulence.py::TestBoundaries`<br>`tests/test_turbulence.py::TestStrain`<br>`tests/test_turbulence.py::TestTerms`<br>`tests/test_turbulence.py::TestAdvectionScheme` | - |
+| OBL-S14-3 | turbulence | VC-S14-3 | Test | ci | `tests/test_turbulence.py::TestConstants` | - |
+| OBL-S14-4 | solver_staggered | VC-S14-4 | Test | ci | `tests/test_coupled_solve.py::TestTheOuterIteration`<br>`tests/test_coupled_solve.py::TestWhatTheSolverExposes` | - |
 | OBL-S15-1 | scalar_scheme | VC-S15-1 | Test | ci | `tests/test_scalar_scheme.py::TestHeldCells`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_held_cell_keeps_its_value_exactly`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_the_cap_is_honoured_and_falls_back`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_negative_converged_cg_value_falls_back_to_jacobi_from_c_star`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_a_zero_converged_cg_value_falls_back_too` | - |
+| OBL-S15-2 | turbulence | VC-S15-2 | Test | ci | `tests/test_turbulence.py::TestPositivity`<br>`tests/test_turbulence.py::TestChecks`<br>`tests/test_coupled_solve.py::TestRefusals::test_a_positivity_error_names_the_outer_iteration` | - |
 | OBL-S16-1 | solver_transport | VC-S16-1 | Test | ci | `tests/test_solver_transport.py::TestEddyViscosityNoneAndZero` | - |
+| OBL-S16-2 | solver_staggered | VC-S16-2 | Test | ci | `tests/test_solver_staggered.py::TestEddyViscosity`<br>`tests/test_momentum.py::TestFieldPathLimits` | - |
+| OBL-S17-1 | momentum | VC-S17-1 | Test | ci | `tests/test_momentum.py::TestObstacleWallStencil`<br>`tests/test_momentum.py::TestObstacleStencilOnEverySide` | - |
+| OBL-S17-2 | turbulence | VC-S17-2 | Test | ci | `tests/test_wall_functions.py::TestLogLawFloor`<br>`tests/test_wall_functions.py::TestWallViscosity`<br>`tests/test_wall_functions.py::TestWallFaceSelection`<br>`tests/test_wall_functions.py::TestWallCellValues`<br>`tests/test_wall_functions.py::TestTurbulenceBoundaryValues`<br>`tests/test_wall_functions.py::TestInflow` | - |
+| OBL-S18-1 | solveTheAirflow | VC-S18-1 | Test | ci | `tests/test_fixed_flow_outlet.py::TestResolvedVelocities`<br>`tests/test_fixed_flow_outlet.py::TestStaggeredFaces` | - |
 | OBL-T01-1 | carryTheParticles | VC-T01-1 | Test | ci | `tests/test_solver_transport.py::TestArgumentChecks::test_the_input_field_is_not_modified_and_the_output_is_fresh`<br>`tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_solid_cells_are_zero_after_a_step_and_carry_no_flux` | - |
 | OBL-T01-2 | carryTheParticles | VC-T01-2 | Test | ci | `tests/test_solver_transport.py::TestAdvection::test_a_domain_face_behind_an_edge_obstacle_carries_no_flux`<br>`tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_solid_cells_are_zero_after_a_step_and_carry_no_flux`<br>`tests/test_boundary_concentration.py::TestSolidEdgeCells` | - |
 | OBL-T01-3 | carryTheParticles | VC-T01-3 | Test | ci | `tests/test_solver_transport.py::TestAdvection::test_an_inlet_carries_its_concentration_and_the_budget_books_it`<br>`tests/test_solver_transport.py::TestAdvection::test_an_outflow_face_carries_the_upwind_cell_and_the_budget_books_it`<br>`tests/test_solver_transport.py::TestAdvection::test_the_inlet_value_is_the_far_node_of_the_first_interior_face`<br>`tests/test_solver_transport.py::TestAdvection::test_a_far_node_inside_an_obstacle_reads_as_the_upstream_value` | - |
@@ -143,20 +210,21 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 
 | Case | What it shows | Verifies |
 |---|---|---|
-| VAL-001 | Poiseuille flow on the staggered solver: the L2 error below 1% on 80x40, uniform and wall-clustered. | REQ-S07 |
-| VAL-002 | The lid-driven cavity at Re 100 on the staggered solver against marchi_2009_re100: the largest centreline error below 2% of the lid speed; CI runs the case file's 40x40. | REQ-S07 |
+| VAL-001 | Poiseuille flow on the staggered solver: the L2 error below 1% on 80x40, uniform and wall-clustered. | REQ-S01, REQ-S02, REQ-S04, REQ-S07, REQ-S08, REQ-S09, REQ-S12, REQ-S16, REQ-S18 |
+| VAL-002 | The lid-driven cavity at Re 100 on the staggered solver against marchi_2009_re100: the largest centreline error below 2% of the lid speed; CI runs the case file's 40x40. | REQ-S01, REQ-S03, REQ-S04, REQ-S07, REQ-S08, REQ-S09, REQ-S16, REQ-S18 |
 | VAL-003 | Pure diffusion of a Gaussian against the heat kernel: the relative L2 error below 1%. | REQ-T01, REQ-T04, REQ-T07 |
 | VAL-004 | A pulse advected in an oblique channel and in a rotating flow: the peak, the shape and the centroid kept, and no cell below zero. | REQ-T01, REQ-T08, REQ-T12 |
 | VAL-005 | The Stokes settling velocity of every class within 0.1% of the analytical value. | REQ-T03 |
 | VAL-006 | The Brownian diffusion coefficient of every class within 0.1% of the analytical value. | REQ-T04 |
-| VAL-007 | The solver's own budget closes on an arbitrary face field and on the VAL-001 faces, with and without an eddy viscosity field. | REQ-T05, REQ-T13 |
+| VAL-007 | The solver's own budget closes on an arbitrary face field and on the VAL-001 faces, with and without an eddy viscosity field. | REQ-S04, REQ-T05, REQ-T13 |
 | VAL-009 | The alert's step is the crossing step, and the fields the monitor reads are not writeable and are unchanged across every update of a run. | REQ-A06 |
 | VAL-010 | The deposition velocity by surface within 0.1% of the analytical values. | REQ-T09 |
 | VAL-011 | The HEPA efficiency's interpolation within 0.1% of the algebraic reference. | REQ-T10 |
-| VAL-012 | A uniform field stays uniform to the bound the stopping rule's imbalance sets, with and without an eddy viscosity field. | REQ-T11, REQ-T13 |
+| VAL-012 | A uniform field stays uniform to the bound the stopping rule's imbalance sets, with and without an eddy viscosity field. | REQ-S13, REQ-T11, REQ-T13 |
 | VAL-013 | The Smith and Hutton case stays within its inlet's bounds at every step, with and without an eddy viscosity field; the unlimited face value breaks them. | REQ-T12, REQ-T13 |
 | VAL-014 | A sealed box loses mass at the settling velocity over its height; the increment on the floor face breaks the line. | REQ-T03, REQ-T12 |
-| VAL-024 | A line source in decaying grid turbulence: the plume's width within 20% of the measured one at 20 and 50 mesh lengths on 280x50, with the readers, the allowances, the digitised data and the planted defects. | REQ-T14 |
+| VAL-023 | The cavity at Re 100 spun up from rest on a fixed 20x20 grid at four steps: the observed order in time of BDF2 and of its implicit Euler control. | REQ-N04 |
+| VAL-024 | A line source in decaying grid turbulence: the plume's width within 20% of the measured one at 20 and 50 mesh lengths on 280x50, with the readers, the allowances, the digitised data and the planted defects. | REQ-S14, REQ-T14 |
 | VAL-024-R | The same comparison on the harness rows of 280x50 and 560x100, run on the machine of record and stored with the benchmarks. | REQ-T14 |
 | VC-A01-1 | The tests that pin OBL-A01-1. | OBL-A01-1 |
 | VC-A01-2 | The tests that pin OBL-A01-2. | OBL-A01-2 |
@@ -215,12 +283,41 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-D18-1 | The tests that pin REQ-T24. | REQ-T24 |
 | VC-N01 | The stable step is cfl_number over the sum of the directional rates in the worst cell, and a step above it is refused. | REQ-N01 |
 | VC-N01-1 | The tests that pin OBL-N01-1. | OBL-N01-1 |
+| VC-N04-1 | The tests that pin OBL-N04-1. | OBL-N04-1 |
+| VC-N04-2 | The tests that pin OBL-N04-2. | OBL-N04-2 |
+| VC-N04-3 | The tests that pin OBL-N04-3. | OBL-N04-3 |
+| VC-S01 | The stopping rule's conditions on synthetic histories, what the solver hands condition (e) each outer iteration, and the developed Couette flow stopped by the rule. | REQ-S01 |
+| VC-S01-1 | The tests that pin OBL-S01-1. | OBL-S01-1 |
+| VC-S01-2 | The tests that pin OBL-S01-2. | OBL-S01-2 |
+| VC-S01-3 | The tests that pin OBL-S01-3. | OBL-S01-3 |
+| VC-S01-R | The Annex 20 room and the product room stopped by the rule on the machine of record (VAL-017 and VAL-018), their rows stored with the benchmarks. | REQ-S01 |
+| VC-S04 | The corrector's residual is the corrected faces' mass imbalance cell by cell. | REQ-S04 |
+| VC-S04-1 | The tests that pin OBL-S04-1. | OBL-S04-1 |
+| VC-S05-1 | The tests that pin OBL-S05-1. | OBL-S05-1 |
+| VC-S05-2 | The tests that pin OBL-S05-2. | OBL-S05-2 |
+| VC-S05-I | Architecture review: the outer loop is SIMPLE, a momentum prediction then a pressure correction keeping the corrected fields. | REQ-S05 |
 | VC-S07-1 | The tests that pin OBL-S07-1. | OBL-S07-1 |
 | VC-S07-2 | The tests that pin OBL-S07-2. | OBL-S07-2 |
 | VC-S07-I | Architecture review: pressure at the cell centres, u on the east-west faces and v on the north-south faces. | REQ-S07 |
+| VC-S08 | Conjugate gradients against a dense solve, the stop, the floor, the true-residual check and the cap; the multigrid preconditioner's operators, symmetry and positivity, and the two keys' paths bitwise. | REQ-S08 |
+| VC-S08-1 | The tests that pin OBL-S08-1. | OBL-S08-1 |
+| VC-S08-2 | The tests that pin OBL-S08-2. | OBL-S08-2 |
+| VC-S08-3 | The tests that pin OBL-S08-3. | OBL-S08-3 |
+| VC-S08-4 | The tests that pin OBL-S08-4. | OBL-S08-4 |
+| VC-S08-5 | The tests that pin OBL-S08-5. | OBL-S08-5 |
+| VC-S09-1 | The tests that pin OBL-S09-1. | OBL-S09-1 |
+| VC-S09-2 | The tests that pin OBL-S09-2. | OBL-S09-2 |
+| VC-S09-3 | The tests that pin OBL-S09-3. | OBL-S09-3 |
+| VC-S10 | The velocity and pressure under-relaxation factors are read from the configuration and refused out of range, and alpha_turbulence with the turbulence section. | REQ-S10 |
 | VC-S11 | Each axis stretched by its ratio or its wall spacing, the other derived, symmetric and closing on its length exactly, or clustered between breakpoints, and the loader reading the mesh section. | REQ-S11 |
 | VC-S11-1 | The tests that pin OBL-S11-1. | OBL-S11-1 |
 | VC-S11-2 | The tests that pin OBL-S11-2. | OBL-S11-2 |
+| VC-S12 | The normal components written on the domain faces exactly, the tangential and outlet data the predictor and the corrector read. | REQ-S12 |
+| VC-S12-1 | The tests that pin OBL-S12-1. | OBL-S12-1 |
+| VC-S12-2 | The tests that pin OBL-S12-2. | OBL-S12-2 |
+| VC-S12-3 | The tests that pin OBL-S12-3. | OBL-S12-3 |
+| VC-S12-4 | The tests that pin OBL-S12-4. | OBL-S12-4 |
+| VC-S12-5 | The tests that pin OBL-S12-5. | OBL-S12-5 |
 | VC-S12.1 | The registry's coverage, conditions and lookup, and the velocity and concentration layers agreeing on which faces are inlets. | REQ-S12.1 |
 | VC-S12.1-1 | The tests that pin OBL-S12.1-1. | OBL-S12.1-1 |
 | VC-S12.1-2 | The tests that pin OBL-S12.1-2. | OBL-S12.1-2 |
@@ -228,9 +325,27 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-S12.1-4 | The tests that pin OBL-S12.1-4. | OBL-S12.1-4 |
 | VC-S12.1-5 | The tests that pin OBL-S12.1-5. | OBL-S12.1-5 |
 | VC-S12.1-6 | The tests that pin OBL-S12.1-6. | OBL-S12.1-6 |
+| VC-S12.1-7 | The tests that pin OBL-S12.1-7. | OBL-S12.1-7 |
+| VC-S13 | The face velocities' first two promises bitwise, and the continuity clause remeasured from the exposed faces on VAL-001 at 40x20. | REQ-S13 |
 | VC-S13-1 | The tests that pin OBL-S13-1. | OBL-S13-1 |
+| VC-S13-2 | The tests that pin OBL-S13-2. | OBL-S13-2 |
+| VC-S14 | Decaying turbulence in both variants (VAL-015), the developed Couette flow (VAL-016), the coupled solve's first outer iteration by hand, the momentum coupling under a varying viscosity, and VAL-024's decay clause. | REQ-S14 |
+| VC-S14-1 | The tests that pin OBL-S14-1. | OBL-S14-1 |
+| VC-S14-2 | The tests that pin OBL-S14-2. | OBL-S14-2 |
+| VC-S14-3 | The tests that pin OBL-S14-3. | OBL-S14-3 |
+| VC-S14-4 | The tests that pin OBL-S14-4. | OBL-S14-4 |
+| VC-S14-R | The Annex 20 room, the backward-facing step and the impinging jet: their loaders, data and readers, and their harness rows reported on the machine of record (VAL-017, VAL-019, VAL-020). | REQ-S14 |
+| VC-S15 | k and eps positive at every non-SOLID cell: the coupled solve's positivity error, the fields with production on in both variants and schemes against the planted explicit decay, and decaying turbulence. | REQ-S15 |
 | VC-S15-1 | The tests that pin OBL-S15-1. | OBL-S15-1 |
+| VC-S15-2 | The tests that pin OBL-S15-2. | OBL-S15-2 |
+| VC-S16 | The None and zero eddy viscosity paths bitwise the laminar solve and prediction. | REQ-S16 |
 | VC-S16-1 | The tests that pin OBL-S16-1. | OBL-S16-1 |
+| VC-S16-2 | The tests that pin OBL-S16-2. | OBL-S16-2 |
+| VC-S17 | The wall functions against their formulas and the floor, the faces and cells that take one, the developed Couette flow, and the obstacle wall stencil and its hook. | REQ-S17 |
+| VC-S17-1 | The tests that pin OBL-S17-1. | OBL-S17-1 |
+| VC-S17-2 | The tests that pin OBL-S17-2. | OBL-S17-2 |
+| VC-S18 | The configuration rules, the resolved velocities, the staggered and concentration faces on a channel, and the product room's balance on four meshes. | REQ-S18 |
+| VC-S18-1 | The tests that pin OBL-S18-1. | OBL-S18-1 |
 | VC-T01-1 | The tests that pin OBL-T01-1. | OBL-T01-1 |
 | VC-T01-2 | The tests that pin OBL-T01-2. | OBL-T01-2 |
 | VC-T01-3 | The tests that pin OBL-T01-3. | OBL-T01-3 |
@@ -260,4 +375,5 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | VC-U03 | The words the page shows, read from the page running in a stand-in for the browser's document (tests/js/page.mjs) and compared with text made from the batch file and the configuration files: a capped spot not shown clean within the run and only the bound its run confirms, its end less the hold (prompt 114, "longer than" before it); a release size outside the records' range, a traced range reaching outside it, and a level below the ladder each refused in words with no number from the records; and an input no answer can use shown as no answer, with a visible message naming it. Each test of these classes runs on the 80x30 trial in CI ([trial]) and on the product's records on the machine of record ([product]); the product runs skip in CI, so the case is marked as run on the machine of record, where the reconciliation reads a failure of any run and the report holds the product's results. | REQ-U03 |
 | VC-U04 | The page opened in Chrome with its networking refused, double-clicked from its folder and served from a local static server, and every control timed from its change to the next frame painted, on Alex's machine. | REQ-U04 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |
-| VC-V04 | Pending on the flow slice (prompt 115): nothing is built for REQ-V04 yet. When it is: a flow solve's run file read back, its residuals at every outer iteration, its stopping reason and the values its stopping rule read equal the solve's own, with a plant that drops one of them failing. | REQ-V04 |
+| VC-V04 | Built by the flow slice (prompt 117): the convergence record written with a flow state and read back bitwise, an older file read as convergence not recorded, a record one iteration short refused writing and reading; and on 80x30 the reference's record read back equal to the solver's own series, its stopping rule's readings the values the rule stopped on. | REQ-V04 |
+| VC-V04-M | The same on the compiled backends, run on the machine of record: the CPU core's record against its solve (a test that skips without the compiled core), and the device's run of record on 80x30, alone on the device, its fourteen comparisons in the report. | REQ-V04 |

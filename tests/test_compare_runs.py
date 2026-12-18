@@ -439,6 +439,19 @@ def _flow_group(handle: h5py.File) -> h5py.Group:
     return handle["flow"][key]
 
 
+def _move_outer(group: h5py.Group, by: int) -> None:
+    """A flow state's outer count moved by BY, as a run that stopped elsewhere.
+
+    The state's convergence record (prompt 117) holds one residual per outer
+    iteration of the state it was written with, and the run file refuses it
+    against another count, so a forged count drops it: the state then reads
+    as written before the record, which the comparison does not read.
+    """
+    group.attrs["outer"] = int(group.attrs["outer"]) + by
+    if by and "convergence" in group:
+        del group["convergence"]
+
+
 @pytest.mark.integration
 def test_a_copy_passes_bit_for_bit(dust: Path, tmp_path: Path) -> None:
     """The run against its own copy: PASS, every field inside, every record bitwise."""
@@ -500,7 +513,7 @@ def test_a_flow_field_in_the_middle_tier_needs_an_outer_stop_one_apart(
     with h5py.File(other, "r+") as handle:
         group = _flow_group(handle)
         group["u_faces"][...] = group["u_faces"][...] * (1.0 + 2.0e-9)
-        group.attrs["outer"] = int(group.attrs["outer"]) + outer
+        _move_outer(group, outer)
     comparison = compare(dust, other)
     item = next(i for i in comparison.items if i.name.startswith("u, state"))
     assert item.detail["tier"] == BETWEEN
@@ -576,7 +589,7 @@ def test_a_class_field_in_the_middle_tier_is_not_explained_by_the_outer_count(
     with h5py.File(other, "r+") as handle:
         plant(handle, factor)
         group = _flow_group(handle)
-        group.attrs["outer"] = int(group.attrs["outer"]) + outer
+        _move_outer(group, outer)
     comparison = compare(dust, other)
     item = next(i for i in comparison.items if i.name.startswith(prefix))
     assert item.detail["tier"] == BETWEEN
@@ -603,7 +616,7 @@ def test_a_class_field_inside_its_spread_passes_with_the_outer_count_one_apart(
     with h5py.File(other, "r+") as handle:
         _scaled_class_frames(handle, 3.0e-9)
         group = _flow_group(handle)
-        group.attrs["outer"] = int(group.attrs["outer"]) + 1
+        _move_outer(group, 1)
     assert compare(dust, other).verdict == "PASS"
 
 
@@ -1118,7 +1131,7 @@ def test_each_class_field_reads_beyond_its_limit(
     with h5py.File(other, "r+") as handle:
         plant(handle, factor)
         group = _flow_group(handle)
-        group.attrs["outer"] = int(group.attrs["outer"]) + 1
+        _move_outer(group, 1)
     item = _item(compare(dust, other), prefix)
     assert item.detail["tier"] == BEYOND and not item.passed
     assert "note" not in item.detail
@@ -1347,7 +1360,7 @@ def test_a_middle_tier_flow_field_leaves_the_run_out_of_its_first_tier(
     with h5py.File(other, "r+") as handle:
         group = _flow_group(handle)
         group["u_faces"][...] = group["u_faces"][...] * (1.0 + 2.0e-9)
-        group.attrs["outer"] = int(group.attrs["outer"]) + 1
+        _move_outer(group, 1)
     comparison = compare(dust, other)
     assert comparison.verdict == "PASS"
     assert not comparison.first_tier

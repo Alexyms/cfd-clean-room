@@ -2796,6 +2796,48 @@ class TestVents:
         raw = self._raw(tmp_path, fan_out={**DISCHARGE, "location": "rack"})
         self._refused(raw, r"fan_out\.location must be one of .* or 'obstacle'")
 
+    @pytest.mark.parametrize(
+        ("mismatch", "loads"),
+        [(0.7e-9, True), (-0.7e-9, True), (1.4e-9, False), (-1.4e-9, False)],
+        ids=[
+            "inside-intake-above",
+            "inside-intake-below",
+            "outside-intake-above",
+            "outside-intake-below",
+        ],
+    )
+    def test_a_discharge_returns_its_intakes_flow_to_one_part_in_a_billion(
+        self, tmp_path: Path, mismatch: float, loads: bool
+    ) -> None:
+        """The recirculation check's tolerance is 1e-9 relative (prompt 117, item b).
+
+        The intake draws (1 + mismatch) times the discharge's flow. A mismatch
+        of 0.7e-9 loads and one of 1.4e-9 is refused, so a tolerance loosened
+        or tightened by a factor of two fails a case. The number is a literal
+        here, not the module's constant.
+        """
+        intake = {**INTAKE, "velocity": 1.0 + mismatch}
+        returned = DISCHARGE["velocity"] * (DISCHARGE["x_end"] - DISCHARGE["x_start"])
+        drawn = intake["velocity"] * (intake["y_end"] - intake["y_start"])
+        relative = abs(returned - drawn) / max(returned, drawn)
+        assert (relative <= 1.0e-9) == loads
+        assert 0.5 < relative / 1.0e-9 < 0.75 or 1.25 < relative / 1.0e-9 < 1.5
+        raw = self._raw(
+            tmp_path,
+            fan_out={**DISCHARGE, "recirculate_from": "fan_in"},
+            fan_in=intake,
+        )
+        if loads:
+            config = SimConfig.from_dict(raw)
+            assert config.boundaries["fan_out"].recirculate_from == "fan_in"
+            assert config.boundaries["fan_in"].velocity == intake["velocity"]
+        else:
+            self._refused(
+                raw,
+                r"fan_out\.recirculate_from: the discharge's flow .* differs from "
+                r"its intake 'fan_in''s",
+            )
+
     def test_recirculate_from_naming_no_segment_is_refused(
         self, tmp_path: Path
     ) -> None:
@@ -3282,6 +3324,51 @@ class TestScenarioEvents:
         # Within the tolerance the two still meet.
         second["start"] = 0.3 - 0.5 * tolerance
         _load_scenario(tmp_path, raw)
+
+    @pytest.mark.parametrize(
+        ("fraction", "one_instant"),
+        [(0.7e-9, True), (1.4e-9, False)],
+        ids=["inside", "outside"],
+    )
+    def test_two_times_within_one_part_in_a_billion_of_t_end_are_one_instant(
+        self, tmp_path: Path, fraction: float, one_instant: bool
+    ) -> None:
+        """EVENT_TIME_RTOL is 1e-9 of t_end in times() and the overlap check (prompt 117, b).
+
+        A second event starts ``fraction`` times t_end after the first ends:
+        within 1e-9 the two meet at one boundary, beyond it a boundary of
+        its own opens. Then the second starts that much before the first
+        ends: within 1e-9 they still meet, beyond it they overlap and are
+        refused. 0.7e-9 and 1.4e-9 put a factor of two either way outside
+        the cases. The number is a literal here, not the module's constant.
+        """
+        t_end = 60.0
+        gap = fraction * t_end
+        assert (gap <= 1.0e-9 * t_end) == one_instant
+        first = self._wall_event("first", 1.0, 2.0)
+        after = self._wall_event("second", 3.0 + gap, 2.0)
+        spec = _load_scenario(
+            tmp_path, _scenario_raw(tmp_path, [first, after])
+        ).scenario
+        assert spec.t_end == t_end
+        middle = () if one_instant else (3.0 + gap,)
+        assert spec.times() == (0.0, 1.0, 3.0, *middle, 5.0 + gap, t_end)
+        before = self._wall_event("second", 3.0 - gap, 2.0)
+        raw = _scenario_raw(tmp_path, [self._wall_event("first", 1.0, 2.0), before])
+        if one_instant:
+            # The second's start is the boundary, and the first's end, within
+            # the tolerance of it, is the same instant.
+            assert _load_scenario(tmp_path, raw).scenario.times() == (
+                0.0,
+                1.0,
+                3.0 - gap,
+                5.0 - gap,
+                t_end,
+            )
+        else:
+            _refused_scenario(
+                tmp_path, raw, r"'first' .* and 'second' .* both change segment 'door'"
+            )
 
     def test_events_on_two_segments_leave_no_sliver_interval(
         self, tmp_path: Path
@@ -4244,6 +4331,98 @@ class TestSectionShapeGuards:
         holder[path[-1]] = 0.1e-6
         with pytest.raises(TypeError, match=match):
             SimConfig.from_dict(raw)
+
+
+@pytest.mark.unit
+class TestUnknownKeysInEverySection:
+    """A key a fixed-form section or entry does not take is refused naming it (REQ-C02).
+
+    The blocks that list their keys refused an unknown one before prompt 117;
+    these are the sections that took any key and read only their own, so a
+    misspelt key loaded unread.
+    """
+
+    @pytest.mark.parametrize(
+        ("path", "match"),
+        [
+            ((), r"^wind is not a recognised configuration section; known: \["),
+            (("domain",), r"^domain\.wind is not a recognised key; known: \["),
+            (("fluid",), r"^fluid\.wind is not a recognised key; known: \["),
+            (("particles",), r"^particles\.wind is not a recognised key; known: \["),
+            (
+                ("particles", "hepa_reference"),
+                r"^particles\.hepa_reference\.wind is not a recognised key; known: \[",
+            ),
+            (
+                ("obstacles", 0),
+                r"^obstacles\[0\]\.wind is not a recognised key; known: \[",
+            ),
+            (("sensors", 0), r"^sensors\[0\]\.wind is not a recognised key; known: \["),
+        ],
+        ids=[
+            "root",
+            "domain",
+            "fluid",
+            "particles",
+            "hepa_reference",
+            "obstacle",
+            "sensor",
+        ],
+    )
+    def test_an_unknown_key_is_refused_naming_it(
+        self, tmp_path: Path, path: tuple[str | int, ...], match: str
+    ) -> None:
+        """The same mapping loads without the key, and is refused naming it with it."""
+        raw = _base_raw(tmp_path)
+        SimConfig.from_dict(copy.deepcopy(raw))
+        holder = raw
+        for key in path:
+            holder = holder[key]
+        holder["wind"] = 1.0
+        with pytest.raises(ValueError, match=match):
+            SimConfig.from_dict(raw)
+
+    def test_every_key_each_section_takes_still_loads(self, tmp_path: Path) -> None:
+        """The control: the base mapping states every key of the seven, and loads."""
+        raw = _base_raw(tmp_path)
+        assert set(raw["domain"]) == {"width", "height", "nx", "ny"}
+        assert set(raw["fluid"]) == {"density", "viscosity", "temperature"}
+        assert set(raw["particles"]) == {
+            "density",
+            "sizes",
+            "mean_free_path",
+            "boundary_layer_thickness",
+            "hepa_reference",
+        }
+        assert set(raw["particles"]["hepa_reference"]) == {"diameters", "efficiencies"}
+        assert set(raw["obstacles"][0]) == {
+            "name",
+            "x_start",
+            "x_end",
+            "y_start",
+            "y_end",
+        }
+        assert set(raw["sensors"][0]) == {"name", "x", "y"}
+        assert SimConfig.from_dict(raw).nx == raw["domain"]["nx"]
+
+    def test_a_scenarios_own_unknown_section_is_refused_once_merged(
+        self, tmp_path: Path
+    ) -> None:
+        """A scenario file's own sections merge over its base and are checked there."""
+        raw = _scenario_raw(tmp_path, [_door_open()])
+        _load_scenario(tmp_path, copy.deepcopy(raw))
+        raw["wind"] = {"speed": 1.0}
+        with pytest.raises(
+            ValueError, match=r"^wind is not a recognised configuration"
+        ):
+            _load_scenario(tmp_path, raw)
+
+    def test_every_committed_configuration_still_loads(self) -> None:
+        """No file under configs/ carries a key its section does not take (prompt 117)."""
+        files = sorted(Path("configs").glob("*.yaml"))
+        assert len(files) >= 18
+        for path in files:
+            SimConfig(path)
 
 
 @pytest.mark.unit

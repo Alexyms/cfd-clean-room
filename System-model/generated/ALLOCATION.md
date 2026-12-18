@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 76344ffe56cd89e2). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash d890fef1fc1d0ec3). Do not edit by hand. -->
 # Allocation of the physical parts to the functions
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `76344ffe56cd89e2`
+- Model hash: `d890fef1fc1d0ec3`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system does, independent of the code that does it. Each part of the system (`CFD_Architecture::CleanRoomSimulation`) is allocated to a function; a capability is satisfied by a function, a design constraint by a part (`docs/model_migration/logical_layer.md`).
@@ -13,21 +13,29 @@ The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system do
 |---|---|---|---|---|---|---|---|---|---|
 | boundary_concentration | `src/boundary_concentration.py` | X |  |  |  |  |  |  |  |
 | boundary_registry | `src/boundary_registry.py` |  | X |  |  |  |  |  |  |
+| boundary_staggered | `src/boundary_staggered.py` |  |  |  |  |  | X |  |  |
+| boundary_vents | `src/boundary_vents.py` |  |  |  |  |  | X |  |  |
 | config | `src/config.py` |  | X |  |  |  |  |  |  |
 | constants | `src/constants.py` |  | X |  |  |  |  |  |  |
 | decision_page | `site/decision_tools/decision.js` |  |  |  |  |  |  | X |  |
 | decision_reference | `src/decision_reference.py` |  |  |  |  |  |  | X |  |
+| forces | `src/forces.py` |  |  |  |  |  | X |  |  |
 | io_manager | `src/io_manager.py` |  |  | X |  |  |  |  |  |
 | mesh | `src/mesh.py` |  |  |  | X |  |  |  |  |
+| momentum | `src/momentum.py` |  |  |  |  |  | X |  |  |
 | monitor | `src/monitor.py` |  |  |  |  |  |  |  | X |
+| multigrid | `src/multigrid.py` |  |  |  |  |  | X |  |  |
 | particles | `src/particles.py` | X |  |  |  |  |  |  |  |
+| pressure | `src/pressure.py` |  |  |  |  |  | X |  |  |
 | release_batch | `src/release_batch.py` |  |  |  |  |  |  | X |  |
-| scalar_scheme | `src/scalar_scheme.py` | X |  |  |  |  |  |  |  |
+| scalar_scheme | `src/scalar_scheme.py` | X |  |  |  |  | X |  |  |
 | scenarios | `src/scenarios.py` |  | X |  |  |  |  |  |  |
 | solver_staggered | `src/solver_staggered.py` |  |  |  |  |  | X |  |  |
 | solver_transport | `src/solver_transport.py` | X |  |  |  |  |  |  |  |
 | staggered | `src/staggered.py` |  |  |  | X |  |  |  |  |
+| stopping | `src/stopping.py` |  |  |  |  |  | X |  |  |
 | time_integration | `src/time_integration.py` |  |  |  |  | X |  |  |  |
+| turbulence | `src/turbulence.py` |  |  |  |  |  | X |  |  |
 
 ## Each function
 
@@ -38,7 +46,7 @@ The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system do
 | recordAndPresent | io_manager | - | carryTheParticles, solveTheAirflow, watchTheSensors | REQ-T18, REQ-T20, REQ-T22, REQ-V04, OBL-A03-2, OBL-T05-7, OBL-V01-1 |
 | representTheRoomOnAGrid | mesh, staggered | - | defineTheRoom | OBL-S12.1-4, OBL-S12.1-6 |
 | runAScenario | time_integration | - | defineTheRoom | REQ-T16, REQ-T17, REQ-T19, REQ-T21, REQ-T23, OBL-A03-1, OBL-A04-3, OBL-A06-1, OBL-T05-3, OBL-T05-5 |
-| solveTheAirflow | solver_staggered | - | defineTheRoom, representTheRoomOnAGrid, runAScenario | - |
+| solveTheAirflow | boundary_staggered, boundary_vents, forces, momentum, multigrid, pressure, scalar_scheme, solver_staggered, stopping, turbulence | - | defineTheRoom, representTheRoomOnAGrid, runAScenario | REQ-S01, REQ-S02, REQ-S03, REQ-S04, REQ-S18, OBL-S01-1, OBL-S01-2, OBL-S01-3, OBL-S04-1, OBL-S12.1-7, OBL-S18-1 |
 | supportDecisions | decision_page, decision_reference, release_batch | - | defineTheRoom, recordAndPresent | REQ-D01, REQ-D02, REQ-D03, REQ-D04, REQ-D05, REQ-D06, REQ-D08, REQ-U01, REQ-U02, REQ-U03, REQ-U04 |
 | watchTheSensors | monitor | - | carryTheParticles, defineTheRoom | REQ-A06, REQ-A08, OBL-A01-1, OBL-A01-2, OBL-A02-1, OBL-A03-1, OBL-A03-2, OBL-A04-1, OBL-A04-2, OBL-A04-3, OBL-A06-1 |
 

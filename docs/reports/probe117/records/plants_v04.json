@@ -1,0 +1,128 @@
+{
+ "commit": "11685aa",
+ "group": "v04",
+ "runs": [
+  {
+   "id": "clean-test_io_manager",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": 9,
+   "must_fail": [],
+   "extra": [],
+   "exit": 0,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "clean-test_time_integration",
+   "item": "-",
+   "file": "-",
+   "line": "-",
+   "what": "no plant",
+   "tests": 2,
+   "must_fail": [],
+   "extra": [],
+   "exit": 0,
+   "failed_watched": [],
+   "first_message": "",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "V1",
+   "item": "REQ-V04",
+   "file": "src/io_manager.py",
+   "line": 2460,
+   "what": "the writer stores the residual series one iteration short",
+   "tests": 11,
+   "must_fail": [
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[False]",
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[True]",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_record_read_back_is_the_solvers_own",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_readings_are_the_values_the_rule_stopped_on"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[False]",
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[True]",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_readings_are_the_values_the_rule_stopped_on",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_record_read_back_is_the_solvers_own"
+   ],
+   "first_message": "ValueError: the convergence record holds 1 residuals for a state of 2 outer iterations",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "V2",
+   "item": "REQ-V04",
+   "file": "src/io_manager.py",
+   "line": 2460,
+   "what": "the series one iteration short, and both length checks taken out",
+   "tests": 11,
+   "must_fail": [
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[False]",
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[True]",
+    "tests/test_io_manager.py::TestConvergenceRecord::test_a_record_one_iteration_short_is_refused_writing_and_reading",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_record_read_back_is_the_solvers_own"
+   ],
+   "extra": [
+    "    if False:\n"
+   ],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_io_manager.py::TestConvergenceRecord::test_a_record_one_iteration_short_is_refused_writing_and_reading",
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[False]",
+    "tests/test_io_manager.py::TestConvergenceRecord::test_what_is_written_is_what_is_read[True]",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_record_read_back_is_the_solvers_own"
+   ],
+   "first_message": "Failed: DID NOT RAISE <class 'ValueError'>",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "V3",
+   "item": "REQ-V04",
+   "file": "src/solver_staggered.py",
+   "line": 1101,
+   "what": "the reference's readings take the estimate of the iteration before the stop",
+   "tests": 11,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_readings_are_the_values_the_rule_stopped_on"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_readings_are_the_values_the_rule_stopped_on"
+   ],
+   "first_message": "AssertionError: assert {'absolute_su...5296e-07, ...} == {'absolute_su...5296e-07, ...}",
+   "others_failed": [],
+   "met": true
+  },
+  {
+   "id": "V4",
+   "item": "REQ-V04",
+   "file": "src/time_integration.py",
+   "line": 1011,
+   "what": "the march writes the state with no convergence record",
+   "tests": 11,
+   "must_fail": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_record_read_back_is_the_solvers_own",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_readings_are_the_values_the_rule_stopped_on"
+   ],
+   "extra": [],
+   "exit": 1,
+   "failed_watched": [
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_readings_are_the_values_the_rule_stopped_on",
+    "tests/test_time_integration.py::TestConvergenceOnRecord::test_the_record_read_back_is_the_solvers_own"
+   ],
+   "first_message": "AttributeError: 'NoneType' object has no attribute 'readings'",
+   "others_failed": [],
+   "met": true
+  }
+ ]
+}

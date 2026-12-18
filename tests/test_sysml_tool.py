@@ -42,11 +42,12 @@ import netwatch  # noqa: E402 -- tools/sysml/ is not a package; path set above
 import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set above
 
 MODEL_DIR = ROOT / "System-model"
-# The migration ledgers, one per slice (ADR-019 G): the pilot's and the
-# foundation's (prompt 116).
+# The migration ledgers, one per slice (ADR-019 G): the pilot's, the
+# foundation's (prompt 116) and the flow solve's (prompt 117).
 LEDGERS = (
     ROOT / "docs" / "model_migration" / "ledger_transport.md",
     ROOT / "docs" / "model_migration" / "ledger_foundation.md",
+    ROOT / "docs" / "model_migration" / "ledger_flow.md",
 )
 PILOT_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
 # Migration slice 1, the foundation (prompt 116): carried from SYSTEM.md's rows.
@@ -59,8 +60,13 @@ FOUNDATION_REQUIREMENTS = [
     "REQ-S11",
     "REQ-S12.1",
 ]
+# Migration slice 2, the flow solve (prompt 117): carried from SYSTEM.md's rows.
+FLOW_REQUIREMENTS = [
+    *(f"REQ-S{n:02d}" for n in (1, 2, 3, 4, 5, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18)),
+    "REQ-N04",
+]
 # The requirements the model holds that SYSTEM.md's register still has a row for.
-SLICE_REQUIREMENTS = PILOT_REQUIREMENTS + FOUNDATION_REQUIREMENTS
+SLICE_REQUIREMENTS = PILOT_REQUIREMENTS + FOUNDATION_REQUIREMENTS + FLOW_REQUIREMENTS
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
@@ -81,6 +87,8 @@ MODEL_ONLY_REQUIREMENTS = (
 LOGICAL_LAYER = ROOT / "docs" / "model_migration" / "logical_layer.md"
 # The design prompt 116 builds to: the foundation's parts, requirements and links.
 SLICE_FOUNDATION = ROOT / "docs" / "model_migration" / "slice_foundation.md"
+# The design prompt 117 builds to: the flow solve's parts, items and requirements.
+SLICE_FLOW = ROOT / "docs" / "model_migration" / "slice_flow.md"
 
 
 def ledger_text() -> str:
@@ -1348,6 +1356,24 @@ class TestFoundationRules:
             emptied
         )
 
+    def test_an_interface_from_a_port_its_provider_lacks_fails(self) -> None:
+        """The plant of the rule's other arm (prompt 117, d): the provider has no such port.
+
+        The scheme keeps its port definition, which carries the field, but
+        the interface leaves the scheme from a port the part does not have,
+        so no item can be found to flow across it.
+        """
+        unknown = model(
+            parts=(
+                replace(part("solver"), ports=(st.PortFact("in", "Port", True),)),
+                replace(part("scheme"), ports=(st.PortFact("spare", "Port", False),)),
+            )
+        )
+        assert messages(st.check_interfaces_carry_items(unknown), st.CHECK_RULES) == [
+            "interface schemeToSolver carries no item (an unknown port defines none): a "
+            "connection no item flows across is a dependency"
+        ]
+
     def test_a_dependency_needs_no_item(self) -> None:
         """A use with no item between the two parts is a dependency, not a finding."""
         used = model(
@@ -1385,6 +1411,22 @@ class TestFoundationRules:
             "link is a dependency from the function that receives to the one that "
             "provides (prompt 116)",
             "the link transportFromGhost names ghost, which is not a function of tool",
+        ]
+
+    def test_a_link_whose_receiver_is_off_the_tool_fails(self) -> None:
+        """The plant of the link check's other end (prompt 117, d): a ghost receives.
+
+        The control above links two functions, and the plant before this one
+        names a ghost as the provider; here the ghost is the receiver and the
+        provider a function of the tool.
+        """
+        facts = model(
+            function_links=(
+                st.FunctionLinkFact("ghostFromTransport", "ghost", "transport", ""),
+            ),
+        )
+        assert messages(st.check_allocation(facts), st.CHECK_STRUCTURE) == [
+            "the link ghostFromTransport names ghost, which is not a function of tool",
         ]
 
 
@@ -2611,8 +2653,9 @@ class TestTheCommittedModel:
         """Each obligation traces to the SYSTEM.md text it was stated in."""
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         obligations = set(st.OBLIGATION_RE.findall(model_text))
-        # 44 in the pilot, 11 raised on 2026-12-11, 31 of the foundation (prompt 116)
-        assert len(obligations) > 60
+        # 44 in the pilot, 11 raised on 2026-12-11, 31 of the foundation (prompt
+        # 116), 33 of the flow solve (prompt 117)
+        assert len(obligations) > 90
         ledger = ledger_text()
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
         for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
@@ -2719,11 +2762,12 @@ def classification_differences(
     satisfying it; ``obligations`` each obligation to its parent and the
     names satisfying it. A requirement must carry the table's kind and be
     satisfied by exactly the table's names, less those a slice's design
-    defers to a later slice (``deferred``: REQ-S07's solver_staggered joins
-    when the flow slice lands, prompt 116); an obligation by functions alone
-    when its parent is a capability, by parts alone when a design constraint.
+    defers to a later slice (``deferred``; none since the flow slice landed,
+    prompt 117, with REQ-S07's solver_staggered, which the foundation's
+    deferred); an obligation by functions alone when its parent is a
+    capability, by parts alone when a design constraint.
     """
-    deferred = deferred if deferred is not None else foundation_design()[1]
+    deferred = deferred if deferred is not None else {}
     found: list[str] = []
     for identifier, (kind, by) in sorted(register.items()):
         if identifier not in rows:
@@ -2845,7 +2889,8 @@ class TestTheClassification:
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
-        assert len(obligations) == 64  # 33 before prompt 116, 31 of the foundation
+        # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt 117)
+        assert len(obligations) == 97
         assert classification_differences(rows, functions, register, obligations) == []
 
     @pytest.mark.parametrize(
@@ -2944,12 +2989,20 @@ class TestTheFoundationSlice:
             ], usage
 
     def test_the_seven_are_the_designs_table(self) -> None:
-        """Their kinds and satisfiers as the design's table says, its deferral aside."""
+        """Their kinds and satisfiers as the design's table says, the deferred one joined.
+
+        REQ-S07's solver_staggered, deferred to the flow slice, joined when it
+        landed (prompt 117).
+        """
         rows, deferred = foundation_design()
         assert sorted(rows) == sorted(FOUNDATION_REQUIREMENTS)
         assert deferred == {"REQ-S07": frozenset({"solver_staggered"})}
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        assert {i: register[i] for i in rows} == rows
+        joined = {
+            i: (kind, by | deferred.get(i, frozenset()))
+            for i, (kind, by) in rows.items()
+        }
+        assert {i: register[i] for i in rows} == joined
 
     def test_the_seven_comparison_can_fail(self) -> None:
         """The control: one satisfier of the design's table changed."""
@@ -2962,15 +3015,21 @@ class TestTheFoundationSlice:
         register, _ = view_links(_view("REQUIREMENTS.md"))
         assert {i: register[i] for i in rows} != rows
 
-    def test_the_deferral_is_read_and_without_it_s07_differs(self) -> None:
-        """REQ-S07 is short of the classification by exactly the deferred satisfier."""
+    def test_the_deferral_is_resolved_and_with_it_s07_differs(self) -> None:
+        """REQ-S07 holds the classification's two satisfiers since the flow slice.
+
+        With the foundation's deferral still applied, REQ-S07 is one
+        satisfier past what the table would then expect: the control that
+        the deferral was read and is no longer needed (prompt 117).
+        """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
+        assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
-            rows, functions, register, obligations, deferred={}
+            rows, functions, register, obligations, deferred=foundation_design()[1]
         ) == [
-            "REQ-S07 is satisfied by ['staggered'], the table says "
-            "['solver_staggered', 'staggered']"
+            "REQ-S07 is satisfied by ['solver_staggered', 'staggered'], the table "
+            "says ['staggered']"
         ]
 
     def test_the_links_are_the_designs_table(self) -> None:
@@ -3036,6 +3095,168 @@ class TestTheFoundationSlice:
         assert st.svg_model_hash(path) == current
         assert st.incomplete_diagram("view_functions.svg", svg) is None
         assert svg.count("\u00abdepend\u00bb") == len(foundation_links()) == 16
+
+
+FLOW_MODULES = (
+    "src/boundary_staggered.py",
+    "src/boundary_vents.py",
+    "src/momentum.py",
+    "src/pressure.py",
+    "src/multigrid.py",
+    "src/solver_staggered.py",
+    "src/stopping.py",
+    "src/turbulence.py",
+    "src/forces.py",
+)
+FLOW_ITEMS = (
+    "FlowState",
+    "ConvergenceRecord",
+    "VelocityConditions",
+    "TurbulenceState",
+    "ObstacleForceSeries",
+)
+
+
+def flow_design(text: str | None = None) -> dict[str, tuple[str, frozenset[str]]]:
+    """The flow slice's requirements table (prompt 117), read from its text.
+
+    A row names several requirements, the first in full and the rest by
+    their short form (``REQ-S01, S02``), and its satisfiers separated by
+    commas. Returns each requirement's kind and satisfiers.
+    """
+    if text is None:
+        text = SLICE_FLOW.read_text(encoding="utf-8")
+    section = text.split("## Requirements carried")[1].split("\n## ")[0]
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    for line in section.splitlines():
+        if not line.startswith("| REQ-"):
+            continue
+        identifiers, kind, satisfied = _cells(line)
+        by = frozenset(n.strip() for n in satisfied.split(","))
+        for short in identifiers.split(","):
+            short = short.strip()
+            identifier = short if short.startswith("REQ-") else f"REQ-{short}"
+            rows[identifier] = (kind, by)
+    return rows
+
+
+@pytest.mark.unit
+class TestTheFlowSlice:
+    """Prompt 117's design against the committed model's generated views.
+
+    The nine parts and their allocation, the sixteen requirements' kinds and
+    satisfiers, REQ-S07's added satisfier, the waiting obligations derived,
+    the design's items and every import of the nine modules connected, each
+    read from the design file and the views, with a control that one
+    changed entry is found.
+    """
+
+    def test_the_parts_are_the_designs_and_allocated_to_the_airflow(self) -> None:
+        """Each part of the design's table modelled on its module, under solveTheAirflow.
+
+        scalar_scheme keeps its allocation to carryTheParticles and gains
+        solveTheAirflow's.
+        """
+        section = (
+            SLICE_FLOW.read_text(encoding="utf-8")
+            .split("## Physical parts")[1]
+            .split("\n## ")[0]
+        )
+        rows = [
+            _cells(line)
+            for line in section.splitlines()
+            if line.startswith("| ") and not line.startswith(("| Usage", "|---"))
+        ]
+        assert len(rows) == 9
+        assert sorted(r[2] for r in rows) == sorted(FLOW_MODULES)
+        icd, allocation = _view("ICD.md"), _view("ALLOCATION.md")
+        functions = allocation.split("## Functions by physical part")[1].splitlines()[2]
+        names = _cells(functions)[2:]
+
+        def allocated(usage: str) -> list[str]:
+            line = next(
+                line
+                for line in allocation.splitlines()
+                if line.startswith(f"| {usage} |")
+            )
+            return [n for n, m in zip(names, _cells(line)[2:], strict=True) if m]
+
+        for usage, _definition, module, _role in rows:
+            assert f"| `{usage}` | `{module}` | modelled |" in icd, usage
+            assert allocated(usage) == ["solveTheAirflow"], usage
+        assert allocated("scalar_scheme") == ["carryTheParticles", "solveTheAirflow"]
+
+    def test_the_sixteen_are_the_designs_table(self) -> None:
+        """Their kinds and satisfiers as the design's table says; REQ-S07 joined."""
+        rows = flow_design()
+        assert sorted(rows) == sorted(FLOW_REQUIREMENTS)
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} == rows
+        assert register["REQ-S07"][1] == frozenset({"staggered", "solver_staggered"})
+
+    def test_the_sixteen_comparison_can_fail(self) -> None:
+        """The control: one satisfier of the design's table changed."""
+        rows = flow_design(
+            SLICE_FLOW.read_text(encoding="utf-8").replace(
+                "| REQ-S08 | designConstraint | pressure, multigrid |",
+                "| REQ-S08 | designConstraint | pressure |",
+            )
+        )
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} != rows
+
+    def test_the_waiting_obligations_are_derived(self) -> None:
+        """OBL-S13-1, OBL-S15-1 and OBL-S16-1 now derive from requirements the model holds."""
+        tail = _view("REQUIREMENTS.md").split("## Obligations")[1]
+        parents = {
+            cells[0]: cells[2]
+            for line in tail.splitlines()
+            if line.startswith("| OBL-") and (cells := _cells(line))
+        }
+        assert parents["OBL-S13-1"] == "REQ-S13"
+        assert parents["OBL-S15-1"] == "REQ-S15"
+        assert parents["OBL-S16-1"] == "REQ-S16"
+        model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
+        assert (
+            "pendingParent"
+            not in model_text.split("REQ-S12.1 --- */")[-1].split("OBL-A01-1")[0]
+        )
+
+    def test_the_items_are_the_designs_and_the_port_carries_the_state(self) -> None:
+        """The design's five items described; FlowStatePort carries FlowState and its record."""
+        icd = _view("ICD.md")
+        described = icd.split("## What each item is")[1].split("\n## ")[0]
+        for item in FLOW_ITEMS:
+            assert f"- `{item}`: " in described, item
+        port = next(
+            line for line in icd.splitlines() if line.startswith("| `FlowStatePort` |")
+        )
+        assert "out `solved: FlowState`" in port
+        assert "out `convergence: ConvergenceRecord[0..1]`" in port
+        assert "eddyViscosity" not in port
+
+    def test_every_import_of_the_flow_slice_is_connected(self) -> None:
+        """Every import touching the nine modules, where both ends have parts, is connected.
+
+        Read from DSM.md's import table beside the source graph: each such
+        import is in the table, and none is NOT CONNECTED or unchecked.
+        """
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        table = _view("DSM.md").split("## The source's import graph beside the model")[
+            1
+        ]
+        rows = {
+            (cells[0].strip("`"), cells[1].strip("`")): cells[2]
+            for line in table.split("\n## ")[0].splitlines()
+            if line.startswith("| `") and (cells := _cells(line))
+        }
+        touching = sorted(
+            edge
+            for edge in source.edges
+            if set(edge) & set(FLOW_MODULES) and edge in rows
+        )
+        assert len(touching) >= 40  # 42 at prompt 117
+        assert [edge for edge in touching if not rows[edge].startswith("`")] == []
 
 
 @pytest.mark.unit
@@ -3287,34 +3508,45 @@ class TestThroughTheKernel:
         assert modelled == [
             "boundary_concentration",
             "boundary_registry",
+            "boundary_staggered",
+            "boundary_vents",
             "config",
             "constants",
             "decision_page",
             "decision_reference",
+            "forces",
             "io_manager",
             "mesh",
+            "momentum",
             "monitor",
+            "multigrid",
             "particles",
+            "pressure",
             "release_batch",
             "scalar_scheme",
+            "solver_staggered",
             "solver_transport",
             "staggered",
+            "stopping",
             "time_integration",
+            "turbulence",
         ]
         # The page was planned in prompt 112 and built in prompt 113: no part
-        # is planned. Two cases are pending: REQ-D08's, on a second room (Alex,
-        # 2026-12-16, prompt 114), and REQ-V04's, on the flow slice (prompt 115).
+        # is planned. One case is pending: REQ-D08's, on a second room (Alex,
+        # 2026-12-16, prompt 114); REQ-V04's was built with the flow slice
+        # (prompt 117).
         assert [p.usage for p in facts.parts if p.role == st.ROLE_PLANNED] == []
         assert facts.part("decision_page").module == "site/decision_tools/decision.js"
         assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
             ("VC-D08", "a second room (Phase 8, in 3D)"),
-            ("VC-V04", "the flow slice"),
         ]
-        # The logical layer (prompt 115): eight functions, every part allocated,
-        # and the kinds and satisfy links the export carries are the table's.
+        # The logical layer (prompt 115): eight functions, every part allocated
+        # once, scalar_scheme twice since the flow slice (prompt 117: the
+        # turbulence model shares it), and the kinds and satisfy links the
+        # export carries are the table's.
         assert len(facts.functions) == 8
         assert sorted(a.allocated for a in facts.allocations) == sorted(
-            f"sim.{p.usage}" for p in facts.parts
+            [f"sim.{p.usage}" for p in facts.parts] + ["sim.scalar_scheme"]
         )
         # The links are directed since prompt 116: sixteen dependencies, the
         # design's, and no undirected connection left.
@@ -3604,17 +3836,24 @@ class TestThroughTheKernel:
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 3, result.stdout[-2000:]
         assert "the model breaks its own rules" in result.stderr
-        for interface_name in (
+        # The foundation's four and, since prompt 117, the flow slice's five.
+        layout_interfaces = (
             "layoutToBoundary",
             "layoutToTransport",
             "layoutToMarch",
             "layoutToFlowSolver",
-        ):
+            "layoutToVelocityBoundary",
+            "layoutToVents",
+            "layoutToMomentum",
+            "layoutToPressure",
+            "layoutToTurbulence",
+        )
+        for interface_name in layout_interfaces:
             assert (
                 f"interface {interface_name} carries no item (LayoutPort defines none)"
                 in result.stderr
             ), interface_name
-        assert result.stderr.count("carries no item") == 4
+        assert result.stderr.count("carries no item") == len(layout_interfaces)
 
     @pytest.mark.parametrize(
         ("plant", "phrase"),

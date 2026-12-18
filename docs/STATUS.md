@@ -221,6 +221,18 @@ covered paragraph of SYSTEM.md went. The design was the strategy chat's
 (`docs/model_migration/slice_foundation.md`), and what the build found in it is in the report's
 Model feedback. The text stays in SYSTEM.md until the last slice lands.
 
+The second slice (prompt 117, 2026-12-17, `docs/reports/model_slice_flow.md`) carried the flow
+solve: the velocity boundary and the vents, the momentum predictor, the pressure correction and
+its multigrid preconditioner, the outer loop, the stopping rule, the turbulence model and the
+obstacle forces are parts of the model, with the flow state, its convergence record, the velocity
+conditions, the turbulence state and the obstacle forces as the contracts between them, every
+import connected, and sixteen requirements carried word for word with their obligations. It also
+built REQ-V04: every flow state a run file stores now keeps its convergence record (the residual
+at every outer iteration, the stopping rule's window, name and version, and what the rule read at
+the stop), on the reference, the CPU core and the device, and a file written before reads as
+convergence not recorded. Its ledger is `docs/model_migration/ledger_flow.md`. Every configuration
+section now refuses a key it does not take.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

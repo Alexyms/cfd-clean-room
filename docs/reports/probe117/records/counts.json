@@ -1,0 +1,16 @@
+{
+ "rows": [
+  ["Collected on Windows, before (5b0e827) then after", "4021, 4065 (45 ids added, 1 removed: test_the_deferral_is_read_and_without_it_s07_differs, renamed test_the_deferral_is_resolved_and_with_it_s07_differs)"],
+  ["Collected on WSL2, before (a git archive of 5b0e827) then after (396c6b5)", "11984, 12028 (45 ids added, 1 removed, the same)"],
+  ["The whole suite on Windows in a git archive of 1b4036f (no compiled core, no results/), as CI's test job", "3945 passed, 133 skipped, 0 failed (45 min 56 s)"],
+  ["The same at 396c6b5, before the run-comparison tests' forged files dropped the record", "3933 passed, 133 skipped, 12 failed: tests/test_compare_runs.py, the convergence record refused against a forged outer count"],
+  ["sysml_tool.py views --check --junit on that JUnit file", "exit 0: views and diagrams current, the reconciliation passes"],
+  ["sysml_tool.py all", "0 errors, 0 warnings; 18 diagrams; every check PASS, 0 findings"],
+  ["tests/test_sysml_tool.py under WSL2 with CFD_REQUIRE_SYSML=1", "245 tests: 242 passed and 3 failed at 396c6b5 (the flow slice's counts in two kernel tests, a stale name in the pilot ledger), each passing after 1b4036f and 1463510"],
+  ["ruff format --check ., ruff check .", "457 files formatted; all checks passed"],
+  ["scripts/gen_system_map.py --check", "SYSTEM.md matches the source tree"],
+  ["tests/test_ci_workflow.py, tests/test_system_map.py", "58 passed"],
+  ["The ledger: covered lines of SYSTEM.md at 5b0e827 with no row (blank lines, code fences and the register's header excepted)", "none"],
+  ["Docstrings the ledger names, each present", "102 of 102"]
+ ]
+}

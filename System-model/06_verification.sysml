@@ -97,6 +97,7 @@ package CFD_Verification {
         objective {
             verify t05;
             verify t13;
+            verify s04;
         }
     }
 
@@ -160,6 +161,7 @@ package CFD_Verification {
         objective {
             verify t11;
             verify t13;
+            verify s13;
         }
     }
 
@@ -216,6 +218,7 @@ package CFD_Verification {
         subject system : CleanRoomSimulation;
         objective {
             verify t14;
+            verify s14;
         }
     }
 
@@ -490,6 +493,14 @@ package CFD_Verification {
         subject system : CleanRoomSimulation;
         objective {
             verify s07;
+            verify s01;
+            verify s02;
+            verify s04;
+            verify s08;
+            verify s09;
+            verify s12;
+            verify s16;
+            verify s18;
         }
     }
 
@@ -506,6 +517,13 @@ package CFD_Verification {
         subject system : CleanRoomSimulation;
         objective {
             verify s07;
+            verify s01;
+            verify s03;
+            verify s04;
+            verify s08;
+            verify s09;
+            verify s16;
+            verify s18;
         }
     }
 
@@ -1474,7 +1492,8 @@ package CFD_Verification {
                 "tests/test_config.py::TestScenarioEvents::test_an_unknown_event_key_is_refused",
                 "tests/test_config.py::TestTransientSection::test_a_bad_key_is_refused",
                 "tests/test_config.py::TestVents::test_an_unknown_key_on_a_vent_is_refused",
-                "tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name"
+                "tests/test_config.py::TestPlacementSection::test_a_bad_section_is_refused_by_name",
+                "tests/test_config.py::TestUnknownKeysInEverySection"
             );
         }
         subject system : CleanRoomSimulation;
@@ -1759,6 +1778,7 @@ package CFD_Verification {
                 "tests/test_config.py::TestScenarioEvents::test_back_to_back_events_meet_whatever_the_rounding",
                 "tests/test_config.py::TestScenarioEvents::test_events_on_two_segments_leave_no_sliver_interval",
                 "tests/test_config.py::TestScenarioEvents::test_an_end_within_the_tolerance_of_t_end_loads",
+                "tests/test_config.py::TestScenarioEvents::test_two_times_within_one_part_in_a_billion_of_t_end_are_one_instant",
                 "tests/test_config.py::TestScenarioReplace::test_the_replacements_take_the_segments_place",
                 "tests/test_config.py::TestScenarioReplace::test_an_empty_replacement_removes_the_segment",
                 "tests/test_config.py::TestScenarioSet::test_the_keys_merge_over_the_segments",
@@ -2137,15 +2157,40 @@ package CFD_Verification {
 
     verification def <'VC-V04'> VC_V04_ConvergenceOnRecord {
         doc /*
-         * Pending on the flow slice (prompt 115): nothing is built for REQ-V04 yet. When it is:
-         * a flow solve's run file read back, its residuals at every outer iteration, its stopping
-         * reason and the values its stopping rule read equal the solve's own, with a plant that
-         * drops one of them failing.
+         * Built by the flow slice (prompt 117): the convergence record written with a flow state
+         * and read back bitwise, an older file read as convergence not recorded, a record one
+         * iteration short refused writing and reading; and on 80x30 the reference's record read
+         * back equal to the solver's own series, its stopping rule's readings the values the rule
+         * stopped on.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            pendingOn = "the flow slice";
+            tests = (
+                "tests/test_io_manager.py::TestConvergenceRecord",
+                "tests/test_time_integration.py::TestConvergenceOnRecord"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v04;
+        }
+    }
+
+    verification def <'VC-V04-M'> VC_V04_CoreAndDevice {
+        doc /*
+         * The same on the compiled backends, run on the machine of record: the CPU core's record
+         * against its solve (a test that skips without the compiled core), and the device's run
+         * of record on 80x30, alone on the device, its fourteen comparisons in the report.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_time_integration.py::TestConvergenceOnRecordOnTheCore";
+            records = (
+                "docs/reports/model_slice_flow.md",
+                "docs/reports/probe117/records/device_v04.json"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -2240,6 +2285,928 @@ package CFD_Verification {
         subject system : CleanRoomSimulation;
         objective {
             verify u04;
+        }
+    }
+
+    /* --- The flow solve (prompt 117) --- */
+
+    verification def <'VC-S01'> VC_S01_Converged {
+        doc /*
+          * The stopping rule's conditions on synthetic histories, what the solver hands condition
+          * (e) each outer iteration, and the developed Couette flow stopped by the rule.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_stopping.py",
+                "tests/test_coupled_solve.py::TestWhatTheSolverExposes",
+                "tests/test_turbulent_channel.py"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s01;
+        }
+    }
+
+    verification def <'VC-S01-R'> VC_S01_HarnessRows {
+        doc /*
+          * The Annex 20 room and the product room stopped by the rule on the machine of record
+          * (VAL-017 and VAL-018), their rows stored with the benchmarks.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_annex20.py";
+            records = (
+                "benchmarks/results.jsonl#val017_216x72",
+                "benchmarks/results.jsonl#val018_320x120",
+                "docs/reports/ecr002_step8_product.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s01;
+        }
+    }
+
+    verification def <'VC-S04'> VC_S04_MassConserved {
+        doc /*
+          * The corrector's residual is the corrected faces' mass imbalance cell by cell.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_pressure.py::TestCorrection",
+                "tests/test_pressure.py::TestMassImbalance"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s04;
+        }
+    }
+
+    verification def <'VC-S05-I'> VC_S05_Simple {
+        doc /*
+          * Architecture review: the outer loop is SIMPLE, a momentum prediction then a pressure
+          * correction keeping the corrected fields.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/REVIEW_POLICY.md",
+                "CLAUDE.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s05;
+        }
+    }
+
+    verification def <'VC-S08'> VC_S08_PreconditionedCg {
+        doc /*
+          * Conjugate gradients against a dense solve, the stop, the floor, the true-residual check
+          * and the cap; the multigrid preconditioner's operators, symmetry and positivity, and the
+          * two keys' paths bitwise.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_pressure.py::TestConjugateGradient",
+                "tests/test_multigrid.py"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s08;
+        }
+    }
+
+    verification def <'VC-S10'> VC_S10_Relaxation {
+        doc /*
+          * The velocity and pressure under-relaxation factors are read from the configuration and
+          * refused out of range, and alpha_turbulence with the turbulence section.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_config.py::TestSimConfigInvalidValues::test_alpha_velocity_zero_raises",
+                "tests/test_config.py::TestSimConfigInvalidValues::test_alpha_velocity_too_large_raises",
+                "tests/test_config.py::TestSimConfigInvalidValues::test_alpha_pressure_negative_raises",
+                "tests/test_config.py::TestSimConfigInvalidValues::test_alpha_velocity_at_one_accepted",
+                "tests/test_config.py::TestTurbulenceSection",
+                "tests/test_momentum.py::TestMomentumSweeps"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s10;
+        }
+    }
+
+    verification def <'VC-S12'> VC_S12_DirectImposition {
+        doc /*
+          * The normal components written on the domain faces exactly, the tangential and outlet
+          * data the predictor and the corrector read.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_staggered.py::TestNormalImposition",
+                "tests/test_boundary_staggered.py::TestTangentialData"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s12;
+        }
+    }
+
+    verification def <'VC-S13'> VC_S13_FaceVelocities {
+        doc /*
+          * The face velocities' first two promises bitwise, and the continuity clause remeasured
+          * from the exposed faces on VAL-001 at 40x20.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_staggered.py::TestFaceVelocities",
+                "tests/test_solver_staggered.py::test_val001_40x20_continuity_remeasured_from_the_exposed_faces"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s13;
+        }
+    }
+
+    verification def <'VC-S14'> VC_S14_KEpsilon {
+        doc /*
+          * Decaying turbulence in both variants (VAL-015), the developed Couette flow (VAL-016),
+          * the coupled solve's first outer iteration by hand, the momentum coupling under a varying
+          * viscosity, and VAL-024's decay clause.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_decaying_turbulence.py",
+                "tests/test_turbulent_channel.py",
+                "tests/test_coupled_solve.py",
+                "tests/test_viscosity_channel.py",
+                "tests/test_momentum.py::TestViscosityFaceRule",
+                "tests/test_momentum.py::TestStressSource",
+                "tests/test_momentum.py::TestFieldPathAgainstTheProbe",
+                "tests/test_line_source.py::TestVal024"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s14;
+        }
+    }
+
+    verification def <'VC-S14-R'> VC_S14_ReportedCases {
+        doc /*
+          * The Annex 20 room, the backward-facing step and the impinging jet: their loaders, data
+          * and readers, and their harness rows reported on the machine of record (VAL-017, VAL-019,
+          * VAL-020).
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_annex20.py",
+                "tests/test_backward_step.py",
+                "tests/test_impinging_jet.py"
+            );
+            records = (
+                "benchmarks/results.jsonl#val017_216x72",
+                "benchmarks/results.jsonl#val019_656x60",
+                "benchmarks/results.jsonl#val020_272x90",
+                "benchmarks/results.jsonl#val018_320x120",
+                "docs/reports/ecr002_val017_annex20.md",
+                "docs/reports/ecr002_val019_backstep.md",
+                "docs/reports/ecr002_val020_impinging_jet.md",
+                "docs/reports/ecr002_step8_product.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s14;
+        }
+    }
+
+    verification def <'VC-S15'> VC_S15_Positive {
+        doc /*
+          * k and eps positive at every non-SOLID cell: the coupled solve's positivity error, the
+          * fields with production on in both variants and schemes against the planted explicit
+          * decay, and decaying turbulence.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_coupled_solve.py::TestRefusals::test_a_positivity_error_names_the_outer_iteration",
+                "tests/test_turbulence.py::TestPositivity",
+                "tests/test_decaying_turbulence.py"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s15;
+        }
+    }
+
+    verification def <'VC-S16'> VC_S16_LaminarUnchanged {
+        doc /*
+          * The None and zero eddy viscosity paths bitwise the laminar solve and prediction.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_staggered.py::TestEddyViscosity",
+                "tests/test_momentum.py::TestFieldPathLimits"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s16;
+        }
+    }
+
+    verification def <'VC-S17'> VC_S17_WallFunctions {
+        doc /*
+          * The wall functions against their formulas and the floor, the faces and cells that take
+          * one, the developed Couette flow, and the obstacle wall stencil and its hook.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_turbulent_channel.py",
+                "tests/test_wall_functions.py",
+                "tests/test_momentum.py::TestObstacleWallStencil",
+                "tests/test_momentum.py::TestObstacleStencilOnEverySide",
+                "tests/test_momentum.py::test_solid_walls_solve_as_the_domain_edges",
+                "tests/test_momentum.py::test_an_obstacle_corner_face_adds_nothing_to_the_deferred_source",
+                "tests/test_momentum.py::TestWallViscosity"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s17;
+        }
+    }
+
+    verification def <'VC-S18'> VC_S18_FixedFlowOutlet {
+        doc /*
+          * The configuration rules, the resolved velocities, the staggered and concentration faces
+          * on a channel, and the product room's balance on four meshes.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_fixed_flow_outlet.py",
+                "tests/test_fixed_flow_product.py"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s18;
+        }
+    }
+
+    verification def <'VAL-023'> VAL023_TimeOrder {
+        doc /*
+          * The cavity at Re 100 spun up from rest on a fixed 20x20 grid at four steps: the observed
+          * order in time of BDF2 and of its implicit Euler control.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_time_order.py";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify n04;
+        }
+    }
+
+
+    verification def <'VC-S12-1'> VC_S12_1 {
+        doc /*
+          * The tests that pin OBL-S12-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_boundary_staggered.py::TestNormalImposition";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1;
+        }
+    }
+
+    verification def <'VC-S12-2'> VC_S12_2 {
+        doc /*
+          * The tests that pin OBL-S12-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_staggered.py::TestTangentialData",
+                "tests/test_boundary_staggered.py::TestPressureOutletData"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_2;
+        }
+    }
+
+    verification def <'VC-S12-3'> VC_S12_3 {
+        doc /*
+          * The tests that pin OBL-S12-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_staggered.py::TestFluxAndScales",
+                "tests/test_boundary_staggered.py::TestSeededCases"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_3;
+        }
+    }
+
+    verification def <'VC-S12-4'> VC_S12_4 {
+        doc /*
+          * The tests that pin OBL-S12-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_staggered.py::TestVents",
+                "tests/test_boundary_staggered.py::TestVentOrientations"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_4;
+        }
+    }
+
+    verification def <'VC-S12-5'> VC_S12_5 {
+        doc /*
+          * The tests that pin OBL-S12-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_momentum.py::TestVents",
+                "tests/test_pressure.py::TestVents",
+                "tests/test_solver_staggered.py::TestVents"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_5;
+        }
+    }
+
+    verification def <'VC-S18-1'> VC_S18_1 {
+        doc /*
+          * The tests that pin OBL-S18-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_fixed_flow_outlet.py::TestResolvedVelocities",
+                "tests/test_fixed_flow_outlet.py::TestStaggeredFaces"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS18_1;
+        }
+    }
+
+    verification def <'VC-S12.1-7'> VC_S12_1_7 {
+        doc /*
+          * The tests that pin OBL-S12.1-7.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_boundary_staggered.py::TestVents::test_the_box_faces_are_the_faces_between_its_cells_and_the_room",
+                "tests/test_boundary_staggered.py::TestVents::test_the_vent_masks_mark_the_normal_and_tangential_faces",
+                "tests/test_boundary_staggered.py::TestVentOrientations::test_the_vent_masks_mark_every_orientation",
+                "tests/test_boundary_staggered.py::TestVentOrientations::test_two_obstacles_with_vents_on_one_face_name_keep_their_own_faces",
+                "tests/test_wall_functions.py::TestVents"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS12_1_7;
+        }
+    }
+
+    verification def <'VC-S09-1'> VC_S09_1 {
+        doc /*
+          * The tests that pin OBL-S09-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_momentum.py::TestPrediction",
+                "tests/test_momentum.py::TestCoefficients"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS09_1;
+        }
+    }
+
+    verification def <'VC-S09-2'> VC_S09_2 {
+        doc /*
+          * The tests that pin OBL-S09-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_momentum.py::TestQuickFaceValues";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS09_2;
+        }
+    }
+
+    verification def <'VC-S09-3'> VC_S09_3 {
+        doc /*
+          * The tests that pin OBL-S09-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_momentum.py::TestMomentumSweeps";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS09_3;
+        }
+    }
+
+    verification def <'VC-S14-1'> VC_S14_1 {
+        doc /*
+          * The tests that pin OBL-S14-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_momentum.py::TestFieldPathLimits",
+                "tests/test_momentum.py::TestViscosityFaceRule",
+                "tests/test_momentum.py::TestStressSource",
+                "tests/test_momentum.py::TestWallViscosity"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS14_1;
+        }
+    }
+
+    verification def <'VC-S17-1'> VC_S17_1 {
+        doc /*
+          * The tests that pin OBL-S17-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_momentum.py::TestObstacleWallStencil",
+                "tests/test_momentum.py::TestObstacleStencilOnEverySide"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS17_1;
+        }
+    }
+
+    verification def <'VC-N04-1'> VC_N04_1 {
+        doc /*
+          * The tests that pin OBL-N04-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_momentum.py::TestTransientTerm";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN04_1;
+        }
+    }
+
+    verification def <'VC-S04-1'> VC_S04_1 {
+        doc /*
+          * The tests that pin OBL-S04-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_pressure.py::TestMassImbalance",
+                "tests/test_pressure.py::TestCorrection"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS04_1;
+        }
+    }
+
+    verification def <'VC-S08-1'> VC_S08_1 {
+        doc /*
+          * The tests that pin OBL-S08-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_pressure.py::TestConjugateGradient";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS08_1;
+        }
+    }
+
+    verification def <'VC-S08-2'> VC_S08_2 {
+        doc /*
+          * The tests that pin OBL-S08-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_pressure.py::TestPinCell",
+                "tests/test_pressure.py::TestOutletRowsOnAOneCellAxis",
+                "tests/test_pressure.py::TestCoefficients"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS08_2;
+        }
+    }
+
+    verification def <'VC-S08-3'> VC_S08_3 {
+        doc /*
+          * The tests that pin OBL-S08-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_pressure.py::TestCorrection",
+                "tests/test_stopping_probe.py"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS08_3;
+        }
+    }
+
+    verification def <'VC-S08-4'> VC_S08_4 {
+        doc /*
+          * The tests that pin OBL-S08-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_multigrid.py::TestCoarseOperator",
+                "tests/test_multigrid.py::TestCycle"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS08_4;
+        }
+    }
+
+    verification def <'VC-S08-5'> VC_S08_5 {
+        doc /*
+          * The tests that pin OBL-S08-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_multigrid.py::TestPreconditionerChoice",
+                "tests/test_multigrid.py::TestMultigridSolve"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS08_5;
+        }
+    }
+
+    verification def <'VC-S05-1'> VC_S05_1 {
+        doc /*
+          * The tests that pin OBL-S05-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_staggered.py::TestContract",
+                "tests/test_solver_staggered.py::TestReferenceVelocity"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS05_1;
+        }
+    }
+
+    verification def <'VC-S01-1'> VC_S01_1 {
+        doc /*
+          * The tests that pin OBL-S01-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_staggered.py::TestStoppingRule",
+                "tests/test_solver_staggered.py::TestCappedCorrections"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS01_1;
+        }
+    }
+
+    verification def <'VC-S13-2'> VC_S13_2 {
+        doc /*
+          * The tests that pin OBL-S13-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_solver_staggered.py::TestFaceVelocities";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS13_2;
+        }
+    }
+
+    verification def <'VC-S05-2'> VC_S05_2 {
+        doc /*
+          * The tests that pin OBL-S05-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_warm_start.py::TestFlowState",
+                "tests/test_warm_start.py::TestSteadyCheckpoint",
+                "tests/test_warm_start.py::TestTheSolveState",
+                "tests/test_warm_start.py::TestWarmStart",
+                "tests/test_warm_start.py::TestResume",
+                "tests/test_warm_start.py::TestPeriodicCheckpoint"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS05_2;
+        }
+    }
+
+    verification def <'VC-S16-2'> VC_S16_2 {
+        doc /*
+          * The tests that pin OBL-S16-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_solver_staggered.py::TestEddyViscosity",
+                "tests/test_momentum.py::TestFieldPathLimits"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS16_2;
+        }
+    }
+
+    verification def <'VC-N04-2'> VC_N04_2 {
+        doc /*
+          * The tests that pin OBL-N04-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_transient.py::TestArguments",
+                "tests/test_transient.py::TestSteps",
+                "tests/test_transient.py::TestBoundaries",
+                "tests/test_transient.py::TestResume",
+                "tests/test_transient.py::TestFixedPoint"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN04_2;
+        }
+    }
+
+    verification def <'VC-S01-2'> VC_S01_2 {
+        doc /*
+          * The tests that pin OBL-S01-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_stopping.py::test_estimate_is_step_rho_over_one_minus_rho",
+                "tests/test_stopping.py::test_no_estimate_one_short_of_the_window_and_one_at_exactly_the_window",
+                "tests/test_stopping.py::test_a_stall_never_converges",
+                "tests/test_stopping.py::test_continuity_decides_once_the_estimate_is_met",
+                "tests/test_stopping.py::test_summed_imbalance_decides_once_the_estimate_and_worst_cell_are_met",
+                "tests/test_stopping.py::test_signed_domain_sum_decides_once_the_other_three_are_met",
+                "tests/test_stopping.py::test_condition_e_holds_the_stop_until_the_viscosity_settles"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS01_2;
+        }
+    }
+
+    verification def <'VC-S01-3'> VC_S01_3 {
+        doc /*
+          * The tests that pin OBL-S01-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_stopping.py::test_the_version_is_the_rules",
+                "tests/test_stopping.py::test_a_restored_window_answers_as_the_rule_it_came_from",
+                "tests/test_stopping.py::test_a_window_that_cannot_have_come_from_a_rule_is_refused",
+                "tests/test_stopping.py::test_iteration_state_has_its_seven_fields_in_order",
+                "tests/test_solver_staggered.py::TestStoppingRule::test_rule_version_names_the_rule_the_configuration_stops_by"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS01_3;
+        }
+    }
+
+    verification def <'VC-S15-2'> VC_S15_2 {
+        doc /*
+          * The tests that pin OBL-S15-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_turbulence.py::TestPositivity",
+                "tests/test_turbulence.py::TestChecks",
+                "tests/test_coupled_solve.py::TestRefusals::test_a_positivity_error_names_the_outer_iteration"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS15_2;
+        }
+    }
+
+    verification def <'VC-S14-2'> VC_S14_2 {
+        doc /*
+          * The tests that pin OBL-S14-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_turbulence.py::TestTwoKindsOfStep",
+                "tests/test_turbulence.py::TestBoundaries",
+                "tests/test_turbulence.py::TestStrain",
+                "tests/test_turbulence.py::TestTerms",
+                "tests/test_turbulence.py::TestAdvectionScheme"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS14_2;
+        }
+    }
+
+    verification def <'VC-S14-3'> VC_S14_3 {
+        doc /*
+          * The tests that pin OBL-S14-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_turbulence.py::TestConstants";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS14_3;
+        }
+    }
+
+    verification def <'VC-S17-2'> VC_S17_2 {
+        doc /*
+          * The tests that pin OBL-S17-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_wall_functions.py::TestLogLawFloor",
+                "tests/test_wall_functions.py::TestWallViscosity",
+                "tests/test_wall_functions.py::TestWallFaceSelection",
+                "tests/test_wall_functions.py::TestWallCellValues",
+                "tests/test_wall_functions.py::TestTurbulenceBoundaryValues",
+                "tests/test_wall_functions.py::TestInflow"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS17_2;
+        }
+    }
+
+    verification def <'VC-S14-4'> VC_S14_4 {
+        doc /*
+          * The tests that pin OBL-S14-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_coupled_solve.py::TestTheOuterIteration",
+                "tests/test_coupled_solve.py::TestWhatTheSolverExposes"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS14_4;
+        }
+    }
+
+    verification def <'VC-N04-3'> VC_N04_3 {
+        doc /*
+          * The tests that pin OBL-N04-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_forces.py::TestByHand",
+                "tests/test_forces.py::TestSteadyFlows",
+                "tests/test_forces.py::TestStrouhal",
+                "tests/test_forces.py::TestStrouhalEdges"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN04_3;
         }
     }
 }

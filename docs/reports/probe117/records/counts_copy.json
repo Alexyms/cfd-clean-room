@@ -1,0 +1,44 @@
+{
+ "rows": [
+  [
+   "Step 0: the four files with the finding's plant X10 applied, in a git archive of 53c4d95 (Windows)",
+   "541 passed, 1 skipped (9 min 59 s): the plant survives the head's tests"
+  ],
+  [
+   "Step 0: a flows_from run over a kept file read by hand, in a git archive of 53c4d95 (the clean-out, then a 6 s run of scenario_clean_out)",
+   "source and copy each hold one flow state; the copy's origin is kept; its record is present and equals the source's: 1021 residuals, 100 velocity steps, 100 viscosity steps, rule error_estimate version 5, five readings, all equal"
+  ],
+  [
+   "Collected on Windows, before (53c4d95) then after (7520f4d)",
+   "4065, 4066 (1 id added, none removed)"
+  ],
+  [
+   "Collected on WSL2, before (a git archive of 53c4d95) then after (7520f4d)",
+   "12028, 12029 (1 id added, none removed)"
+  ],
+  [
+   "The four files that run flows_from, a git archive of 7520f4d, Windows (the clean run of plants_copy.json)",
+   "543 tests, exit 0: the 542 of Step 0's run and the new test"
+  ],
+  [
+   "tests/test_system_map.py, tests/test_ci_workflow.py",
+   "58 passed"
+  ],
+  [
+   "ruff format --check ., ruff check .",
+   "458 files formatted; all checks passed"
+  ],
+  [
+   "scripts/gen_system_map.py --check",
+   "SYSTEM.md matches the source tree"
+  ],
+  [
+   "VC-V04 (System-model/06_verification.sysml, lines 2169 to 2172)",
+   "names tests/test_time_integration.py::TestConvergenceOnRecord whole; the model is unchanged, so the case needs no edit and the views no regeneration"
+  ],
+  [
+   "The kernel class of tests/test_sysml_tool.py",
+   "not run: the model did not change"
+  ]
+ ]
+}

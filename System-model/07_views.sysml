@@ -71,22 +71,20 @@ package CFD_Views {
 
     part def MarchView {
         doc /*
-         * What the march is given and what it steps: the flow states and the
-         * intervals, the transport solver's class step, and the particle
-         * physics it builds for the step's parts.
+         * What the march is given and what it steps: the intervals, the
+         * transport solver's class step, and the particle physics it builds
+         * for the step's parts. The flow states it is given are
+         * FlowStateView's since prompt 117: a FlowState with its convergence
+         * record took the view past the renderer's limit.
          */
-        part solver_staggered { port flowOut : FlowStatePort; }
         part scenarios { port planOut : IntervalPlanPort; }
         part solver_transport { port step : TransportStepPort; }
         part time_integration {
-            port flowIn : ~FlowStatePort;
             port planIn : ~IntervalPlanPort;
             port stepClient : ~TransportStepPort;
         }
         part particles;
 
-        interface flowToMarch : FlowStateContract
-            connect solver_staggered.flowOut to time_integration.flowIn;
         interface planToMarch : IntervalPlanContract
             connect scenarios.planOut to time_integration.planIn;
         interface transportToMarch : TransportStepContract
@@ -166,8 +164,9 @@ package CFD_Views {
 
     part def RunFileView {
         doc /*
-         * What the run file keeps of the march and the budgets, with the flow
-         * states it stores (split from RecordsView, prompt 116).
+         * What the run file keeps of the march and the budgets (split from
+         * RecordsView, prompt 116). The flow states it stores are
+         * FlowRecordsView's since prompt 117.
          */
         part solver_transport { port budgetOut : BudgetPort; }
         part time_integration { port recordsOut : TransportRecordsPort; }
@@ -175,14 +174,11 @@ package CFD_Views {
             port recordsIn : ~TransportRecordsPort;
             port budgetIn : ~BudgetPort;
         }
-        part solver_staggered;
 
         interface marchToRunFile : TransportRecordsContract
             connect time_integration.recordsOut to io_manager.recordsIn;
         interface budgetToRunFile : BudgetContract
             connect solver_transport.budgetOut to io_manager.budgetIn;
-
-        dependency runFileStoresFlowStates from io_manager to solver_staggered;
     }
 
     part def DecisionView {
@@ -283,9 +279,10 @@ package CFD_Views {
 
     part def OutsideInputsView {
         doc /*
-         * What the foundation hands the two parts outside the slices, the flow
-         * solver and the scenario manager, and the registry the scenario
-         * manager builds for each interval (prompt 116).
+         * What the foundation hands the flow solver and the scenario manager,
+         * the two parts outside the slices when it landed (the flow solver is
+         * modelled since prompt 117), and the registry the scenario manager
+         * builds for each interval (prompt 116).
          */
         part config { port configOut : ConfigurationPort; }
         part mesh { port gridOut : GridPort; }
@@ -313,5 +310,197 @@ package CFD_Views {
             connect mesh.gridOut to scenarios.gridIn;
 
         dependency scenariosBuildTheRegistry from scenarios to boundary_registry;
+    }
+
+    part def FlowConfigView {
+        doc /*
+         * The flow solve (prompt 117): every part of it that reads its own keys
+         * of the configuration.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part boundary_staggered { port configIn : ~ConfigurationPort; }
+        part boundary_vents { port configIn : ~ConfigurationPort; }
+        part momentum { port configIn : ~ConfigurationPort; }
+        part pressure { port configIn : ~ConfigurationPort; }
+        part turbulence { port configIn : ~ConfigurationPort; }
+        part forces { port configIn : ~ConfigurationPort; }
+
+        interface configToVelocityBoundary : ConfigurationContract
+            connect config.configOut to boundary_staggered.configIn;
+        interface configToVents : ConfigurationContract
+            connect config.configOut to boundary_vents.configIn;
+        interface configToMomentum : ConfigurationContract
+            connect config.configOut to momentum.configIn;
+        interface configToPressure : ConfigurationContract
+            connect config.configOut to pressure.configIn;
+        interface configToTurbulence : ConfigurationContract
+            connect config.configOut to turbulence.configIn;
+        interface configToForces : ConfigurationContract
+            connect config.configOut to forces.configIn;
+    }
+
+    part def FlowGridView {
+        doc /* The flow solve: every part of it that shapes its arrays on the grid. */
+        part mesh { port gridOut : GridPort; }
+        part boundary_staggered { port gridIn : ~GridPort; }
+        part boundary_vents { port gridIn : ~GridPort; }
+        part momentum { port gridIn : ~GridPort; }
+        part pressure { port gridIn : ~GridPort; }
+        part turbulence { port gridIn : ~GridPort; }
+        part forces { port gridIn : ~GridPort; }
+
+        interface gridToVelocityBoundary : GridContract
+            connect mesh.gridOut to boundary_staggered.gridIn;
+        interface gridToVents : GridContract
+            connect mesh.gridOut to boundary_vents.gridIn;
+        interface gridToMomentum : GridContract
+            connect mesh.gridOut to momentum.gridIn;
+        interface gridToPressure : GridContract
+            connect mesh.gridOut to pressure.gridIn;
+        interface gridToTurbulence : GridContract
+            connect mesh.gridOut to turbulence.gridIn;
+        interface gridToForces : GridContract
+            connect mesh.gridOut to forces.gridIn;
+    }
+
+    part def FlowLayoutView {
+        doc /*
+         * The flow solve: the layout its parts arrange their arrays by, and
+         * the registry's coverage its boundary layers read.
+         */
+        part staggered { port layoutOut : LayoutPort; }
+        part boundary_registry { port coverageOut : CoveragePort; }
+        part boundary_staggered {
+            port layoutIn : ~LayoutPort;
+            port coverageIn : ~CoveragePort;
+        }
+        part boundary_vents {
+            port layoutIn : ~LayoutPort;
+            port coverageIn : ~CoveragePort;
+        }
+        part momentum { port layoutIn : ~LayoutPort; }
+        part pressure { port layoutIn : ~LayoutPort; }
+        part turbulence {
+            port layoutIn : ~LayoutPort;
+            port coverageIn : ~CoveragePort;
+        }
+
+        interface layoutToVelocityBoundary : LayoutContract
+            connect staggered.layoutOut to boundary_staggered.layoutIn;
+        interface layoutToVents : LayoutContract
+            connect staggered.layoutOut to boundary_vents.layoutIn;
+        interface layoutToMomentum : LayoutContract
+            connect staggered.layoutOut to momentum.layoutIn;
+        interface layoutToPressure : LayoutContract
+            connect staggered.layoutOut to pressure.layoutIn;
+        interface layoutToTurbulence : LayoutContract
+            connect staggered.layoutOut to turbulence.layoutIn;
+        interface coverageToVelocityBoundary : CoverageContract
+            connect boundary_registry.coverageOut to boundary_staggered.coverageIn;
+        interface coverageToVents : CoverageContract
+            connect boundary_registry.coverageOut to boundary_vents.coverageIn;
+        interface coverageToTurbulence : CoverageContract
+            connect boundary_registry.coverageOut to turbulence.coverageIn;
+    }
+
+    part def FlowConditionsView {
+        doc /*
+         * The flow solve: the velocity conditions the vents and the velocity
+         * boundary impose, and every part that reads them; the scenario
+         * manager's check of the vents and the march's building of the
+         * boundary.
+         */
+        part boundary_vents { port conditionsOut : VelocityConditionsPort; }
+        part boundary_staggered {
+            port ventsIn : ~VelocityConditionsPort;
+            port conditionsOut : VelocityConditionsPort;
+        }
+        part boundary_concentration { port ventsIn : ~VelocityConditionsPort; }
+        part momentum { port conditionsIn : ~VelocityConditionsPort; }
+        part pressure { port conditionsIn : ~VelocityConditionsPort; }
+        part solver_staggered { port conditionsIn : ~VelocityConditionsPort; }
+        part turbulence {
+            port conditionsIn : ~VelocityConditionsPort;
+            port ventsIn : ~VelocityConditionsPort;
+        }
+        part scenarios;
+        part time_integration;
+
+        interface ventsToVelocityBoundary : VelocityConditionsContract
+            connect boundary_vents.conditionsOut to boundary_staggered.ventsIn;
+        interface ventsToConcentrationBoundary : VelocityConditionsContract
+            connect boundary_vents.conditionsOut to boundary_concentration.ventsIn;
+        interface ventsToTurbulence : VelocityConditionsContract
+            connect boundary_vents.conditionsOut to turbulence.ventsIn;
+        interface conditionsToMomentum : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to momentum.conditionsIn;
+        interface conditionsToPressure : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to pressure.conditionsIn;
+        interface conditionsToFlowSolver : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to solver_staggered.conditionsIn;
+        interface conditionsToTurbulence : VelocityConditionsContract
+            connect boundary_staggered.conditionsOut to turbulence.conditionsIn;
+
+        dependency scenariosCheckTheVents from scenarios to boundary_vents;
+        dependency marchBuildsTheVelocityBoundary from time_integration to boundary_staggered;
+    }
+
+    part def FlowLoopView {
+        doc /*
+         * The flow solve's outer loop: the hand-offs inside it, which are
+         * dependencies, the turbulence model's state it couples, and the
+         * shared scalar scheme the turbulence model steps k and eps with.
+         */
+        part solver_staggered { port turbulenceIn : ~TurbulenceStatePort; }
+        part momentum;
+        part pressure;
+        part multigrid;
+        part stopping;
+        part turbulence {
+            port schemeClient : ~ScalarSchemePort;
+            port turbulenceOut : TurbulenceStatePort;
+        }
+        part scalar_scheme { port scheme : ScalarSchemePort; }
+
+        interface turbulenceToFlowSolver : TurbulenceStateContract
+            connect turbulence.turbulenceOut to solver_staggered.turbulenceIn;
+        interface schemeToTurbulence : ScalarSchemeContract
+            connect scalar_scheme.scheme to turbulence.schemeClient;
+
+        dependency pressureReadsThePrediction from pressure to momentum;
+        dependency pressurePreconditionedByMultigrid from pressure to multigrid;
+        dependency flowSolverPredictsMomentum from solver_staggered to momentum;
+        dependency flowSolverCorrectsPressure from solver_staggered to pressure;
+        dependency flowSolverAsksTheStoppingRule from solver_staggered to stopping;
+        dependency schemeBorrowsQuickFaceValues from scalar_scheme to momentum;
+    }
+
+    part def FlowStateView {
+        doc /*
+         * The flow states the march is given, each with its convergence
+         * record (split from MarchView, prompt 117).
+         */
+        part solver_staggered { port flowOut : FlowStatePort; }
+        part time_integration { port flowIn : ~FlowStatePort; }
+
+        interface flowToMarch : FlowStateContract
+            connect solver_staggered.flowOut to time_integration.flowIn;
+    }
+
+    part def FlowRecordsView {
+        doc /*
+         * What the flow solve hands to be kept: each state with its
+         * convergence record to the run file (REQ-V04), and a time-accurate
+         * run's obstacle forces to the march that records them.
+         */
+        part solver_staggered { port flowOut : FlowStatePort; }
+        part io_manager { port flowIn : ~FlowStatePort; }
+        part forces { port forcesOut : ObstacleForcePort; }
+        part time_integration { port forcesIn : ~ObstacleForcePort; }
+
+        interface flowToRunFile : FlowStateContract
+            connect solver_staggered.flowOut to io_manager.flowIn;
+        interface forcesToMarch : ObstacleForceContract
+            connect forces.forcesOut to time_integration.forcesIn;
     }
 }

@@ -136,6 +136,7 @@ def _dies(
                     wall_seconds=1.0,
                     stage_seconds={},
                     rule_readings={},
+                    convergence=None,
                 )
         else:
             with h5py.File(call.file, "w") as stale:
@@ -446,6 +447,7 @@ class TestResumePoint:
             wall_seconds=1.0,
             stage_seconds={},
             rule_readings={},
+            convergence=None,
         )
 
     def test_the_marchs_checkpoint_comes_first(self, stored: RunFile) -> None:
