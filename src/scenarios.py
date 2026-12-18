@@ -176,6 +176,14 @@ def flow_fingerprint(config: SimConfig) -> str:
         segment names, the transport-only keys and every section but the
         boundaries are out (within one scenario the other sections are the
         merged base's in every interval).
+
+    Notes
+    -----
+    Every segment key of ``BoundarySpec`` is in exactly one of ``FLOW_KEYS``
+    and ``TRANSPORT_KEYS`` (tests/test_scenarios.py checks it), so a key added
+    to a segment is classified before it loads. A state joined from contiguous
+    pieces is the split state to the rounding of the inflow summed per
+    segment, not bitwise.
     """
     text = json.dumps(flow_segments(config), allow_nan=False)
     return hashlib.sha256(text.encode("ascii")).hexdigest()
