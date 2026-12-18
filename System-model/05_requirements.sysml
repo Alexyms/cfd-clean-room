@@ -953,6 +953,152 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
     }
 
+    /* --- Operating the room (migration slice 3, prompt 118): REQ-A01 to REQ-A05,
+     * REQ-A07 --- */
+
+    requirement def <'REQ-A01'> REQ_A01 {
+        doc /*
+          * The alert monitor shall read every sensor after every transport step and raise an alert
+          * at the first step whose reading is at or above the class's threshold, the reading being
+          * the channel's cumulative sum (REQ-A03), so that it adds no delay of its own to the
+          * detection latency, whose resolution is the step.
+         */
+        doc rationale /*
+          * Delayed detection defeats the purpose of monitoring. Reworded 2026-10-30 (ADR-015 G,
+          * accepted by Alex): the earlier text, "detect threshold exceedance within one timestep of
+          * occurrence", holds by construction when the monitor reads every step, so no test could
+          * fail it. VAL-009 tests the alert's step against the first reading at or above threshold
+          * (ADR-015 C). Reworded 2026-11-14 (prompt 81b): the reading is the channel's sum of its
+          * class and every larger class, as REQ-A03 states and prompt 81 built; the one-step
+          * resolution is unchanged.
+         */
+        doc verifiedBy /*
+          * VAL-009
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-A02'> REQ_A02 {
+        doc /*
+          * Sensor locations shall be configurable via the YAML configuration.
+         */
+        doc rationale /*
+          * Enables comparison of sensor placement strategies without code changes.
+         */
+        doc verifiedBy /*
+          * Unit test
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-A03'> REQ_A03 {
+        doc /*
+          * Contamination thresholds shall be configurable per particle size class, either as a
+          * mapping by size or as an ISO 14644-1 class number from which the loader computes the
+          * limits by the standard's formula rounded to three significant figures; the product
+          * file's Class 5 values are the test. Each threshold shall be compared as the standard's
+          * cumulative limit, as a counter's channel reads it: the reading against class k's
+          * threshold is the sum of class k and every class of a larger diameter (each class
+          * standing for the particles nearest its size), so the largest class's channel is that
+          * class alone.
+         */
+        doc rationale /*
+          * Different size classes have different regulatory limits, and the standard's are
+          * cumulative: Class 5 allows 3,520 particles per cubic metre at or above 0.5 um and, by
+          * the formula, 29.3 at or above 5 um (3.52 million at 0.5 um is Class 8's limit; the
+          * earlier rationale gave that figure for Class 5, corrected 2026-11-14). Reworded
+          * 2026-10-30 (ADR-015 G, accepted by Alex): "following ISO 14644-1 classification limits"
+          * is not testable without the formula (ADR-015 C). Amended 2026-11-14 (Alex's decision on
+          * prompt 80's measurement, `docs/reports/cumulative_counts.md`; ADR-015 C's amendment,
+          * built in prompt 81): the comparison is the cumulative one, which the code before it did
+          * not make.
+         */
+        doc verifiedBy /*
+          * Unit test: `tests/test_config.py` (the two forms); `tests/test_cumulative_counting.py`
+          * (the channels formed, an alert, a map, the recovery and the frames' readers opening on
+          * the sum exactly at the limit where no class alone reaches its own);
+          * `tests/test_alert_latency.py` TestCumulativeMaps (a run's maps the channels of its own
+          * fields, never later than each class's alone); `tests/test_io_manager.py`
+          * TestCountingMarks (each group's counting read back by value, an older group's missing
+          * mark read as per-class); `tests/test_placement.py` TestRank and TestAddAllClear (no
+          * ranking or role search over two countings)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-A04'> REQ_A04 {
+        doc /*
+          * The monitor shall report detection latency per sensor per scenario: elapsed time from
+          * event onset to first threshold exceedance at each sensor. The onset is the start of the
+          * event that carries the contamination (a replacement with a concentration, a set that
+          * gives a segment a concentration, a source, or the initial condition at t = 0); a sensor
+          * never at or above threshold within the run reports no latency and the run's end.
+         */
+        doc rationale /*
+          * Core metric for reactive monitoring. Answers "how fast do we know about a contamination
+          * event?"
+         */
+        doc verifiedBy /*
+          * Integration test: `tests/test_time_integration.py` (TestArrivalMaps, ADR-015 step 3: on
+          * an 80x30 door opened twice, the run record's latencies from the monitor and from the
+          * arrival maps at the sensors' cells agree bitwise and equal the stored sensor series'
+          * rule); the rule on planted series in `tests/test_monitor.py`
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-A05'> REQ_A05 {
+        doc /*
+          * The monitor's placement module shall score any set of sensor layouts over a set of
+          * scenario run files by stated rules (worst case, mean, coverage within a stated time),
+          * rank them, and search the stated candidate positions for the layout of a stated count
+          * that is best under a rule, exact for one and two sensors and, over the units some
+          * candidate reaches, for the worst-case rule at any count while some layout of the count
+          * detects them all (when none does, the layout returned is the mean rule's and says so),
+          * reproducible from the run files alone.
+         */
+        doc rationale /*
+          * Core value of proactive design mode. Answers "where should sensors go?" Reworded
+          * 2026-10-30 (ADR-015 G, accepted by Alex): "optimal" names no rule, so the requirement
+          * states the rules and the search (ADR-015 D). Exactness restated as built 2026-11-03
+          * (prompt 75b): the worst-case rule is exact at any count while some layout of the count
+          * detects every unit some candidate reaches, and otherwise the layout is the mean rule's.
+         */
+        doc verifiedBy /*
+          * Integration test: `tests/test_sensor_evaluation.py` (ADR-015 step 4: the door, the
+          * breach and the dust release on 80x30, the units from the run files alone, the file's
+          * four and the searched four scored over the same units and ranked, the searched no worse
+          * under each rule, the free optimum bounding the mountable); the rules, the search against
+          * brute force and the candidates on planted maps and a small mesh in
+          * `tests/test_placement.py`
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-A07'> REQ_A07 {
+        doc /*
+          * The placement module shall report, for a layout, each all-clear unit's layout clear
+          * time, the room's clear time with the cell that sets it, and the premature interval
+          * between them, frame-resolved with the frame spacing stated.
+         */
+        doc rationale /*
+          * Added 2026-11-10 (Alex, the Phase 5 gate): a layout placed for detection can declare the
+          * room clean while contamination remains elsewhere, by up to about a minute on the product
+          * grid (the gate report's table C2). The search half of the gate report's proposal (a
+          * stated number of all-clear sensors added to the detection layout) was not adopted: its
+          * score counts only clearing early, so a cell that never clears scores perfectly, and the
+          * all-clear sensor's position is carried open (ADR-015 D).
+         */
+        doc verifiedBy /*
+          * `tests/test_placement.py`: TestClearTimes, TestClearScore and TestClearUnitsFromRuns
+          * (the per-cell clear times, the layout's and the room's clear times, the premature
+          * interval and the area fraction, read from run files, and, since prompt 81b, a run file
+          * whose frames put a channel at its limit by the sum alone, so that `clear_units` reading
+          * each class as its own channel fails)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
     /* --- Raised from obligations (Alex, 2026-12-11): REQ-T15 to REQ-T24, REQ-A08 --- */
 
     requirement def <'REQ-T15'> REQ_T15 {
@@ -1653,7 +1799,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 monitor.py (AlertMonitor.update; alerts); 3.2 monitor.py";
-            pendingParent = "REQ-A01";
         }
     }
 
@@ -1665,7 +1810,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 monitor.py (update_from_readings; update_from_chunk); 3.2 monitor.py";
-            pendingParent = "REQ-A01";
         }
     }
 
@@ -1676,7 +1820,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 monitor.py (sensor_cells); 4 time_integration.py (sensor_cells); 3.2 monitor.py";
-            pendingParent = "REQ-A02";
         }
     }
 
@@ -1687,7 +1830,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 monitor.py (update; channel_sums); 4 time_integration.py (prompt 81); 3.2 monitor.py";
-            pendingParent = "REQ-A03";
         }
     }
 
@@ -1699,7 +1841,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 io_manager.py (COUNTING_ATTR; read_alerts; read_arrival); 3.2 io_manager.py";
-            pendingParent = "REQ-A03";
         }
     }
 
@@ -1711,7 +1852,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 monitor.py (latencies; ArrivalTracker; the closing paragraphs); 3.2 monitor.py";
-            pendingParent = "REQ-A04";
         }
     }
 
@@ -1723,7 +1863,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 monitor.py (carries_contamination; contaminating_events); 3.2 monitor.py";
-            pendingParent = "REQ-A04";
         }
     }
 
@@ -1735,7 +1874,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 time_integration.py (run, every run); 4 monitor.py (ArrivalTracker)";
-            pendingParent = "REQ-A04";
         }
     }
 
@@ -2537,6 +2675,221 @@ package CFD_Requirements {
         }
     }
 
+    /* --- Operating the room's obligations (prompt 118) --- */
+
+    requirement def <'OBL-T16-1'> OBL_T16_1 {
+        doc /*
+          * The scenario manager shall divide the run into intervals [t_start, t_end) that cover it
+          * from 0 to t_end without gaps and whose boundaries are every event's start and end, so
+          * that an event is active from its start and has expired at its end and none starts or
+          * ends inside an interval; each interval's configuration shall be the merged base with its
+          * active replacements and sets applied, and every call shall return new objects.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scenarios.py (intervals; Interval); 3.2 scenarios.py";
+        }
+    }
+
+    requirement def <'OBL-T16-2'> OBL_T16_2 {
+        doc /*
+          * An interval's flow state shall be keyed by the SHA-256 of the segment keys the velocity
+          * layer reads (FLOW_KEYS), over the segments in configuration order with contiguous pieces
+          * of one segment joined, and every segment key shall be in exactly one of FLOW_KEYS and
+          * TRANSPORT_KEYS, so that an event that changes transport keys alone adds no flow state
+          * and a new key is classified before it loads; a state joined from pieces is the split
+          * state to the rounding of the inflow summed per segment, not bitwise; and the number of
+          * distinct states, the run's flow cost in solves, shall be reported when the manager is
+          * built, before anything is solved.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scenarios.py (flow_states; n_flow_states; FLOW_KEYS, TRANSPORT_KEYS; flow_segments; flow_fingerprint); 3.2 scenarios.py";
+        }
+    }
+
+    requirement def <'OBL-T16-3'> OBL_T16_3 {
+        doc /*
+          * An interval's concentration boundary shall be built from the interval's own
+          * configuration, and the initial fields shall be the initial event's value per class on
+          * the non-SOLID cells, zero in SOLID cells, and zero without an initial event.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scenarios.py (conditions_for; initial_fields)";
+        }
+    }
+
+    requirement def <'OBL-T16-4'> OBL_T16_4 {
+        doc /*
+          * The scenario manager shall be refused, when it is built and before a run starts, for a
+          * configuration without a scenario, on a mesh of another grid, and for an interval's vent
+          * that the vents' one derivation refuses on the mesh.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scenarios.py (ScenarioManager)";
+        }
+    }
+
+    requirement def <'OBL-T17-1'> OBL_T17_1 {
+        doc /*
+          * The sources at a time shall be one [ny, nx] rate per class, summed over the active
+          * sources: a source's rate uniform over the non-SOLID cells whose centres lie in its box,
+          * an emission divided by those cells' area, and zero in SOLID cells and elsewhere; every
+          * class shall have its array when no source is active, and a box with no non-SOLID cell
+          * centre shall be refused when the manager is built.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 scenarios.py (sources_at; ScenarioManager); 3.2 scenarios.py";
+        }
+    }
+
+    requirement def <'OBL-A05-1'> OBL_A05_1 {
+        doc /*
+          * Placement shall read a run's arrival maps from its /arrival/ group, resolved to the
+          * step, or, where the group is absent or refused, rebuild them from its stored frames with
+          * the thresholds, mesh and contaminating events of the configuration the file records, on
+          * the channels and by the march's rule, flagged frame-resolved with the reason; a rebuilt
+          * map is never before the step map, reaches no cell it does not, and misses a cell at or
+          * above its threshold only between two frames.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (arrival_from_frames; arrival_from_run; RunArrival); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A05-2'> OBL_A05_2 {
+        doc /*
+          * A layout shall be scored over units of (scenario, contaminating event, counter channel),
+          * every contaminating event of every scenario in every channel, channel k the sum of class
+          * k and every larger class (class k alone for an older file's per-class maps); a unit's
+          * latency at a cell is its arrival less its event's onset, and its cap its run's t_final
+          * less the onset.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (latency; detection_units; Units; exclude_units); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A05-3'> OBL_A05_3 {
+        doc /*
+          * A layout's score shall be, per unit, the least latency over its cells, read as the worst
+          * case (the largest, infinite when a unit is undetected), the mean of the latencies capped
+          * at each unit's cap and the coverage within a stated time, and flagged when a unit is
+          * frame-resolved; the search shall remove and report the units no candidate reaches, be
+          * exact for one and two sensors under either rule and for the worst case at any count by a
+          * set cover, fall to the mean rule and say so when no layout of the count detects every
+          * coverable unit, break ties under the worst case by the mean and under the mean by the
+          * worst case, then by candidate order, and return its cells in row-major order.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (score; given_layout; search; Layout); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A05-4'> OBL_A05_4 {
+        doc /*
+          * Layouts shall be ranked by the worst case, then the mean, stably, and over one set of
+          * units alone: a layout given beside a search is scored over the search's units less those
+          * it reports uncovered, and layouts over two unit sets are refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (rank; exclude_units); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A05-5'> OBL_A05_5 {
+        doc /*
+          * The candidates shall be the cells that are not SOLID and whose centre lies within the
+          * standoff (Euclidean) of a named surface's faces to the room, or for a stand within the
+          * configured height band above the floor with no SOLID cell below, or every such cell for
+          * the free set; never a cell with a face on an opening (a non-wall segment or vent) of any
+          * configuration or any interval of its scenario, or within the standoff of one, nor a cell
+          * inside or within the standoff of a source box, under every scored scenario's
+          * configuration; configurations of another room are refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (candidates); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A05-6'> OBL_A05_6 {
+        doc /*
+          * A latency whose arrival falls strictly after a switch of the scenario's flow state at or
+          * after the event's onset shall be marked: a switch is an interval boundary at which an
+          * event active before it has ended and the flow fingerprint differs from the interval's
+          * before, and an end at or after t_end is none.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (flow_switches; after_flow_switch); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A03-3'> OBL_A03_3 {
+        doc /*
+          * Placement shall never compare two countings: the units, the ranking and the search in
+          * two roles shall refuse maps, layouts and unit sets of a cumulative and a per-class
+          * counting together, and every record that carries a counting shall take it without a
+          * default.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (detection_units; rank; search_roles; RunArrival, Units, ClearUnits, Layout); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A07-1'> OBL_A07_1 {
+        doc /*
+          * A cell's clear time shall be the earliest stored frame time at or after the end of the
+          * scenario's last event (an initial's its start) from which every stored frame reads its
+          * channel below the threshold, that end itself where none reads at or above, not clear
+          * where the last frame does, and not a number in SOLID cells; the all-clear units are one
+          * per scenario and channel of each run whose scenario ends before t_end, read from its
+          * frames on the channels, each with the largest spacing of its frames from that end on.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (scenario_end; clear_times; clear_units; ClearUnits); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A07-2'> OBL_A07_2 {
+        doc /*
+          * A layout's all-clear reading shall give per unit the layout's clear time (the latest of
+          * its cells'), the room's (the latest over the live cells, its cell named, the first in
+          * row-major order), the premature interval between them (not a number where either is not
+          * clear) and the live area's fraction at or above at the layout's clear time; a not clear
+          * never enters arithmetic, and the ranking keys are the interval, infinite where the room
+          * is not clear and the layout is, and zero where the layout is not clear.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (clear_score; room_clear); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-A07-3'> OBL_A07_3 {
+        doc /*
+          * All-clear sensors shall be added to a detection layout one at a time, each the least
+          * worst key, ties by the mean key, then by the least worst fraction, then by candidate
+          * order, never a cell already in the layout; the search in two roles searches the
+          * detection sensors at the count less the all-clear ones, then adds those.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 4 placement.py (add_all_clear; search_roles); 3.2 placement.py";
+        }
+    }
+
+    requirement def <'OBL-S06-1'> OBL_S06_1 {
+        doc /*
+          * A cuda run shall take the device's exclusive lock, the operating system's lock on one
+          * file under the user's home or the file CFD_DEVICE_LOCK names, before it opens the
+          * device, waiting while another process holds it and saying so; the lock shall end with
+          * the last process holding the file open, however it ends; a child handed its parent's
+          * lock shall hold it through the inherited file and take no other, and a handed descriptor
+          * that is not open, is not the lock's file by device and inode, or is that file where
+          * another process holds the lock shall be refused.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 device_lock.py";
+            pendingParent = "REQ-S06";
+        }
+    }
+
     /* --- Which function or part satisfies what (prompt 115: a capability by a function of
      * CFD_Logical::tool, a design constraint by a part of CFD_Architecture::sim) --- */
 
@@ -2718,6 +3071,30 @@ package CFD_Requirements {
     satisfy requirement oblS17_2 : OBL_S17_2 by sim.turbulence;
     satisfy requirement oblS14_4 : OBL_S14_4 by sim.solver_staggered;
     satisfy requirement oblN04_3 : OBL_N04_3 by sim.forces;
+
+    satisfy requirement a01 : REQ_A01 by tool.watchTheSensors;
+    satisfy requirement a02 : REQ_A02 by tool.watchTheSensors;
+    satisfy requirement a03 : REQ_A03 by tool.watchTheSensors;
+    satisfy requirement a04 : REQ_A04 by tool.watchTheSensors;
+    satisfy requirement a05 : REQ_A05 by tool.supportDecisions;
+    satisfy requirement a07 : REQ_A07 by tool.supportDecisions;
+
+    satisfy requirement oblT16_1 : OBL_T16_1 by tool.runAScenario;
+    satisfy requirement oblT16_2 : OBL_T16_2 by tool.runAScenario;
+    satisfy requirement oblT16_3 : OBL_T16_3 by tool.runAScenario;
+    satisfy requirement oblT16_4 : OBL_T16_4 by tool.runAScenario;
+    satisfy requirement oblT17_1 : OBL_T17_1 by tool.runAScenario;
+    satisfy requirement oblA05_1 : OBL_A05_1 by tool.supportDecisions;
+    satisfy requirement oblA05_2 : OBL_A05_2 by tool.supportDecisions;
+    satisfy requirement oblA05_3 : OBL_A05_3 by tool.supportDecisions;
+    satisfy requirement oblA05_4 : OBL_A05_4 by tool.supportDecisions;
+    satisfy requirement oblA05_5 : OBL_A05_5 by tool.supportDecisions;
+    satisfy requirement oblA05_6 : OBL_A05_6 by tool.supportDecisions;
+    satisfy requirement oblA03_3 : OBL_A03_3 by tool.supportDecisions;
+    satisfy requirement oblA07_1 : OBL_A07_1 by tool.supportDecisions;
+    satisfy requirement oblA07_2 : OBL_A07_2 by tool.supportDecisions;
+    satisfy requirement oblA07_3 : OBL_A07_3 by tool.supportDecisions;
+    satisfy requirement oblS06_1 : OBL_S06_1 by sim.device_lock;
 
     /* --- Each obligation under its parent --- */
 
@@ -2919,5 +3296,60 @@ package CFD_Requirements {
         end #derive ::> oblN04_1;
         end #derive ::> oblN04_2;
         end #derive ::> oblN04_3;
+    }
+
+    #derivation connection a01_obligations {
+        end #original ::> a01;
+        end #derive ::> oblA01_1;
+        end #derive ::> oblA01_2;
+    }
+
+    #derivation connection a02_obligations {
+        end #original ::> a02;
+        end #derive ::> oblA02_1;
+    }
+
+    #derivation connection a03_obligations {
+        end #original ::> a03;
+        end #derive ::> oblA03_1;
+        end #derive ::> oblA03_2;
+        end #derive ::> oblA03_3;
+    }
+
+    #derivation connection a04_obligations {
+        end #original ::> a04;
+        end #derive ::> oblA04_1;
+        end #derive ::> oblA04_2;
+        end #derive ::> oblA04_3;
+    }
+
+    #derivation connection a05_obligations {
+        end #original ::> a05;
+        end #derive ::> oblA05_1;
+        end #derive ::> oblA05_2;
+        end #derive ::> oblA05_3;
+        end #derive ::> oblA05_4;
+        end #derive ::> oblA05_5;
+        end #derive ::> oblA05_6;
+    }
+
+    #derivation connection a07_obligations {
+        end #original ::> a07;
+        end #derive ::> oblA07_1;
+        end #derive ::> oblA07_2;
+        end #derive ::> oblA07_3;
+    }
+
+    #derivation connection t16_scenario_obligations {
+        end #original ::> t16;
+        end #derive ::> oblT16_1;
+        end #derive ::> oblT16_2;
+        end #derive ::> oblT16_3;
+        end #derive ::> oblT16_4;
+    }
+
+    #derivation connection t17_scenario_obligations {
+        end #original ::> t17;
+        end #derive ::> oblT17_1;
     }
 }
