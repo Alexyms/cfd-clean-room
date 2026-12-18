@@ -28,7 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -43,11 +43,13 @@ import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set abo
 
 MODEL_DIR = ROOT / "System-model"
 # The migration ledgers, one per slice (ADR-019 G): the pilot's, the
-# foundation's (prompt 116) and the flow solve's (prompt 117).
+# foundation's (prompt 116), the flow solve's (prompt 117) and operating the
+# room's (prompt 118).
 LEDGERS = (
     ROOT / "docs" / "model_migration" / "ledger_transport.md",
     ROOT / "docs" / "model_migration" / "ledger_foundation.md",
     ROOT / "docs" / "model_migration" / "ledger_flow.md",
+    ROOT / "docs" / "model_migration" / "ledger_operate.md",
 )
 PILOT_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
 # Migration slice 1, the foundation (prompt 116): carried from SYSTEM.md's rows.
@@ -65,8 +67,15 @@ FLOW_REQUIREMENTS = [
     *(f"REQ-S{n:02d}" for n in (1, 2, 3, 4, 5, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18)),
     "REQ-N04",
 ]
+# Migration slice 3, operating the room (prompt 118): carried from SYSTEM.md's rows.
+OPERATE_REQUIREMENTS = [f"REQ-A{n:02d}" for n in (1, 2, 3, 4, 5, 7)]
 # The requirements the model holds that SYSTEM.md's register still has a row for.
-SLICE_REQUIREMENTS = PILOT_REQUIREMENTS + FOUNDATION_REQUIREMENTS + FLOW_REQUIREMENTS
+SLICE_REQUIREMENTS = (
+    PILOT_REQUIREMENTS
+    + FOUNDATION_REQUIREMENTS
+    + FLOW_REQUIREMENTS
+    + OPERATE_REQUIREMENTS
+)
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
@@ -89,6 +98,8 @@ LOGICAL_LAYER = ROOT / "docs" / "model_migration" / "logical_layer.md"
 SLICE_FOUNDATION = ROOT / "docs" / "model_migration" / "slice_foundation.md"
 # The design prompt 117 builds to: the flow solve's parts, items and requirements.
 SLICE_FLOW = ROOT / "docs" / "model_migration" / "slice_flow.md"
+# The design prompt 118 builds to: operating the room's parts, items and requirements.
+SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
 
 
 def ledger_text() -> str:
@@ -2654,8 +2665,9 @@ class TestTheCommittedModel:
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         obligations = set(st.OBLIGATION_RE.findall(model_text))
         # 44 in the pilot, 11 raised on 2026-12-11, 31 of the foundation (prompt
-        # 116), 33 of the flow solve (prompt 117)
-        assert len(obligations) > 90
+        # 116), 33 of the flow solve (prompt 117), 16 of operating the room
+        # (prompt 118)
+        assert len(obligations) > 110
         ledger = ledger_text()
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
         for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
@@ -2889,8 +2901,9 @@ class TestTheClassification:
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
-        # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt 117)
-        assert len(obligations) == 97
+        # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
+        # 117), 16 of operating the room (prompt 118)
+        assert len(obligations) == 113
         assert classification_differences(rows, functions, register, obligations) == []
 
     @pytest.mark.parametrize(
@@ -3259,6 +3272,176 @@ class TestTheFlowSlice:
         assert [edge for edge in touching if not rows[edge].startswith("`")] == []
 
 
+OPERATE_MODULES = (
+    "src/scenarios.py",
+    "src/placement.py",
+    "src/march_records.py",
+    "src/device_lock.py",
+)
+OPERATE_ITEMS = (
+    "ScenarioTimeline",
+    "SensorLayout",
+    "LayoutScore",
+    "ClearScore",
+    "DeviceClaim",
+)
+
+
+def operate_parts(
+    text: str | None = None,
+) -> dict[str, tuple[str, str, frozenset[str]]]:
+    """The operate slice's parts table (prompt 118): definition, module and functions.
+
+    A functions cell names each function with what of the part it carries in
+    parentheses (``defineTheRoom (the events)``); the names alone are read.
+    """
+    if text is None:
+        text = SLICE_OPERATE.read_text(encoding="utf-8")
+    section = text.split("## Physical parts")[1].split("\n## ")[0]
+    rows: dict[str, tuple[str, str, frozenset[str]]] = {}
+    for line in section.splitlines():
+        if not line.startswith("| ") or line.startswith(("| Usage", "|---")):
+            continue
+        usage, definition, module, _role, functions = _cells(line)
+        names = re.findall(r"(\w+)(?:\s*\([^)]*\))?", functions)
+        rows[usage] = (definition, module, frozenset(names))
+    return rows
+
+
+@pytest.mark.unit
+class TestTheOperateSlice:
+    """Prompt 118's design against the committed model's generated views.
+
+    The four parts and their allocations (the scenario manager to two
+    functions), the six requirements' kinds and satisfiers, the pilot's
+    waiting obligations derived, the design's items and every import of the
+    four modules connected, each read from the design file and the views,
+    with a control that one changed entry is found.
+    """
+
+    @staticmethod
+    def _allocated() -> Callable[[str], frozenset[str]]:
+        allocation = _view("ALLOCATION.md")
+        functions = allocation.split("## Functions by physical part")[1].splitlines()[2]
+        names = _cells(functions)[2:]
+
+        def allocated(usage: str) -> frozenset[str]:
+            line = next(
+                line
+                for line in allocation.splitlines()
+                if line.startswith(f"| {usage} |")
+            )
+            return frozenset(
+                n for n, m in zip(names, _cells(line)[2:], strict=True) if m
+            )
+
+        return allocated
+
+    def test_the_parts_are_the_designs_and_allocated_as_it_says(self) -> None:
+        """Each part of the design's table modelled on its module, under its functions."""
+        rows = operate_parts()
+        assert sorted(module for _, module, _ in rows.values()) == sorted(
+            OPERATE_MODULES
+        )
+        assert rows["scenarios"][2] == {"defineTheRoom", "runAScenario"}
+        icd = _view("ICD.md")
+        allocated = self._allocated()
+        for usage, (_definition, module, functions) in rows.items():
+            assert f"| `{usage}` | `{module}` | modelled |" in icd, usage
+            assert allocated(usage) == functions, usage
+
+    def test_the_parts_comparison_can_fail(self) -> None:
+        """The control: one function of the design's table changed."""
+        rows = operate_parts(
+            SLICE_OPERATE.read_text(encoding="utf-8").replace(
+                "| device_lock | DeviceLock | src/device_lock.py | modelled (new) | "
+                "runAScenario |",
+                "| device_lock | DeviceLock | src/device_lock.py | modelled (new) | "
+                "recordAndPresent |",
+            )
+        )
+        allocated = self._allocated()
+        assert allocated("device_lock") != rows["device_lock"][2]
+
+    def test_the_six_are_the_designs_table(self) -> None:
+        """Their kinds and satisfiers as the design's table says."""
+        rows = flow_design(SLICE_OPERATE.read_text(encoding="utf-8"))
+        assert sorted(rows) == sorted(OPERATE_REQUIREMENTS)
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} == rows
+
+    def test_the_six_comparison_can_fail(self) -> None:
+        """The control: one satisfier of the design's table changed."""
+        rows = flow_design(
+            SLICE_OPERATE.read_text(encoding="utf-8").replace(
+                "| REQ-A05, A07 | capability | supportDecisions |",
+                "| REQ-A05, A07 | capability | watchTheSensors |",
+            )
+        )
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} != rows
+
+    def test_the_pilots_waiting_obligations_are_derived(self) -> None:
+        """OBL-A01-1 to OBL-A04-3 derive from REQ-A01 to REQ-A04; none waits on one."""
+        tail = _view("REQUIREMENTS.md").split("## Obligations")[1]
+        parents = {
+            cells[0]: cells[2]
+            for line in tail.splitlines()
+            if line.startswith("| OBL-") and (cells := _cells(line))
+        }
+        waiting = {
+            "OBL-A01-1": "REQ-A01",
+            "OBL-A01-2": "REQ-A01",
+            "OBL-A02-1": "REQ-A02",
+            "OBL-A03-1": "REQ-A03",
+            "OBL-A03-2": "REQ-A03",
+            "OBL-A04-1": "REQ-A04",
+            "OBL-A04-2": "REQ-A04",
+            "OBL-A04-3": "REQ-A04",
+        }
+        assert {o: parents[o] for o in waiting} == waiting
+        model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
+        pending = set(re.findall(r'pendingParent = "(REQ-[^"]+)";', model_text))
+        held = set(re.findall(r"requirement def <'(REQ-[^']+)'>", model_text))
+        assert pending and pending & held == set()
+
+    def test_the_items_are_the_designs(self) -> None:
+        """The design's five items described in the interface view."""
+        icd = _view("ICD.md")
+        described = icd.split("## What each item is")[1].split("\n## ")[0]
+        for item in OPERATE_ITEMS:
+            assert f"- `{item}`: " in described, item
+        port = next(
+            line
+            for line in icd.splitlines()
+            if line.startswith("| `IntervalPlanPort` |")
+        )
+        assert "out `timeline: ScenarioTimeline`" in port
+
+    def test_every_import_of_the_operate_slice_is_connected(self) -> None:
+        """Every import touching the four modules, where both ends have parts, is connected.
+
+        Read from DSM.md's import table beside the source graph: each such
+        import is in the table, and none is NOT CONNECTED or unchecked.
+        """
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        table = _view("DSM.md").split("## The source's import graph beside the model")[
+            1
+        ]
+        rows = {
+            (cells[0].strip("`"), cells[1].strip("`")): cells[2]
+            for line in table.split("\n## ")[0].splitlines()
+            if line.startswith("| `") and (cells := _cells(line))
+        }
+        touching = sorted(
+            edge
+            for edge in source.edges
+            if set(edge) & set(OPERATE_MODULES) and edge in rows
+        )
+        assert len(touching) >= 19  # 19 at prompt 118
+        assert [edge for edge in touching if not rows[edge].startswith("`")] == []
+
+
 @pytest.mark.unit
 @pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("bash") is None,
@@ -3514,16 +3697,20 @@ class TestThroughTheKernel:
             "constants",
             "decision_page",
             "decision_reference",
+            "device_lock",
             "forces",
             "io_manager",
+            "march_records",
             "mesh",
             "momentum",
             "monitor",
             "multigrid",
             "particles",
+            "placement",
             "pressure",
             "release_batch",
             "scalar_scheme",
+            "scenarios",
             "solver_staggered",
             "solver_transport",
             "staggered",
@@ -3531,6 +3718,8 @@ class TestThroughTheKernel:
             "time_integration",
             "turbulence",
         ]
+        # Every part the architecture names is modelled since prompt 118.
+        assert [p.usage for p in facts.parts if p.role == st.ROLE_EXTERNAL] == []
         # The page was planned in prompt 112 and built in prompt 113: no part
         # is planned. One case is pending: REQ-D08's, on a second room (Alex,
         # 2026-12-16, prompt 114); REQ-V04's was built with the flow slice
@@ -3542,11 +3731,13 @@ class TestThroughTheKernel:
         ]
         # The logical layer (prompt 115): eight functions, every part allocated
         # once, scalar_scheme twice since the flow slice (prompt 117: the
-        # turbulence model shares it), and the kinds and satisfy links the
+        # turbulence model shares it) and scenarios twice since prompt 118 (its
+        # events and its intervals), and the kinds and satisfy links the
         # export carries are the table's.
         assert len(facts.functions) == 8
         assert sorted(a.allocated for a in facts.allocations) == sorted(
-            [f"sim.{p.usage}" for p in facts.parts] + ["sim.scalar_scheme"]
+            [f"sim.{p.usage}" for p in facts.parts]
+            + ["sim.scalar_scheme", "sim.scenarios"]
         )
         # The links are directed since prompt 116: sixteen dependencies, the
         # design's, and no undirected connection left.
@@ -3756,6 +3947,11 @@ class TestThroughTheKernel:
         )
         _edit(
             logical,
+            "    allocate CFD_Architecture::sim.scenarios to tool.runAScenario;\n",
+            "",
+        )
+        _edit(
+            logical,
             "allocate CFD_Architecture::sim.mesh to tool.representTheRoomOnAGrid;",
             "allocate CFD_Architecture::sim.mesh to tool.solveTheAirflow;",
         )
@@ -3836,7 +4032,8 @@ class TestThroughTheKernel:
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 3, result.stdout[-2000:]
         assert "the model breaks its own rules" in result.stderr
-        # The foundation's four and, since prompt 117, the flow slice's five.
+        # The foundation's four, since prompt 117 the flow slice's five, and
+        # since prompt 118 placement's.
         layout_interfaces = (
             "layoutToBoundary",
             "layoutToTransport",
@@ -3847,6 +4044,7 @@ class TestThroughTheKernel:
             "layoutToMomentum",
             "layoutToPressure",
             "layoutToTurbulence",
+            "layoutToPlacement",
         )
         for interface_name in layout_interfaces:
             assert (
