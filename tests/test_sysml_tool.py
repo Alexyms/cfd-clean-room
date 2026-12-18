@@ -4348,8 +4348,11 @@ class TestThroughTheKernel:
             "boundary_vents",
             "config",
             "constants",
+            "core_backend",
+            "cpu_core",
             "decision_page",
             "decision_reference",
+            "device_core",
             "device_lock",
             "forces",
             "io_manager",
@@ -4358,10 +4361,13 @@ class TestThroughTheKernel:
             "momentum",
             "monitor",
             "multigrid",
+            "page_data",
             "particles",
             "placement",
             "pressure",
             "release_batch",
+            "release_batch_runner",
+            "run_scenario",
             "scalar_scheme",
             "scenarios",
             "solver_staggered",
@@ -4370,8 +4376,11 @@ class TestThroughTheKernel:
             "stopping",
             "time_integration",
             "turbulence",
+            "visual_frames",
+            "visualize",
         ]
-        # Every part the architecture names is modelled since prompt 118.
+        # Every part the architecture names is modelled since prompt 118, the
+        # compiled core, its backend and the scripts since prompt 119.
         assert [p.usage for p in facts.parts if p.role == st.ROLE_EXTERNAL] == []
         # The page was planned in prompt 112 and built in prompt 113: no part
         # is planned. One case is pending: REQ-D08's, on a second room (Alex,
@@ -4384,13 +4393,15 @@ class TestThroughTheKernel:
         ]
         # The logical layer (prompt 115): eight functions, every part allocated
         # once, scalar_scheme twice since the flow slice (prompt 117: the
-        # turbulence model shares it) and scenarios twice since prompt 118 (its
-        # events and its intervals), and the kinds and satisfy links the
-        # export carries are the table's.
+        # turbulence model shares it), scenarios twice since prompt 118 (its
+        # events and its intervals) and the core's three parts three times
+        # since prompt 119, and the kinds and satisfy links the export carries
+        # are the table's, "the core" read as its two parts.
         assert len(facts.functions) == 8
         assert sorted(a.allocated for a in facts.allocations) == sorted(
             [f"sim.{p.usage}" for p in facts.parts]
             + ["sim.scalar_scheme", "sim.scenarios"]
+            + [f"sim.{u}" for u in ("cpu_core", "device_core", "core_backend") * 2]
         )
         # The links are directed since prompt 116: sixteen dependencies, the
         # design's, and no undirected connection left.
@@ -4400,6 +4411,7 @@ class TestThroughTheKernel:
             for link in facts.function_links
         ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         assert {f.usage for f in facts.functions} == functions
         register = {
             r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))
@@ -4693,8 +4705,8 @@ class TestThroughTheKernel:
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 3, result.stdout[-2000:]
         assert "the model breaks its own rules" in result.stderr
-        # The foundation's four, since prompt 117 the flow slice's five, and
-        # since prompt 118 placement's.
+        # The foundation's four, since prompt 117 the flow slice's five, since
+        # prompt 118 placement's and since prompt 119 the core's backend's.
         layout_interfaces = (
             "layoutToBoundary",
             "layoutToTransport",
@@ -4706,6 +4718,7 @@ class TestThroughTheKernel:
             "layoutToPressure",
             "layoutToTurbulence",
             "layoutToPlacement",
+            "layoutToCoreBackend",
         )
         for interface_name in layout_interfaces:
             assert (
