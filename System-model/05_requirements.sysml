@@ -1099,6 +1099,146 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
+    /* --- The compiled core and the product scripts (migration slice 4, prompt 119):
+     * REQ-S06, REQ-V01 to REQ-V03, REQ-N02, REQ-N03 --- */
+
+    requirement def <'REQ-S06'> REQ_S06 {
+        doc /*
+          * The flow solve's outer iteration and the transport march's step shall have a pure NumPy
+          * reference implementation and a compiled implementation, a C++ core and later its CUDA
+          * port, called from Python through a binding (nanobind, ADR-017 B), with the fields
+          * resident in the core for a run. The NumPy reference shall remain in the codebase
+          * permanently as the ground truth for equivalence testing (REQ-N03). *Restated 2026-11-16
+          * (ADR-017 section I, accepted by Alex); the text of 2026-04-15 named the pressure
+          * correction's inner loop, CUDA C++ and pybind11.*
+         */
+        doc rationale /*
+          * NumPy reference validates physics independently of compiled code. The run profile
+          * (prompt 84) bounds a port of the inner loops alone at 2.3 to 2.8 times on a run, so the
+          * whole step moves (ADR-017 decision 2).
+         */
+        doc verifiedBy /*
+          * Integration test: tests/test_core_parity.py and the Phase 6 end-to-end benchmark
+          * (planned, ADR-017 J)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
+    requirement def <'REQ-V01'> REQ_V01 {
+        doc /*
+          * The system shall produce animated visualizations of contamination evolution over time
+          * for each scenario.
+         */
+        doc rationale /*
+          * Primary portfolio deliverable. Visual demonstration of physics and system behavior.
+         */
+        doc verifiedBy /*
+          * Manual review
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-V02'> REQ_V02 {
+        doc /*
+          * Visualizations shall show one particle size channel in the air, and shall compare the
+          * smallest and largest size classes by the share that deposits on surfaces.
+         */
+        doc rationale /*
+          * Amended 2026-12-10 (Alex). The earlier text asked for the sizes' different spatial
+          * patterns in the air; measured on the five product runs, the 0.1 and 5 um fields differ
+          * there by a few percent in the release events and by up to about 20% in the clean-out's
+          * trapped pocket, since the air carries both, and by two to three orders of magnitude in
+          * what deposits.
+         */
+        doc verifiedBy /*
+          * Manual review: `docs/reports/phase7_visualize.md` (prompt 109; the videos show the 0.5
+          * um channel) and `docs/reports/phase7_deposition.png` (the deposited shares from the run
+          * files' last budgets)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-V03'> REQ_V03 {
+        doc /*
+          * Visualizations shall overlay the configured and the searched sensor layouts, with status
+          * indicators that change state when the channel shown reaches its threshold.
+         */
+        doc rationale /*
+          * Connects the physics simulation to the monitoring system visually. Amended 2026-12-10
+          * (Alex): the configured sensors detect none of the four release events, so they alone
+          * would never change state there.
+         */
+        doc verifiedBy /*
+          * Manual review: `docs/reports/phase7_visualize.md` (prompt 109);
+          * `tests/test_visualize.py` (a sensor on at or above the channel's limit, read as the
+          * channel's sum)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-N02'> REQ_N02 {
+        doc /*
+          * The solution shall demonstrate grid convergence at the expected order of accuracy when
+          * the grid is refined.
+         */
+        doc rationale /*
+          * Confirms numerical accuracy. Second-order scheme should reduce error by 4x when grid
+          * spacing is halved.
+         */
+        doc verifiedBy /*
+          * VAL-008
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-N03'> REQ_N03 {
+        doc /*
+          * The compiled core (C++, and CUDA at its step) shall reproduce the NumPy reference at two
+          * levels. (1) Each building block of ADR-017 section C, given identical inputs, shall
+          * match the reference's output to 1e-12 relative to the output's largest magnitude (for a
+          * sum, the sum of its terms' magnitudes; for a pseudo-inverse, its condition on the
+          * operator's range times n eps, against an extended-precision referee), or bit for bit
+          * where the core copies the reference's order of operations; an iterative block is
+          * compared for the reference's iteration count, and the count of stop tests that differ is
+          * reported apart; a chain of blocks is judged block by block, each given the same inputs,
+          * and the chain's own differences are reported and judged at level 2 (amended 2026-11-25,
+          * Alex). (2) A whole run shall agree with the reference's on the benchmark scenarios
+          * within the noise band of ADR-017 section H: every decision output (detection latencies,
+          * clear times, the layouts' ranking, the budget's verdict against REQ-T05) and every field
+          * within the band's limits, read in its three tiers. Where single precision is used, (2)
+          * applies unchanged. *Restated 2026-11-16 (ADR-017 section I, accepted by Alex); the text
+          * of 2026-04-15 asked the CUDA inner loop for results identical to the reference, a
+          * maximum absolute difference below 1e-10 on every output array.*
+         */
+        doc rationale /*
+          * Verifies the Python-to-compiled interface is not introducing bugs through memory layout,
+          * dtype, or indexing errors (level 1), and that the port changes no result the system
+          * reports by more than the system's own error noise, measured (level 2;
+          * `docs/reports/phase6_design.md`, section 2). The 2026-04-15 text's 1e-10 absolute on
+          * every array cannot hold for a whole run: a stop that reads a reduction (ADR-013 C,
+          * ADR-016) can end one iteration apart between two correct implementations, and an
+          * absolute limit means nothing across fields whose scales differ by ten decades. A sum's
+          * rounding scales with its terms' magnitudes, not its result, so a cancelling sum such as
+          * ADR-016's leftover is compared on that scale (ADR-017 G).
+         */
+        doc verifiedBy /*
+          * Planned: tests/test_core_parity.py (level 1, Phase 6 steps 2 to 5); the Phase 6
+          * end-to-end benchmark (level 2, step 6). Now: tests/test_core_parity.py for
+          * `reduce.pairwise_sum` (level 1, bitwise, Phase 6 step 1, prompt 86), for step 2's
+          * blocks, the grid and the explicit flux (bitwise, prompt 87) and `implicit_step` (Jacobi
+          * bitwise; CG for the reference's count, the differing counts recorded, prompt 88); level
+          * 2 by `scripts/compare_runs.py` on the five product scenarios on 80x30 (prompt 96) and on
+          * 320x120 with the probe's two 160x60 runs (prompts 97 and 97b,
+          * `docs/reports/phase6_end_to_end.md`): every decision, every flow stop and every field in
+          * ADR-017 H's first tier on all seven pairs, the limits unchanged on 320x120 and resting
+          * there on ten times one flipped Jacobi stop's measured effect (Alex, 2026-11-27, ADR-017
+          * H), the class fields on 320x120 read against the probe's spread and the flow fields and
+          * sensor channels against the 320x120 spread, the comparator refusing a band whose spread
+          * exceeds its limit (Alex, 2026-11-28); level 2 met (Phase 6 step 6)
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::designConstraint; }
+    }
+
     /* --- Raised from obligations (Alex, 2026-12-11): REQ-T15 to REQ-T24, REQ-A08 --- */
 
     requirement def <'REQ-T15'> REQ_T15 {
@@ -1884,7 +2024,6 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 solver_transport.py (FieldHistory); 3.2 io_manager.py; 3.2 solver_transport.py";
-            pendingParent = "REQ-V01";
         }
     }
 
@@ -2886,7 +3025,221 @@ package CFD_Requirements {
          */
         @ObligationMeta {
             source = "SYSTEM.md 3.2 device_lock.py";
-            pendingParent = "REQ-S06";
+        }
+    }
+
+    /* --- The compiled core's and the scripts' obligations (prompt 119) --- */
+
+    requirement def <'OBL-N03-1'> OBL_N03_1 {
+        doc /*
+          * The compiled core's binding shall take and return field arrays as float64 [ny, nx],
+          * row-major and contiguous, in the shapes core_backend hands in, and compute in double
+          * precision on the CPU, refusing an array of another dtype, shape or layout, and an output
+          * that overlaps an input, with the reference's exception types.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (what to check: the nanobind module's arrays); 3.3 Array conventions";
+        }
+    }
+
+    requirement def <'OBL-N03-2'> OBL_N03_2 {
+        doc /*
+          * Each block of the compiled core, given the reference's inputs, shall give the
+          * reference's output bit for bit where the core copies its order of operations (ADR-017 G)
+          * and within 1e-12 of the output's largest magnitude otherwise; an iterative block shall
+          * stop at the reference's iteration count, with the count of stop tests that differ
+          * reported apart; a chain of blocks is judged block by block. A change of the arithmetic
+          * of a reference module the core copies (the momentum predictor, the pressure correction
+          * and its conjugate gradients and multigrid, the k-epsilon model and its walls, the
+          * stopping rule, the outer iteration, the class step and the march's observation) is one
+          * the core follows, which its parity tests fail until it does.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (what to check: the reference's order where ADR-017 G copies it; REQ-N03's two levels; a change of the arithmetic of each copied module); 3.2 momentum.py, pressure.py, multigrid.py, turbulence.py (core/ with its parity module)";
+        }
+    }
+
+    requirement def <'OBL-N03-3'> OBL_N03_3 {
+        doc /*
+          * What the core reads and returns by name shall be the reference's names, so that a
+          * renamed field fails at the call and not at the build: a budget's ten terms and a
+          * breach's four attributes, which core_backend maps to MassBudget and
+          * ConservationBreachError; the fields set_interval reads from a class's ConcentrationFaces
+          * and Recirculation and the u and v of a drift's FaceVelocities; the recovery state's six
+          * names and the arrival maps' shape, which core_backend hands between the trackers and the
+          * core; PressureBreakdown's two attributes and PositivityFailure's six; and the attributes
+          * the turbulence model reads from a state, faces and conditions.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (what to check: the budget's ten terms, the breach's four attributes, set_interval's fields, the march's recovery state and maps, the pressure correction's and the turbulence model's names); 3.2 staggered.py and boundary_concentration.py (the compiled core's binding)";
+        }
+    }
+
+    requirement def <'OBL-N03-4'> OBL_N03_4 {
+        doc /*
+          * The orders the core holds shall be the reference's: the edges' order (bottom, top, left,
+          * right) of the tangential conditions, the walls and the four edges' entries
+          * (is_dirichlet, value, wall_distance); the outlets' edges (left, right, bottom, top); the
+          * five coefficient arrays and the multigrid's keys; a variant's seven constants; the faces
+          * that admit air, in the order initial_values sums them; and the stopping rule's tuple
+          * (window, velocity_scale, flux_scale, iteration_error_tol, mass_imbalance_tol), with
+          * RATE_WINDOW handed in, since the core does not hold it.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (what to check: the momentum predictor's, the pressure correction's, the turbulence model's and the outer iteration's orders)";
+        }
+    }
+
+    requirement def <'OBL-N03-5'> OBL_N03_5 {
+        doc /*
+          * Where the reference forms a logarithm or a power, the core shall call the C library on
+          * one value at a time, and its parity with the reference shall be read with NumPy's
+          * AVX-512 loops off (NPY_DISABLE_CPU_FEATURES=X86_V4), as CI's core job runs it; the
+          * device's log, exp and pow shall be this machine's C library's bit for bit.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (what to check: NumPy's float64 log and power loops; step 5a's elementary; the device's elementary functions, prompt 104)";
+        }
+    }
+
+    requirement def <'OBL-N03-6'> OBL_N03_6 {
+        doc /*
+          * Every stage of a cuda run on the device (the class step, the march, the momentum
+          * predictor, the pressure correction, the turbulence model and its walls, and the outer
+          * iteration) shall be the CPU core's bit for bit, each element the CPU core's expression
+          * shared or transcribed, so a change of the CPU core's arithmetic is one the device's
+          * transcription follows; a CUDA error shall be a status carrying the runtime's number,
+          * raised as _cfdcore.DeviceError, and the device's tests shall skip where no device is
+          * found and fail instead under CFD_REQUIRE_CUDA=1.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (from step 7's first pass, prompt 98, to Phase 6's gate, prompt 108: the device's stages, bit for bit the CPU core's)";
+        }
+    }
+
+    requirement def <'OBL-N03-7'> OBL_N03_7 {
+        doc /*
+          * A whole run on the compiled core shall agree with the reference's on the benchmark
+          * scenarios within the noise band of ADR-017 H: every decision output and every field
+          * within the band's limits, read in its three tiers, and the comparison shall refuse a
+          * band whose spread exceeds its limit.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 2.6 REQ-N03 (level 2, by scripts/compare_runs.py); 3.2 core/ (what to check: REQ-N03's two levels)";
+        }
+    }
+
+    requirement def <'OBL-S06-2'> OBL_S06_2 {
+        doc /*
+          * core_backend shall import _cfdcore only inside the functions that call it, so that it
+          * loads where the core is not built, and refuse a compiled run (require_core) where the
+          * module cannot be imported and, under cuda, where it was built without CFD_CORE_CUDA or
+          * finds no device; the binding shall import nothing from src.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core_backend.py (_cfdcore imported inside the functions, require_core); 3.2 core/ (the binding imports nothing from src)";
+        }
+    }
+
+    requirement def <'OBL-S06-3'> OBL_S06_3 {
+        doc /*
+          * Under a compiled backend the run shall be the reference's with its march and its steady
+          * solves in the core: CoreRun is CoreMarch mixed into the march's _Run, replacing march
+          * alone, so a change of _Run.march's signature or of the calls run makes around it is one
+          * CoreMarch follows; CoreSolver subclasses StaggeredSolver, replaces solve_steady and
+          * refuses solve_transient; steady_solver builds a CoreSolver under core and cuda and the
+          * class the caller names otherwise; and the core's run makes the reference's decisions,
+          * restarts bit for bit and refuses a run file of the other backend.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core_backend.py; 3.2 core/ (what to check: time_integration.CoreRun is core_backend.CoreMarch mixed into _Run); 3.2 time_integration.py";
+        }
+    }
+
+    requirement def <'OBL-S06-4'> OBL_S06_4 {
+        doc /*
+          * The core's march shall read the step count, the times and the plan's counts as dt is
+          * read, refusing a bool, a float where a count is read, a time that is not finite and a
+          * negative step count (a NaN arrival time, the maps' state before their first update, is
+          * not refused); a march stopped by a breach or a refused step shall leave the run
+          * finished, so that only restore makes it one at a step boundary again; and core_backend
+          * shall refuse a stop reason the core's state does not bear out.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core/ (what to check: from round 1 of step 3b, March2's reading, a march stopped by a breach, the stop reason)";
+        }
+    }
+
+    requirement def <'OBL-S06-5'> OBL_S06_5 {
+        doc /*
+          * A cuda run shall be the core run but for its backend and its stages: its run file
+          * records the device's stages (DEVICE_STAGES, ("march", "flow")), its march and flow solve
+          * are the device's, the flow state it solves copied to the march on the device, a march
+          * call's rows written on a thread of their own while the device runs the next call, the
+          * reads a frame or checkpoint needs made before that call, and a _cfdcore.DeviceError
+          * carries the place the run stood.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core_backend.py (DEVICE_STAGES, core_march, flow_modules, flow_solver, device_flow, _Writer, mark_place)";
+        }
+    }
+
+    requirement def <'OBL-S06-6'> OBL_S06_6 {
+        doc /*
+          * A cuda run's runner shall resume its child from the run file's last checkpoint after the
+          * device's error 719, at most twice, the resumed run the uninterrupted run but for its
+          * resume record, and resume no other error.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core_backend.py (scripts/run_scenario.py, prompt 107: DEVICE_LOST_ERROR, PLACE_ATTR, device_error_number, inject_device_fault)";
+        }
+    }
+
+    requirement def <'OBL-S06-7'> OBL_S06_7 {
+        doc /*
+          * The runner's child shall run in a session of its own: an interrupt reaches the runner
+          * alone, which passes it on, the child ending at the end of its current core call and
+          * killed if it still runs GRACE_SECONDS (30 s) later or at a second interrupt; on Linux
+          * the child ends with its runner, so a runner killed outright leaves no process holding
+          * the lock.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 core_backend.py (scripts/run_scenario.py, prompt 108: the child's session, GRACE_SECONDS, PR_SET_PDEATHSIG)";
+        }
+    }
+
+    requirement def <'OBL-V01-2'> OBL_V01_2 {
+        doc /*
+          * The frames shall be drawn on a uniform playback clock that ends at the run's end, each
+          * instant showing the latest stored frame at or before it and the flow state in force at
+          * that time, which changes at the events' edges, with the room at its true proportion in
+          * the domain's coordinates.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 3.2 scenarios.py and mesh.py (scripts/visual_frames.py, prompt 109); 3.3 Coordinate system (consistent across mesh, boundary, solver, and visualization)";
+        }
+    }
+
+    requirement def <'OBL-V02-1'> OBL_V02_1 {
+        doc /*
+          * Each class's deposited share shall be read from the run file's last budgets, the
+          * deposited over what was supplied, and is not a number where nothing was supplied.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 2.5 REQ-V02 (Verified By: the deposited shares from the run files' last budgets); 3.2 config.py (scripts/visual_frames.py)";
+        }
+    }
+
+    requirement def <'OBL-V03-1'> OBL_V03_1 {
+        doc /*
+          * A sensor shall be drawn on where the channel shown reads at or above its limit at the
+          * sensor's cell, the channel the sum of its classes as the monitor sums it, each layout
+          * reading its own cells in order; the layouts' first alarms shall be read from the
+          * step-resolved arrival maps by placement's latency rule, a per-class map refused, and a
+          * room that starts dirty prints no latency.
+         */
+        @ObligationMeta {
+            source = "SYSTEM.md 2.5 REQ-V03 (Verified By: tests/test_visualize.py); 3.2 config.py, mesh.py and placement.py (scripts/visual_frames.py, prompt 109: sensors, class_thresholds, latency)";
         }
     }
 
@@ -3095,6 +3448,40 @@ package CFD_Requirements {
     satisfy requirement oblA07_2 : OBL_A07_2 by tool.supportDecisions;
     satisfy requirement oblA07_3 : OBL_A07_3 by tool.supportDecisions;
     satisfy requirement oblS06_1 : OBL_S06_1 by sim.device_lock;
+
+    satisfy requirement s06 : REQ_S06 by sim.solver_staggered;
+    satisfy requirement s06_by_solver_transport : REQ_S06 by sim.solver_transport;
+    satisfy requirement s06_by_cpu_core : REQ_S06 by sim.cpu_core;
+    satisfy requirement s06_by_device_core : REQ_S06 by sim.device_core;
+    satisfy requirement v01 : REQ_V01 by tool.recordAndPresent;
+    satisfy requirement v02 : REQ_V02 by tool.recordAndPresent;
+    satisfy requirement v03 : REQ_V03 by tool.recordAndPresent;
+    satisfy requirement n02 : REQ_N02 by tool.carryTheParticles;
+    satisfy requirement n03 : REQ_N03 by sim.cpu_core;
+    satisfy requirement n03_by_device_core : REQ_N03 by sim.device_core;
+
+    satisfy requirement oblN03_1 : OBL_N03_1 by sim.cpu_core;
+    satisfy requirement oblN03_2 : OBL_N03_2 by sim.cpu_core;
+    satisfy requirement oblN03_3 : OBL_N03_3 by sim.cpu_core;
+    satisfy requirement oblN03_3_by_core_backend : OBL_N03_3 by sim.core_backend;
+    satisfy requirement oblN03_4 : OBL_N03_4 by sim.cpu_core;
+    satisfy requirement oblN03_4_by_core_backend : OBL_N03_4 by sim.core_backend;
+    satisfy requirement oblN03_5 : OBL_N03_5 by sim.cpu_core;
+    satisfy requirement oblN03_5_by_device_core : OBL_N03_5 by sim.device_core;
+    satisfy requirement oblN03_6 : OBL_N03_6 by sim.device_core;
+    satisfy requirement oblN03_7 : OBL_N03_7 by sim.cpu_core;
+    satisfy requirement oblN03_7_by_device_core : OBL_N03_7 by sim.device_core;
+    satisfy requirement oblS06_2 : OBL_S06_2 by sim.core_backend;
+    satisfy requirement oblS06_3 : OBL_S06_3 by sim.core_backend;
+    satisfy requirement oblS06_4 : OBL_S06_4 by sim.cpu_core;
+    satisfy requirement oblS06_4_by_core_backend : OBL_S06_4 by sim.core_backend;
+    satisfy requirement oblS06_5 : OBL_S06_5 by sim.core_backend;
+    satisfy requirement oblS06_5_by_device_core : OBL_S06_5 by sim.device_core;
+    satisfy requirement oblS06_6 : OBL_S06_6 by sim.run_scenario;
+    satisfy requirement oblS06_7 : OBL_S06_7 by sim.run_scenario;
+    satisfy requirement oblV01_2 : OBL_V01_2 by tool.recordAndPresent;
+    satisfy requirement oblV02_1 : OBL_V02_1 by tool.recordAndPresent;
+    satisfy requirement oblV03_1 : OBL_V03_1 by tool.recordAndPresent;
 
     /* --- Each obligation under its parent --- */
 
@@ -3351,5 +3738,43 @@ package CFD_Requirements {
     #derivation connection t17_scenario_obligations {
         end #original ::> t17;
         end #derive ::> oblT17_1;
+    }
+
+    #derivation connection s06_obligations {
+        end #original ::> s06;
+        end #derive ::> oblS06_1;
+        end #derive ::> oblS06_2;
+        end #derive ::> oblS06_3;
+        end #derive ::> oblS06_4;
+        end #derive ::> oblS06_5;
+        end #derive ::> oblS06_6;
+        end #derive ::> oblS06_7;
+    }
+
+    #derivation connection v01_obligations {
+        end #original ::> v01;
+        end #derive ::> oblV01_1;
+        end #derive ::> oblV01_2;
+    }
+
+    #derivation connection v02_obligations {
+        end #original ::> v02;
+        end #derive ::> oblV02_1;
+    }
+
+    #derivation connection v03_obligations {
+        end #original ::> v03;
+        end #derive ::> oblV03_1;
+    }
+
+    #derivation connection n03_obligations {
+        end #original ::> n03;
+        end #derive ::> oblN03_1;
+        end #derive ::> oblN03_2;
+        end #derive ::> oblN03_3;
+        end #derive ::> oblN03_4;
+        end #derive ::> oblN03_5;
+        end #derive ::> oblN03_6;
+        end #derive ::> oblN03_7;
     }
 }

@@ -69,12 +69,18 @@ FLOW_REQUIREMENTS = [
 ]
 # Migration slice 3, operating the room (prompt 118): carried from SYSTEM.md's rows.
 OPERATE_REQUIREMENTS = [f"REQ-A{n:02d}" for n in (1, 2, 3, 4, 5, 7)]
-# The requirements the model holds that SYSTEM.md's register still has a row for.
+# Migration slice 4, the compiled core and the scripts (prompt 119): the design's
+# five and REQ-N02, which the design's table leaves out and the register holds.
+CORE_REQUIREMENTS = ["REQ-S06", "REQ-N03", "REQ-V01", "REQ-V02", "REQ-V03"]
+GRID_CONVERGENCE_REQUIREMENTS = ["REQ-N02"]
+# The requirements the model holds that SYSTEM.md's register had a row for.
 SLICE_REQUIREMENTS = (
     PILOT_REQUIREMENTS
     + FOUNDATION_REQUIREMENTS
     + FLOW_REQUIREMENTS
     + OPERATE_REQUIREMENTS
+    + CORE_REQUIREMENTS
+    + GRID_CONVERGENCE_REQUIREMENTS
 )
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
@@ -100,6 +106,9 @@ SLICE_FOUNDATION = ROOT / "docs" / "model_migration" / "slice_foundation.md"
 SLICE_FLOW = ROOT / "docs" / "model_migration" / "slice_flow.md"
 # The design prompt 118 builds to: operating the room's parts, items and requirements.
 SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
+# The design prompt 119 builds to: the compiled core's and the scripts' parts and
+# requirements, and SYSTEM.md retired.
+SLICE_CORE = ROOT / "docs" / "model_migration" / "slice_core_retire.md"
 
 
 def ledger_text() -> str:
@@ -2946,6 +2955,24 @@ def classification_differences(
     return found
 
 
+# The table's "the core" (prompt 115), as slice 4's design names its parts:
+# REQ-S06 by the two solvers and the core's two parts, REQ-N03 by the core's two.
+THE_CORE = frozenset({"cpu_core", "device_core"})
+
+
+def the_core_as_its_parts(
+    rows: dict[str, tuple[str, frozenset[str]]],
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """The classification with "the core" read as the compiled core's two parts."""
+    return {
+        identifier: (
+            kind,
+            by - {"the core"} | THE_CORE if "the core" in by else by,
+        )
+        for identifier, (kind, by) in rows.items()
+    }
+
+
 def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
 
@@ -3034,13 +3061,19 @@ class TestTheClassification:
         }
 
     def test_the_committed_model_is_the_table(self) -> None:
-        """REQUIREMENTS.md, generated from the committed model, against the table."""
+        """REQUIREMENTS.md, generated from the committed model, against the table.
+
+        The table's "the core" is the compiled core's two parts, as slice 4's
+        design names them (prompt 119).
+        """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
-        # 117), 16 of operating the room (prompt 118)
-        assert len(obligations) == 113
+        # 117), 16 of operating the room (prompt 118), 16 of the compiled core
+        # and the scripts (prompt 119)
+        assert len(obligations) == 129
         assert classification_differences(rows, functions, register, obligations) == []
 
     @pytest.mark.parametrize(
@@ -3081,6 +3114,7 @@ class TestTheClassification:
     ) -> None:
         """The controls: one kind or one satisfy link of the committed model changed."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         target = obligations if identifier.startswith("OBL-") else register
         first, by = target[identifier]
@@ -3170,9 +3204,11 @@ class TestTheFoundationSlice:
 
         With the foundation's deferral still applied, REQ-S07 is one
         satisfier past what the table would then expect: the control that
-        the deferral was read and is no longer needed (prompt 117).
+        the deferral was read and is no longer needed (prompt 117). The
+        table's "the core" is read as its two parts (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
@@ -3623,7 +3659,8 @@ class TestTheOperateSlice:
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         pending = set(re.findall(r'pendingParent = "(REQ-[^"]+)";', model_text))
         held = set(re.findall(r"requirement def <'(REQ-[^']+)'>", model_text))
-        assert pending and pending & held == set()
+        # Since prompt 119 no obligation waits on a parent at all.
+        assert pending & held == set()
 
     def test_the_waiting_comparison_can_fail(self) -> None:
         """The control: one obligation still waiting on its parent (prompt 119)."""
@@ -3695,6 +3732,247 @@ class TestTheOperateSlice:
         assert unconnected_edges(
             dsm, (("src/monitor.py", "src/march_records.py"),), source
         ) == ["('src/monitor.py', 'src/march_records.py'): not an import of the source"]
+
+
+CORE_PYTHON_MODULES = (
+    "src/core_backend.py",
+    "scripts/run_scenario.py",
+    "scripts/run_release_batch.py",
+    "scripts/page_data.py",
+    "scripts/visual_frames.py",
+    "scripts/visualize.py",
+)
+# Every import of the slice's Python parts, and the march's import of the
+# backend, as (importer, imported): each is a connection of the model (prompt
+# 119). The binding has no import and is not here.
+CORE_EDGES = (
+    *(
+        ("src/core_backend.py", f"src/{m}.py")
+        for m in (
+            "boundary_concentration",
+            "boundary_registry",
+            "boundary_staggered",
+            "config",
+            "io_manager",
+            "march_records",
+            "mesh",
+            "monitor",
+            "multigrid",
+            "particles",
+            "pressure",
+            "scenarios",
+            "solver_staggered",
+            "solver_transport",
+            "staggered",
+            "stopping",
+            "turbulence",
+        )
+    ),
+    ("src/time_integration.py", "src/core_backend.py"),
+    *(
+        ("scripts/run_scenario.py", f"src/{m}.py")
+        for m in (
+            "config",
+            "core_backend",
+            "device_lock",
+            "io_manager",
+            "monitor",
+            "solver_staggered",
+            "solver_transport",
+            "time_integration",
+        )
+    ),
+    ("scripts/run_release_batch.py", "src/release_batch.py"),
+    *(
+        ("scripts/page_data.py", f"src/{m}.py")
+        for m in ("config", "decision_reference", "mesh", "placement", "release_batch")
+    ),
+    *(
+        ("scripts/visual_frames.py", f"src/{m}.py")
+        for m in (
+            "config",
+            "io_manager",
+            "mesh",
+            "monitor",
+            "placement",
+            "scenarios",
+            "solver_transport",
+        )
+    ),
+    ("scripts/visualize.py", "scripts/visual_frames.py"),
+)
+
+
+def core_parts(
+    text: str | None = None,
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """Slice 4's two parts tables (prompt 119): each usage's module and functions.
+
+    The core's table gives a usage, its definition, its module (the first
+    word of the cell), its role and its functions; the scripts' table a usage,
+    its module and its functions.
+    """
+    if text is None:
+        text = SLICE_CORE.read_text(encoding="utf-8")
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    for heading in ("## 1. The compiled core", "## 2. The system boundary"):
+        section = text.split(heading)[1].split("\n## ")[0]
+        for line in section.splitlines():
+            if not line.startswith("| ") or line.startswith(("| Usage", "|---")):
+                continue
+            cells = _cells(line)
+            usage, functions = cells[0], cells[-1]
+            module = (cells[2] if len(cells) == 5 else cells[1]).split()[0]
+            rows[usage] = (module, frozenset(re.findall(r"\w+", functions)))
+    return rows
+
+
+def core_design(text: str | None = None) -> dict[str, tuple[str, frozenset[str]]]:
+    """Slice 4's requirements table (prompt 119): each requirement's kind and satisfiers."""
+    if text is None:
+        text = SLICE_CORE.read_text(encoding="utf-8")
+    section = text.split("## 3. Requirements carried")[1].split("\n## ")[0]
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    for line in section.splitlines():
+        if not line.startswith("| REQ-"):
+            continue
+        ids, kind, by = _cells(line)
+        first, *rest = [i.strip() for i in ids.split(",")]
+        satisfiers = frozenset(s.strip() for s in by.split(","))
+        for identifier in [first, *(f"REQ-{r}" for r in rest)]:
+            rows[identifier] = (kind, satisfiers)
+    return rows
+
+
+def register_ids(document: str) -> list[str]:
+    """The requirement rows of a SYSTEM.md text's section 2, in order."""
+    return list(st.document_rows(document.split("\n## 3.")[0]))
+
+
+@pytest.mark.unit
+class TestTheCoreSlice:
+    """Prompt 119's design against the committed model's generated views.
+
+    The eight parts and their allocations, the requirements' kinds and
+    satisfiers, no obligation left waiting on a parent, every requirement
+    of SYSTEM.md's register held by the model, and every import of the
+    slice's Python parts connected, each with a control that one changed
+    entry is found.
+    """
+
+    def test_the_parts_are_the_designs_and_allocated_as_it_says(self) -> None:
+        """Each part of the design's two tables modelled on its module, under its functions."""
+        rows = core_parts()
+        assert len(rows) == 8
+        icd = _view("ICD.md")
+        allocated = TestTheOperateSlice._allocated()
+        for usage, (module, functions) in rows.items():
+            assert f"| `{usage}` | `{module}` | modelled |" in icd, usage
+            assert allocated(usage) == functions, usage
+
+    def test_the_parts_comparison_can_fail(self) -> None:
+        """The control: one function of the design's table changed."""
+        rows = core_parts(
+            SLICE_CORE.read_text(encoding="utf-8").replace(
+                "| visualize | scripts/visualize.py | recordAndPresent |",
+                "| visualize | scripts/visualize.py | supportDecisions |",
+            )
+        )
+        allocated = TestTheOperateSlice._allocated()
+        assert allocated("visualize") != rows["visualize"][1]
+
+    def test_the_requirements_are_the_designs_table(self) -> None:
+        """Their kinds and satisfiers as the design's table says; REQ-N02 as prompt 115's."""
+        rows = core_design()
+        assert sorted(rows) == sorted(CORE_REQUIREMENTS)
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} == rows
+        assert register["REQ-N02"] == (
+            st.KIND_CAPABILITY,
+            frozenset({"carryTheParticles"}),
+        )
+
+    def test_the_requirements_comparison_can_fail(self) -> None:
+        """The control: one satisfier of the design's table changed."""
+        rows = core_design(
+            SLICE_CORE.read_text(encoding="utf-8").replace(
+                "| REQ-N03 | designConstraint | cpu_core, device_core |",
+                "| REQ-N03 | designConstraint | cpu_core |",
+            )
+        )
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} != rows
+
+    def test_no_obligation_waits_on_a_parent(self) -> None:
+        """Every obligation derives from a requirement the model holds, or a decision."""
+        parents = obligation_parents(_view("REQUIREMENTS.md"))
+        assert len(parents) == 129
+        assert [o for o, cell in parents.items() if "(pending)" in cell] == []
+        assert parents["OBL-S06-1"] == "REQ-S06"
+        assert parents["OBL-V01-1"] == "REQ-V01"
+        model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
+        assert "pendingParent" not in model_text
+
+    def test_the_waiting_check_can_fail(self) -> None:
+        """The control: one obligation's parent marked pending again."""
+        view = _view("REQUIREMENTS.md")
+        planted = re.sub(
+            r"^(\| OBL-S06-1 \|.*?\| )REQ-S06( \|)",
+            r"\1REQ-S06 (pending)\2",
+            view,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert planted != view
+        parents = obligation_parents(planted)
+        assert [o for o, cell in parents.items() if "(pending)" in cell] == [
+            "OBL-S06-1"
+        ]
+
+    def test_the_model_holds_every_requirement_of_the_register(self) -> None:
+        """SYSTEM.md's register, every row, against the model's requirements."""
+        document = (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+        held = set(st.document_rows(_view("REQUIREMENTS.md")))
+        ids = register_ids(document)
+        assert len(ids) == 51
+        assert [i for i in ids if i not in held] == []
+
+    def test_the_holding_check_can_fail(self) -> None:
+        """The control: a requirement of the register the model does not hold."""
+        document = (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+        held = set(st.document_rows(_view("REQUIREMENTS.md"))) - {"REQ-N02"}
+        assert [i for i in register_ids(document) if i not in held] == ["REQ-N02"]
+
+    def test_every_import_of_the_slice_is_connected(self) -> None:
+        """Each of the forty listed imports is the source's and connected in DSM.md."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        assert len(set(CORE_EDGES)) == 40
+        # The tooling outside the boundary (benchmark.py, say) imports the
+        # backend too; it has no part, so its imports are not connections.
+        tooling = set(source.scripts) - set(CORE_PYTHON_MODULES)
+        touching = {
+            edge
+            for edge in source.edges
+            if set(edge) & set(CORE_PYTHON_MODULES) and edge[0] not in tooling
+        }
+        assert touching == set(CORE_EDGES)
+        assert unconnected_edges(_view("DSM.md"), CORE_EDGES, source) == []
+
+    def test_the_imports_comparison_can_fail(self) -> None:
+        """The control: a listed import's row dropped from DSM.md's import table."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        dsm = _view("DSM.md")
+        row = next(
+            line
+            for line in dsm.splitlines()
+            if line.startswith(
+                "| `scripts/visualize.py` | `scripts/visual_frames.py` |"
+            )
+        )
+        assert unconnected_edges(dsm.replace(row + "\n", ""), CORE_EDGES, source) == [
+            "('scripts/visualize.py', 'scripts/visual_frames.py'): not in DSM.md's "
+            "import table"
+        ]
 
 
 @pytest.mark.unit
