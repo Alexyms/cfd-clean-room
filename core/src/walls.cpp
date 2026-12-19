@@ -546,11 +546,16 @@ turbulence::conditions<D> boundary<D>::conditions(
             if constexpr (D > 2) {
                 slip = std::sqrt(slip);
             }
+            // The scalable form at its virtual distance, y~ = max(y*, y*_0) nu / u_k
+            // (ANSYS CFX theory guide 2.8.1.1; prompt 121, AUD-03), and the
+            // non-equilibrium production (tau_w / rho)^2 / (kappa u_k y~).
             const double y_star = u_k * side.distance / nu_;
-            const double log_term =
-                elementary::log(law_.e * scalar::np_maximum(y_star, law_.floor));
-            eps_sum += cube / (law_.kappa * side.distance);
-            production_sum += u_k * u_k * slip / (side.distance * log_term);
+            const double floored = scalar::np_maximum(y_star, law_.floor);
+            const double log_term = elementary::log(law_.e * floored);
+            const double y_tilde = floored * nu_ / u_k;
+            const double shear = u_k * law_.kappa * slip / log_term;
+            eps_sum += cube / (law_.kappa * y_tilde);
+            production_sum += shear * shear / (law_.kappa * u_k * y_tilde);
         }
         const auto count = static_cast<double>(cell.last - cell.first);
         eps_wall_[cell.cell] = eps_sum / count;

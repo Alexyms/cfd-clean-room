@@ -365,12 +365,18 @@ def _random_faces(mesh: Mesh, seed: int) -> FaceVelocities:
 
 
 def _one_wall(k: float, y_p: float, slip: float, c_mu: float) -> tuple[float, float]:
-    """eps held and production for one wall, written out from the docstring."""
+    """eps held and production for one wall, written out from the docstring.
+
+    Prompt 121 (AUD-03, ANSYS CFX theory guide 2.8.1.1): both at the virtual
+    distance y~ = max(y*, y*_0) nu / u_k, eps = u_k^3 / (kappa y~) and the
+    production tau_w^2 / (rho^2 kappa u_k y~), tau_w / rho = u_k kappa U / ln(E y~*).
+    """
     u_k = c_mu**0.25 * math.sqrt(k)
     y_star = u_k * y_p / NU
-    log_term = math.log(9.793 * max(y_star, Y_STAR_FLOOR))
-    tau = u_k * 0.41 * slip / log_term
-    return c_mu**0.75 * k**1.5 / (0.41 * y_p), tau * u_k / (0.41 * y_p)
+    floored = max(y_star, Y_STAR_FLOOR)
+    y_tilde = floored * NU / u_k
+    shear = u_k * 0.41 * slip / math.log(9.793 * floored)
+    return u_k**3 / (0.41 * y_tilde), shear**2 / (0.41 * u_k * y_tilde)
 
 
 def _box(variant: str = "standard") -> SimConfig:
@@ -642,11 +648,12 @@ class TestTurbulenceBoundaryValues:
                 assert got[key][row, column] == pytest.approx(mu_w, rel=1e-13)
 
     def test_the_floor_holds_in_the_wall_viscosity_and_the_production(self) -> None:
-        """Where y* < y*_0, mu_w is mu y* / y*_0 and the production's log is at y*_0.
+        """Where y* < y*_0, mu_w is mu y* / y*_0 and the production is at the virtual distance.
 
         k is small enough beside the bottom wall that y* falls below 11.53
         there and large enough elsewhere that it does not, so both branches
-        are read.
+        are read. Below the floor the production's log is at y*_0 and its
+        distance y~ = y*_0 nu / u_k, not the cell's (prompt 121, AUD-03).
         """
         config = _box()
         mesh, _, walls = _built(config)
@@ -670,8 +677,12 @@ class TestTurbulenceBoundaryValues:
         state = KEpsilonModel(mesh, config).state(k, np.full((4, 5), 0.02))
         c = walls.conditions(state, FaceVelocities.copy_of(u, np.zeros(v_shape(mesh))))
         u_k = c_mu**0.25 * math.sqrt(k[0, 2])
-        expected = u_k**2 * 0.4 / (y_p * math.log(9.793 * Y_STAR_FLOOR))
+        y_tilde = Y_STAR_FLOOR * NU / u_k
+        assert y_tilde > y_p, "the control: the virtual distance is not the cell's"
+        shear = u_k * 0.41 * 0.4 / math.log(9.793 * Y_STAR_FLOOR)
+        expected = shear**2 / (0.41 * u_k * y_tilde)
         assert c.production[0, 2] == pytest.approx(expected, rel=1e-13)
+        assert c.eps_wall[0, 2] == pytest.approx(u_k**3 / (0.41 * y_tilde), rel=1e-13)
         assert c.production[0, 2] == pytest.approx(
             _one_wall(k[0, 2], y_p, 0.4, c_mu)[1]
         )
@@ -963,7 +974,8 @@ class TestVents:
         box's side, the production given there is the floor's alone at that
         slip. In the room without the vent the side is a wall, the face on
         it is read as zero (slip 0.05), and the cell takes the mean of the
-        floor's and the side's, which has no slip: a quarter.
+        floor's and the side's, which has no slip: an eighth, since the
+        production goes as the slip's square (prompt 121).
         """
         intake = {**INTAKE, "y_start": 0.0, "y_end": 0.25}
         mesh, model, vented = self._walls(intake=intake)
@@ -978,10 +990,13 @@ class TestVents:
         c_mu = VARIANTS["standard"].c_mu
         u_k = c_mu**0.25 * math.sqrt(1.0e-3)
         y_p = 0.0625
-        y_star = u_k * y_p / (AIR["viscosity"] / AIR["density"])
-        floor = u_k**2 * 0.1 / (y_p * math.log(E_WALL * max(y_star, Y_STAR_FLOOR)))
+        nu = AIR["viscosity"] / AIR["density"]
+        floored = max(u_k * y_p / nu, Y_STAR_FLOOR)
+        y_tilde = floored * nu / u_k
+        shear = u_k * 0.41 * 0.1 / math.log(E_WALL * floored)
+        floor = shear**2 / (0.41 * u_k * y_tilde)
         assert with_vent.production[0, 5] == pytest.approx(floor, rel=1e-12)
-        assert without.production[0, 5] == pytest.approx(floor / 4.0, rel=1e-12)
+        assert without.production[0, 5] == pytest.approx(floor / 8.0, rel=1e-12)
 
     def test_a_discharge_carries_its_inflow_k_and_eps(self) -> None:
         mesh, model, vented = self._walls(discharge=DISCHARGE, exhaust=EXHAUST)

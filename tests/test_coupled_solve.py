@@ -413,3 +413,210 @@ def test_the_coupled_solve_converges_with_a_discharge_an_intake_and_an_exhaust()
     assert state is not None
     live = mesh.cell_type != SOLID
     assert (state.k[live] > 0.0).all() and (state.eps[live] > 0.0).all()
+
+
+# ---------------------------------------------------------------------------
+# Prompt 121: the wall cells' terms, the wall friction and rule version 6's wiring
+
+
+@pytest.mark.unit
+class TestTheWallCellsAtTheVirtualDistance:
+    """AUD-03: the held eps and the production at y~ = max(y*, y*_0) nu / u_k.
+
+    The channel's floor row away from the step has one wall face each (the
+    bottom edge); its k is planted so that some of those cells lie below
+    y*_0 and some above. Each cell's values are formed here by hand from the
+    method's statement (ANSYS CFX theory guide 2.8.1.1): u_k = C_mu^(1/4)
+    k^(1/2), y* = u_k y_P / nu, y~* = max(y*, y*_0), y~ = y~* nu / u_k,
+    tau_w / rho = u_k kappa |U_P| / ln(E y~*), eps = u_k^3 / (kappa y~) and
+    P = (tau_w / rho)^2 / (kappa u_k y~). Defects caught: the raw y_P below
+    the floor (the earlier eps and P), the equilibrium production linear in
+    the slip, the floor's y~ taken as y_P everywhere.
+    """
+
+    def test_floor_cells_match_the_hand_formulas(self) -> None:
+        config = _channel()
+        mesh, boundary, _ = _solver(config)
+        model = KEpsilonModel(mesh, config)
+        walls = TurbulenceBoundary(mesh, config, boundary)
+        ny, nx = mesh.cell_type.shape
+        rng = np.random.default_rng(121)
+        k = np.where(
+            mesh.cell_type != SOLID, 10.0 ** rng.uniform(-7.0, -2.0, (ny, nx)), 0.0
+        )
+        eps = np.where(mesh.cell_type != SOLID, 1e-3, 0.0)
+        state = model.state(k, eps)
+        u = rng.uniform(0.1, 2.0, (ny, nx + 1))
+        v = np.zeros((ny + 1, nx))
+        faces = FaceVelocities.copy_of(u, v)
+        got = walls.conditions(state, faces)
+        c_mu = VARIANTS[config.turbulence.variant].c_mu
+        nu = config.mu / config.rho
+        y_p = float(mesh.yc[0] - mesh.y[0])
+        below = above = 0
+        for i in range(nx):
+            if mesh.cell_type[0, i] == SOLID or mesh.cell_type[1, i] == SOLID:
+                continue
+            if (i > 0 and mesh.cell_type[0, i - 1] == SOLID) or (
+                i + 1 < nx and mesh.cell_type[0, i + 1] == SOLID
+            ):
+                continue
+            u_k = c_mu**0.25 * math.sqrt(k[0, i])
+            y_star = u_k * y_p / nu
+            floored = max(y_star, Y_STAR_FLOOR)
+            y_tilde = floored * nu / u_k
+            slip = abs(0.5 * (u[0, i] + u[0, i + 1]))
+            shear = u_k * KAPPA * slip / math.log(E_WALL * floored)
+            assert got.eps_wall[0, i] == pytest.approx(
+                u_k**3 / (KAPPA * y_tilde), rel=1e-12
+            )
+            assert got.production[0, i] == pytest.approx(
+                shear * shear / (KAPPA * u_k * y_tilde), rel=1e-12
+            )
+            below += y_star < Y_STAR_FLOOR
+            above += y_star >= Y_STAR_FLOOR
+        assert below > 0 and above > 0
+
+
+@pytest.mark.unit
+class TestTheWallFriction:
+    """``solver_staggered.wall_friction``: the friction velocity at every wall face (prompt 121)."""
+
+    def test_coupled_is_u_k_of_the_air_cell_beside_each_wall_face(self) -> None:
+        """Every face with air on one side reads u_k of that cell; every other face 0.
+
+        Defects caught: C_mu's power wrong; a face read from the cell across
+        it; the step's (obstacle's) faces or the domain edge's left out; a face
+        between two air cells given a value.
+        """
+        config = _channel()
+        mesh, boundary, _ = _solver(config)
+        ny, nx = mesh.cell_type.shape
+        rng = np.random.default_rng(7)
+        air = mesh.cell_type != SOLID
+        k = np.where(air, rng.uniform(1e-4, 1e-2, (ny, nx)), 0.0)
+        flow = FlowState(
+            u=np.zeros((ny, nx + 1)),
+            v=np.zeros((ny + 1, nx)),
+            p=np.zeros((ny, nx)),
+            k=k,
+            eps=np.where(air, 1e-3, 0.0),
+            nu_t=np.zeros((ny, nx)),
+        )
+        got = wall_friction(mesh, config, boundary, flow)
+        c_mu = VARIANTS[config.turbulence.variant].c_mu
+        expected_u = np.zeros((ny, nx + 1))
+        expected_v = np.zeros((ny + 1, nx))
+        for j in range(ny):
+            for i in range(nx + 1):
+                left = i > 0 and air[j, i - 1]
+                right = i < nx and air[j, i]
+                if left != right:
+                    cell = (j, i - 1) if left else (j, i)
+                    expected_u[j, i] = c_mu**0.25 * math.sqrt(k[cell])
+        for j in range(ny + 1):
+            for i in range(nx):
+                low = j > 0 and air[j - 1, i]
+                high = j < ny and air[j, i]
+                if low != high:
+                    cell = (j - 1, i) if low else (j, i)
+                    expected_v[j, i] = c_mu**0.25 * math.sqrt(k[cell])
+        assert np.allclose(got.u, expected_u, rtol=1e-14, atol=0.0)
+        assert np.allclose(got.v, expected_v, rtol=1e-14, atol=0.0)
+        assert (got.u[:, 0] > 0).all() and (got.v[0, ~air[0]] == 0.0).all()
+        assert got.v[1, 6] > 0.0  # the step's top
+
+    def test_laminar_is_the_wall_shears(self) -> None:
+        """Without k: (nu |U_P - U_wall| / y_P)^(1/2), the paper's equation 19 at the node.
+
+        Defects caught: the tangential component swapped for the normal one; the
+        distance the cell's width, not half of it.
+        """
+        config = _channel(turbulence=False)
+        mesh, boundary, _ = _solver(config)
+        ny, nx = mesh.cell_type.shape
+        rng = np.random.default_rng(8)
+        u = rng.uniform(-1.0, 1.0, (ny, nx + 1))
+        v = rng.uniform(-1.0, 1.0, (ny + 1, nx))
+        flow = FlowState(u=u, v=v, p=np.zeros((ny, nx)))
+        got = wall_friction(mesh, config, boundary, flow)
+        nu = config.mu / config.rho
+        # The top wall, at rest: each top cell's u along it over half its height.
+        for i in range(nx):
+            along = 0.5 * (u[ny - 1, i] + u[ny - 1, i + 1])
+            y_p = float(mesh.y[ny] - mesh.yc[ny - 1])
+            assert got.v[ny, i] == pytest.approx(
+                math.sqrt(nu * abs(along) / y_p), rel=1e-14
+            )
+        # The step's west side: the cell left of it, v along it, half a width.
+        j, i = 0, 4
+        assert mesh.cell_type[j, i + 1] == SOLID and mesh.cell_type[j, i] != SOLID
+        along = 0.5 * (v[j, i] + v[j + 1, i])
+        x_p = float(mesh.x[i + 1] - mesh.xc[i])
+        assert got.u[j, i + 1] == pytest.approx(
+            math.sqrt(nu * abs(along) / x_p), rel=1e-14
+        )
+
+
+def _short_couette(**solver: object) -> SimConfig:
+    """Plane Couette flow, 8 rows by 20 gaps long: a coupled solve that stops in ~200 outer."""
+    raw = couette_reference.case_raw("couette", "standard", 8, 20.0, 1.0, 0.25)
+    raw["solver"].update(solver)
+    return SimConfig.from_dict(raw)
+
+
+@pytest.mark.integration
+class TestRuleVersionSixInTheCoupledSolve:
+    """The solver hands the rule what version 6 reads (prompt 121, AUD-20)."""
+
+    def test_unconverged_k_and_eps_solves_never_stop_the_solve(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every k and eps solve reported short of its stop: the solve runs to its cap.
+
+        The control, with the solves left to report themselves, stops by the
+        rule. Defect caught: the solver passing solves_converged=True whatever
+        the model says (version 5 never read it).
+        """
+        free = _solver(_short_couette())[2]
+        free.solve_steady()
+        assert free.stop_reason == "error_estimate_and_continuity"
+        cap = len(free.residual_history) + 30
+        _, _, solver = _solver(_short_couette(max_simple_iter=cap))
+        model = solver._model
+        step = model.step
+
+        def unconverged(*args: object, **kwargs: object) -> object:
+            out = step(*args, **kwargs)
+            model.solves_converged = False
+            return out
+
+        monkeypatch.setattr(model, "step", unconverged)
+        solver.solve_steady()
+        assert solver.stop_reason == "max_simple_iter"
+        assert (
+            solver.residual_history[: len(free.residual_history)]
+            == free.residual_history
+        )
+
+    def test_a_checkpoint_inside_the_hold_resumes_to_the_same_stop(self) -> None:
+        """ADR-014 D: the hold's count goes into the checkpoint and comes back.
+
+        A checkpoint taken after the conditions first hold, before the hold
+        ends, resumes to the stop the uninterrupted solve reaches, on the same
+        outer iteration. Defect caught: the count not kept (the resumed solve
+        stops hold - 1 iterations late).
+        """
+        config = _short_couette()
+        whole = _solver(config)[2]
+        whole.solve_steady()
+        stop = len(whole.residual_history)
+        assert whole.converged and config.hold == 10
+        cut = _solver(_short_couette(max_simple_iter=stop - 4))[2]
+        cut.solve_steady()
+        checkpoint = cut.steady_checkpoint
+        assert checkpoint is not None and checkpoint.held == config.hold - 4
+        resumed = _solver(config)[2]
+        resumed.solve_steady(resume=checkpoint)
+        assert resumed.converged and len(resumed.residual_history) == stop
+        assert resumed.residual_history == whole.residual_history

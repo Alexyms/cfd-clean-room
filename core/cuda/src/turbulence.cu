@@ -855,11 +855,15 @@ __global__ void wall_cells_kernel(wall_view w, const double* u, const double* v,
                                         lanes::keep(w.live[c][high], vel[high]));
             const double slip = std::fabs(along - w.speed[at]);
             const double distance = w.distance[at];
+            // The CPU core's form (walls.cpp): the virtual distance y~ and the
+            // non-equilibrium production (prompt 121, AUD-03).
             const double y_star = u_k * distance / w.nu;
-            const double log_term =
-                elementary::log(w.e * scalar::np_maximum(y_star, w.floor));
-            eps_sum += cube / (w.kappa * distance);
-            production_sum += u_k * u_k * slip / (distance * log_term);
+            const double floored = scalar::np_maximum(y_star, w.floor);
+            const double log_term = elementary::log(w.e * floored);
+            const double y_tilde = floored * w.nu / u_k;
+            const double shear = u_k * w.kappa * slip / log_term;
+            eps_sum += cube / (w.kappa * y_tilde);
+            production_sum += shear * shear / (w.kappa * u_k * y_tilde);
         }
         const auto count = static_cast<double>(w.last[t] - w.first[t]);
         w.eps_wall[cell] = eps_sum / count;
