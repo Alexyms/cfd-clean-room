@@ -302,16 +302,44 @@ TEST(DeviceFlowSolve, ACappedCorrectionDoesNotStopTheVelocityStep) {
     EXPECT_FALSE(s.stopped);
 }
 
+// Rule version 6 (AUD-20): under the error estimate too, an iteration whose
+// correction reached its cap does not count toward the hold, on the device as on
+// the CPU core, however loose the tolerances.
+TEST(DeviceFlowSolve, ACappedCorrectionDoesNotStopTheErrorEstimate) {
+    REQUIRE_DEVICE();
+    box b(false, 2);
+    host::flow_input<2> in = b.input(host::stop_rule::error_estimate);
+    in.keys.iteration_error_tol = 1e3;
+    in.keys.mass_imbalance_tol = 1e3;
+    in.keys.hold = 1;
+    pair_of_solves s(b, in);
+    s.start();
+    EXPECT_EQ(s.run(40, 13), 40);
+    EXPECT_FALSE(s.stopped);
+    std::size_t held = 7;
+    ASSERT_TRUE(s.dev->held(held).ok());
+    EXPECT_EQ(held, 0u);
+    EXPECT_EQ(s.cpu->rule()->held(), 0u);
+}
+
 TEST(DeviceFlowSolve, ARestoredWindowContinuesAsTheCpuCores) {
     REQUIRE_DEVICE();
     box b(true);
     pair_of_solves s(b, b.input(host::stop_rule::error_estimate));
     s.start();
     const std::vector<double> window{1e-3, 6e-4, 3e-4, 1.5e-4, 8e-5};
-    EXPECT_EQ(s.cpu->restore(window, {}), cfdcore::stopping::restore_status::ok);
+    // A count beyond the hold is refused before anything crosses.
     cfdcore::stopping::restore_status got{};
-    ASSERT_TRUE(s.dev->restore(window, {}, got).ok());
+    ASSERT_TRUE(s.dev->restore(window, {}, 4, got).ok());
+    EXPECT_EQ(got, cfdcore::stopping::restore_status::held_range);
+    EXPECT_EQ(s.cpu->restore(window, {}, 4), cfdcore::stopping::restore_status::held_range);
+    // A window and a count part of the way through the hold.
+    EXPECT_EQ(s.cpu->restore(window, {}, 2), cfdcore::stopping::restore_status::ok);
+    ASSERT_TRUE(s.dev->restore(window, {}, 2, got).ok());
     EXPECT_EQ(got, cfdcore::stopping::restore_status::ok);
+    std::size_t held = 0;
+    ASSERT_TRUE(s.dev->held(held).ok());
+    EXPECT_EQ(held, 2u);
     s.run(800, 50);
     std::vector<double> steps, viscosity;
     ASSERT_TRUE(s.dev->window(steps, viscosity).ok());

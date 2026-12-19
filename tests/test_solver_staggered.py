@@ -591,6 +591,97 @@ class TestStoppingRule:
         assert seen.steps == pytest.approx(expected, rel=1e-12)
         assert min(solver.residual_history[:-1]) < config.convergence_tol
 
+    def test_the_step_is_read_over_every_live_air_cell(self) -> None:
+        """AUD-05 (prompt 121): the residual's change is over cell_type != SOLID.
+
+        The cavity's ring is BOUNDARY, not FLUID; each residual is formed here
+        from the iterates on_iteration hands over, and the largest change lies
+        in the ring at least once, so the FLUID mask (version 5's) reads less.
+        Defect caught: the FLUID mask kept.
+        """
+        config = _case("cavity", 8)
+        mesh, _bc, solver = _build(config)
+        live = mesh.cell_type != SOLID
+        fluid = mesh.cell_type == FLUID
+        seen: list[tuple[np.ndarray, np.ndarray]] = []
+        solver.solve_steady(
+            on_iteration=lambda state: seen.append((state.u.copy(), state.v.copy()))
+        )
+        u0, v0 = allocate_fields(mesh)[:2]
+        _bc.apply_normal_velocity(u0, v0)
+        previous = to_cell_centers(u0, v0)
+        on_live, on_fluid = [], []
+        for now in seen:
+            pairs = list(zip(now, previous, strict=True))
+            on_live.append(
+                max(float(np.max(np.abs(a[live] - b[live]))) for a, b in pairs)
+            )
+            on_fluid.append(
+                max(float(np.max(np.abs(a[fluid] - b[fluid]))) for a, b in pairs)
+            )
+            previous = now
+        scale = solver.reference_velocity
+        assert solver.residual_history == [x / scale for x in on_live]
+        assert on_live != on_fluid
+
+    @pytest.mark.parametrize("hold", [1, 4, 10])
+    def test_error_estimate_holds_every_condition_for_hold_iterations(
+        self, hold: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """AUD-20 (prompt 121): the solve stops hold - 1 iterations after hold 1's stop.
+
+        The trajectory does not depend on the rule, so with every condition met
+        from hold 1's stop on, a hold of N stops N - 1 outer iterations later.
+        Defects caught: solver.hold not handed to the rule; the hold counted
+        from the wrong iteration.
+        """
+        once = _build(_ruled("cavity", (6, 6), stopping_rule="error_estimate", hold=1))[
+            2
+        ]
+        once.solve_steady()
+        held = _build(
+            _ruled("cavity", (6, 6), stopping_rule="error_estimate", hold=hold)
+        )[2]
+        held.solve_steady()
+        assert once.converged and held.converged
+        assert len(held.residual_history) == len(once.residual_history) + hold - 1
+        assert (
+            held.residual_history[: len(once.residual_history)] == once.residual_history
+        )
+
+    def test_error_estimate_does_not_stop_on_a_capped_correction(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """AUD-20 (prompt 121): under error_estimate too a capped correction cannot stop.
+
+        Every correction here reports its cap; the tolerances are so loose that
+        every other condition holds from the window's end, and the solve still
+        runs to its cap. Defect caught: the cap read only under velocity_step
+        (version 5).
+        """
+        config = _ruled(
+            "cavity",
+            (6, 6),
+            stopping_rule="error_estimate",
+            iteration_error_tol=1e3,
+            mass_imbalance_tol=1e3,
+            max_simple_iter=150,
+            hold=1,
+        )
+        _mesh, _bc, solver = _build(config)
+        correct = solver._corrector.correct
+
+        def capped(*args: object, **kwargs: object) -> PressureCorrection:
+            return dataclasses.replace(correct(*args, **kwargs), reached_cap=True)
+
+        monkeypatch.setattr(solver._corrector, "correct", capped)
+        solver.solve_steady()
+        assert not solver.converged and solver.stop_reason == "max_simple_iter"
+        monkeypatch.undo()
+        free = _build(config)[2]
+        free.solve_steady()
+        assert free.converged
+
     # A step test at 10 passes at once; the cap is below the rule's window.
     @pytest.mark.parametrize(
         ("rule", "tol"), [("velocity_step", 1e-300), ("error_estimate", 10.0)]

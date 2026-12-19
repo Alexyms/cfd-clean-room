@@ -3442,10 +3442,10 @@ struct StoppingRule2 {
 void rule_init(StoppingRule2* self, nb::handle window, nb::handle version_without_e,
                nb::handle version_with_e, nb::handle velocity_scale, nb::handle flux_scale,
                nb::handle iteration_error_tol, nb::handle mass_imbalance_tol,
-               nb::handle viscosity_condition) {
+               nb::handle viscosity_condition, nb::handle hold) {
     new (self) StoppingRule2(read_rule_keys(window, version_without_e, version_with_e,
                                             velocity_scale, flux_scale, iteration_error_tol,
-                                            mass_imbalance_tol, viscosity_condition));
+                                            mass_imbalance_tol, viscosity_condition, hold));
 }
 
 nb::tuple window_of(const Rule& r) {
@@ -3767,15 +3767,15 @@ cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g,
         input.rule = cfdcore::flow::stop_rule::velocity_step;
         input.convergence_tol = read_number(rule[1], "convergence_tol");
     } else if (kind == "error_estimate") {
-        if (nb::len(rule) != 8) {
+        if (nb::len(rule) != 9) {
             refuse_type(std::string(who) +
                         ": rule is ('error_estimate', window, version_without_e, "
                         "version_with_e, velocity_scale, flux_scale, iteration_error_tol, "
-                        "mass_imbalance_tol)");
+                        "mass_imbalance_tol, hold)");
         }
         input.rule = cfdcore::flow::stop_rule::error_estimate;
         input.keys = read_rule_keys(rule[1], rule[2], rule[3], rule[4], rule[5], rule[6],
-                                    rule[7], nb::bool_(coupled));
+                                    rule[7], nb::bool_(coupled), rule[8]);
     } else {
         refuse_value(std::string(who) + ": the rule is 'velocity_step' or 'error_estimate'");
     }
@@ -6730,15 +6730,15 @@ NB_MODULE(_cfdcore, m) {
         "modules it calls, which it keeps alive, and the solver's numbers.")
         .def("__init__", &flow_init, nb::arg("grid"), nb::arg("predictor"),
              nb::arg("corrector"), nb::arg("outlets"), nb::arg("model").none(),
-             nb::arg("walls").none(), nb::arg("fluid"), nb::arg("mu"), nb::arg("rho"),
-             nb::arg("nu"), nb::arg("alpha_turbulence"), nb::arg("residual_scale"),
-             nb::arg("rule"), nb::arg("mu_eff").none(), nb::arg("device").none() = nb::none(),
+             nb::arg("walls").none(), nb::arg("mu"), nb::arg("rho"), nb::arg("nu"),
+             nb::arg("alpha_turbulence"), nb::arg("residual_scale"), nb::arg("rule"),
+             nb::arg("mu_eff").none(), nb::arg("device").none() = nb::none(),
              nb::keep_alive<1, 2>(), nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(),
              nb::keep_alive<1, 5>(), nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>(),
-             nb::keep_alive<1, 16>(),
+             nb::keep_alive<1, 15>(),
              "rule: ('velocity_step', convergence_tol) or ('error_estimate', window,\n"
              "version_without_e, version_with_e, velocity_scale, flux_scale,\n"
-             "iteration_error_tol, mass_imbalance_tol). The model and its boundary make\n"
+             "iteration_error_tol, mass_imbalance_tol, hold). The model and its boundary make\n"
              "the solve coupled; mu_eff a fixed one, refused where it is not finite or\n"
              "not positive in a non-SOLID cell. device: a DevicePressureCorrector2 on the\n"
              "same grid, which makes each outer iteration's correction on the device in the\n"

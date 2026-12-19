@@ -1333,13 +1333,15 @@ def test_flow2_refuses_modules_of_another_grid_or_mode() -> None:
         None,
     ]
     _cfdcore.Flow2(*arguments)
+    hold_zero = ("error_estimate", RATE_WINDOW, 6, 6, 0.45, 1.3, 1e-6, 1e-9, 0)
     for at, value, error, message in [
         (3, other, ValueError, "another grid"),
-        (12, ("stop", 1e-6), ValueError, "'velocity_step' or 'error_estimate'"),
-        (12, ("velocity_step",), TypeError, "convergence_tol"),
-        (12, ("velocity_step", -1.0), ValueError, "bound"),
-        (7, 0.0, ValueError, "not finite and positive"),
-        (6, 99, ValueError, "no cell is FLUID"),
+        (11, ("stop", 1e-6), ValueError, "'velocity_step' or 'error_estimate'"),
+        (11, ("velocity_step",), TypeError, "convergence_tol"),
+        (11, ("velocity_step", -1.0), ValueError, "bound"),
+        (11, hold_zero, ValueError, "hold must be at least 1"),
+        (11, hold_zero[:-1], TypeError, "mass_imbalance_tol, hold"),
+        (6, 0.0, ValueError, "not finite and positive"),
     ]:
         changed = list(arguments)
         changed[at] = value

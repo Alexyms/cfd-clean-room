@@ -112,7 +112,8 @@ a step the outer iteration is the steady one (extrapolate the outlets,
 predict, correct) until the largest change of the cell-centred velocity over
 an outer iteration is below ``step_tol`` times the velocity scale, the largest
 prescribed boundary velocity (the error_estimate rule's scale, U on the
-cylinder), and not on an outer iteration whose correction reached its cap. The
+cylinder) and the worst cell imbalance is below ``mass_imbalance_tol``
+(prompt 121), and not on an outer iteration whose correction reached its cap. The
 scale is not ``reference_velocity``, the inflow over one cell spacing: on the
 cylinder's 0.1 d grid that is 200 U, and decision 5's criterion is a fraction
 of U. A step that reaches ``step_cap`` outer iterations, or whose fields go
@@ -723,7 +724,8 @@ class StaggeredSolver:
         self._checkpoint_interval = config.checkpoint_interval
         self._stopping_rule = config.stopping_rule
         self._rule_tols = (config.iteration_error_tol, config.mass_imbalance_tol)
-        self._fluid = mesh.cell_type == FLUID
+        self._hold = config.hold
+        self._mass_imbalance_tol = config.mass_imbalance_tol
         self._outlets = boundary.pressure_outlets()
         self._model: KEpsilonModel | None = None
         self._walls: TurbulenceBoundary | None = None
@@ -1177,9 +1179,12 @@ class StaggeredSolver:
         step_tol : float
             The per-step criterion (ADR-014 decision 5): a step's outer
             iterations stop when the largest change of the cell-centred u
-            and v over FLUID cells in one outer iteration is below
+            and v over the live air cells (``cell_type != SOLID``; the FLUID
+            cells until prompt 121, AUD-05) in one outer iteration is below
             ``step_tol`` times the velocity scale, the largest prescribed
-            boundary velocity; finite and positive.
+            boundary velocity, and the worst absolute per-cell mass imbalance
+            of the corrected faces is below ``solver.mass_imbalance_tol``
+            (AUD-20); finite and positive.
         step_cap : int
             The most outer iterations a step may take, at least 1. A step
             that reaches it fails the run (TransientStepError).
@@ -1338,14 +1343,21 @@ class StaggeredSolver:
                 self.stage_seconds["pressure"] += t2 - t1
                 u_prev, v_prev = u_c, v_c
                 u_c, v_c = to_cell_centers(u, v)
-                du = float(np.max(np.abs(u_c[fluid] - u_prev[fluid])))
-                dv = float(np.max(np.abs(v_c[fluid] - v_prev[fluid])))
+                du = float(np.max(np.abs(u_c[live] - u_prev[live])))
+                dv = float(np.max(np.abs(v_c[live] - v_prev[live])))
                 residual = max(du, dv) / scale
                 history.append(residual)
                 self.stage_seconds["correct"] += perf_counter() - t2
                 if not math.isfinite(residual):
                     break
-                if residual < step_tol and not corrected.reached_cap:
+                # The imbalance is formed only when the step's bound is met, as
+                # the steady rule asks for it (AUD-20: the step was not held to
+                # mass_imbalance_tol before prompt 121).
+                if (
+                    residual < step_tol
+                    and not corrected.reached_cap
+                    and self._worst_imbalance(u, v) < self._mass_imbalance_tol
+                ):
                     met = True
                     break
             total_outer += len(history)
@@ -1370,7 +1382,9 @@ class StaggeredSolver:
                     if not math.isfinite(history[-1])
                     else f"it reached step_cap ({step_cap} outer iterations) with "
                     f"the velocity step at {history[-1]:.3e} of the scale against "
-                    f"step_tol {step_tol:g}"
+                    f"step_tol {step_tol:g} and the worst cell imbalance at "
+                    f"{record.worst_imbalance:.3e} against mass_imbalance_tol "
+                    f"{self._mass_imbalance_tol:g}"
                 )
                 raise TransientStepError(
                     f"time step {n} (t = {n * dt:g} s) failed: {why}",
@@ -1400,6 +1414,10 @@ class StaggeredSolver:
             total_outer,
         )
         return self.flow_state
+
+    def _worst_imbalance(self, u: np.ndarray, v: np.ndarray) -> float:
+        """The worst absolute per-cell mass imbalance of the faces, kg/s per unit depth."""
+        return float(np.max(np.abs(self._corrector.mass_imbalance(u, v)[self._live])))
 
     @staticmethod
     def _finite(
