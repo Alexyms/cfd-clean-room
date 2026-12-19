@@ -82,12 +82,12 @@ class ReleaseRecords:
         [points, 2] float64, metres: each point's cell centre; None where a
         test builds records without it.
     point_usable : np.ndarray or None
-        [points] bool: the candidates the configured rule allows, every
-        point that is no configured sensor and no stand below the lowest
-        stand (``with_candidate_rule``, prompt 115). None until the rule is
-        applied: the batch file does not say which points only a stand can
-        hold, so ``read_records`` cannot, and ``greedy`` then needs its
-        candidates named.
+        [points] bool: the candidates the configured rules allow, every
+        point that is no configured sensor and that no rule leaves out
+        (``with_candidate_rule``, prompts 115 and 120). None until the rules
+        are applied: the batch file does not hold the room's geometry, so
+        ``read_records`` cannot, and ``greedy`` then needs its candidates
+        named.
     frame_interval : np.ndarray or None
         [spots] float64, seconds: the spacing of each run's stored frames
         (the median), which ``clean_times`` adds to the last frame dirty to
@@ -395,50 +395,139 @@ class Placement:
     shares: tuple[float, ...]
 
 
-def lowest_stand(path: str | Path) -> float:
-    """The lowest stand the decision tools place a sensor on, metres (prompt 114).
+# The candidate rules' names in configs/decision/page.yaml (prompt 120, AUD-09).
+BELOW_HEIGHT = "below_height"
+ON_FLOOR_RETURNS = "on_floor_returns"
+ON_DOOR_LEAVES = "on_door_leaves"
+IN_NARROW_GAPS = "in_narrow_gaps"
+CANDIDATE_RULES = (BELOW_HEIGHT, ON_FLOOR_RETURNS, ON_DOOR_LEAVES, IN_NARROW_GAPS)
 
-    Read from the page's configuration (``configs/decision/page.yaml``,
-    ``page.candidates.lowest_stand``), the one place the value is held: the
-    page's data converter reads it there too.
+
+@dataclass(frozen=True)
+class CandidateRules:
+    """The rules that leave points out of the candidates (prompt 114; prompt 120, AUD-09).
+
+    Read from ``configs/decision/page.yaml`` (``page.candidates``), the one
+    place they are held: the page's data converter reads them there too.
+
+    Parameters
+    ----------
+    lowest : float
+        Metres: a point below it is left out, on any surface or a stand.
+    door_segments : tuple[str, ...]
+        The boundary segments that are doors: a point within the placement's
+        standoff of a door's leaf is left out.
+    narrowest : float
+        Metres: a point in a gap narrower than this is left out.
+    reasons : dict[str, str]
+        Each rule's reason, by its name in ``CANDIDATE_RULES``.
+
+    Notes
+    -----
+    The fourth rule, a stand over a floor return, takes no value: the
+    returns are the configuration's floor openings.
+    """
+
+    lowest: float
+    door_segments: tuple[str, ...]
+    narrowest: float
+    reasons: dict[str, str]
+
+
+def _positive_number(value: object, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{where} must be a number")
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f"{where} must be positive")
+    return float(value)
+
+
+def candidate_rules(path: str | Path) -> CandidateRules:
+    """The candidate rules of the page's configuration, checked.
 
     Raises
     ------
     ValueError
-        If the key is missing or not a positive finite number.
+        If a rule or its reason is missing, a number is not positive and
+        finite, or the door segments are not a list of names.
     """
     document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     try:
-        value = document["page"]["candidates"]["lowest_stand"]
+        section = document["page"]["candidates"]
     except (KeyError, TypeError) as error:
-        raise ValueError(f"{path}: page.candidates.lowest_stand is missing") from error
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{path}: page.candidates.lowest_stand must be a number")
-    if not (math.isfinite(value) and value > 0.0):
-        raise ValueError(f"{path}: page.candidates.lowest_stand must be positive")
-    return float(value)
+        raise ValueError(f"{path}: page.candidates is missing") from error
+    where = f"{path}: page.candidates"
+    reasons = {}
+    for name in CANDIDATE_RULES:
+        rule = section.get(name) if isinstance(section, Mapping) else None
+        if not isinstance(rule, Mapping):
+            raise ValueError(f"{where}.{name} is missing")
+        reason = rule.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"{where}.{name}.reason must be a sentence")
+        reasons[name] = reason
+    segments = section[ON_DOOR_LEAVES].get("segments")
+    if not isinstance(segments, list) or not all(
+        isinstance(s, str) and s for s in segments
+    ):
+        raise ValueError(f"{where}.{ON_DOOR_LEAVES}.segments must be a list of names")
+    return CandidateRules(
+        lowest=_positive_number(
+            section[BELOW_HEIGHT].get("height"), f"{where}.{BELOW_HEIGHT}.height"
+        ),
+        door_segments=tuple(segments),
+        narrowest=_positive_number(
+            section[IN_NARROW_GAPS].get("width"), f"{where}.{IN_NARROW_GAPS}.width"
+        ),
+        reasons=reasons,
+    )
 
 
-def usable_candidates(
-    records: ReleaseRecords, stand_only: np.ndarray, lowest: float
-) -> np.ndarray:
-    """The candidates a layout may use: every one but a stand below ``lowest`` (prompt 114).
+def left_out(
+    point_centre: np.ndarray,
+    point_configured: np.ndarray,
+    excluded: Mapping[str, np.ndarray],
+    lowest: float,
+) -> dict[str, np.ndarray]:
+    """Each candidate rule's points, by its name: the height rule here, the rest as given.
 
-    A sensor at the floor is impractical in a real room (Alex, 2026-12-15),
-    so a point that only a stand can hold is left out below ``lowest``
-    metres; a point on a wall, the ceiling or furniture is kept at any
-    height. The records keep every point; only the choice of candidates
-    changes.
+    A sensor low in the room is impractical to install and service (Alex,
+    2026-12-15, for stands; prompt 120 for every surface), so a point below
+    ``lowest`` metres is left out wherever it is. The rules that read the
+    room's geometry (a stand over a floor return, a door's leaf, a narrow
+    gap) are worked out from the configuration by
+    ``release_batch.candidate_exclusions`` and handed in.
 
     Parameters
     ----------
-    records : ReleaseRecords
-        With ``point_centre``.
-    stand_only : np.ndarray
-        [points] bool: a point no surface but a stand can hold
-        (``release_batch.stand_only``).
+    point_centre : np.ndarray
+        [points, 2] float64, metres.
+    point_configured : np.ndarray
+        [points] bool.
+    excluded : Mapping[str, np.ndarray]
+        Each geometric rule's [points] bool mask, by its name.
     lowest : float
-        Metres, ``lowest_stand``.
+        Metres, ``CandidateRules.lowest``.
+
+    Returns
+    -------
+    dict[str, np.ndarray]
+        [points] bool per rule, the height rule first; a configured sensor
+        is in none.
+    """
+    candidate = ~np.asarray(point_configured, dtype=bool)
+    found = {BELOW_HEIGHT: candidate & (np.asarray(point_centre)[:, 1] < lowest)}
+    for name, mask in excluded.items():
+        found[name] = candidate & np.asarray(mask, dtype=bool)
+    return found
+
+
+def usable_candidates(
+    records: ReleaseRecords, excluded: Mapping[str, np.ndarray], lowest: float
+) -> np.ndarray:
+    """The candidates a layout may use: every one no rule leaves out (``left_out``).
+
+    The records keep every point; only the choice of candidates changes.
 
     Returns
     -------
@@ -447,26 +536,28 @@ def usable_candidates(
     """
     if records.point_centre is None:
         raise ValueError("the records carry no point centres")
-    low = np.asarray(stand_only, dtype=bool) & (records.point_centre[:, 1] < lowest)
-    return np.nonzero(~records.point_configured & ~low)[0]
+    out = np.zeros(records.point_configured.shape[0], dtype=bool)
+    rules = left_out(records.point_centre, records.point_configured, excluded, lowest)
+    for mask in rules.values():
+        out |= mask
+    return np.nonzero(~records.point_configured & ~out)[0]
 
 
 def with_candidate_rule(
-    records: ReleaseRecords, stand_only: np.ndarray, page: str | Path
+    records: ReleaseRecords, excluded: Mapping[str, np.ndarray], page: str | Path
 ) -> ReleaseRecords:
-    """The records with the configured candidate rule applied (prompt 115).
+    """The records with the configured candidate rules applied (prompt 115; prompt 120).
 
-    The rule is ``usable_candidates`` at the lowest stand the page's
-    configuration holds (``lowest_stand``), the value the page's data
+    The rules are ``usable_candidates`` at the height the page's
+    configuration holds (``candidate_rules``), the value the page's data
     converter reads, so the reference's default candidates are the page's.
 
     Parameters
     ----------
     records : ReleaseRecords
         With ``point_centre``.
-    stand_only : np.ndarray
-        [points] bool: a point no surface but a stand can hold
-        (``release_batch.stand_only``).
+    excluded : Mapping[str, np.ndarray]
+        The geometric rules' masks (``release_batch.candidate_exclusions``).
     page : str or Path
         The page's configuration, ``configs/decision/page.yaml``.
 
@@ -476,7 +567,7 @@ def with_candidate_rule(
         The same records with ``point_usable`` set.
     """
     usable = np.zeros(records.point_configured.shape[0], dtype=bool)
-    usable[usable_candidates(records, stand_only, lowest_stand(page))] = True
+    usable[usable_candidates(records, excluded, candidate_rules(page).lowest)] = True
     return replace(records, point_usable=usable)
 
 
@@ -516,7 +607,7 @@ def greedy(
     ------
     ValueError
         If ``candidates`` is None and the records carry no candidate rule
-        (``with_candidate_rule``): the points before the rule, stands at the
+        (``with_candidate_rule``): the points before the rules, stands at the
         floor among them, are never a silent default.
     """
     weights = _weights(records, weights)

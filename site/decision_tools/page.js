@@ -604,6 +604,17 @@
   // The assumptions, with their defaults and where each comes from (REQ-U02)
   // ---------------------------------------------------------------------
 
+  /** Where a candidate rule's points are, in words, by the rule's name (prompt 120). */
+  function ruleWords(rule) {
+    const t = page.R.meta.thinning;
+    return {
+      below_height: `below ${t.lowest} m`,
+      on_floor_returns: "on stands over a floor return",
+      on_door_leaves: "on a door's leaf",
+      in_narrow_gaps: `in a gap narrower than ${t.narrowest} m`,
+    }[rule.name];
+  }
+
   function assumptions() {
     const R = page.R;
     const a = R.meta.source.attributes;
@@ -631,11 +642,10 @@
       ],
       [
         "Sensor candidates",
-        `every point the runs read on a wall, the ceiling or furniture, and on a stand from ` +
-          `${R.meta.thinning.lowest_stand} m up: the ${R.meta.thinning.low_stands} stand points ` +
-          `below ${R.meta.thinning.lowest_stand} m are left out, a counter at floor level being ` +
-          `impractical`,
-        "configs/decision/page.yaml (Alex, 2026-12-15)",
+        `every point the runs read on a wall, the ceiling, furniture or a stand, but the ` +
+          `${R.meta.thinning.left_out} a rule leaves out: ` +
+          R.meta.thinning.rules.map((rule) => `${rule.count} ${ruleWords(rule)} (${rule.reason})`).join("; "),
+        "configs/decision/page.yaml (Alex, 2026-12-15; prompt 120)",
       ],
       [
         "What is counted",

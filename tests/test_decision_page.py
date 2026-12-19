@@ -50,7 +50,7 @@ import yaml
 from src import decision_reference as dr
 from src import release_batch as rb
 from src.config import MOUNT_SURFACES
-from src.mesh import Mesh
+from src.mesh import SOLID, Mesh
 from src.placement import candidates
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,19 +176,25 @@ def dense(meta: dict, arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {"first_reach": first, "peak": peak, "peak_time": peak_time}
 
 
-def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndarray:
-    """[points] bool: the points left out as stands below the lowest (prompt 114, preamble e).
+RULE_ORDER = ("below_height", "on_floor_returns", "on_door_leaves", "in_narrow_gaps")
 
-    Found here from the placement's own surfaces: a point among the stand
-    candidates and no other surface's, whose cell centre is below page.yaml's
-    lowest stand, and no configured sensor.
+
+def rule_masks(
+    records_path: Path, batch_path: Path, page_path: Path
+) -> dict[str, np.ndarray]:
+    """[points] bool per candidate rule (prompts 114 and 120), found here, in the page's order.
+
+    From the configuration files' numbers and the placement's own surfaces,
+    with loops of this test's own: a point below page.yaml's height; a point
+    only a stand holds whose centre lies over a floor opening's span; a
+    point within the standoff of a door segment's leaf; a point in a run of
+    air cells, along its row or column, narrower than page.yaml's width. No
+    configured sensor is in any.
     """
     config = rb.room_config(rb.load_spec(batch_path))
     mesh = Mesh(config)
     placement = config.placement
-    lowest = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"][
-        "candidates"
-    ]["lowest_stand"]
+    rules = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]["candidates"]
     surfaces = {
         name: {
             (int(j), int(i))
@@ -205,11 +211,57 @@ def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndar
     with h5py.File(records_path, "r") as handle:
         cells = handle["point_cell"][()]
         configured = handle["point_configured"][()].astype(bool)
-    out = np.zeros(len(cells), dtype=bool)
+    solid = mesh.cell_type == SOLID
+    narrow = np.zeros_like(solid)
+    width = float(rules["in_narrow_gaps"]["width"])
+    for lines, faces, flip in ((solid, mesh.x, False), (solid.T, mesh.y, True)):
+        for line in range(lines.shape[0]):
+            start = None
+            for cell in range(lines.shape[1] + 1):
+                air = cell < lines.shape[1] and not lines[line, cell]
+                if air and start is None:
+                    start = cell
+                elif not air and start is not None:
+                    if faces[cell] - faces[start] < width - 1e-9:
+                        if flip:
+                            narrow[start:cell, line] = True
+                        else:
+                            narrow[line, start:cell] = True
+                    start = None
+    opens = [
+        (b.x_start, b.x_end)
+        for b in config.boundaries.values()
+        if b.location == "bottom" and b.type != "wall"
+    ]
+    doors = [config.boundaries[name] for name in rules["on_door_leaves"]["segments"]]
+    out = {name: np.zeros(len(cells), dtype=bool) for name in RULE_ORDER}
     for n, (j, i) in enumerate(cells):
-        key = (int(j), int(i))
-        on = {name for name, cells_ in surfaces.items() if key in cells_}
-        out[n] = on == {"stand"} and mesh.yc[j] < lowest and not configured[n]
+        if configured[n]:
+            continue
+        x, y = float(mesh.xc[i]), float(mesh.yc[j])
+        on = {name for name, found in surfaces.items() if (int(j), int(i)) in found}
+        out["below_height"][n] = y < float(rules["below_height"]["height"])
+        out["on_floor_returns"][n] = on == {"stand"} and any(
+            a <= x <= b for a, b in opens
+        )
+        for door in doors:
+            assert door.location == "left", "the product's door is on the left wall"
+            out["on_door_leaves"][n] |= (
+                x <= placement.standoff and door.y_start <= y <= door.y_end
+            )
+        out["in_narrow_gaps"][n] = narrow[j, i] or (
+            on == {"stand"} and bool(narrow[: j + 1, i].any())
+        )
+    return out
+
+
+def left_out_points(
+    records_path: Path, batch_path: Path, page_path: Path
+) -> np.ndarray:
+    """[points] bool: the points some candidate rule leaves out (``rule_masks``)."""
+    out = np.zeros(0, dtype=bool)
+    for mask in rule_masks(records_path, batch_path, page_path).values():
+        out = mask if out.size == 0 else out | mask
     return out
 
 
@@ -237,7 +289,7 @@ class TestTheConverter:
         path = converted(trial["records"], trial["page"], trial["folder"] / "data")
         meta, arrays = page_data.read(path)
         keep = arrays["point_record_index"].astype(np.int64)
-        low = low_stands(
+        low = left_out_points(
             trial["records"],
             trial["folder"] / "batch.yaml",
             trial["folder"] / "page.yaml",
@@ -359,7 +411,7 @@ class TestTheConverter:
                     (j, i)[axis] % step == 0 for axis in along[name]
                 ):
                     on_lattice[n] = True
-        low = low_stands(
+        low = left_out_points(
             trial["records"],
             trial["folder"] / "batch.yaml",
             trial["folder"] / "page.yaml",
@@ -446,7 +498,7 @@ def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
     path = converted(PRODUCT, spec, tmp_path, **PRODUCT_FLOW)
     assert path.stat().st_size <= 20.0e6
     meta, _ = page_data.read(path)
-    low = low_stands(
+    low = left_out_points(
         PRODUCT,
         CONFIGS / "decision" / "release_batch.yaml",
         CONFIGS / "decision" / "page.yaml",
@@ -458,23 +510,31 @@ def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
 
 
 @pytest.mark.integration
-class TestTheLowestStand:
-    """Prompt 114, preamble e: no stand below 0.5 m among the candidates, in the page and the reference."""
+class TestTheCandidateRules:
+    """Prompts 114 and 120 (AUD-09): the page and the reference leave out the same points.
+
+    Each rule's points found here (``rule_masks``), against the converter's
+    data and the reference's usable candidates; the page's assumption row
+    names each rule with its count.
+    """
 
     def test_the_page_and_the_reference_leave_out_the_same_points(
         self, trial: dict
     ) -> None:
         batch, page = trial["folder"] / "batch.yaml", trial["folder"] / "page.yaml"
-        low = low_stands(trial["records"], batch, page)
+        masks = rule_masks(trial["records"], batch, page)
+        out = left_out_points(trial["records"], batch, page)
         records = dr.read_records(trial["records"])
         config = trial["done"].config
+        rules = dr.candidate_rules(page)
         with h5py.File(trial["records"], "r") as handle:
             cells = handle["point_cell"][()]
-        usable = dr.usable_candidates(
-            records, rb.stand_only(config, Mesh(config), cells), dr.lowest_stand(page)
+        excluded = rb.candidate_exclusions(
+            config, Mesh(config), cells, rules.door_segments, rules.narrowest
         )
+        usable = dr.usable_candidates(records, excluded, rules.lowest)
         assert (
-            usable.tolist() == np.nonzero(~low & ~records.point_configured)[0].tolist()
+            usable.tolist() == np.nonzero(~out & ~records.point_configured)[0].tolist()
         )
         meta, arrays = page_data.read(
             converted(trial["records"], trial["page"], trial["folder"] / "low")
@@ -483,52 +543,54 @@ class TestTheLowestStand:
         assert (
             kept[~arrays["point_configured"].astype(bool)].tolist() == usable.tolist()
         )
-        assert meta["thinning"]["low_stands"] == int(low.sum())
-        # What makes it bite: some stand points are left out, and points
-        # below the bound on a surface stay, as do stands above it.
+        assert meta["thinning"]["left_out"] == int(out.sum())
+        assert [(r["name"], r["count"]) for r in meta["thinning"]["rules"]] == [
+            (name, int(masks[name].sum())) for name in RULE_ORDER
+        ]
+        # What makes it bite on the trial: the height and the door leave points
+        # out, and points above the height stay.
+        assert masks["below_height"].any() and masks["on_door_leaves"].any()
         heights = records.point_centre[:, 1]
-        assert low.any()
-        assert ((heights < 0.5) & ~low & ~records.point_configured).any()
-        assert ((heights >= 0.5) & np.isin(np.arange(len(low)), usable)).any()
+        assert ((heights >= 0.5) & np.isin(np.arange(len(out)), usable)).any()
 
     def _raised(self, trial: dict, folder: Path) -> Path:
-        """The trial's page configuration with the lowest stand at 0.8 m, not 0.5."""
+        """The trial's page configuration with the lowest height at 0.8 m, not 0.5."""
         text = (trial["folder"] / "page.yaml").read_text(encoding="utf-8")
-        assert text.count("lowest_stand: 0.5") == 1
+        assert text.count("height: 0.5") == 1
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "page.yaml"
-        path.write_text(
-            text.replace("lowest_stand: 0.5", "lowest_stand: 0.8"), encoding="utf-8"
-        )
+        path.write_text(text.replace("height: 0.5", "height: 0.8"), encoding="utf-8")
         return path
 
     def test_the_converter_reads_the_bound_from_its_configuration(
         self, trial: dict, tmp_path: Path
     ) -> None:
-        """Prompt 115, preamble b: page.yaml's bound moved to 0.8 m moves what the data leaves out."""
+        """Prompt 115, preamble b: page.yaml's height moved to 0.8 m moves what the data leaves out."""
         path = self._raised(trial, tmp_path / "raised")
         spec = page_data.load_page_spec(path)
-        assert spec.lowest_stand == 0.8
+        assert spec.rules.lowest == 0.8
         meta, arrays = page_data.read(
             converted(trial["records"], spec, tmp_path / "raised" / "data")
         )
         batch = trial["folder"] / "batch.yaml"
-        low = low_stands(trial["records"], batch, path)
-        assert meta["thinning"]["lowest_stand"] == 0.8
-        assert meta["thinning"]["low_stands"] == int(low.sum())
+        out = left_out_points(trial["records"], batch, path)
+        assert meta["thinning"]["lowest"] == 0.8
+        assert meta["thinning"]["left_out"] == int(out.sum())
         assert np.array_equal(
-            arrays["point_record_index"].astype(np.int64), np.nonzero(~low)[0]
+            arrays["point_record_index"].astype(np.int64), np.nonzero(~out)[0]
         )
-        # What makes it bite: more stands are left out at 0.8 m than at 0.5 m.
+        # What makes it bite: more points are left out at 0.8 m than at 0.5 m.
         assert (
-            low.sum()
-            > low_stands(trial["records"], batch, trial["folder"] / "page.yaml").sum()
+            out.sum()
+            > left_out_points(
+                trial["records"], batch, trial["folder"] / "page.yaml"
+            ).sum()
         )
 
-    def test_the_page_states_the_bound_it_was_given(
+    def test_the_page_states_the_rules_it_was_given(
         self, trial: dict, tmp_path: Path
     ) -> None:
-        """The candidates' assumption row, on data made at 0.8 m, names 0.8 m and its count."""
+        """The candidates' assumption row, on data made at 0.8 m, names 0.8 m and each count."""
         path = self._raised(trial, tmp_path / "raised")
         data = converted(
             trial["records"],
@@ -538,31 +600,18 @@ class TestTheLowestStand:
         raised = read_shown(
             "raised", data, trial["records"], trial["folder"] / "batch.yaml", path
         )
-        assert raised.lowest_stand == 0.8
+        assert raised.lowest == 0.8
         rows = drive(raised, [snap("default")])["snapshots"][0]["rows"]["fixed-body"]
-        (candidates,) = [row for row in rows if row[0] == "Sensor candidates"]
+        (candidates_row,) = [row for row in rows if row[0] == "Sensor candidates"]
         (expected,) = [
             row for row in fixed_rows(raised) if row[0] == "Sensor candidates"
         ]
-        assert candidates == expected and "from 0.8 m up" in candidates[1]
+        assert candidates_row == expected and "below 0.8 m" in candidates_row[1]
 
-    def test_the_bound_is_read_from_the_one_configuration(self, tmp_path: Path) -> None:
-        text = (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
-        assert dr.lowest_stand(CONFIGS / "decision" / "page.yaml") == 0.5
-        assert text.count("lowest_stand") == 1
-        for bad in ("0", "-0.5", "true", "'high'"):
-            planted = tmp_path / "page.yaml"
-            planted.write_text(
-                text.replace("lowest_stand: 0.5", f"lowest_stand: {bad}"),
-                encoding="utf-8",
-            )
-            with pytest.raises(ValueError, match="lowest_stand"):
-                dr.lowest_stand(planted)
-        planted.write_text(
-            text.replace("lowest_stand: 0.5", "highest: 1"), encoding="utf-8"
-        )
-        with pytest.raises(ValueError, match="missing"):
-            dr.lowest_stand(planted)
+    def test_the_rules_are_read_from_the_one_configuration(self) -> None:
+        path = CONFIGS / "decision" / "page.yaml"
+        assert page_data.load_page_spec(path).rules == dr.candidate_rules(path)
+        assert path.read_text(encoding="utf-8").count("height: 0.5") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -796,13 +845,18 @@ def parity_cases(
         nudged[min(nudged)] += 7.0
         sets = [seen, nudged]
         if len(seen) >= 2:
+            # Prompt 120 (AUD-01): the second sensor 100 s after the first, so
+            # at the default tolerance a fit of the two follows the first
+            # detection, which causality rules out.
+            first_two = sorted(seen, key=lambda p: (seen[p], p))[:2]
+            sets.append({first_two[0]: 0.0, first_two[1]: 100.0})
+        if len(seen) >= 2:
             # The earliest sensor to fire declared silent: it would have
             # detected by the last detection, so the true spot is ruled out.
             earliest = min(seen, key=lambda p: (seen[p], p))
             sets.append({p: t for p, t in seen.items() if p != earliest})
-        # Every set's span is at most this one's or the 7 s nudge.
-        span = max(max(seen.values()) - min(seen.values()), 7.0)
         for detections in sets:
+            span = max(detections.values()) - min(detections.values())
             for size_range in ranges:
                 # A tolerance of zero too (prompt 114): on a short trial's
                 # runs every time lies within 5 s, and only a tolerance below
@@ -1284,8 +1338,10 @@ class Shown:
     release_duration: float
     lowest_floor: float
     max_count: int
-    lowest_stand: float
-    low_stands: int
+    lowest: float
+    narrowest: float
+    rules: list[tuple[str, int, str]]
+    left_out: int
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1347,7 +1403,7 @@ def read_shown(
     """The data set's records and the defaults its configuration files give."""
     # The page's points: every point but the stands below the lowest
     # (prompt 114, preamble e), found here, so a point's index is the page's.
-    low = low_stands(records_path, batch_path, page_path)
+    low = left_out_points(records_path, batch_path, page_path)
     records = cut(dr.read_records(records_path), np.nonzero(~low)[0])
     with h5py.File(records_path, "r") as handle:
         spot_names = [
@@ -1435,8 +1491,17 @@ def read_shown(
         release_duration=float(event["duration"]),
         lowest_floor=float(batch["ladder"]["lowest_floor"]),
         max_count=int(page_section["max_count"]),
-        lowest_stand=float(page_section["candidates"]["lowest_stand"]),
-        low_stands=int(low.sum()),
+        lowest=float(page_section["candidates"]["below_height"]["height"]),
+        narrowest=float(page_section["candidates"]["in_narrow_gaps"]["width"]),
+        rules=[
+            (
+                name,
+                int(mask.sum()),
+                str(page_section["candidates"][name]["reason"]),
+            )
+            for name, mask in rule_masks(records_path, batch_path, page_path).items()
+        ],
+        left_out=int(low.sum()),
     )
 
 
@@ -1809,6 +1874,15 @@ def en_gb(value: float) -> str:
     return text.rstrip("0").rstrip(".")
 
 
+# Where each candidate rule's points are, in the page's words (prompt 120).
+RULE_WORDS = {
+    "below_height": "below {lowest} m",
+    "on_floor_returns": "on stands over a floor return",
+    "on_door_leaves": "on a door's leaf",
+    "in_narrow_gaps": "in a gap narrower than {narrowest} m",
+}
+
+
 def fixed_rows(shown: Shown) -> list[list[str]]:
     """The fixed assumptions' table: name, value and source of each row, from the configuration."""
     width, height, nx, ny = shown.room
@@ -1837,11 +1911,13 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
         ],
         [
             "Sensor candidates",
-            "every point the runs read on a wall, the ceiling or furniture, and on a stand "
-            f"from {js_number(shown.lowest_stand)} m up: the {shown.low_stands} stand points "
-            f"below {js_number(shown.lowest_stand)} m are left out, a counter at floor level "
-            "being impractical",
-            "configs/decision/page.yaml (Alex, 2026-12-15)",
+            "every point the runs read on a wall, the ceiling, furniture or a stand, but "
+            f"the {shown.left_out} a rule leaves out: "
+            + "; ".join(
+                f"{count} {RULE_WORDS[name].format(lowest=js_number(shown.lowest), narrowest=js_number(shown.narrowest))} ({reason})"
+                for name, count, reason in shown.rules
+            ),
+            "configs/decision/page.yaml (Alex, 2026-12-15; prompt 120)",
         ],
         [
             "What is counted",
@@ -2080,15 +2156,20 @@ class TestWhatThePageShows:
         r = shown.records
         reach = np.isfinite(r.first_reach[:, :, 0]).sum(axis=0)
         reach[r.point_configured] = -1
-        added = int(np.argmax(reach))
         removed = shown.configured[0]
-        changed = [*shown.configured[1:], added]
         best = list(dr.greedy(r, 4, shown.floor, 1.0).sensors)
-        # What makes it bite: each layout detects a different share.
-        shares = {
-            tuple(layout): dr.coverage(r, layout, shown.floor, 1.0).share
-            for layout in (shown.configured, changed, best)
-        }
+        # The candidate that reads the most spots and, added, makes the three
+        # layouts detect three different shares: what makes it bite.
+        for added in (int(p) for p in np.argsort(-reach, kind="stable")):
+            if reach[added] < 0:
+                continue
+            changed = [*shown.configured[1:], added]
+            shares = {
+                tuple(layout): dr.coverage(r, layout, shown.floor, 1.0).share
+                for layout in (shown.configured, changed, best)
+            }
+            if len(set(shares.values())) == 3:
+                break
         assert len(set(shares.values())) == 3, shares
         out = drive(
             shown,
@@ -2342,10 +2423,20 @@ class TestSizesOutsideTheRecords:
     """Finding 2: a size the records do not cover is refused in words (REQ-U03)."""
 
     def test_no_spot_is_called_longer_than_its_run(self, shown: Shown) -> None:
-        """At both ends of the range and at one unit, each spot never clean is a capped run."""
+        """At both ends of the range and at one unit, each spot never clean is a capped run.
+
+        Or, between two ladder levels, within a frame of what its run confirms:
+        the batch stopped on the room's own frames at the largest size's level,
+        and the reference interpolates the frame after the last one dirty
+        between the ladder levels around it, good to a frame (prompt 120).
+        """
+        r = shown.records
         for size in (*shown.size_range, 1.0):
-            clean = dr.clean_times(shown.records, size)
-            assert not (np.isinf(clean) & ~shown.capped).any(), size
+            clean = dr.clean_times(r, size)
+            at = dr.clean_times(r, size, hold=0.0)
+            never = np.isinf(clean) & ~shown.capped
+            edge = r.run_end - r.hold - at > -r.frame_interval
+            assert not (never & ~edge).any(), size
 
     def test_a_size_outside_is_refused(self, shown: Shown) -> None:
         low, high = shown.size_range

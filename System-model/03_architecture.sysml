@@ -1466,9 +1466,9 @@ package CFD_Architecture {
         }
         dependency pageDataReadsTheReference from page_data to decision_reference {
             doc /*
-             * The converter reads the lowest stand height the decision reference reads
-             * (lowest_stand), so the page and the reference agree on it. A function,
-             * no item.
+             * The converter reads the candidate rules the decision reference reads
+             * (candidate_rules, left_out; prompt 120), so the page and the reference
+             * leave out the same points. A function, no item.
              */
         }
         dependency pageDataReadsTheCandidates from page_data to placement {

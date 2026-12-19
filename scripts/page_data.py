@@ -111,8 +111,9 @@ class PageSpec:
     window : float
         Backtracking's default observation window, seconds after the first
         detection (prompt 120).
-    lowest_stand : float
-        Metres: a point only a stand can hold is left out below it.
+    rules : CandidateRules
+        The rules that leave points out of the candidates (prompt 120,
+        AUD-09).
     """
 
     path: Path
@@ -123,7 +124,7 @@ class PageSpec:
     default_weight: float
     max_count: int
     window: float
-    lowest_stand: float
+    rules: dr.CandidateRules
 
 
 def _positive(value: object, where: str) -> float:
@@ -169,7 +170,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
         ),
         max_count=max_count,
         window=_positive(page["window"], "page.window"),
-        lowest_stand=dr.lowest_stand(path),
+        rules=dr.candidate_rules(path),
     )
 
 
@@ -405,15 +406,21 @@ def build(
         dx = float(mesh.x[1] - mesh.x[0])
         dy = float(mesh.y[1] - mesh.y[0])
         keep = kept_points(cells, configured, bits, spec.spacing, (dx, dy))
-        # Prompt 114: a point only a stand can hold is no candidate below the
-        # lowest stand; the records keep it.
+        # Prompts 114 and 120: the points a candidate rule leaves out are no
+        # candidates; the records keep them.
         centres = handle["point_centre"][()]
-        low = (
-            rb.stand_only(config, mesh, cells)
-            & (centres[:, 1] < spec.lowest_stand)
-            & ~configured
+        rules = dr.left_out(
+            centres,
+            configured,
+            rb.candidate_exclusions(
+                config, mesh, cells, spec.rules.door_segments, spec.rules.narrowest
+            ),
+            spec.rules.lowest,
         )
-        keep = keep[~low[keep]]
+        out = np.zeros(len(cells), dtype=bool)
+        for mask in rules.values():
+            out |= mask
+        keep = keep[~out[keep]]
         levels = handle["levels"][()].astype(np.float64)
         spots = handle["spot_name"].shape[0]
         pair_start = np.zeros(spots + 1, dtype=np.uint32)
@@ -487,8 +494,17 @@ def build(
             "points": len(cells),
             "candidates_kept": int((~configured[keep]).sum()),
             "candidates": int((~configured).sum()),
-            "lowest_stand": spec.lowest_stand,
-            "low_stands": int(low.sum()),
+            "left_out": int(out.sum()),
+            "rules": [
+                {
+                    "name": name,
+                    "reason": spec.rules.reasons[name],
+                    "count": int(mask.sum()),
+                }
+                for name, mask in rules.items()
+            ],
+            "lowest": spec.rules.lowest,
+            "narrowest": spec.rules.narrowest,
         },
         "counts": {
             "spots": int(spots),

@@ -419,17 +419,21 @@ class TestPlacement:
 
 @pytest.mark.unit
 class TestTheCandidateRule:
-    """Prompt 115, preamble a: ``greedy`` defaults to the configured candidate rule.
+    """Prompts 115 and 120: ``greedy`` defaults to the configured candidate rules.
 
-    The rule (prompt 114) leaves out a point only a stand can hold below the
-    lowest stand ``configs/decision/page.yaml`` sets, the value the page's
-    data converter reads. Here the best point of every candidate is made a
-    stand at 0.1 m, the others at 1 m, so a default that ignores the rule
-    picks it and one that keeps it does not.
+    The rules (``configs/decision/page.yaml``) leave out a point below the
+    lowest height on any surface (prompt 120, AUD-09; prompt 114 left out
+    stands alone), and the points each geometric rule hands in. Here the best
+    point of every candidate is set at 0.1 m, the others at 1 m, so a default
+    that ignores the height picks it and one that keeps it does not.
     """
 
     def _ruled(
-        self, synthetic: Synthetic, tmp_path: Path, lowest: float
+        self,
+        synthetic: Synthetic,
+        tmp_path: Path,
+        lowest: float,
+        excluded: dict[str, np.ndarray] | None = None,
     ) -> tuple[dr.ReleaseRecords, int, float]:
         records = replace(synthetic.records, point_usable=None)
         size = on_ladder(records, 22, 20.0)
@@ -443,17 +447,15 @@ class TestTheCandidateRule:
                 [np.arange(heights.size, dtype=float), heights], axis=1
             ),
         )
-        stand_only = np.zeros(heights.size, dtype=bool)
-        stand_only[best] = True
         page = tmp_path / "page.yaml"
         text = (ROOT / "configs" / "decision" / "page.yaml").read_text(encoding="utf-8")
+        assert text.count("height: 0.5") == 1
         page.write_text(
-            text.replace("lowest_stand: 0.5", f"lowest_stand: {lowest}"),
-            encoding="utf-8",
+            text.replace("height: 0.5", f"height: {lowest}"), encoding="utf-8"
         )
-        return dr.with_candidate_rule(centred, stand_only, page), best, size
+        return dr.with_candidate_rule(centred, excluded or {}, page), best, size
 
-    def test_the_default_leaves_out_the_low_stand(
+    def test_the_default_leaves_out_the_low_point(
         self, synthetic: Synthetic, tmp_path: Path
     ) -> None:
         records, best, size = self._ruled(synthetic, tmp_path, 0.5)
@@ -461,17 +463,36 @@ class TestTheCandidateRule:
         assert best not in found.sensors
         usable = [p for p in range(records.peak.shape[1]) if p != best]
         assert found == dr.greedy(records, 4, 20.0, size, candidates=usable)
-        # The control: with every point allowed the low stand comes first.
+        # The control: with every point allowed the low point comes first.
         every = range(records.peak.shape[1])
         assert dr.greedy(records, 4, 20.0, size, candidates=every).sensors[0] == best
 
     def test_the_bound_is_the_configurations(
         self, synthetic: Synthetic, tmp_path: Path
     ) -> None:
-        """A bound below the stand's height keeps it: the value is read, not assumed."""
+        """A bound below the point's height keeps it: the value is read, not assumed."""
         records, best, size = self._ruled(synthetic, tmp_path, 0.05)
         assert records.point_usable is not None and records.point_usable.all()
         assert dr.greedy(records, 1, 20.0, size).sensors[0] == best
+
+    def test_a_geometric_rule_leaves_its_points_out(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        """A mask handed in by name leaves its points out; a configured sensor stays one."""
+        points = synthetic.records.peak.shape[1]
+        mask = np.zeros(points, dtype=bool)
+        mask[[2, 5]] = True
+        records, _, _ = self._ruled(
+            synthetic, tmp_path, 0.05, {dr.IN_NARROW_GAPS: mask}
+        )
+        assert records.point_usable is not None
+        assert not records.point_usable[[2, 5]].any()
+        assert records.point_usable.sum() == points - 2
+        configured = replace(records, point_configured=mask.copy())
+        rules = dr.left_out(
+            configured.point_centre, configured.point_configured, {"x": mask}, 0.05
+        )
+        assert not rules["x"].any() and not rules[dr.BELOW_HEIGHT].any()
 
     def test_no_rule_and_no_candidates_is_refused(self, synthetic: Synthetic) -> None:
         records = replace(synthetic.records, point_usable=None)
@@ -488,6 +509,70 @@ class TestTheCandidateRule:
         )
         records, best, size = self._ruled(synthetic, tmp_path, 0.5)
         assert best in plant.greedy(records, 4, 20.0, size).sensors
+
+    def test_the_plant_a_mask_ignored_fails(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        """The plant: the geometric rules' masks dropped."""
+        plant = planted(
+            "    for name, mask in excluded.items():\n"
+            "        found[name] = candidate & np.asarray(mask, dtype=bool)\n",
+            "",
+        )
+        mask = np.zeros(synthetic.records.peak.shape[1], dtype=bool)
+        mask[3] = True
+        found = plant.left_out(
+            synthetic.records.point_centre
+            if synthetic.records.point_centre is not None
+            else np.ones((mask.size, 2)),
+            np.zeros(mask.size, dtype=bool),
+            {dr.ON_DOOR_LEAVES: mask},
+            0.05,
+        )
+        assert dr.ON_DOOR_LEAVES not in found
+
+
+@pytest.mark.unit
+class TestTheRulesConfiguration:
+    """Prompt 120, AUD-09: each rule and its reason read from the one configuration."""
+
+    PAGE = ROOT / "configs" / "decision" / "page.yaml"
+
+    def test_the_rules_are_the_files(self) -> None:
+        rules = dr.candidate_rules(self.PAGE)
+        assert (rules.lowest, rules.narrowest) == (0.5, 0.5)
+        assert rules.door_segments == ("door",)
+        assert set(rules.reasons) == set(dr.CANDIDATE_RULES)
+        assert all(r.strip() for r in rules.reasons.values())
+
+    @pytest.mark.parametrize(
+        ("old", "new", "named"),
+        [
+            ("height: 0.5", "height: 0", "below_height.height"),
+            ("height: 0.5", "height: true", "below_height.height"),
+            ("width: 0.5", "width: -1", "in_narrow_gaps.width"),
+            ("segments: [door]", "segments: door", "on_door_leaves.segments"),
+            (
+                "    on_floor_returns:\n      reason: a stand cannot stand",
+                "    on_floor_returns:\n      why: a stand cannot stand",
+                "on_floor_returns.reason",
+            ),
+            (
+                "  candidates:\n    below_height:",
+                "  candidates:\n    under_height:",
+                "below_height is missing",
+            ),
+        ],
+    )
+    def test_a_bad_rule_is_refused(
+        self, tmp_path: Path, old: str, new: str, named: str
+    ) -> None:
+        text = self.PAGE.read_text(encoding="utf-8")
+        assert text.count(old) == 1, old
+        path = tmp_path / "page.yaml"
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        with pytest.raises(ValueError, match=named.replace(".", r"\.")):
+            dr.candidate_rules(path)
 
 
 # ---------------------------------------------------------------------------

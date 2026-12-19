@@ -67,6 +67,7 @@ import numpy as np
 import yaml
 
 from src.config import MOUNT_FREE, MOUNT_STAND, SimConfig
+from src.decision_reference import IN_NARROW_GAPS, ON_DOOR_LEAVES, ON_FLOOR_RETURNS
 from src.io_manager import RunFile, required_stop
 from src.mesh import SOLID, Mesh
 from src.monitor import channel_sum, sensor_cells
@@ -598,6 +599,102 @@ def stand_only(config: SimConfig, mesh: Mesh, cells: np.ndarray) -> np.ndarray:
     return np.array(
         [(int(j), int(i)) in stands - others for j, i in cells], dtype=bool
     ).reshape(len(cells))
+
+
+def _gap_cells(solid: np.ndarray, faces: np.ndarray, narrowest: float) -> np.ndarray:
+    """[lines, cells] bool: each line's runs of air between two walls narrower than ``narrowest``.
+
+    ``solid`` is [lines, cells] along one direction, ``faces`` the cells'
+    face coordinates along it ([cells + 1]). A run is bounded by a SOLID cell
+    or the domain's edge at each end; its width is the distance between its
+    outer faces, compared within a nanometre so a run exactly at the bound
+    is kept.
+    """
+    out = np.zeros(solid.shape, dtype=bool)
+    for line in range(solid.shape[0]):
+        start = None
+        for cell in range(solid.shape[1] + 1):
+            air = cell < solid.shape[1] and not solid[line, cell]
+            if air and start is None:
+                start = cell
+            elif not air and start is not None:
+                if faces[cell] - faces[start] < narrowest - 1e-9:
+                    out[line, start:cell] = True
+                start = None
+    return out
+
+
+def candidate_exclusions(
+    config: SimConfig,
+    mesh: Mesh,
+    cells: np.ndarray,
+    door_segments: Sequence[str],
+    narrowest: float,
+) -> dict[str, np.ndarray]:
+    """The candidate rules that read the room's geometry, a [points] bool mask each (AUD-09).
+
+    Prompt 120: a stand cannot stand on a floor return's grille (a point
+    only a stand can hold whose centre lies over a floor opening's span, the
+    opening a bottom segment that is not a wall); a door stays a door in
+    normal operation (a point within the placement's standoff of a named
+    door segment's leaf, along its span); no one can reach into a gap
+    narrower than ``narrowest`` to install or service a sensor (a point in a
+    run of air cells, along a row or a column, bounded at both ends by a
+    SOLID cell or the domain's edge and narrower than that, or a point only
+    a stand holds whose stand stands in such a gap: some cell below it in
+    its column is in one). The names are
+    ``decision_reference``'s rules; the height rule is the reference's own.
+
+    Parameters
+    ----------
+    config : SimConfig
+        The room's normal operation, with a placement section.
+    mesh : Mesh
+    cells : np.ndarray
+        [points, 2] int, (j, i).
+    door_segments : Sequence[str]
+        Boundary segments that are doors.
+    narrowest : float
+        Metres.
+
+    Raises
+    ------
+    ValueError
+        If a door segment is not one of the configuration's boundaries.
+    """
+    placement = config.placement
+    assert placement is not None
+    j, i = cells[:, 0], cells[:, 1]
+    x, y = mesh.xc[i], mesh.yc[j]
+    stands = stand_only(config, mesh, cells)
+    returns = np.zeros(len(cells), dtype=bool)
+    doors = np.zeros(len(cells), dtype=bool)
+    width, height = float(mesh.x[-1]), float(mesh.y[-1])
+    for segment in config.boundaries.values():
+        if segment.location == "bottom" and segment.type != "wall":
+            returns |= stands & (segment.x_start <= x) & (x <= segment.x_end)
+    for name in door_segments:
+        if name not in config.boundaries:
+            raise ValueError(f"the door segment {name!r} is not a boundary of the room")
+        segment = config.boundaries[name]
+        across, along, low, high = {
+            "left": (x, y, segment.y_start, segment.y_end),
+            "right": (width - x, y, segment.y_start, segment.y_end),
+            "bottom": (y, x, segment.x_start, segment.x_end),
+            "top": (height - y, x, segment.x_start, segment.x_end),
+        }[segment.location]
+        doors |= (across <= placement.standoff) & (low <= along) & (along <= high)
+    solid = mesh.cell_type == SOLID
+    gaps = (
+        _gap_cells(solid, mesh.x, narrowest) | _gap_cells(solid.T, mesh.y, narrowest).T
+    )
+    # Row 0 is the floor's: a cell with a gap cell at or below it in its column.
+    footed = np.logical_or.accumulate(gaps, axis=0)
+    return {
+        ON_FLOOR_RETURNS: returns,
+        ON_DOOR_LEAVES: doors,
+        IN_NARROW_GAPS: gaps[j, i] | (stands & footed[j, i]),
+    }
 
 
 def channel_of(

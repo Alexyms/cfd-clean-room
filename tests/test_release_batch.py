@@ -240,6 +240,146 @@ class TestTheRoom:
 
 
 @pytest.mark.unit
+class TestTheCandidateRules:
+    """Prompt 120, AUD-09: the rules that read the room's geometry, on the product room.
+
+    Each mask against a computation of its own here, from the configuration
+    file's numbers and the mesh's cell centres: a stand over a floor
+    return's span, a point within the standoff of the door's leaf, and a
+    point in a run of air narrower than the bound along its row or column,
+    found by walking the cells. What makes each bite is asserted, and the
+    plant of each is in TestTheCandidateRulesPlants.
+    """
+
+    WIDTH = 0.5
+
+    def room(self) -> tuple[SimConfig, Mesh, np.ndarray, dict]:
+        config = SimConfig(CONFIGS / "clean_room_default.yaml")
+        mesh = Mesh(config)
+        cells = rb.record_points(config, mesh).cells
+        found = rb.candidate_exclusions(config, mesh, cells, ["door"], self.WIDTH)
+        return config, mesh, cells, found
+
+    def test_stands_over_a_floor_return(self) -> None:
+        config, mesh, cells, found = self.room()
+        raw = yaml.safe_load((CONFIGS / "clean_room_default.yaml").read_text("utf-8"))
+        spans = [
+            (b["x_start"], b["x_end"])
+            for b in raw["boundaries"].values()
+            if b.get("location") == "bottom" and b["type"] != "wall"
+        ]
+        assert len(spans) == 4
+        stands = rb.stand_only(config, mesh, cells)
+        x = mesh.xc[cells[:, 1]]
+        want = np.array(
+            [
+                stands[n] and any(a <= x[n] <= b for a, b in spans)
+                for n in range(len(cells))
+            ]
+        )
+        assert np.array_equal(found[dr.ON_FLOOR_RETURNS], want)
+        assert want.any() and (stands & ~want).any()
+
+    def test_points_on_the_doors_leaf(self) -> None:
+        _, mesh, cells, found = self.room()
+        raw = yaml.safe_load((CONFIGS / "clean_room_default.yaml").read_text("utf-8"))
+        door = raw["boundaries"]["door"]
+        assert door["location"] == "left"
+        standoff = raw["placement"]["standoff"]
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        want = (x <= standoff) & (door["y_start"] <= y) & (y <= door["y_end"])
+        assert np.array_equal(found[dr.ON_DOOR_LEAVES], want)
+        # What makes it bite: points on the left wall above the door stay.
+        assert want.any() and ((x <= standoff) & ~want).any()
+
+    def test_points_in_a_narrow_gap(self) -> None:
+        config, mesh, cells, found = self.room()
+        solid = mesh.cell_type == SOLID
+        ny, nx = solid.shape
+        narrow = np.zeros_like(solid)
+        for j in range(ny):
+            runs = np.split(
+                np.arange(nx), np.nonzero(np.diff(solid[j].astype(int)))[0] + 1
+            )
+            for run in runs:
+                if (
+                    not solid[j, run[0]]
+                    and mesh.x[run[-1] + 1] - mesh.x[run[0]] < self.WIDTH - 1e-9
+                ):
+                    narrow[j, run] = True
+        for i in range(nx):
+            runs = np.split(
+                np.arange(ny), np.nonzero(np.diff(solid[:, i].astype(int)))[0] + 1
+            )
+            for run in runs:
+                if (
+                    not solid[run[0], i]
+                    and mesh.y[run[-1] + 1] - mesh.y[run[0]] < self.WIDTH - 1e-9
+                ):
+                    narrow[run, i] = True
+        # A stand stands on the floor: one whose column holds a gap cell below
+        # it stands in the gap.
+        stands = rb.stand_only(config, mesh, cells)
+        footed = np.array([narrow[: j + 1, i].any() for j, i in cells], dtype=bool)
+        want = narrow[cells[:, 0], cells[:, 1]] | (stands & footed)
+        assert np.array_equal(found[dr.IN_NARROW_GAPS], want)
+        # What makes the stand's part bite: a stand above the hood's slot.
+        assert (stands & footed & ~narrow[cells[:, 0], cells[:, 1]]).any()
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        # The 0.4 m slot behind the hood bench is out; the 0.5 m gap between
+        # the litho tool and the etch chamber, exactly at the bound, stays.
+        assert want[(x > 7.6) & (y < 0.9)].all() and want.any()
+        assert not want[(x > 4.5) & (x < 5.0) & (y < 2.0)].any()
+
+    def test_a_door_that_is_not_a_boundary_is_refused(self) -> None:
+        config, mesh, cells, _ = self.room()
+        with pytest.raises(ValueError, match="'gate' is not a boundary"):
+            rb.candidate_exclusions(config, mesh, cells, ["gate"], self.WIDTH)
+
+
+@pytest.mark.unit
+class TestTheCandidateRulesPlants:
+    """Each geometric rule's plant, in a copy of the module, fails its test above."""
+
+    PLANTS = (
+        (
+            "            returns |= stands & (segment.x_start <= x) & (x <= segment.x_end)",
+            "            returns |= (segment.x_start <= x) & (x <= segment.x_end)",
+            "test_stands_over_a_floor_return",
+        ),
+        (
+            "        doors |= (across <= placement.standoff) & (low <= along) & (along <= high)",
+            "        doors |= across <= placement.standoff",
+            "test_points_on_the_doors_leaf",
+        ),
+        (
+            "                if faces[cell] - faces[start] < narrowest - 1e-9:",
+            "                if faces[cell] - faces[start] <= narrowest:",
+            "test_points_in_a_narrow_gap",
+        ),
+        (
+            "        IN_NARROW_GAPS: gaps[j, i] | (stands & footed[j, i]),",
+            "        IN_NARROW_GAPS: gaps[j, i],",
+            "test_points_in_a_narrow_gap",
+        ),
+    )
+
+    @pytest.mark.parametrize(("old", "new", "test"), PLANTS)
+    def test_each_plant_fails(
+        self, monkeypatch: pytest.MonkeyPatch, old: str, new: str, test: str
+    ) -> None:
+        source = Path(rb.__file__).read_text(encoding="utf-8")
+        assert source.count(old) == 1, old
+        namespace: dict = {"__name__": "planted_batch"}
+        exec(compile(source.replace(old, new), "planted_batch", "exec"), namespace)
+        monkeypatch.setattr(
+            rb, "candidate_exclusions", namespace["candidate_exclusions"]
+        )
+        with pytest.raises(AssertionError):
+            getattr(TestTheCandidateRules(), test)()
+
+
+@pytest.mark.unit
 class TestTheStop:
     """``held_clean`` and the segments."""
 
