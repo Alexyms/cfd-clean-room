@@ -203,6 +203,7 @@ BUDGET_TERMS: tuple[str, ...] = (
     *(f"deposited_{surface}" for surface in DEPOSIT_SURFACES),
     "current",
     "leftover",
+    "leftover_absolute",
 )
 _FIELDS = ("u", "v", "p")
 _FLOW_FIELDS = ("u_faces", "v_faces", "p")
@@ -2707,19 +2708,22 @@ def _budget_row(budget: MassBudget) -> list[float]:
         *(budget.deposited[surface] for surface in DEPOSIT_SURFACES),
         np.nan if budget.current is None else budget.current,
         np.nan if budget.leftover is None else budget.leftover,
+        np.nan if budget.leftover_absolute is None else budget.leftover_absolute,
     ]
 
 
 def _budget_of(row: np.ndarray, terms: Sequence[str]) -> MassBudget:
     """The budget a row holds, its columns named by TERMS, the dataset's attribute.
 
-    NaN in initial, current or leftover reads as None. A file written before
-    the leftover was booked (prompt 78) has no leftover column, and its
-    budgets read with the leftover None, unknown.
+    NaN in initial, current, leftover or leftover_absolute reads as None. A
+    file written before the leftover was booked (prompt 78) has no leftover
+    column, and one written before prompt 121 no leftover_absolute column;
+    their budgets read with the term None, unknown.
     """
     values = dict(zip(terms, (float(x) for x in row), strict=True))
     initial, current = values["initial"], values["current"]
     leftover = values.get("leftover", np.nan)
+    absolute = values.get("leftover_absolute", np.nan)
     return MassBudget(
         initial=None if np.isnan(initial) else initial,
         inflow=values["inflow"],
@@ -2728,6 +2732,7 @@ def _budget_of(row: np.ndarray, terms: Sequence[str]) -> MassBudget:
         deposited={s: values[f"deposited_{s}"] for s in DEPOSIT_SURFACES},
         current=None if np.isnan(current) else current,
         leftover=None if np.isnan(leftover) else leftover,
+        leftover_absolute=None if np.isnan(absolute) else absolute,
     )
 
 

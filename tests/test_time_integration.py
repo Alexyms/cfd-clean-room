@@ -2825,17 +2825,18 @@ def budget_window(
 def _strip_leftover(path: Path) -> None:
     """Rewrite a run file's and its checkpoint's budgets as a writer before prompt 78 did.
 
-    The leftover column is dropped and the terms attribute is the nine terms
-    without it, which is what every run file written before the term was
-    booked holds.
+    The leftover's two columns (the leftover, and its running absolute sum that
+    prompt 121 added after it) are dropped and the terms attribute is the nine
+    terms without them, which is what every run file written before the term
+    was booked holds.
     """
     targets = ((path, TRANSPORT_GROUP), (RunFile(path).checkpoint_path, "checkpoint"))
     for target, group in targets:
         with h5py.File(target, "a") as handle:
             budgets = handle[group]["budgets"]
             terms = [str(t) for t in budgets.attrs["terms"]]
-            assert terms[-1] == "leftover"
-            rows = budgets[()][..., :-1]
+            assert terms[-2:] == ["leftover", "leftover_absolute"]
+            rows = budgets[()][..., :-2]
             del handle[group]["budgets"]
             if group == TRANSPORT_GROUP:
                 stored = handle[group].create_dataset(

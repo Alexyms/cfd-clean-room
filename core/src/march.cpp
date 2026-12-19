@@ -175,6 +175,7 @@ void run<D>::observe(std::size_t row, const rows& out) {
         }
         terms[8] = b.current.value_or(nan);
         terms[9] = b.leftover;
+        terms[10] = b.leftover_absolute;
     }
     std::copy(readings_.begin(), readings_.end(), out.readings.begin() + row * classes_ * s);
     std::copy(channel_readings_.begin(), channel_readings_.end(),

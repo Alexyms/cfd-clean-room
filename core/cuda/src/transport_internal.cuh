@@ -94,6 +94,7 @@ enum budget_at : std::size_t {
     b_current_set = b_deposited + cfdcore::transport::slots,
     b_current,
     b_leftover,
+    b_leftover_absolute,  // the running sum of each step's absolute leftover
     budget_size = 16
 };
 

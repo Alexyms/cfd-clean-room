@@ -946,6 +946,7 @@ __device__ __forceinline__ void close_body(const step_args& a) {
     const bool diffuses = a.words[w_diffuses] != 0;
     const double leftover = diffuses ? a.reals[r_leftover] : 0.0;
     b[b_leftover] = b[b_leftover] + leftover;
+    b[b_leftover_absolute] = b[b_leftover_absolute] + std::fabs(leftover);
     double obstacle = r[0];
     obstacle = obstacle + r[1];
     b[b_deposited + host::obstacle_slot] = b[b_deposited + host::obstacle_slot] + obstacle;
@@ -2627,6 +2628,7 @@ status solver::budget_of(std::size_t k, host::budget& out) {
         out.current = b[b_current];
     }
     out.leftover = b[b_leftover];
+    out.leftover_absolute = b[b_leftover_absolute];
     return {};
 }
 
@@ -2650,6 +2652,7 @@ status solver::set_budgets(const std::vector<host::budget>& budgets) {
         b[b_current_set] = in.current.has_value() ? 1.0 : 0.0;
         b[b_current] = in.current.value_or(0.0);
         b[b_leftover] = in.leftover;
+        b[b_leftover_absolute] = in.leftover_absolute;
     }
     return s.run->upload(s.budgets, all);
 }

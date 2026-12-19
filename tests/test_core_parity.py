@@ -54,6 +54,7 @@ from src.solver_transport import (
     TransportSolver,
 )
 from src.staggered import FaceVelocities
+from tests.helpers import uniform_friction
 
 if os.environ.get("CFD_CORE_REQUIRED") == "1":
     import _cfdcore
@@ -2727,7 +2728,11 @@ def _boundary_faces(name: str) -> tuple[ConcentrationFaces, ...]:
     config = _step_config(name, "umist", tuple(STEP_KEYS.items()))
     mesh = _mesh(name)
     boundary = ConcentrationBoundary(
-        mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+        mesh,
+        config,
+        ParticlePhysics(config),
+        BoundaryRegistry(config),
+        uniform_friction(mesh),
     )
     return tuple(boundary.faces_for(k) for k in range(STEP_CLASSES))
 
@@ -3238,6 +3243,7 @@ def test_class_step_hands_out_its_budgets_as_plain_data() -> None:
         *DEPOSIT_SURFACES,
         "current",
         "leftover",
+        "leftover_absolute",
     ]
     fresh = inputs.core.budgets()
     assert all(type(terms) is dict for terms in fresh)

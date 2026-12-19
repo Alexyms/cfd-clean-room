@@ -213,11 +213,12 @@ def budget_from_terms(terms: Mapping[str, float | None]) -> MassBudget:
         deposited={surface: terms[surface] for surface in DEPOSIT_SURFACES},
         current=terms["current"],
         leftover=terms["leftover"],
+        leftover_absolute=terms["leftover_absolute"],
     )
 
 
 def terms_of(budget: MassBudget) -> dict[str, float | None]:
-    """A MassBudget's ten terms by name, as the core takes them.
+    """A MassBudget's eleven terms by name, as the core takes them.
 
     Parameters
     ----------
@@ -228,7 +229,8 @@ def terms_of(budget: MassBudget) -> dict[str, float | None]:
     -------
     dict[str, float | None]
         ``initial``, ``inflow``, ``outflow``, ``source``, the four deposition
-        terms by surface name, ``current`` and ``leftover``.
+        terms by surface name, ``current``, ``leftover`` and
+        ``leftover_absolute``.
     """
     return {
         "initial": budget.initial,
@@ -238,6 +240,7 @@ def terms_of(budget: MassBudget) -> dict[str, float | None]:
         **{surface: budget.deposited[surface] for surface in DEPOSIT_SURFACES},
         "current": budget.current,
         "leftover": budget.leftover,
+        "leftover_absolute": budget.leftover_absolute,
     }
 
 
@@ -313,6 +316,12 @@ def check_budgets(classes: int, budgets: Sequence[MassBudget]) -> None:
                 "implicit solve's leftover was booked (prompt 78), so the "
                 "accumulated leftover before the restart is unknown and REQ-T05's "
                 "bound cannot be carried across it (ADR-016)"
+            )
+        if budget.leftover_absolute is None:
+            raise ValueError(
+                f"budget {k}'s leftover_absolute is unknown: it was written "
+                "before the leftover's running absolute sum was booked "
+                "(prompt 121), so the sum before the restart is unknown"
             )
 
 

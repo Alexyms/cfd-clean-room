@@ -899,7 +899,7 @@ nb::object optional_float(const std::optional<double>& value) {
     return value.has_value() ? nb::object(nb::float_(*value)) : nb::none();
 }
 
-// A class's budget as plain data: a new dict of its ten terms by name,
+// A class's budget as plain data: a new dict of its eleven terms by name,
 // `initial` and `current` None before the first step, the deposition by the
 // slots' names (floor, ceiling, wall, obstacle).
 nb::dict budget_terms(const cfdcore::transport::budget& b) {
@@ -914,6 +914,7 @@ nb::dict budget_terms(const cfdcore::transport::budget& b) {
     }
     terms["current"] = optional_float(b.current);
     terms["leftover"] = nb::float_(b.leftover);
+    terms["leftover_absolute"] = nb::float_(b.leftover_absolute);
     return terms;
 }
 
@@ -926,17 +927,17 @@ nb::list transport_budgets(const TransportSolver2& t) {
     return out;
 }
 
-// The names of a budget's ten terms, in the order `budgets` returns them.
+// The names of a budget's eleven terms, in the order `budgets` returns them.
 std::vector<std::string> budget_term_names() {
     std::vector<std::string> names = {"initial", "inflow", "outflow", "source"};
     for (const std::string_view name : cfdcore::transport::slot_names) {
         names.emplace_back(name);
     }
-    names.insert(names.end(), {"current", "leftover"});
+    names.insert(names.end(), {"current", "leftover", "leftover_absolute"});
     return names;
 }
 
-// Every class's budget read whole from its ten terms by name, as `budgets`
+// Every class's budget read whole from its eleven terms by name, as `budgets`
 // returns them (`restore_budgets`). What a budget is made of in Python (the reference's
 // MassBudget, a checkpoint's unknown leftover) is the caller's to check before
 // it hands the terms over.
@@ -953,7 +954,7 @@ std::vector<cfdcore::transport::budget> read_budgets(nb::handle budgets, std::si
     for (nb::handle each : budgets) {
         const std::string index = std::to_string(k);
         if (!nb::isinstance<nb::dict>(each)) {
-            throw nb::type_error(("budget " + index + " must be a dict of its ten terms, got " +
+            throw nb::type_error(("budget " + index + " must be a dict of its eleven terms, got " +
                                   python_type_name(each))
                                      .c_str());
         }
@@ -965,7 +966,8 @@ std::vector<cfdcore::transport::budget> read_budgets(nb::handle budgets, std::si
         if (!exact) {
             throw nb::value_error(("budget " + index +
                                    " must hold exactly the terms initial, inflow, outflow, "
-                                   "source, floor, ceiling, wall, obstacle, current and leftover")
+                                   "source, floor, ceiling, wall, obstacle, current, leftover "
+                                   "and leftover_absolute")
                                       .c_str());
         }
         // A term is a number (a Python bool is not one); initial and current may be None.
@@ -993,6 +995,7 @@ std::vector<cfdcore::transport::budget> read_budgets(nb::handle budgets, std::si
         }
         c.current = term("current", true);
         c.leftover = *term("leftover", false);
+        c.leftover_absolute = *term("leftover_absolute", false);
         out.push_back(c);
         ++k;
     }
@@ -5583,7 +5586,7 @@ NB_MODULE(_cfdcore, m) {
         "settling velocity and diffusion coefficient, and the floor, ceiling and wall\n"
         "surface codes. Keeps its scheme alive. set_interval and set_step fix what an\n"
         "interval and its step fix; step advances a class; budgets and restore_budgets\n"
-        "read and set every class's budget whole, as plain data: a dict of its ten terms\n"
+        "read and set every class's budget whole, as plain data: a dict of its eleven terms\n"
         "by name. The module imports nothing from the reference.")
         .def("__init__", &transport_init, nb::arg("scheme"), nb::arg("dx_cell").noconvert(),
              nb::arg("dy_cell").noconvert(), nb::arg("dx_face").noconvert(),
@@ -5618,11 +5621,11 @@ NB_MODULE(_cfdcore, m) {
              "holds it, out the field) _cfdcore.ConservationBreach, whose attributes are\n"
              "the class, the leftover, the particles supplied and the limit.")
         .def("budgets", &transport_budgets,
-             "Every class's budget as a new dict of its ten terms by name: initial, inflow,\n"
-             "outflow, source, floor, ceiling, wall, obstacle, current and leftover; initial\n"
-             "and current are None before the first step.")
+             "Every class's budget as a new dict of its eleven terms by name: initial, inflow,\n"
+             "outflow, source, floor, ceiling, wall, obstacle, current, leftover and\n"
+             "leftover_absolute; initial and current are None before the first step.")
         .def("restore_budgets", &transport_restore_budgets, nb::arg("budgets"),
-             "Set every class's budget whole from one dict of its ten terms per class, as\n"
+             "Set every class's budget whole from one dict of its eleven terms per class, as\n"
              "budgets returns them (initial and current may be None). A count other than\n"
              "the classes' is a ValueError, a budget that is not a dict or holds a term that\n"
              "is not a number a TypeError, and one that lacks a term or holds another a\n"
@@ -6330,7 +6333,7 @@ NB_MODULE(_cfdcore, m) {
         .def("march", &march_steps, nb::arg("n"),
              "At most n steps of the interval (fewer at its end, after the step that holds,\n"
              "or before a step that breaches). Returns a dict: step and t [m]; budgets\n"
-             "[m, classes, 10] in budget_terms' order (NaN for a term not set); readings and\n"
+             "[m, classes, 11] in budget_terms' order (NaN for a term not set); readings and\n"
              "channels [m, classes, sensors]; means [m, classes] (None without a recovery);\n"
              "sweeps and converged [m, classes]; stopped ('count', 'interval', 'held' or\n"
              "'breach'); breach (None, or a dict of size_class, leftover, supplied and limit).")

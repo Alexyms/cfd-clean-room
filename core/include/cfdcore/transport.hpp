@@ -164,6 +164,10 @@ struct budget {
     std::array<double, slots> deposited{};
     std::optional<double> current;
     double leftover = 0.0;
+    // The running sum of each step's absolute leftover (prompt 121, AUD-06), which
+    // a gain in one step cannot cancel against a loss in another. Not booked in
+    // the closure.
+    double leftover_absolute = 0.0;
 };
 
 // Why an input was refused: the conditions a run can meet, each the
