@@ -1196,7 +1196,6 @@ def test_flow2_refuses_modules_of_another_grid_or_mode() -> None:
         modules.outlets,
         None,
         None,
-        FLUID,
         config.mu,
         config.rho,
         config.mu / config.rho,
@@ -2248,13 +2247,12 @@ def test_the_rule_versions_are_handed_in_and_each_refused_below_one() -> None:
             modules.outlets,
             None,
             None,
-            FLUID,
             config.mu,
             config.rho,
             config.mu / config.rho,
             1.0,
             solver.reference_velocity,
-            ("error_estimate", RATE_WINDOW, 0.45, 1.3, 1e-6, 1e-9),
+            ("error_estimate", RATE_WINDOW, 0.45, 1.3, 1e-6, 1e-9, 1e-9, 1e-9, 1),
             None,
         )
 

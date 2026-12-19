@@ -122,7 +122,6 @@ struct box {
 
     host::flow_input<2> input(host::stop_rule rule) const {
         host::flow_input<2> in{};
-        in.fluid = 0;
         in.mu = 0.01;
         in.rho = 1.0;
         in.nu = 0.01;

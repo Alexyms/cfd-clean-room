@@ -18,7 +18,7 @@ import yaml
 
 from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
-from src.mesh import SOLID, Mesh
+from src.mesh import FLUID, SOLID, Mesh
 from src.momentum import MomentumPrediction, MomentumPredictor
 from src.pressure import PressureCorrection, PressureCorrector
 from src.solver_staggered import StaggeredSolver, rule_version

@@ -21,9 +21,11 @@ face takes the value of the interior face next to it, and the corrector then
 corrects it against p' = 0 so the outlet cell closes. The returned faces are
 the corrected ones.
 
-The residual is the collocated one, identical in definition: the
-largest change of the cell-centered u and v between outer iterations over
-FLUID cells, divided by the reference velocity ``F_ref / (rho h)``. F_ref is
+The residual is the collocated one in definition, over the live air cells
+(``cell_type != SOLID``) since prompt 121 (AUD-05), where it was the FLUID
+cells, which leave out the outer ring of air: the largest change of the
+cell-centered u and v between outer iterations, divided by the reference
+velocity ``F_ref / (rho h)``. F_ref is
 rho times the inlet volumetric flux, or for a closed domain rho times the
 largest boundary velocity times h, with h the larger mean spacing
 ``x[nx] / nx`` or ``y[ny] / ny``, which is ``max(dx, dy)`` on a uniform
@@ -498,8 +500,8 @@ class TransientStep:
     outer : int
         Outer iterations the step took.
     residual_history : tuple[float, ...]
-        The largest change of the cell-centred u and v over FLUID cells per
-        outer iteration, over the velocity scale, one entry per outer.
+        The largest change of the cell-centred u and v over the live air
+        cells per outer iteration, over the velocity scale, one entry per outer.
     worst_imbalance : float
         The largest absolute per-cell mass imbalance of the step's last
         faces over non-SOLID cells, kg/s per unit depth.
@@ -1194,7 +1196,8 @@ class StaggeredSolver:
             lacks its previous level.
         TransientStepError
             When a step reaches ``step_cap`` outer iterations, or its residual
-            is not finite, before meeting its criterion. It carries the
+            is not finite, before meeting its criterion, the imbalance's bound
+            included. It carries the
             failing step's record and every record before it; the solver's
             ``flow_state`` and ``face_velocities`` are then None and its
             ``last_mass_imbalance`` is the failing step's last faces'.
@@ -1271,7 +1274,7 @@ class StaggeredSolver:
         self.flow_state = self.steady_checkpoint = self.convergence = None
         self.face_velocities = None
         self.turbulence_state = None
-        fluid = self._fluid
+        live = self._live
         # The old levels, latest first; one until the first step ends.
         old_u: tuple[np.ndarray, ...] = (u.copy(),)
         old_v: tuple[np.ndarray, ...] = (v.copy(),)
@@ -1326,7 +1329,7 @@ class StaggeredSolver:
                 scheme=BDF2 if bdf2 else IMPLICIT_EULER,
                 outer=len(history),
                 residual_history=tuple(history),
-                worst_imbalance=float(np.max(np.abs(imbalance[self._live]))),
+                worst_imbalance=float(np.max(np.abs(imbalance[live]))),
                 pressure_cap_hits=cap_hits,
                 pressure_products=products,
             )

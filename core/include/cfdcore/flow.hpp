@@ -105,7 +105,6 @@ enum class stop_rule { velocity_step, error_estimate };
 //                   non-SOLID cell, as `predict` reads it each iteration)
 template <int D>
 struct flow_input {
-    std::int32_t fluid = 0;
     double mu = 0.0;
     double rho = 0.0;
     double nu = 0.0;
@@ -225,7 +224,7 @@ public:
     // non-SOLID cell, a density, viscosity or scale that is not finite and
     // positive, a relaxation outside (0, 1], a velocity step's bound that is not
     // finite and positive, error-estimate keys `stopping::rule::check` refuses, or
-    // no FLUID cell.
+    // no air cell.
     static std::string_view check(const grid::grid<D>& g, const modules<D>& m,
                                   const flow_input<D>& input);
 
@@ -287,9 +286,8 @@ private:
     std::optional<stopping::rule> rule_;  // under error_estimate alone
 
     // Fixed on the grid.
-    std::vector<lanes::mask> fluid_;  // set at FLUID cells
-    std::vector<lanes::mask> live_;   // set where not SOLID
-    std::vector<std::size_t> fluid_cells_;
+    std::vector<lanes::mask> live_;  // set where not SOLID
+    std::vector<std::size_t> live_cells_;
     std::vector<double> fixed_mu_;
 
     // The resident fields.

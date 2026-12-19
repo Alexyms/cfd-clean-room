@@ -38,7 +38,7 @@ from src import core_backend
 from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.core_backend import CoreSolver
-from src.mesh import FLUID, SOLID, Mesh
+from src.mesh import SOLID, Mesh
 from src.solver_staggered import SteadyCheckpoint
 
 if os.environ.get("CFD_CORE_REQUIRED") == "1":
@@ -509,7 +509,6 @@ def _device_flow(
         modules.outlets,
         device.model,
         device.walls,
-        FLUID,
         config.mu,
         config.rho,
         config.mu / config.rho,
@@ -653,23 +652,19 @@ def test_the_median_equals_the_cpu_cores(name: str, mode: str) -> None:
         assert _bits(got).tolist() == _bits(expected).tolist()
 
 
-def test_the_rooms_have_odd_and_even_fluid_counts() -> None:
-    """The median's two forms are both read by the rooms above."""
+def test_the_rooms_have_odd_and_even_live_counts() -> None:
+    """The median's two forms are both read by the rooms above (its live cells)."""
     counts = set()
-    for name, mode in [
-        ("cavity", "laminar"),
-        (ROOM, "coupled"),
-        ("80x30-vents-shelf", "coupled"),
-    ]:
-        solver = _core_solver(_with(_solve_raw(name, mode), "cuda"))
-        counts.add(int(np.count_nonzero(solver._mesh.cell_type == FLUID)) % 2)
+    for name, mode in MEDIAN_ROOMS:
+        solver = _core_solver(_with(_case_raw(name, mode), "cuda"))
+        counts.add(int(np.count_nonzero(solver._mesh.cell_type != SOLID)) % 2)
     assert counts == {0, 1}
 
 
 @pytest.mark.parametrize(("name", "mode"), [("cavity", "laminar"), (ROOM, "coupled")])
 def test_the_imbalance_summary_equals_the_cpu_cores(name: str, mode: str) -> None:
     """The mass imbalance's worst cell and its two sums on planted faces."""
-    rule = ("error_estimate", 5, 3, 4, 0.7, 2.0, 1e-6, 1e-9)
+    rule = ("error_estimate", 5, 3, 4, 0.7, 2.0, 1e-6, 1e-9, 1)
     flow, solver = _device_flow(name, mode, rule)
     rng = _rng("imbalance", name)
     ny, nx = solver._mesh.cell_type.shape
@@ -773,7 +768,7 @@ def test_device_flow2_refuses_what_flow2_refuses() -> None:
     flow, solver = _device_flow("cavity", "laminar", ("velocity_step", 1e-6))
     ny, nx = solver._mesh.cell_type.shape
     with pytest.raises(ValueError, match="velocity_step"):
-        flow.restore((1e-3,), ())
+        flow.restore((1e-3,), (), 0)
     with pytest.raises(ValueError, match="exactly when the solve is coupled"):
         flow.flow_state(
             np.zeros((ny, nx + 1)),

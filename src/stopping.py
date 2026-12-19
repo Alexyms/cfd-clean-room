@@ -99,7 +99,7 @@ def viscosity_scale(nu: float, nu_t: np.ndarray, fluid: np.ndarray) -> float:
     iterate but converges with it, so at the stop it is the converged
     field's (ADR-012 E, amended 2026-10-11).
     """
-    return nu + float(np.median(nu_t[fluid]))
+    return nu + float(np.median(nu_t[live]))
 
 
 def _check_positive(name: str, value: float) -> None:

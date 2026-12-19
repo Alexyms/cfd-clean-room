@@ -62,12 +62,12 @@ imbalance_summary summarise(std::span<const double> imbalance, std::span<double>
 }
 
 double viscosity_scale(double nu, std::span<const double> nu_t,
-                       std::span<const std::size_t> fluid, std::span<double> scratch) {
-    require(!fluid.empty(), "stopping: the median of no FLUID cell");
-    require(scratch.size() == fluid.size(), "stopping: the median's scratch is not one per cell");
+                       std::span<const std::size_t> cells, std::span<double> scratch) {
+    require(!cells.empty(), "stopping: the median of no cell");
+    require(scratch.size() == cells.size(), "stopping: the median's scratch is not one per cell");
     bool nan = false;
-    for (std::size_t i = 0; i < fluid.size(); ++i) {
-        scratch[i] = nu_t[fluid[i]];
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        scratch[i] = nu_t[cells[i]];
         nan |= std::isnan(scratch[i]);
     }
     // `np.median` checks the largest value after its partition, which a NaN is.

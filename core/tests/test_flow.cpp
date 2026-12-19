@@ -104,7 +104,6 @@ struct box {
 
     flow_input<2> laminar(stop_rule rule = stop_rule::velocity_step) const {
         flow_input<2> in{};
-        in.fluid = 0;
         in.mu = 0.05;
         in.rho = 1.0;
         in.nu = 0.05;

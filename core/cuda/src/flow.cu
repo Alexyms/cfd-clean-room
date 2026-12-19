@@ -120,10 +120,9 @@ struct flow_view {
     double* eps_next = nullptr;
     double* nu_t_step = nullptr;
     double* nu_t_next = nullptr;
-    const mask* fluid = nullptr;  // FLUID cells
-    const mask* live = nullptr;   // non-SOLID cells
-    const std::int64_t* fluid_cells = nullptr;
-    std::size_t fluid_count = 0;
+    const mask* live = nullptr;  // non-SOLID cells, which the residual and (e)'s scale read
+    const std::int64_t* live_cells = nullptr;
+    std::size_t live_count = 0;
     // The outlets' copies, per direction.
     const std::int64_t* copy_to[2] = {};
     const std::int64_t* copy_from[2] = {};
@@ -571,7 +570,7 @@ __device__ __forceinline__ double from_key(std::uint64_t k) {
     return (k >> 63) != 0 ? double_of(k & ~(std::uint64_t{1} << 63)) : double_of(~k);
 }
 
-// The value of sorted position `rank` among the keys of the FLUID cells' nu_t, by
+// The value of sorted position `rank` among the keys of the live cells' nu_t, by
 // a radix selection a byte at a time, the whole block.
 __device__ double select_rank(const flow_view& f, std::size_t rank, unsigned* hist,
                               std::uint64_t* shared) {
@@ -582,8 +581,8 @@ __device__ double select_rank(const flow_view& f, std::size_t rank, unsigned* hi
             hist[b] = 0;
         }
         __syncthreads();
-        for (std::size_t i = threadIdx.x; i < f.fluid_count; i += blockDim.x) {
-            const std::uint64_t key = key_of(f.nu_t[f.fluid_cells[i]]);
+        for (std::size_t i = threadIdx.x; i < f.live_count; i += blockDim.x) {
+            const std::uint64_t key = key_of(f.nu_t[f.live_cells[i]]);
             if ((key & taken) == prefix) {
                 atomicAdd(&hist[(key >> (8 * byte)) & 0xff], 1u);
             }
@@ -612,7 +611,7 @@ __device__ double select_rank(const flow_view& f, std::size_t rank, unsigned* hi
 }
 
 // Condition (e)'s scale (`viscosity_scale`): nu plus the median of nu_t over
-// the FLUID cells, NaN where one is NaN, into the record.
+// the live cells, NaN where one is NaN, into the record.
 __global__ void median_kernel(flow_view f) {
     if (failed(f)) {
         return;
@@ -620,8 +619,8 @@ __global__ void median_kernel(flow_view f) {
     __shared__ unsigned hist[256];
     __shared__ std::uint64_t shared[2];
     bool nan = false;
-    for (std::size_t i = threadIdx.x; i < f.fluid_count; i += blockDim.x) {
-        const double x = f.nu_t[f.fluid_cells[i]];
+    for (std::size_t i = threadIdx.x; i < f.live_count; i += blockDim.x) {
+        const double x = f.nu_t[f.live_cells[i]];
         nan = nan || x != x;
     }
     const bool any_nan = __syncthreads_or(nan) != 0;
@@ -629,7 +628,7 @@ __global__ void median_kernel(flow_view f) {
     if (any_nan) {
         scale = f.nu + quiet_nan();
     } else {
-        const std::size_t count = f.fluid_count;
+        const std::size_t count = f.live_count;
         const std::size_t half = count / 2;
         const double high = select_rank(f, half, hist, shared);
         double median = 0.0;
@@ -656,7 +655,7 @@ __global__ void median_kernel(flow_view f) {
 // The residual and the rule
 
 // `cell_centres` of both components, and `largest_change` against the centres
-// before over the FLUID cells; with `Start` the centres alone (`start`).
+// before over the live cells; with `Start` the centres alone (`start`).
 template <bool Start>
 __global__ void centres_kernel(flow_view f) {
     if (!Start && failed(f)) {
@@ -671,7 +670,7 @@ __global__ void centres_kernel(flow_view f) {
         for (int d = 0; d < 2; ++d) {
             if constexpr (!Start) {
                 const double change =
-                    lanes::keep(f.fluid[c], std::fabs(centre[d] - f.centres[d][c]));
+                    lanes::keep(f.live[c], std::fabs(centre[d] - f.centres[d][c]));
                 nan[d] = change != change;
                 largest[d] = nan[d] ? 0 : bits_of(change);
             }
@@ -969,14 +968,13 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     const std::size_t f0 = ny * (nx + 1);
     const std::size_t f1 = (ny + 1) * nx;
     const std::size_t window = s->rule ? input.keys.window : 1;
-    std::vector<std::int64_t> fluid_cells;
-    std::vector<std::int64_t> fluid_masks(n), live_masks(n);
+    std::vector<std::int64_t> live_cells;
+    std::vector<std::int64_t> live_masks(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const bool fluid = g.cell_types()[i] == input.fluid;
-        fluid_masks[i] = static_cast<std::int64_t>(lanes::mask_of(fluid));
-        live_masks[i] = static_cast<std::int64_t>(lanes::mask_of(!g.solid(i)));
-        if (fluid) {
-            fluid_cells.push_back(static_cast<std::int64_t>(i));
+        const bool live = !g.solid(i);
+        live_masks[i] = static_cast<std::int64_t>(lanes::mask_of(live));
+        if (live) {
+            live_cells.push_back(static_cast<std::int64_t>(i));
         }
     }
     std::vector<std::int64_t> to[2], from[2];
@@ -1000,7 +998,7 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     }
     arena_count need;
     need.add(n, 15);
-    need.add(fluid_cells.size());
+    need.add(live_cells.size());
     for (int d = 0; d < 2; ++d) {
         need.add(to[d].size(), 2);
         need.add(checked[d][0].size());
@@ -1062,10 +1060,9 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
                            &f.eps_next, &f.nu_t_step, &f.nu_t_next, &f.imbalance, &f.magnitude}) {
         *field = run.carve(n).data;
     }
-    f.fluid = reinterpret_cast<const lanes::mask*>(words(fluid_masks));
     f.live = reinterpret_cast<const lanes::mask*>(words(live_masks));
-    f.fluid_cells = words(fluid_cells);
-    f.fluid_count = fluid_cells.size();
+    f.live_cells = words(live_cells);
+    f.live_count = live_cells.size();
     for (int d = 0; d < 2; ++d) {
         f.copy_to[d] = words(to[d]);
         f.copy_from[d] = words(from[d]);

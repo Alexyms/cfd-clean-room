@@ -653,7 +653,6 @@ def test_a_flow2_refuses_a_device_correction_of_another_grid_or_kind() -> None:
         modules.outlets,
         None,
         None,
-        FLUID,
         config.mu,
         config.rho,
         config.mu / config.rho,

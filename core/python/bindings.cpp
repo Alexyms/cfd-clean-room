@@ -3564,13 +3564,13 @@ std::vector<std::size_t> cells_of(const BoolMatrix& mask) {
     return cells;
 }
 
-double viscosity_scale_of(nb::handle nu, const Matrix& nu_t, const BoolMatrix& fluid) {
-    if (nu_t.shape(0) != fluid.shape(0) || nu_t.shape(1) != fluid.shape(1)) {
-        refuse_type("viscosity_scale: nu_t and fluid differ in shape");
+double viscosity_scale_of(nb::handle nu, const Matrix& nu_t, const BoolMatrix& live) {
+    if (nu_t.shape(0) != live.shape(0) || nu_t.shape(1) != live.shape(1)) {
+        refuse_type("viscosity_scale: nu_t and live differ in shape");
     }
-    const std::vector<std::size_t> cells = cells_of(fluid);
+    const std::vector<std::size_t> cells = cells_of(live);
     if (cells.empty()) {
-        refuse_value("viscosity_scale: no FLUID cell");
+        refuse_value("viscosity_scale: no live cell");
     }
     std::vector<double> scratch(cells.size());
     return cfdcore::stopping::viscosity_scale(read_number(nu, "nu"), span_of(nu_t), cells,
@@ -3659,16 +3659,16 @@ struct Flow2 {
 [[noreturn]] void raise_device_correction(const Flow2& self);
 
 cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g, bool coupled,
-                                          nb::handle fluid, nb::handle mu, nb::handle rho,
-                                          nb::handle nu, nb::handle alpha_turbulence,
+                                          nb::handle mu, nb::handle rho, nb::handle nu,
+                                          nb::handle alpha_turbulence,
                                           nb::handle residual_scale, nb::handle rule,
                                           const std::optional<Matrix>& mu_eff);
 
 void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& corrector,
                const OutletFaces2& outlets, KEpsilon2* model, Boundary2* walls,
-               nb::handle fluid, nb::handle mu, nb::handle rho, nb::handle nu,
-               nb::handle alpha_turbulence, nb::handle residual_scale, nb::handle rule,
-               const std::optional<Matrix>& mu_eff, nb::handle device) {
+               nb::handle mu, nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
+               nb::handle residual_scale, nb::handle rule, const std::optional<Matrix>& mu_eff,
+               nb::handle device) {
     constexpr std::string_view who = "Flow2";
     if (outlets.grid != &g) {
         refuse_value("Flow2: the outlets are on another grid");
@@ -3696,8 +3696,7 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
     m.model = model == nullptr ? nullptr : &model->model;
     m.walls = walls;
     const cfdcore::flow::flow_input<2> input = flow_input_of(
-        who, g, model != nullptr, fluid, mu, rho, nu, alpha_turbulence, residual_scale, rule,
-        mu_eff);
+        who, g, model != nullptr, mu, rho, nu, alpha_turbulence, residual_scale, rule, mu_eff);
     const std::string_view reason = FlowSolver2::check(g, m, input);
     if (!reason.empty()) {
         refuse_value(std::string(who) + ": " + std::string(reason));
@@ -3711,12 +3710,11 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
 // What Flow2 and DeviceFlow2 are built from besides their modules, read as
 // Flow2 reads them; `who` names the class in a refusal.
 cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g, bool coupled,
-                                          nb::handle fluid, nb::handle mu, nb::handle rho,
-                                          nb::handle nu, nb::handle alpha_turbulence,
+                                          nb::handle mu, nb::handle rho, nb::handle nu,
+                                          nb::handle alpha_turbulence,
                                           nb::handle residual_scale, nb::handle rule,
                                           const std::optional<Matrix>& mu_eff) {
     cfdcore::flow::flow_input<2> input;
-    input.fluid = static_cast<std::int32_t>(read_count(fluid, "fluid"));
     input.mu = read_number(mu, "mu");
     input.rho = read_number(rho, "rho");
     input.nu = read_number(nu, "nu");
@@ -5179,8 +5177,8 @@ struct DeviceFlow2 {
 
 void device_flow_init(DeviceFlow2* self, const Grid2& g, DeviceMomentum2& predictor,
                       DeviceCorrector2& corrector, const OutletFaces2& outlets,
-                      DeviceKEpsilon2* model, DeviceBoundary2* walls, nb::handle fluid,
-                      nb::handle mu, nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
+                      DeviceKEpsilon2* model, DeviceBoundary2* walls, nb::handle mu,
+                      nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
                       nb::handle residual_scale, nb::handle rule,
                       const std::optional<Matrix>& mu_eff) {
     constexpr std::string_view who = "DeviceFlow2";
@@ -5194,8 +5192,8 @@ void device_flow_init(DeviceFlow2* self, const Grid2& g, DeviceMomentum2& predic
     m.model = model == nullptr ? nullptr : model->model.get();
     m.walls = walls == nullptr ? nullptr : walls->walls.get();
     const cfdcore::flow::flow_input<2> input =
-        flow_input_of(who, g, model != nullptr, fluid, mu, rho, nu, alpha_turbulence,
-                      residual_scale, rule, mu_eff);
+        flow_input_of(who, g, model != nullptr, mu, rho, nu, alpha_turbulence, residual_scale,
+                      rule, mu_eff);
     const std::string_view reason = device_flow::solver::check(g, m, input);
     if (!reason.empty()) {
         refuse_value(std::string(who) + ": " + std::string(reason));
@@ -6101,7 +6099,7 @@ NB_MODULE(_cfdcore, m) {
         m, "DeviceFlow2",
         "The steady solve's outer iteration resident on the device (prompt 105), bit for bit\n"
         "the CPU core's Flow2, with Flow2's interface.\n\n"
-        "DeviceFlow2(grid, predictor, corrector, outlets, model, walls, fluid, mu, rho, nu,\n"
+        "DeviceFlow2(grid, predictor, corrector, outlets, model, walls, mu, rho, nu,\n"
         "alpha_turbulence, residual_scale, rule, mu_eff): Flow2's arguments, the predictor a\n"
         "DeviceMomentumPredictor2, the corrector a DevicePressureCorrector2, the model and its\n"
         "boundary a DeviceKEpsilon2 and a DeviceTurbulenceBoundary2 or None; Flow2's refusals.\n"
@@ -6109,9 +6107,9 @@ NB_MODULE(_cfdcore, m) {
         "_cfdcore.DeviceError.")
         .def("__init__", &device_flow_init, nb::arg("grid"), nb::arg("predictor"),
              nb::arg("corrector"), nb::arg("outlets"), nb::arg("model").none(),
-             nb::arg("walls").none(), nb::arg("fluid"), nb::arg("mu"), nb::arg("rho"),
-             nb::arg("nu"), nb::arg("alpha_turbulence"), nb::arg("residual_scale"),
-             nb::arg("rule"), nb::arg("mu_eff").none(), nb::keep_alive<1, 2>(),
+             nb::arg("walls").none(), nb::arg("mu"), nb::arg("rho"), nb::arg("nu"),
+             nb::arg("alpha_turbulence"), nb::arg("residual_scale"), nb::arg("rule"),
+             nb::arg("mu_eff").none(), nb::keep_alive<1, 2>(),
              nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(), nb::keep_alive<1, 5>(),
              nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>())
         .def("flow_state", &device_flow_state, nb::arg("u").noconvert(),
@@ -6655,7 +6653,7 @@ NB_MODULE(_cfdcore, m) {
     m.def("imbalance_summary", &imbalance_summary, nb::arg("imbalance").noconvert(),
           "_imbalance_summary's (worst, absolute_sum, signed_sum) of a cell field, bit for bit.");
     m.def("viscosity_scale", &viscosity_scale_of, nb::arg("nu"), nb::arg("nu_t").noconvert(),
-          nb::arg("fluid").noconvert(), "nu plus the median of nu_t over the FLUID cells.");
+          nb::arg("live").noconvert(), "nu plus the median of nu_t over the live cells.");
     m.def("cell_centres", &cell_centres_of, nb::arg("grid"), nb::arg("u").noconvert(),
           nb::arg("v").noconvert(), "to_cell_centers' (u_c, v_c), bit for bit.");
     m.def("python_max", &python_max_of, nb::arg("values"),

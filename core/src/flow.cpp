@@ -227,10 +227,12 @@ std::string_view solver<D>::check(const grid::grid<D>& g, const modules<D>& m,
             return "condition (e) is applied exactly when coupled";
         }
     }
-    const auto types = g.cell_types();
-    if (std::none_of(types.begin(), types.end(),
-                     [&](std::int32_t t) { return t == input.fluid; })) {
-        return "no cell is FLUID";
+    bool air = false;
+    for (std::size_t i = 0; i < g.fields().cell_count() && !air; ++i) {
+        air = !g.solid(i);
+    }
+    if (!air) {
+        return "no cell is air";
     }
     return {};
 }
@@ -257,13 +259,11 @@ solver<D>::solver(const grid::grid<D>& g, const modules<D>& m, const flow_input<
     }
     const layout::layout<D>& fields = g.fields();
     const std::size_t n = fields.cell_count();
-    fluid_.assign(n, lanes::none);
     live_.assign(n, lanes::none);
     for (std::size_t i = 0; i < n; ++i) {
-        fluid_[i] = lanes::mask_of(g.cell_types()[i] == input.fluid);
         live_[i] = lanes::mask_of(!g.solid(i));
-        if (fluid_[i] != lanes::none) {
-            fluid_cells_.push_back(i);
+        if (live_[i] != lanes::none) {
+            live_cells_.push_back(i);
         }
     }
     fixed_mu_.assign(input.mu_eff.begin(), input.mu_eff.end());
@@ -282,7 +282,7 @@ solver<D>::solver(const grid::grid<D>& g, const modules<D>& m, const flow_input<
                             &nu_t_next_}) {
             field->assign(n, 0.0);
         }
-        median_.assign(fluid_cells_.size(), 0.0);
+        median_.assign(live_cells_.size(), 0.0);
         for (int c = 0; c < D; ++c) {
             for (int q = 0; q < D - 1; ++q) {
                 const std::size_t corners =
@@ -491,7 +491,7 @@ bool solver<D>::turbulence_step(iteration_record& record, chunk_failure& failure
     std::swap(k_, k_next_);
     std::swap(eps_, eps_next_);
     std::swap(nu_t_, nu_t_next_);
-    record.rule.nu_scale = stopping::viscosity_scale(nu_, nu_t_, fluid_cells_, median_);
+    record.rule.nu_scale = stopping::viscosity_scale(nu_, nu_t_, live_cells_, median_);
     return true;
 }
 
@@ -503,7 +503,7 @@ void solver<D>::residual(iteration_record& record) {
     for (int c = 0; c < D; ++c) {
         std::swap(previous_[c], centres_[c]);
         cell_centres<D>(fields, c, velocity_[c], centres_[c]);
-        change[c] = largest_change(centres_[c], previous_[c], fluid_);
+        change[c] = largest_change(centres_[c], previous_[c], live_);
     }
     record.step = python_max(change);
     record.residual = record.step / residual_scale_;
