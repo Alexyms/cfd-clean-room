@@ -2134,7 +2134,11 @@ class TestPendingShown:
 
     def test_the_rtm_names_what_a_case_waits_on(self) -> None:
         text = st.render_traceability(self.facts())
-        assert "a second room (Phase 8, in 3D)" in text
+        # In the matrix's row, its own column, not only in the section below.
+        assert (
+            "| REQ-T05 | solver | VC-1 | Test | ci | a second room (Phase 8, in 3D) | - | - |"
+            in text.split("## Requirements accepted and unverified")[0]
+        )
         assert "REQ-T05" in text.split("## Requirements accepted and unverified")[1]
 
     def test_the_reconciliation_names_it_and_does_not_call_it_verified(self) -> None:
