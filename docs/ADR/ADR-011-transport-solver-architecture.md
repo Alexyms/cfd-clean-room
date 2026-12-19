@@ -371,6 +371,43 @@ and `D / delta` is 4.9e-9 m/s, settling to five figures; for 0.1 um the parts ar
 booked once, as deposition) and REQ-T09 (the floor value includes settling and the solver does not
 add it again).
 
+**Amended 2026-12-19 (prompt 121, audit AUD-04, AUD-18 and AUD-30; REQ-T09 amended by Alex the
+same day).** Three changes, the composition above kept.
+
+- *The deposition model.* The fixed 1 mm film (`D / delta`, the floor `v_s + D / delta`) is
+  retired, and the configuration refuses `particles.boundary_layer_thickness` by name. Each wall
+  face's deposition velocity is Lai and Nazaroff's (2000, J. Aerosol Sci. 31:463) three-layer
+  model at the face's friction velocity and orientation: the integral I of their equation 11 with
+  the eddy viscosity of equations 13a to 13c, in the closed form of their Table 2 (good to 1%
+  above 0.01 um; checked against a numerical integration of equation 11, VAL-025); a vertical face
+  `u* / I`, an upward-facing one `v_s / (1 - exp(-v_s I / u*))` (equation 16a) and a
+  downward-facing one `v_s / (exp(v_s I / u*) - 1)` (equation 16b; Table 2's form, positive, the
+  one its derivation gives). The floor's value still includes settling, and the composition of
+  this section is unchanged: the increment between air cells, the face's deposition velocity at
+  a wall. The friction velocity is the wall treatment's own scale, `u_k = C_mu^(1/4) k_P^(1/2)`
+  of the air cell beside the face (ADR-012 B), not `(tau_w / rho)^(1/2)`: u_k stays finite where
+  the mean slip vanishes, as at a stagnation point, where tau_w falls to zero although the air is
+  turbulent; the paper itself proposes a fluctuation scale where no flow direction prevails (its
+  section 3). This choice is Alex's (2026-12-19). A laminar flow has no k, and its faces read the
+  laminar wall shear's `(nu |U_P - U_wall| / y_P)^(1/2)`, the paper's equation 19 at the first
+  node. The friction velocity is the flow state's output (`WallFriction`,
+  `solver_staggered.wall_friction`), which the concentration boundary reads per face.
+- *Buoyancy and the openings.* The settling velocity is `(rho_p - rho_f) d^2 g C_c / (18 mu)`, the
+  weight less the air displaced (0.12% for 1000 kg/m^3 particles in air). The increment also
+  crosses the domain's horizontal openings, a top or bottom face of an inlet that admits air or
+  of an outlet, so particles fall through a floor return with the air and the budget books them
+  as outflow (the 0.17% the paragraph above dropped). It does not cross a vent's face: a vent's
+  flux is a duct's, and a recirculating pair returns what its intake draws as the air carries
+  it, which a settling velocity at one end and not the other would unbalance.
+- *The tracer limit.* Particles are tracers: no turbophoresis and no eddy impaction beyond what
+  the deposition model carries, which is none. Lai and Nazaroff take the particle eddy
+  diffusivity equal to the fluid's for a dimensionless relaxation time `tau+ = tau_p u*^2 / nu`
+  (their equation 12) below about 0.1 (their section 2.2). The 5 um class exceeds that near the
+  product's highest-shear walls (tau+ about 0.2 at u* about 0.2 m/s, AUD-18), so 5 um deposition
+  there is outside the model's assumption, and likely low: Lai (2006, figure 2) shows the
+  original model underpredicting 7 um deposition by about ten times. The classes up to 1 um stay
+  below 0.1 at every product wall. This is a known limit of the tool's 5 um results.
+
 ## E. Boundary conditions and `boundary_concentration.py`
 The registry stays the one interpretation of which segment covers a point and what type it is
 (REQ-S12.1, now with two readers). `boundary_concentration.py` reads it and derives the scalar

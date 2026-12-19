@@ -447,6 +447,22 @@ corner weighting. (3) The inflow-weighted means of the inlet faces' k and eps ar
 state the coupled solve starts from. The inflow values are `k = 1.5 (I |u_n|)^2`, `eps =
 k^(3/2) / l_e`; every other domain face carries the adjacent cell's value.
 
+**Amended 2026-12-19 (prompt 121, audit AUD-03).** The wall cells' held eps and production
+are evaluated at the scalable form's virtual distance, as the method states them: with
+`u_k = C_mu^(1/4) k_P^(1/2)`, `y* = u_k y_P / nu`, `y~* = max(y*, y*_0)` and `y~ = y~* nu / u_k`,
+the held dissipation is `u_k^3 / (kappa y~)` and the wall cell's production per unit mass the
+non-equilibrium form `(tau_w / rho)^2 / (kappa u_k y~)`, with `tau_w / rho = u_k kappa |U_P -
+U_wall| / ln(E y~*)` the shear the scalable form gives. Until then both used the raw y_P below
+y*_0, which made eps `y*_0 / y*` times too large there (5.5 times at the product's least y* on
+320x120), and the production was the equilibrium form `(tau_w / rho) u_k / (kappa y_P)`, linear in
+the slip where the method's is quadratic; in the log layer, where y~ = y_P and the slip is the log
+law's, the two agree. The wall viscosity keeps its scalable form, `mu y* / y*_0` below the floor,
+which is the method's. Source: Grotjans and Menter (1998), not available to this project; the
+published statement of the method cited is the ANSYS CFX theory guide, section 2.8.1.1 (Alex,
+2026-12-19). The three backends evaluate the same expressions in the same order
+(`turbulence.TurbulenceBoundary._wall_cell_values`, `core/src/walls.cpp`,
+`core/cuda/src/turbulence.cu`).
+
 ## C. Discretization of k and eps (REQ-S15, proposed; decision 4)
 **Where they live.** At cell centres, beside p and the concentrations, so that the corrected
 faces advect them with the fluxes continuity was enforced on (ADR-011 A), the scheme is exact on
@@ -831,6 +847,23 @@ inlet turbulence too. The three reasons given above for the inlet value, answere
   why the median and not the maximum.
 
 The rule's version is 5 with (e) on; the laminar rule is unchanged (version 3).
+
+**Amended 2026-12-19: rule version 6 (prompt 121, audit AUD-05, AUD-07 and AUD-20).** One
+version with (e) and without it, since what it changes applies to both. (i) The velocity step,
+(e)'s scale and the transient step's criterion read every live air cell (`cell_type != SOLID`), as
+the viscosity step and the imbalance already did; the FLUID cells left out the outer ring of air,
+which touches every supply, return, door and wall. (ii) A step of exactly zero is an exact fixed
+point of the deterministic iteration and estimates zero error, where version 5 read it as no
+estimate and a solve that reached one could not stop. (iii) An outer iteration counts only when
+its own solves met their stops: the pressure correction short of `max_pressure_iter` and, with
+the model on, the k and eps solves converged; version 5 checked neither under this rule. (iv)
+Every condition must hold for `solver.hold` consecutive outer iterations (10 by default), so a
+single crossing of the signed imbalance's zero, or one iteration of a stalling history whose fit
+dips under the bound, does not stop a solve; the count is part of the steady checkpoint, so a
+resumed solve stops where the uninterrupted one does. (v) The transient solve holds each step's
+worst cell to `mass_imbalance_tol` as well as its velocity step. A flow state stopped under an
+earlier version is refused by a march unless `--accept-unconverged-flow` is given (prompt 120's
+refusal, which compares the version).
 
 ## F. Coupling into transport (REQ-T13, proposed; decisions 7 and 8)
 **The diffusivity.** `D_k = D_B,k + nu_t / Sc_t` per face: the class's Brownian coefficient plus
