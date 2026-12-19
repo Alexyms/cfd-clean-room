@@ -1,0 +1,299 @@
+{
+ "source": "Lai and Nazaroff (2000), J. Aerosol Sci. 31(4), figure 4",
+ "conditions": {
+  "temperature_K": 293.0,
+  "pressure_atm": 1.0,
+  "particle_density_kg_m3": 1000.0
+ },
+ "method": "docs/reports/probe121/digitize_fig4.py, 600 dpi, frame calibration",
+ "points": [
+  {
+   "surface": "vertical",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.00030942750278155074
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.00010210886390152884
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 3.156782882622951e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.2,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.00014333241253786184
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.2,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 4.791964534521239e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.2,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 1.3879429051331876e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.3,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 9.442250733806388e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.3,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 9.632994876656857e-06
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.5,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 6.060065822916246e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.5,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 1.9997783997349156e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 0.5,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 6.182486005730391e-06
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 1.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 3.4585756615695635e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 1.0,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 1.1562891893570658e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 1.0,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 3.407825445599465e-06
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 2.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 2.0795809518688123e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 2.0,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 6.952564316454869e-06
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 2.0,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 2.0759674694532234e-06
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 3.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 1.6231080512444684e-05
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 3.0,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 5.128257082842981e-06
+  },
+  {
+   "surface": "vertical",
+   "diameter_um": 3.0,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 1.558110259809448e-06
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.005,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.013952031953740177
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.005,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.004370019588471938
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.005,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 0.001316240796283303
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.01,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0052455196666546695
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.01,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.0017085527775611937
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.01,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 0.0005146125372896908
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.02,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0021050520553787563
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.02,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 0.0002011987960588428
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.05,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0006593389942955395
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.05,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.00020651646513341647
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.05,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 4.983191222258544e-05
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.00025114496241572504
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 5.827514780200885e-05
+  },
+  {
+   "surface": "downward",
+   "diameter_um": 0.15,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.00011786222145027763
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.01,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.005157545827533068
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.01,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.0016933849296856028
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.01,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 0.0005207341801236717
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.05,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0006592406912165123
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.05,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.00023724096469228872
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.05,
+   "u_star_m_s": 0.003,
+   "deposition_cm_s": 8.65019298538365e-05
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.00033793374636486206
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.1,
+   "u_star_m_s": 0.01,
+   "deposition_cm_s": 0.00014997686776504134
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.3,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0004508387576051634
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 0.5,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0010158475279179386
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 1.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.0036685264444664034
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 2.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.013599898280007345
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 3.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.02985121852708073
+  },
+  {
+   "surface": "upward",
+   "diameter_um": 5.0,
+   "u_star_m_s": 0.03,
+   "deposition_cm_s": 0.07871447953701496
+  }
+ ]
+}
