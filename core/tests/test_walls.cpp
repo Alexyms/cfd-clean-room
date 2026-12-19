@@ -117,6 +117,16 @@ double log_term(double k, double y) {
     return std::log(e_wall * std::max(u_k_of(k) * y / 1.5e-5, law().floor));
 }
 
+// The wall cell's production at the virtual distance y~ = max(y*, y*_0) nu / u_k
+// (prompt 121, AUD-03): (tau_w / rho)^2 / (kappa u_k y~), tau_w / rho = u_k kappa
+// slip / ln(E max(y*, y*_0)).
+double production_of(double k, double y, double slip) {
+    const double u_k = u_k_of(k);
+    const double y_tilde = std::max(u_k * y / 1.5e-5, law().floor) * 1.5e-5 / u_k;
+    const double shear = u_k * kappa * slip / log_term(k, y);
+    return shear * shear / (kappa * u_k * y_tilde);
+}
+
 TEST(Walls, TheFloorIsWhereTheTwoLawsMeet) {
     const floor_result r = log_law_floor(kappa, e_wall);
     ASSERT_EQ(r.status, floor_status::ok);
@@ -225,9 +235,7 @@ TEST(Walls, AWallCellTakesTheMeanOfItsWalls) {
     const auto c = b.conditions(r.velocity(), r.k, r.eps);
     const double u_k = u_k_of(0.04);
     const double held = u_k * u_k * u_k / (kappa * 0.5);
-    const auto production = [&](double slip) {
-        return u_k * u_k * slip / (0.5 * log_term(0.04, 0.5));
-    };
+    const auto production = [&](double slip) { return production_of(0.04, 0.5, slip); };
     // The corner cell: the bottom's slip is 3 - 2, the left's 0.5.
     EXPECT_TRUE(c.eps_held[0] && c.production_given[0]);
     EXPECT_NEAR(c.eps_wall[0], held, 1e-15);
@@ -259,9 +267,8 @@ TEST(Walls, AFaceOfASolidCellHasNoSpeedAndAVentsHasItsOwn) {
         // own faces carry 2.
         EXPECT_TRUE(c.eps_held[1]);
         // Cell 9 over the vent of the obstacle's top has the top edge alone.
-        const double u_k = u_k_of(0.04);
         EXPECT_TRUE(c.eps_held[9]);
-        EXPECT_NEAR(c.production[9], u_k * u_k * 2.0 / (0.5 * log_term(0.04, 0.5)), 1e-15);
+        EXPECT_NEAR(c.production[9], production_of(0.04, 0.5, 2.0), 1e-15);
     }
 }
 
