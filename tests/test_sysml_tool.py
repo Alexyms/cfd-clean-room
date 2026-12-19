@@ -1903,6 +1903,66 @@ def drawing(elements: Sequence[str], connections: list[list[str]]) -> str:
     )
 
 
+def reasoned_junit(path: Path, *cases: tuple[str, str, str]) -> Path:
+    """A JUnit file of ``(classname, name, outcome)`` cases: passed, or a skip's reason."""
+    body = []
+    for classname, name, outcome in cases:
+        inner = "" if outcome == "passed" else f"<skipped message='{outcome}'/>"
+        body.append(
+            f"<testcase classname='{classname}' name='{name}'>{inner}</testcase>"
+        )
+    path.write_text(
+        f"<testsuites><testsuite>{''.join(body)}</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.unit
+class TestNoneRan:
+    """Prompt 120, AUD-22 (3): a CI case none of whose tests ran is not green."""
+
+    def test_a_ci_case_whose_every_test_was_not_run_here_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """Every test of the case skipped for its platform, in every run read."""
+        results = st.read_junit(
+            reasoned_junit(
+                tmp_path / "junit.xml",
+                (
+                    "tests.test_solver.TestBudget",
+                    "test_it_closes",
+                    f"{st.PLATFORM_SKIP_PREFIX}on Linux only",
+                ),
+            )
+        )
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert len(found) == 1 and "none of its tests ran" in found[0], found
+
+
+@pytest.mark.unit
+class TestPendingShown:
+    """Prompt 120, AUD-22 (4): a pending case, and an accepted requirement it leaves unverified."""
+
+    def facts(self) -> st.ModelFacts:
+        pending = case(tests=(), pending_on="a second room (Phase 8, in 3D)")
+        return model(cases=(pending,))
+
+    def test_the_rtm_names_what_a_case_waits_on(self) -> None:
+        text = st.render_traceability(self.facts())
+        assert "a second room (Phase 8, in 3D)" in text
+        assert "REQ-T05" in text.split("## Requirements accepted and unverified")[1]
+
+    def test_the_reconciliation_names_it_and_does_not_call_it_verified(self) -> None:
+        text = st.render_reconciliation(self.facts(), [])
+        assert "a second room (Phase 8, in 3D)" in text
+        assert "| REQ-T05 | accepted | VC-1 | a second room (Phase 8, in 3D) |" in text
+        assert "UNVERIFIED" in text
+
+
 @pytest.mark.unit
 class TestDrawings:
     """A stale drawing fails instead of being published."""
