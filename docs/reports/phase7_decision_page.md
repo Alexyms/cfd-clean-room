@@ -5,6 +5,13 @@
 **Status:** built. The page is not published and the website repository is untouched: a later
 website prompt places it, and publishing is Alex's.
 
+**Erratum (prompt 120, 2026-12-18).** The words and numbers this report quotes from the page,
+here and in `docs/reports/probe113/records/`, are prompt 113's page: the best four's 59.2% was
+with every candidate allowed, before prompt 114 left out stands below 0.5 m, and "longer than 10
+minutes" became "not shown clean within the run, at least" a bound in prompt 114. Prompt 120
+changes the candidates and the clean time again (AUD-02, AUD-09); prompt 122 states the page's
+current numbers.
+
 ## What this step is for
 
 Prompt 112 built the release batch, the Python reference that answers the four questions from
