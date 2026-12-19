@@ -2055,6 +2055,49 @@ class TestAParameterNamed:
             )
         ] == [st.SKIPPED]
 
+    def test_an_id_is_a_whole_part_of_a_joined_id(self) -> None:
+        """Prompt 120b: a test parametrised again runs under a joined id, ``[trial-budget]``.
+
+        The label is a whole part of the id, the parts joined by ``-``, in
+        either place, since pytest orders the parts by the fixtures' scopes.
+        An id that only holds the label's letters is not covered.
+        """
+        under = "tests/test_solver.py::TestBudget::"
+        results = [
+            st.TestResult(f"{under}test_it_closes[trial-budget]", st.FAILED),
+            st.TestResult(f"{under}test_it_closes[budget-trial]", st.PASSED),
+            st.TestResult(f"{under}test_it_closes[trials]", st.PASSED),
+            st.TestResult(f"{under}test_it_closes[pretrial-budget]", st.PASSED),
+            st.TestResult(f"{under}test_it_closes[product-trial_budget]", st.PASSED),
+            st.TestResult(f"{under}test_it_refuses[product-budget]", st.SKIPPED),
+        ]
+        found = st.results_for("tests/test_solver.py::TestBudget[trial]", results)
+        assert [(r.node, r.outcome) for r in found] == [
+            (f"{under}test_it_closes[trial-budget]", st.FAILED),
+            (f"{under}test_it_closes[budget-trial]", st.PASSED),
+        ]
+        found = st.results_for("tests/test_solver.py::TestBudget[product]", results)
+        assert [(r.node, r.outcome) for r in found] == [
+            (f"{under}test_it_closes[product-trial_budget]", st.PASSED),
+            (f"{under}test_it_refuses[product-budget]", st.SKIPPED),
+        ]
+        found = st.results_for(f"{under}test_it_closes[trial]", results)
+        assert [(r.node, r.outcome) for r in found] == [
+            (f"{under}test_it_closes[trial-budget]", st.FAILED),
+            (f"{under}test_it_closes[budget-trial]", st.PASSED),
+        ]
+        # A label holding a "-" is a run of whole parts, in its own order.
+        found = st.results_for(f"{under}test_it_closes[trial-budget]", results)
+        assert [r.node for r in found] == [f"{under}test_it_closes[trial-budget]"]
+        found = st.results_for(
+            "tests/test_solver.py::TestBudget[trial-budget]",
+            [
+                st.TestResult(f"{under}test_it_closes[low-trial-budget]", st.PASSED),
+                st.TestResult(f"{under}test_it_closes[trial-budgets]", st.PASSED),
+            ],
+        )
+        assert [r.node for r in found] == [f"{under}test_it_closes[low-trial-budget]"]
+
     def test_a_name_with_an_id_exists_when_its_test_does(self, tmp_path: Path) -> None:
         root = repo(tmp_path)
         assert st.missing_test("tests/test_solver.py::TestBudget[trial]", root) is None
