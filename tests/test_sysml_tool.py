@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -2037,6 +2038,90 @@ class TestAParameterNamed:
         assert (
             st.missing_test("tests/test_solver.py::TestNone[trial]", root) is not None
         )
+
+
+@pytest.mark.unit
+class TestArchivedLinks:
+    """Prompt 120, AUD-24 (1): the archived register's links reached by the model.
+
+    The small model's ``solver`` satisfies REQ-T05 (a design constraint) and
+    is allocated to the function ``transport``; an archived link is reached
+    by a satisfy link of the part, by a function it is allocated to that
+    satisfies the requirement, or through an obligation derived from it.
+    """
+
+    def archive(self, tmp_path: Path, serves: dict[str, list[str]]) -> Path:
+        path = tmp_path / st.ARCHIVED_LINKS
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "".join(
+                f'[modules."src/{module}.py"]\nserves = {json.dumps(found)}\n\n'
+                for module, found in serves.items()
+            ),
+            encoding="utf-8",
+        )
+        return tmp_path
+
+    def test_a_link_reached_three_ways_and_one_reached_by_none(
+        self, tmp_path: Path
+    ) -> None:
+        capability = requirement(
+            "REQ-A01", satisfied_by=("tool.transport",), kind=st.KIND_CAPABILITY
+        )
+        derived = requirement(
+            "OBL-B01-1", satisfied_by=("sim.solver",), derived_from=("REQ-B01",)
+        )
+        orphan = requirement("REQ-B01", satisfied_by=("sim.scheme",))
+        lone = requirement("REQ-C09", satisfied_by=("sim.scheme",))
+        facts = model(
+            requirements=(requirement("REQ-T05"), capability, derived, orphan, lone)
+        )
+        root = self.archive(
+            tmp_path, {"solver": ["REQ-T05", "REQ-A01", "REQ-B01", "REQ-C09"]}
+        )
+        assert st.link_route(facts, "src/solver.py", "REQ-T05") is not None
+        assert "allocated" in st.link_route(facts, "src/solver.py", "REQ-A01")
+        assert st.link_route(facts, "src/solver.py", "REQ-B01").startswith("OBL-B01-1")
+        found = messages(st.check_archived_links(facts, root), st.CHECK_TRACEABILITY)
+        assert found == [
+            "src/solver.py served REQ-C09 in the archived register, and neither a "
+            "satisfy link of its part nor an allocation of it to a function that "
+            "satisfies it reaches it"
+        ]
+
+    def test_a_link_awaiting_feedback_that_is_reached_is_a_finding(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            st, "AWAITING_MODEL_FEEDBACK", {("src/solver.py", "REQ-T05"): "waits"}
+        )
+        root = self.archive(tmp_path, {"solver": ["REQ-T05"]})
+        found = messages(st.check_archived_links(model(), root), st.CHECK_TRACEABILITY)
+        assert found == [
+            "src/solver.py reaches REQ-T05 (REQ-T05 satisfied by the part): remove it "
+            "from AWAITING_MODEL_FEEDBACK"
+        ]
+
+    def test_the_plant_the_allocation_route_dropped_fails(self, tmp_path: Path) -> None:
+        """The plant: only the part's own satisfy links counted, in a copy of the tool."""
+        source = Path(st.__file__).read_text(encoding="utf-8")
+        old = "        if functions & satisfiers:"
+        assert source.count(old) == 1
+        planted = types.ModuleType("planted_tool")
+        planted.__file__ = st.__file__
+        sys.modules["planted_tool"] = planted
+        exec(
+            compile(source.replace(old, "        if False:"), "planted_tool", "exec"),
+            planted.__dict__,
+        )
+        namespace = planted.__dict__
+        capability = requirement(
+            "REQ-A01", satisfied_by=("tool.transport",), kind=st.KIND_CAPABILITY
+        )
+        facts = model(requirements=(requirement("REQ-T05"), capability))
+        root = self.archive(tmp_path, {"solver": ["REQ-A01"]})
+        assert st.check_archived_links(facts, root) == []
+        assert namespace["check_archived_links"](facts, root) != []
 
 
 @pytest.mark.unit

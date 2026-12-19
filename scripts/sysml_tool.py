@@ -3049,6 +3049,106 @@ def document_rows(document_text: str) -> dict[str, str]:
     return rows
 
 
+# The register's archived links of each module to the requirements it served
+# (SYSTEM.md's component register, archived by prompt 119).
+ARCHIVED_LINKS = Path("docs") / "archive" / "system_map_annotations_2026-12-18.toml"
+# The archived links neither route reaches, each awaiting the strategy chat's
+# decision (prompt 120, AUD-24: a capability whose function the part is not
+# allocated to is model feedback, not an edit). An entry that a route reaches
+# again is a finding, so the list cannot go stale.
+AWAITING_MODEL_FEEDBACK: dict[tuple[str, str], str] = {
+    ("src/config.py", "REQ-A02"): (
+        "a capability watchTheSensors satisfies; config is allocated to "
+        "defineTheRoom alone"
+    ),
+    ("src/config.py", "REQ-A03"): (
+        "a capability watchTheSensors satisfies; config is allocated to "
+        "defineTheRoom alone"
+    ),
+    ("src/placement.py", "REQ-A04"): (
+        "a capability watchTheSensors satisfies; placement is allocated to "
+        "supportDecisions alone"
+    ),
+}
+
+
+def archived_links(repo_root: Path) -> list[tuple[str, str]]:
+    """The (module, requirement) pairs of the archived register, in file order; empty without it."""
+    path = repo_root / ARCHIVED_LINKS
+    if not path.is_file():
+        return []
+    import tomllib
+
+    document = tomllib.loads(path.read_text(encoding="utf-8"))
+    return [
+        (module, requirement)
+        for module, entry in document.get("modules", {}).items()
+        for requirement in entry.get("serves", [])
+    ]
+
+
+def link_route(facts: ModelFacts, module: str, requirement_id: str) -> str | None:
+    """How the part holding ``module`` reaches a requirement, or None when it does not.
+
+    A design constraint is reached when the part satisfies it; a capability
+    when the part is allocated to a function that satisfies it. Either
+    counts through an obligation derived from the requirement as through the
+    requirement itself.
+    """
+    usages = {p.usage for p in facts.parts if p.module == module}
+    functions = {
+        a.function.split(".")[-1]
+        for a in facts.allocations
+        if a.allocated.split(".")[-1] in usages
+    }
+    for requirement in facts.requirements:
+        if requirement.id != requirement_id and requirement_id not in (
+            requirement.derived_from
+        ):
+            continue
+        satisfiers = {s.split(".")[-1] for s in requirement.satisfied_by}
+        if usages & satisfiers:
+            return f"{requirement.id} satisfied by the part"
+        if functions & satisfiers:
+            return f"{requirement.id} satisfied by a function the part is allocated to"
+    return None
+
+
+def check_archived_links(facts: ModelFacts, repo_root: Path) -> list[Finding]:
+    """Every archived module-requirement link reached by the model, or awaiting a decision.
+
+    Prompt 120 (AUD-24): a link of the archived register whose module the
+    model holds as a part must be reached by one route of ``link_route``,
+    unless ``AWAITING_MODEL_FEEDBACK`` names it; a named link that is reached
+    is a finding too, so the list is kept current.
+    """
+    findings: list[Finding] = []
+    modules = {p.module for p in facts.parts}
+    for module, requirement in archived_links(repo_root):
+        if module not in modules:
+            continue
+        route = link_route(facts, module, requirement)
+        awaiting = (module, requirement) in AWAITING_MODEL_FEEDBACK
+        if route is None and not awaiting:
+            findings.append(
+                Finding(
+                    CHECK_TRACEABILITY,
+                    f"{module} served {requirement} in the archived register, and "
+                    "neither a satisfy link of its part nor an allocation of it to a "
+                    "function that satisfies it reaches it",
+                )
+            )
+        elif route is not None and awaiting:
+            findings.append(
+                Finding(
+                    CHECK_TRACEABILITY,
+                    f"{module} reaches {requirement} ({route}): remove it from "
+                    "AWAITING_MODEL_FEEDBACK",
+                )
+            )
+    return findings
+
+
 def reconcile(
     facts: ModelFacts, paths: Paths, results: Sequence[TestResult] | None = None
 ) -> list[Finding]:
@@ -3058,6 +3158,7 @@ def reconcile(
         check_model_rules(facts)
         + check_structure(facts, source)
         + check_traceability(facts, KnownIdentifiers.read(paths))
+        + check_archived_links(facts, paths.repo_root)
         + check_verification(facts, paths.repo_root, results)
         + check_drawings(facts, paths.drawings_dir)
     )
