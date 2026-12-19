@@ -193,6 +193,25 @@ inline void production_cells(lanes::cells<N>, const terms_cells_in& in, std::siz
     }
 }
 
+// k's decay over N cells: eps / k, and in a cell whose eps is held, this
+// step's held eps over the previous iterate's k (Patankar's linearised sink,
+// prompt 121), the reference's `decay_k`. A SOLID cell holds no eps.
+struct decay_k_cells_in {
+    const double* k;
+    const double* eps_wall;
+    const mask* held;
+    const double* ratio;
+};
+
+template <std::size_t N>
+inline void decay_k_cells(lanes::cells<N>, const decay_k_cells_in& in, std::size_t first,
+                          double* CFDCORE_RESTRICT decay) {
+    for (std::size_t k = 0; k < N; ++k) {
+        const std::size_t i = first + k;
+        decay[i] = lanes::select(in.held[i], in.eps_wall[i] / in.k[i], in.ratio[i]);
+    }
+}
+
 // The growth and the decay of eps over N cells for a variant without R.
 template <std::size_t N>
 inline void standard_cells(lanes::cells<N>, double c_1, double c_2, const double* production,
@@ -642,8 +661,8 @@ model<D>::model(const grid::grid<D>& g, const model_input<D>& input)
         corners_.push_back(positions::faces_layout(fields, pair.c, pair.t));
         shear_.push_back(corners_.back().cell_field());
     }
-    for (auto* field : {&strain_, &production_, &ratio_, &eta_, &cube_, &rng_r_, &growth_eps_,
-                        &decay_eps_, &dt_, &gamma_, &sink_, &k_star_, &eps_star_}) {
+    for (auto* field : {&strain_, &production_, &ratio_, &decay_k_, &eta_, &cube_, &rng_r_,
+                        &growth_eps_, &decay_eps_, &dt_, &gamma_, &sink_, &k_star_, &eps_star_}) {
         field->assign(n, 0.0);
     }
     held_.assign(n, lanes::none);
@@ -927,6 +946,10 @@ void model<D>::form_terms(const state& s, const conditions<D>& c) {
                             c.production.data(), given_.data(), fluid_.data()};
     lanes::for_each_block(0, n, [&](auto cells, std::size_t m) {
         production_cells(cells, in, m, production_.data(), ratio_.data());
+    });
+    const decay_k_cells_in sink{s.k.data(), c.eps_wall.data(), held_.data(), ratio_.data()};
+    lanes::for_each_block(0, n, [&](auto cells, std::size_t m) {
+        decay_k_cells(cells, sink, m, decay_k_.data());
     });
     if (!variant_.has_r) {
         lanes::for_each_block(0, n, [&](auto cells, std::size_t m) {
@@ -1295,7 +1318,7 @@ step_result model<D>::step(const state& s,
         return g;
     }();
     conductances(quantity::k, s.nu_t, conductance);
-    result.solves[0] = solve(k_star_, ratio_, {}, k);
+    result.solves[0] = solve(k_star_, decay_k_, {}, k);
     conductances(quantity::eps, s.nu_t, conductance);
     result.solves[1] = solve(eps_star_, decay_eps_, c.eps_held, eps);
     if (find_bad(k, result.bad)) {

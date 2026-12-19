@@ -25,7 +25,14 @@ The step (ADR-012 C). One step of the transport scheme
    for eps, from the previous iterate;
 3. one implicit solve per quantity for diffusion and decay together, the
    decay ``eps / k`` for k and ``C_2 eps / k + max(R, 0) / eps`` for eps,
-   from the previous iterate, in the diagonal.
+   from the previous iterate, in the diagonal. In a wall cell whose eps is
+   held, k's decay is ``eps_wall / k``: the held eps this step's conditions
+   form from the previous iterate's k, over that k (Patankar's linearised
+   sink, prompt 121). The previous iterate's eps there is the held value of
+   the step before, a step behind k; read with it, the 320x120 product room's
+   k at a wall cell below y*_0, where the held eps goes as k^2, cycled every
+   five or so outer iterations and the solve never stopped. A converged
+   solution has the same k either way: at a fixed point the two are equal.
 
 RNG's R splits by sign so that step 2 adds only non-negative terms and step
 3's diagonal only non-negative ones: positive R sits in eps's diagonal,
@@ -869,12 +876,17 @@ class KEpsilonModel:
         growth_eps = const.c_1 * ratio * production - np.minimum(rng_r, 0.0)
         decay_eps = const.c_2 * ratio
         decay_eps[live] += np.maximum(rng_r[live], 0.0) / state.eps[live]
+        # k's sink in a held cell, linearised on this step's held eps (module
+        # docstring, step 3; prompt 121): eps_wall / k, not the step before's.
+        decay_k = ratio.copy()
+        held = c.eps_held
+        decay_k[held] = c.eps_wall[held] / state.k[held]
         return StepTerms(
             production=production,
             rng_r=rng_r,
             growth_k=production,
             growth_eps=growth_eps,
-            decay_k=ratio,
+            decay_k=decay_k,
             decay_eps=decay_eps,
         )
 

@@ -463,6 +463,26 @@ published statement of the method cited is the ANSYS CFX theory guide, section 2
 (`turbulence.TurbulenceBoundary._wall_cell_values`, `core/src/walls.cpp`,
 `core/cuda/src/turbulence.cu`).
 
+**Amended 2026-12-19: the held cell's k sink (prompt 121, Alex).** A discretisation change, not
+a change of the model: the converged solution is the same fixed point. Step 3's implicit decay of
+k is `eps / k` from the previous iterate; in a wall cell whose eps is held, that eps is the held
+value of the step before, formed from the k of two iterates back, so the sink lagged k by one
+outer iteration. With the held eps at the virtual distance, `u_k^4 / (kappa y*_0 nu)` below the
+floor, it goes as k^2 there (as k^1.5 at the raw distance before), and on the 320x120 product
+room the wall cell beside the hood bench (cell (33, 304), y* 5.6 to 10.7, production about
+1e-10) settled into a cycle of about five outer iterations in which k swung by a factor of 3.6;
+the velocity step never shrank and the solve ran to its 15,000 cap under rule versions 5 and 6
+alike (`docs/reports/audit_round2.md`). The held cell's k decay is now Patankar's linearised
+sink on this step's held eps, `(eps_wall / k)_old k_new`: `eps_wall`, which the step's conditions
+form from the previous iterate's k, over that k, implicit in k. eps's own terms and every other
+cell are unchanged. At a fixed point eps equals `eps_wall` in a held cell, so the two forms give
+the same solution. Measured on the scratch build before it was adopted: the product room stops by
+rule version 6 at 5,716 outer iterations, the cell's velocity range over the last 200 iterations
+1.9e-9 m/s where it was 2.6e-4; halving `alpha_turbulence` stopped it too, at 5,721 on the same
+cell velocity, and is not a product setting; halving the pseudo-time step's `cfl_number` did not.
+In the three backends: `KEpsilonModel._terms`'s `decay_k`, `core/src/turbulence.cpp`'s
+`decay_k_cells`, and the device's `terms_kernel`.
+
 ## C. Discretization of k and eps (REQ-S15, proposed; decision 4)
 **Where they live.** At cell centres, beside p and the concentrations, so that the corrected
 faces advect them with the fluxes continuity was enforced on (ADR-011 A), the scheme is exact on
