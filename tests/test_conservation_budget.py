@@ -33,6 +33,9 @@ older run file's restart are in tests/test_time_integration.py
 """
 
 import math
+import types
+from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -506,6 +509,69 @@ def _closed_box(
         ),
     )
     return mesh, solver
+
+
+def _frame_budget(supplied: float, leftover: float, deposited: float) -> MassBudget:
+    """A frame's budget: ``supplied`` as the source, booked so the residual is zero."""
+    current = supplied - deposited - leftover
+    return MassBudget(
+        initial=0.0,
+        source=supplied,
+        deposited={"floor": deposited, "ceiling": 0.0, "wall": 0.0, "obstacle": 0.0},
+        current=current,
+        leftover=leftover,
+    )
+
+
+@pytest.mark.unit
+class TestTheLeftoverAccount:
+    """Prompt 120, AUD-06: the leftover stated apart from the booking's closure.
+
+    Four frames whose accumulated leftover goes 0, +3, -1, +2 against a supply
+    of 1000: the signed leftover is 2/1000, its changes 3, 4 and 3 sum to an
+    absolute 10/1000, and the booking closes (each frame's residual zero), so
+    the closure says nothing of the leftover. Each value is the arithmetic
+    above, written out.
+    """
+
+    def frames(self) -> list[MassBudget]:
+        return [
+            _frame_budget(1000.0, leftover, 10.0) for leftover in (0.0, 3.0, -1.0, 2.0)
+        ]
+
+    def test_signed_and_absolute_and_closure(self) -> None:
+        account = solver_transport.leftover_account(self.frames())
+        assert account.supplied == 1000.0
+        assert account.closure == 0.0
+        assert account.signed == 2.0 / 1000.0
+        assert account.absolute == 10.0 / 1000.0
+        assert account.frames == 4
+
+    def test_an_unknown_leftover_or_no_supply_is_refused(self) -> None:
+        unknown = [*self.frames()[:2], replace(self.frames()[2], leftover=None)]
+        with pytest.raises(ValueError, match="leftover is unknown"):
+            solver_transport.leftover_account(unknown)
+        with pytest.raises(ValueError, match="no particles were supplied"):
+            solver_transport.leftover_account([_frame_budget(0.0, 0.0, 0.0)])
+        with pytest.raises(ValueError, match="no frame"):
+            solver_transport.leftover_account([])
+
+    def test_the_plant_the_signed_sum_as_the_absolute_fails(self) -> None:
+        """The plant: each frame's leftover summed with its sign, so gains cancel losses."""
+        source = Path(solver_transport.__file__).read_text(encoding="utf-8")
+        old = "        moved += abs(budget.leftover - previous)"
+        assert source.count(old) == 1
+        planted = types.ModuleType("planted_transport")
+        exec(
+            compile(
+                source.replace(old, "        moved += budget.leftover - previous"),
+                "planted_transport",
+                "exec",
+            ),
+            planted.__dict__,
+        )
+        frames = [planted.MassBudget(**vars(b)) for b in self.frames()]
+        assert planted.leftover_account(frames).absolute != 10.0 / 1000.0
 
 
 @pytest.mark.integration

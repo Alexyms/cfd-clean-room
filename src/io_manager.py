@@ -1598,6 +1598,22 @@ class RunFile:
         budgets = tuple(tuple(_budget_of(r, terms) for r in frame) for frame in rows)
         return TransportFrames(steps, times, dict(sorted(fields.items())), budgets)
 
+    def read_frame_budgets(self) -> tuple[tuple[MassBudget, ...], ...]:
+        """The budgets ``write_frame`` appended, per frame one per class, without the fields.
+
+        Raises
+        ------
+        KeyError
+            If the file holds no frames.
+        """
+        with h5py.File(self.path, "r") as run_file:
+            group = run_file.get(TRANSPORT)
+            if group is None or "budgets" not in group:
+                raise KeyError(f"{self.path} holds no /{TRANSPORT}/ frames")
+            rows = group["budgets"][()]
+            terms = [str(t) for t in group["budgets"].attrs["terms"]]
+        return tuple(tuple(_budget_of(r, terms) for r in frame) for frame in rows)
+
     def write_sensor_readings(
         self,
         steps: np.ndarray,

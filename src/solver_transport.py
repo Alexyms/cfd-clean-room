@@ -292,6 +292,89 @@ class MassBudget:
         return self.leftover / supplied
 
 
+@dataclass(frozen=True)
+class LeftoverAccount:
+    """A class's leftover over a run, stated apart from the booking's closure (AUD-06).
+
+    The leftover is physical: the particles an unfinished implicit solve
+    took from the field or added to it, which the budget books as a term of
+    its own (ADR-016). ``closure`` is what the booking leaves once that term
+    is booked, rounding when every term is; ``signed`` and ``absolute`` are
+    the particles themselves. A signed sum lets a step's gain cancel another
+    step's loss, so the running sum of its absolute value is stated beside
+    it (prompt 120).
+
+    Parameters
+    ----------
+    supplied : float
+        Particles supplied by the last frame read, per metre of depth.
+    closure : float
+        The last frame's ``residual()`` over ``supplied``.
+    signed : float
+        The last frame's accumulated leftover over ``supplied``.
+    absolute : float
+        The sum over the frames read of the absolute change of the
+        accumulated leftover from the frame before (from zero before the
+        first), over ``supplied``. Frames are read, not steps, so within an
+        interval between two frames whose steps' leftovers change sign the
+        sum is smaller than the steps' own; it is a lower bound on it, equal
+        where the sign holds across each interval.
+    frames : int
+        The frames read.
+    """
+
+    supplied: float
+    closure: float
+    signed: float
+    absolute: float
+    frames: int
+
+
+def leftover_account(budgets: Sequence[MassBudget]) -> LeftoverAccount:
+    """A class's leftover account from its budget at each stored frame, in order.
+
+    Parameters
+    ----------
+    budgets : Sequence[MassBudget]
+        One class's budget at each frame of a run, the run's first frame
+        first, as ``RunFile.read_frames`` gives them.
+
+    Returns
+    -------
+    LeftoverAccount
+
+    Raises
+    ------
+    ValueError
+        If no frame is given, a frame's leftover is unknown (a budget
+        written before it was booked, prompt 78), or nothing was supplied by
+        the last frame.
+    """
+    if not budgets:
+        raise ValueError("no frame to account")
+    previous = 0.0
+    moved = 0.0
+    for budget in budgets:
+        if budget.leftover is None:
+            raise ValueError(
+                "the leftover is unknown: the budget was written before it was "
+                "booked (prompt 78)"
+            )
+        moved += abs(budget.leftover - previous)
+        previous = budget.leftover
+    last = budgets[-1]
+    supplied = last.supplied()
+    if supplied == 0.0:
+        raise ValueError("no particles were supplied; the ratio is undefined")
+    return LeftoverAccount(
+        supplied=supplied,
+        closure=last.residual() / supplied,
+        signed=previous / supplied,
+        absolute=moved / supplied,
+        frames=len(budgets),
+    )
+
+
 class ConservationBreachError(RuntimeError):
     """A class's accumulated leftover reached REQ-T05's limit (ADR-016).
 

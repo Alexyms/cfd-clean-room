@@ -99,6 +99,7 @@ from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
 )
 from src.solver_transport import (  # noqa: E402 -- follows sys.path.insert
     ConservationBreachError,
+    leftover_account,
 )
 from src.time_integration import (  # noqa: E402 -- follows sys.path.insert
     FlowNotConvergedError,
@@ -394,6 +395,10 @@ def summary(record: RunRecord, config: SimConfig, scenario: Path) -> list[str]:
         "budget closure (residual, relative to the particles supplied; the "
         "implicit solve's leftover, booked, ADR-016):"
     )
+    # Prompt 120 (AUD-06): the leftover is physical and is stated apart from
+    # the booking's closure, signed and as the running sum of its absolute
+    # value over the stored frames.
+    frames = RunFile(record.path).read_frame_budgets()
     for k, budget in enumerate(record.budgets):
         size = config.particle_sizes[k]
         if budget.current is None:
@@ -419,6 +424,22 @@ def summary(record: RunRecord, config: SimConfig, scenario: Path) -> list[str]:
         lines.append(
             f"  class {k} ({size * 1e6:g} um): residual {budget.residual():.6g}, "
             f"{relative}; {leftover}"
+        )
+    lines.append(
+        "the implicit solve's leftover, physical (relative to the particles "
+        "supplied; signed, then the running sum of its absolute value over the "
+        "stored frames, a lower bound on the steps' own, prompt 120):"
+    )
+    for k in range(len(record.budgets)):
+        size = config.particle_sizes[k]
+        try:
+            account = leftover_account([frame[k] for frame in frames])
+        except ValueError as reason:
+            lines.append(f"  class {k} ({size * 1e6:g} um): not defined ({reason})")
+            continue
+        lines.append(
+            f"  class {k} ({size * 1e6:g} um): signed {account.signed:.3e}, "
+            f"absolute {account.absolute:.3e} over {account.frames} frames"
         )
     if record.recovery is not None:
         lines.extend(recovery_lines(record.recovery, config.particle_sizes))

@@ -82,7 +82,7 @@ from src.placement import (
 from src.pressure import PressureCorrector
 from src.scenarios import Interval, ScenarioManager, flow_fingerprint
 from src.solver_staggered import FlowState, StaggeredSolver
-from src.solver_transport import TransportSolver
+from src.solver_transport import TransportSolver, leftover_account
 from src.staggered import FaceVelocities, allocate_fields
 from src.stopping import ErrorEstimateRule
 from src.time_integration import (
@@ -2585,7 +2585,16 @@ class TestRunScenario:
             f"  class {k} ({d * 1e6:g} um)"
             for k, d in enumerate(clean_out.config.particle_sizes)
         ]
-        assert lines[14] == "recovery (ADR-014 C):"
+        assert lines[14].startswith("the implicit solve's leftover, physical")
+        accounts = lines[15:20]
+        for k, line in enumerate(accounts):
+            account = leftover_account([frame[k] for frame in frames.budgets])
+            assert line == (
+                f"  class {k} ({clean_out.config.particle_sizes[k] * 1e6:g} um): "
+                f"signed {account.signed:.3e}, absolute {account.absolute:.3e} "
+                f"over {len(frames.budgets)} frames"
+            )
+        assert lines[20] == "recovery (ADR-014 C):"
         assert "  room recovery time: not recovered by 6.0000 s" in lines
         assert (
             sum("free-area mean 100:1: not reached by 6.0000 s" in x for x in lines)
@@ -2647,6 +2656,11 @@ class TestRunScenario:
             supplied = "relative not defined (nothing supplied)" in line
             assert supplied == (k != 2), line
         assert "relative " in closure[2]
+        # The leftover's account: not defined where nothing was supplied.
+        accounts = lines[start + 7 : start + 12]
+        for k, line in enumerate(accounts):
+            undefined = "not defined (no particles were supplied" in line
+            assert undefined == (k != 2), line
         assert len(RunFile(tmp_path / "run.h5").read_alerts()) == 0
         assert lines[-8] == (
             "alerts (ADR-015 C): none (no sensor at or above its threshold)"
