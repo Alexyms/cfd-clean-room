@@ -608,7 +608,12 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
             )()
 
         accepted = rule.update(
-            step, summary, viscosity if on else None, scale if on else None
+            step,
+            summary,
+            viscosity if on else None,
+            scale if on else None,
+            pressure_capped=capped,
+            solves_converged=converged,
         )
         estimate = rule.estimate_history[-1]
         ve = rule.viscosity_estimate_history[-1] if on else math.nan

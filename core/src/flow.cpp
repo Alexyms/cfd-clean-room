@@ -527,12 +527,15 @@ bool solver<D>::stop(iteration_record& record, chunk_failure& failure) {
     }
     const bool estimates = r.record(record.step, record.viscosity_step, nu_scale);
     record.rule = r.last();
-    if (!estimates) {
-        return false;
+    // The iteration's own solves met their stops (rule version 6, AUD-20): a laminar
+    // record reads its solves converged.
+    bool all = false;
+    if (estimates && !record.reached_cap && record.solves_converged) {
+        std::array<std::span<const double>, D> velocity = const_velocity();
+        modules_.corrector->mass_imbalance(velocity, imbalance_);
+        all = r.accept(stopping::summarise(imbalance_, magnitude_));
     }
-    std::array<std::span<const double>, D> velocity = const_velocity();
-    modules_.corrector->mass_imbalance(velocity, imbalance_);
-    return r.accept(stopping::summarise(imbalance_, magnitude_));
+    return r.conclude(all);
 }
 
 template <int D>

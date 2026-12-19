@@ -98,14 +98,19 @@ def _spy_rules(monkeypatch: pytest.MonkeyPatch) -> _RuleSeen:
 
     class Spy(ErrorEstimateRule):
         def __init__(
-            self, velocity_scale: float, flux_scale: float, *tols: float
+            self, velocity_scale: float, flux_scale: float, *tols: float, hold: int
         ) -> None:
             seen.speeds.append(velocity_scale)
             seen.fluxes.append(flux_scale)
-            super().__init__(velocity_scale, flux_scale, *tols)
+            super().__init__(velocity_scale, flux_scale, *tols, hold=hold)
 
         def update(
-            self, step: float, imbalance: Callable[[], ImbalanceSummary]
+            self,
+            step: float,
+            imbalance: Callable[[], ImbalanceSummary],
+            *,
+            pressure_capped: bool,
+            solves_converged: bool,
         ) -> bool:
             seen.steps.append(step)
 
@@ -113,7 +118,12 @@ def _spy_rules(monkeypatch: pytest.MonkeyPatch) -> _RuleSeen:
                 seen.readings.append(imbalance())
                 return seen.readings[-1]
 
-            return super().update(step, recorded)
+            return super().update(
+                step,
+                recorded,
+                pressure_capped=pressure_capped,
+                solves_converged=solves_converged,
+            )
 
     monkeypatch.setattr("src.solver_staggered.ErrorEstimateRule", Spy)
     return seen

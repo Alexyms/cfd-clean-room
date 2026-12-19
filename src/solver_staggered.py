@@ -1016,21 +1016,23 @@ class StaggeredSolver:
             self.stage_seconds["pressure"] += t2 - t1
 
             viscosity_step = nu_scale = None
-            if state is not None:
+            solves_converged = True
+            if state is not None and model is not None:
                 nu_t_old = state.nu_t
                 state = self._turbulence_step(state, u, v, iteration)
+                solves_converged = model.solves_converged
                 viscosity_step = float(
-                    np.max(np.abs(state.nu_t[self._live] - nu_t_old[self._live]))
+                    np.max(np.abs(state.nu_t[live] - nu_t_old[live]))
                 )
-                nu_scale = viscosity_scale(self._mu / self._rho, state.nu_t, fluid)
+                nu_scale = viscosity_scale(self._mu / self._rho, state.nu_t, live)
                 t3 = perf_counter()
                 self.stage_seconds["turbulence"] += t3 - t2
                 t2 = t3
 
             u_prev, v_prev = u_c, v_c
             u_c, v_c = to_cell_centers(u, v)
-            du = float(np.max(np.abs(u_c[fluid] - u_prev[fluid])))
-            dv = float(np.max(np.abs(v_c[fluid] - v_prev[fluid])))
+            du = float(np.max(np.abs(u_c[live] - u_prev[live])))
+            dv = float(np.max(np.abs(v_c[live] - v_prev[live])))
             residual = max(du, dv) / max(self.reference_velocity, ZERO_SCALE)
             self.residual_history.append(residual)
             self.stage_seconds["correct"] += perf_counter() - t2
@@ -1056,13 +1058,20 @@ class StaggeredSolver:
             else:
                 imbalance = partial(self._imbalance_summary, u, v)
                 if viscosity_step is None:
-                    stop = rule.update(max(du, dv), imbalance)
+                    stop = rule.update(
+                        max(du, dv),
+                        imbalance,
+                        pressure_capped=corrected.reached_cap,
+                        solves_converged=solves_converged,
+                    )
                 else:
                     stop = rule.update(
                         max(du, dv),
                         imbalance,
                         viscosity_step=viscosity_step,
                         nu_scale=nu_scale,
+                        pressure_capped=corrected.reached_cap,
+                        solves_converged=solves_converged,
                     )
 
             if iteration % 50 == 0 or stop:

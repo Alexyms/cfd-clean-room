@@ -386,6 +386,9 @@ class ErrorEstimateRule:
         imbalance: Callable[[], ImbalanceSummary],
         viscosity_step: float | None = None,
         nu_scale: float | None = None,
+        *,
+        pressure_capped: bool,
+        solves_converged: bool,
     ) -> bool:
         """Record one outer iteration and answer whether the solve has converged.
 
@@ -404,19 +407,35 @@ class ErrorEstimateRule:
             The kinematic viscosity (e)'s estimate is relative to at this
             step, m^2/s: ``viscosity_scale`` of the iterate just computed.
             Required with (e) on and refused with it off; positive and finite.
+        pressure_capped : bool
+            Keyword-only. Whether the iteration's pressure correction stopped
+            at ``max_pressure_iter``: a capped correction leaves the faces
+            unbalanced, so the iteration does not count toward the hold.
+        solves_converged : bool
+            Keyword-only. Whether the iteration's k and eps solves met their
+            stops; True for a laminar solve, which has none.
 
         Returns
         -------
         bool
             True when conditions (a), (b), (c) and (d), and (e) when it is
-            on, all hold.
+            on, with both solves converged, have held on this outer iteration
+            and the ``hold - 1`` before it.
 
         Raises
         ------
         ValueError
             If ``viscosity_step`` or ``nu_scale`` is given with (e) off or
             missing with it on, or ``nu_scale`` is not positive and finite.
+        TypeError
+            If ``pressure_capped`` or ``solves_converged`` is not a bool.
         """
+        for name, flag in (
+            ("pressure_capped", pressure_capped),
+            ("solves_converged", solves_converged),
+        ):
+            if not isinstance(flag, bool):
+                raise TypeError(f"{name} must be a bool, got {type(flag).__name__}")
         on = self._viscosity_condition
         if (viscosity_step is None) == on or (nu_scale is None) == on:
             raise ValueError(
@@ -436,11 +455,18 @@ class ErrorEstimateRule:
             nu_estimate = self._estimate_of(self._nu_steps, nu_scale)
             self.viscosity_estimate_history.append(nu_estimate)
             viscosity_ok = nu_estimate < self._error_tol
-        if not (estimate < self._error_tol and viscosity_ok):
-            return False
-        found = imbalance()
-        return (
-            found.worst < self._imbalance_tol
-            and found.absolute_sum / self._flux_scale < self._error_tol
-            and abs(found.signed_sum) < self._imbalance_tol
-        )
+        held = False
+        if (
+            estimate < self._error_tol
+            and viscosity_ok
+            and not pressure_capped
+            and solves_converged
+        ):
+            found = imbalance()
+            held = (
+                found.worst < self._imbalance_tol
+                and found.absolute_sum / self._flux_scale < self._error_tol
+                and abs(found.signed_sum) < self._imbalance_tol
+            )
+        self._held = self._held + 1 if held else 0
+        return self._held >= self._hold

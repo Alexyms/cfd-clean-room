@@ -21,11 +21,13 @@ SCALE = 0.1
 # VAL-001's flux scale, rho 1 times 0.1 m/s through 0.5 m. Not 1, so a rule
 # that forgot to divide by it would be caught.
 FLUX = 0.05
+# An iteration whose own solves met their stops (rule version 6).
+INNER = {"pressure_capped": False, "solves_converged": True}
 
 
 def _rule() -> ErrorEstimateRule:
     """The rule at the default tolerances, 1e-6 and 1e-10."""
-    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10)
+    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, hold=1)
 
 
 def _summary(
@@ -39,7 +41,7 @@ def _summary(
 
 def _feed(rule: ErrorEstimateRule, steps: np.ndarray, worst: float = 0.0) -> list[bool]:
     """Feed a history one step at a time with a fixed worst and no summed imbalance."""
-    return [rule.update(float(s), lambda: _summary(worst)) for s in steps]
+    return [rule.update(float(s), lambda: _summary(worst), **INNER) for s in steps]
 
 
 def _geometric(rho: float, n: int, last: float) -> np.ndarray:
@@ -117,7 +119,7 @@ def test_continuity_decides_once_the_estimate_is_met(
 
     rule = _rule()
     steps = _geometric(0.5, RATE_WINDOW + 5, 1e-30)
-    assert [rule.update(float(s), worst) for s in steps][-1] is expected
+    assert [rule.update(float(s), worst, **INNER) for s in steps][-1] is expected
     assert len(calls) == 6
 
 
@@ -133,9 +135,9 @@ def test_summed_imbalance_decides_once_the_estimate_and_worst_cell_are_met(
     """
     rule = _rule()
     steps = _geometric(0.5, RATE_WINDOW, 1e-30)
-    assert [rule.update(float(s), lambda: _summary(5e-11, total)) for s in steps][
-        -1
-    ] is expected
+    assert [
+        rule.update(float(s), lambda: _summary(5e-11, total), **INNER) for s in steps
+    ][-1] is expected
 
 
 @pytest.mark.unit
@@ -154,7 +156,9 @@ def test_signed_domain_sum_decides_once_the_other_three_are_met(
     rule = _rule()
     steps = _geometric(0.5, RATE_WINDOW, 1e-30)
     summary = _summary(5e-11, 2.5e-8, signed)
-    assert [rule.update(float(s), lambda: summary) for s in steps][-1] is expected
+    assert [rule.update(float(s), lambda: summary, **INNER) for s in steps][
+        -1
+    ] is expected
 
 
 @pytest.mark.unit
@@ -234,7 +238,11 @@ def _feed_e(
     velocity = 1e-12 * 0.5 ** np.arange(nu_steps.size)
     return [
         rule.update(
-            float(s), lambda: _summary(), viscosity_step=float(e), nu_scale=float(n)
+            float(s),
+            lambda: _summary(),
+            viscosity_step=float(e),
+            nu_scale=float(n),
+            **INNER,
         )
         for s, e, n in zip(velocity, nu_steps, scales, strict=True)
     ]
@@ -260,7 +268,11 @@ def test_condition_e_is_the_estimate_on_the_eddy_viscosity(rho: float) -> None:
     nu_steps = _geometric(rho, RATE_WINDOW + 20, 1e-9)
     for nu_step in nu_steps:
         rule.update(
-            1e-12, lambda: _summary(), viscosity_step=float(nu_step), nu_scale=NU_SCALE
+            1e-12,
+            lambda: _summary(),
+            viscosity_step=float(nu_step),
+            nu_scale=NU_SCALE,
+            **INNER,
         )
     expected = 1e-9 * rho / (1.0 - rho) / NU_SCALE
     assert rule.viscosity_estimate_history[-1] == pytest.approx(expected, rel=1e-9)
@@ -288,7 +300,9 @@ def test_condition_e_holds_the_stop_until_the_viscosity_settles() -> None:
         return _summary()
 
     stops = [
-        rule.update(float(s), summary, viscosity_step=float(e), nu_scale=NU_SCALE)
+        rule.update(
+            float(s), summary, viscosity_step=float(e), nu_scale=NU_SCALE, **INNER
+        )
         for s, e in zip(velocity, viscosity, strict=True)
     ]
     first = stops.index(True)
@@ -404,7 +418,11 @@ def test_condition_e_needs_the_step_and_its_scale(
     """Defect caught: (e) silently skipped when the step or the scale is missing."""
     with pytest.raises(ValueError, match="given exactly when the rule applies"):
         _rule_e().update(
-            1e-3, lambda: _summary(), viscosity_step=viscosity_step, nu_scale=nu_scale
+            1e-3,
+            lambda: _summary(),
+            viscosity_step=viscosity_step,
+            nu_scale=nu_scale,
+            **INNER,
         )
 
 
@@ -418,7 +436,11 @@ def test_a_laminar_rule_refuses_a_viscosity_step_or_scale(
     """Defect caught: a step or a scale fed to a rule without (e), silently ignored."""
     with pytest.raises(ValueError, match="given exactly when the rule applies"):
         _rule().update(
-            1e-3, lambda: _summary(), viscosity_step=viscosity_step, nu_scale=nu_scale
+            1e-3,
+            lambda: _summary(),
+            viscosity_step=viscosity_step,
+            nu_scale=nu_scale,
+            **INNER,
         )
 
 
@@ -428,7 +450,9 @@ def test_a_nu_scale_not_positive_and_finite_is_rejected(bad: float) -> None:
     """Defect caught: per-step scale validation removed; the step recorded first."""
     rule = _rule_e()
     with pytest.raises(ValueError, match="nu_scale must be positive and finite"):
-        rule.update(1e-3, lambda: _summary(), viscosity_step=1e-6, nu_scale=bad)
+        rule.update(
+            1e-3, lambda: _summary(), viscosity_step=1e-6, nu_scale=bad, **INNER
+        )
     assert rule.estimate_history == []
     assert rule.viscosity_scale_history == []
 
@@ -447,7 +471,11 @@ def _feed_both(
     """Feed velocity and viscosity steps together at NU_SCALE, readings all zero."""
     return [
         rule.update(
-            float(s), lambda: _summary(), viscosity_step=float(e), nu_scale=NU_SCALE
+            float(s),
+            lambda: _summary(),
+            viscosity_step=float(e),
+            nu_scale=NU_SCALE,
+            **INNER,
         )
         for s, e in zip(velocity, nu, strict=True)
     ]

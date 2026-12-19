@@ -168,7 +168,7 @@ def solved_dust_flow(folder: Path, backend: str) -> SimpleNamespace:
     class Watched(ErrorEstimateRule):
         """The reference's rule, keeping what it read at each update."""
 
-        def update(self, step, imbalance, viscosity_step=None, nu_scale=None):  # type: ignore[no-untyped-def]
+        def update(self, step, imbalance, viscosity_step=None, nu_scale=None, **flags):  # type: ignore[no-untyped-def]
             read: dict[str, float] = {}
 
             def summary():  # type: ignore[no-untyped-def]
@@ -180,7 +180,7 @@ def solved_dust_flow(folder: Path, backend: str) -> SimpleNamespace:
                 )
                 return found
 
-            stop = super().update(step, summary, viscosity_step, nu_scale)
+            stop = super().update(step, summary, viscosity_step, nu_scale, **flags)
             read["estimate"] = self.estimate_history[-1]
             if self.viscosity_estimate_history:
                 read["viscosity_estimate"] = self.viscosity_estimate_history[-1]

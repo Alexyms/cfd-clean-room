@@ -3490,17 +3490,27 @@ void restore_rule(Rule& r, bool histories, nb::handle steps, nb::handle viscosit
                      " steps with condition (e) " + (on ? "on" : "off") + ", got " +
                      std::to_string(viscosity.size()));
     }
-    if (r.restore(velocity, viscosity) != cfdcore::stopping::restore_status::ok) {
+    if (r.restore(velocity, viscosity, static_cast<std::size_t>(count)) !=
+        cfdcore::stopping::restore_status::ok) {
         refuse_value("restore: the core refused a window the checks accepted");
     }
 }
 
-void rule_restore(StoppingRule2& self, nb::handle steps, nb::handle viscosity_steps) {
-    restore_rule(self.rule, !self.estimates.empty(), steps, viscosity_steps);
+void rule_restore(StoppingRule2& self, nb::handle steps, nb::handle viscosity_steps,
+                  nb::handle held) {
+    restore_rule(self.rule, !self.estimates.empty(), steps, viscosity_steps, held);
 }
 
 bool rule_update(StoppingRule2& self, nb::handle step, nb::handle imbalance,
-                 nb::handle viscosity_step, nb::handle nu_scale) {
+                 nb::handle viscosity_step, nb::handle nu_scale, nb::handle pressure_capped,
+                 nb::handle solves_converged) {
+    const std::array<std::pair<const char*, nb::handle>, 2> flags{
+        {{"pressure_capped", pressure_capped}, {"solves_converged", solves_converged}}};
+    for (const auto& [name, flag] : flags) {
+        if (!nb::isinstance<bool>(flag)) {
+            refuse_type(std::string(name) + " must be a bool, got " + python_type_name(flag));
+        }
+    }
     const bool on = self.rule.keys().viscosity_condition;
     if (viscosity_step.is_none() == on || nu_scale.is_none() == on) {
         refuse_value(
@@ -3521,13 +3531,14 @@ bool rule_update(StoppingRule2& self, nb::handle step, nb::handle imbalance,
         self.viscosity_scales.push_back(last.nu_scale);
         self.viscosity_estimates.push_back(last.viscosity_estimate);
     }
-    if (!estimates) {
-        return false;
+    bool all = false;
+    if (estimates && !nb::cast<bool>(pressure_capped) && nb::cast<bool>(solves_converged)) {
+        const nb::object found = imbalance();
+        all = self.rule.accept({python_float(found.attr("worst")),
+                                python_float(found.attr("absolute_sum")),
+                                python_float(found.attr("signed_sum"))});
     }
-    const nb::object found = imbalance();
-    return self.rule.accept({python_float(found.attr("worst")),
-                             python_float(found.attr("absolute_sum")),
-                             python_float(found.attr("signed_sum"))});
+    return self.rule.conclude(all);
 }
 
 double rule_estimate_of(StoppingRule2& self, nb::handle values, nb::handle scale) {
@@ -6628,19 +6639,29 @@ NB_MODULE(_cfdcore, m) {
         .def("__init__", &rule_init, nb::arg("window"), nb::arg("version_without_e"),
              nb::arg("version_with_e"), nb::arg("velocity_scale"), nb::arg("flux_scale"),
              nb::arg("iteration_error_tol"), nb::arg("mass_imbalance_tol"),
-             nb::arg("viscosity_condition") = false,
+             nb::arg("viscosity_condition") = false, nb::kw_only(), nb::arg("hold"),
              "Refused as ErrorEstimateRule refuses its arguments; the versions are\n"
              "RULE_VERSION_WITHOUT_E and RULE_VERSION_WITH_E, each at least one.")
         .def_prop_ro("version", [](const StoppingRule2& self) { return self.rule.version(); })
+        .def_prop_ro("hold",
+                     [](const StoppingRule2& self) {
+                         return static_cast<std::int64_t>(self.rule.keys().hold);
+                     })
+        .def_prop_ro("held",
+                     [](const StoppingRule2& self) {
+                         return static_cast<std::int64_t>(self.rule.held());
+                     })
         .def("window", [](const StoppingRule2& self) { return window_of(self.rule); },
              "The velocity and the viscosity steps, oldest first, as two tuples.")
         .def("restore", &rule_restore, nb::arg("steps"),
-             nb::arg("viscosity_steps") = nb::tuple(),
+             nb::arg("viscosity_steps") = nb::tuple(), nb::arg("held") = 0,
              "ErrorEstimateRule.restore, with its refusals.")
         .def("update", &rule_update, nb::arg("step"), nb::arg("imbalance"),
              nb::arg("viscosity_step") = nb::none(), nb::arg("nu_scale") = nb::none(),
+             nb::kw_only(), nb::arg("pressure_capped"), nb::arg("solves_converged"),
              "ErrorEstimateRule.update: imbalance a callable returning the three readings,\n"
-             "called only when (a) and, with it on, (e) hold.")
+             "called only when (a) and, with it on, (e) hold and the iteration's solves\n"
+             "met their stops; True once all has held for `hold` iterations.")
         .def("estimate_of", &rule_estimate_of, nb::arg("steps"), nb::arg("scale"),
              "_estimate_of on the steps given, oldest first.")
         .def_prop_ro("estimate_history",

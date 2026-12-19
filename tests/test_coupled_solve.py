@@ -309,12 +309,20 @@ def _four_outer_iterations(
             imbalance: Callable[[], ImbalanceSummary],
             viscosity_step: float | None = None,
             nu_scale: float | None = None,
+            *,
+            pressure_capped: bool,
+            solves_converged: bool,
         ) -> bool:
             assert viscosity_step is not None and nu_scale is not None
             steps.append(viscosity_step)
             scales.append(nu_scale)
             return super().update(
-                step, imbalance, viscosity_step=viscosity_step, nu_scale=nu_scale
+                step,
+                imbalance,
+                viscosity_step=viscosity_step,
+                nu_scale=nu_scale,
+                pressure_capped=pressure_capped,
+                solves_converged=solves_converged,
             )
 
     n = 4

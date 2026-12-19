@@ -150,6 +150,8 @@ class Imbalance:
 
 
 PASSING = (1e-10, 1e-7, -5e-10)
+# An iteration whose own solves met their stops (rule version 6).
+INNER = {"pressure_capped": False, "solves_converged": True}
 
 
 def _feed(
@@ -158,15 +160,20 @@ def _feed(
     viscosity: list[float] | None = None,
     scales: list[float] | None = None,
     reading: tuple[float, float, float] = PASSING,
+    capped: list[bool] | None = None,
+    converged: list[bool] | None = None,
 ) -> tuple[list[bool], list[bool], list[int]]:
     """Both rules fed the same steps: each one's verdicts, and the calls each made."""
     ref, core = rules
     verdicts: tuple[list[bool], list[bool]] = ([], [])
     calls = []
     for n, step in enumerate(steps):
-        keys = {}
+        keys: dict[str, object] = {
+            "pressure_capped": False if capped is None else capped[n],
+            "solves_converged": True if converged is None else converged[n],
+        }
         if viscosity is not None and scales is not None:
-            keys = {"viscosity_step": viscosity[n], "nu_scale": scales[n]}
+            keys |= {"viscosity_step": viscosity[n], "nu_scale": scales[n]}
         counted = [Imbalance(*reading), Imbalance(*reading)]
         verdicts[0].append(ref.update(step, counted[0], **keys))
         verdicts[1].append(core.update(step, counted[1], **keys))
@@ -415,7 +422,7 @@ def test_update_is_refused_as_the_reference_refuses_it(on: bool, keys: dict) -> 
     messages = []
     for rule in rules:
         with pytest.raises(ValueError) as raised:
-            rule.update(1e-3, Imbalance(*PASSING), **keys)
+            rule.update(1e-3, Imbalance(*PASSING), **keys, **INNER)
         messages.append(str(raised.value))
     assert messages[1] == messages[0]
     assert rules[1].estimate_history == rules[0].estimate_history == []
@@ -446,7 +453,7 @@ def test_restore_is_refused_as_the_reference_refuses_it(
     for rule in rules:
         if taken:
             keys = {"viscosity_step": 1e-6, "nu_scale": 1e-5} if on else {}
-            rule.update(1e-3, Imbalance(*PASSING), **keys)
+            rule.update(1e-3, Imbalance(*PASSING), **keys, **INNER)
         with pytest.raises(ValueError) as raised:
             rule.restore(steps, viscosity)
         messages.append(str(raised.value))
@@ -796,13 +803,14 @@ class _RuleInputs:
             imbalance: object,
             viscosity_step: float | None = None,
             nu_scale: float | None = None,
+            **flags: bool,
         ) -> bool:
             kept["step"].append(step)
             kept["viscosity_step"].append(
                 math.nan if viscosity_step is None else viscosity_step
             )
             kept["nu_scale"].append(math.nan if nu_scale is None else nu_scale)
-            return original(rule, step, imbalance, viscosity_step, nu_scale)  # type: ignore[arg-type]
+            return original(rule, step, imbalance, viscosity_step, nu_scale, **flags)  # type: ignore[arg-type]
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(ErrorEstimateRule, "update", update)

@@ -818,7 +818,13 @@ __global__ void rule_kernel(flow_view f) {
         r[r_estimate] = estimate;
         r[r_viscosity_estimate] = viscosity_estimate;
         r[r_nu_scale] = scale_read;
-        w[c_estimates] = (estimate < f.iteration_tol && viscosity_ok) ? 1 : 0;
+        // The iteration's own solves met their stops (rule version 6, AUD-20): the
+        // record's words, which the correction and the k-epsilon step wrote.
+        const std::int64_t* q = record_words_of(f);
+        w[c_estimates] = (estimate < f.iteration_tol && viscosity_ok && q[q_capped] == 0 &&
+                          q[q_converged] != 0)
+                             ? 1
+                             : 0;
     }
 }
 
@@ -1862,7 +1868,13 @@ status solver::rule_calls(std::span<const rule_call> calls, std::vector<rule_out
         std::vector<double> record(fi::record_real_count, 0.0);
         record[fi::r_viscosity_step] = call.viscosity_step;
         record[fi::r_nu_scale] = call.nu_scale;
+        // The words travel through the doubles' copy, as `run` reads them back.
+        std::vector<std::int64_t> record_ints(fi::record_word_count, 0);
+        record_ints[fi::q_capped] = call.capped ? 1 : 0;
+        record_ints[fi::q_converged] = call.converged ? 1 : 0;
         std::vector<double> record_words(fi::record_word_count, 0.0);
+        std::memcpy(record_words.data(), record_ints.data(),
+                    record_ints.size() * sizeof(std::int64_t));
         const std::vector<double> summary{call.found.worst, call.found.absolute_sum,
                                           call.found.signed_sum};
         if (st.ok()) {
