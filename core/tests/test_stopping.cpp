@@ -108,6 +108,44 @@ TEST(Rule, AnEstimateNeedsAFullWindowOfPositiveFiniteStepsAndARateBelowOne) {
     EXPECT_EQ(r.estimate_of(std::vector<double>{1.0, 2.0, 4.0, 8.0, 16.0}, 0.5), infinity);
 }
 
+// Rule version 6 (AUD-07): a last step of exactly zero is an exact fixed point, no
+// error left, whatever the window holds; a zero before the last step is still no
+// estimate.
+TEST(Rule, ALastStepOfExactlyZeroIsAnExactFixedPoint) {
+    rule r(keys());
+    EXPECT_EQ(bits(r.estimate_of(std::vector<double>{16.0, 8.0, 4.0, 2.0, 0.0}, 0.5)),
+              bits(0.0));
+    EXPECT_EQ(bits(r.estimate_of(std::vector<double>{3.0, 0.0}, 0.5)), bits(0.0));
+    EXPECT_EQ(bits(r.estimate_of(std::vector<double>{-0.0}, 0.5)), bits(0.0));
+    EXPECT_EQ(r.estimate_of(std::vector<double>{16.0, 8.0, 0.0, 2.0, 1.0}, 0.5), infinity);
+    rule recorded(keys(true));
+    EXPECT_TRUE(recorded.record(0.0, 0.0, 1.5e-5));
+    EXPECT_EQ(bits(recorded.last().estimate), bits(0.0));
+    EXPECT_EQ(bits(recorded.last().viscosity_estimate), bits(0.0));
+}
+
+// Rule version 6 (AUD-20): the stop waits until every condition has held for `hold`
+// outer iterations in a row; an iteration on which one fails starts the count again.
+TEST(Rule, ConcludeStopsOnlyAfterHoldIterationsInARow) {
+    rule_keys k = keys();
+    k.hold = 3;
+    rule r(k);
+    EXPECT_FALSE(r.conclude(true));
+    EXPECT_FALSE(r.conclude(true));
+    EXPECT_EQ(r.held(), 2u);
+    EXPECT_FALSE(r.conclude(false));
+    EXPECT_EQ(r.held(), 0u);
+    EXPECT_FALSE(r.conclude(true));
+    EXPECT_FALSE(r.conclude(true));
+    EXPECT_TRUE(r.conclude(true));
+    EXPECT_EQ(r.held(), 3u);
+    r.reset();
+    EXPECT_EQ(r.held(), 0u);
+    rule once(keys());
+    EXPECT_TRUE(once.conclude(true));
+    EXPECT_FALSE(once.conclude(false));
+}
+
 TEST(Rule, RecordAsksForTheImbalanceOnlyWhenAAndEHold) {
     rule r(keys(true));
     const std::vector<double> small{1e-6, 5e-7, 2.5e-7, 1.25e-7, 6.25e-8};

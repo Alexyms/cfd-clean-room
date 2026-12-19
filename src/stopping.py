@@ -30,14 +30,33 @@ slowly than the velocity's own rate shows. Condition (e) (ADR-012 E, ECR-002
 step 6) is (a)'s estimate on the eddy viscosity: the largest change of nu_t
 over the outer iteration, the same rate fit, over ``nu_scale``, which the
 solver passes with each step: the molecular nu plus the median of nu_t over
-the FLUID cells of the iterate just computed (``viscosity_scale``). Until
+the live air cells of the iterate just computed (``viscosity_scale``; the
+FLUID cells until version 6). Until
 2026-10-11 the scale was the molecular nu plus the largest inlet eddy
 viscosity, fixed per solve, which on a room with weak inlet turbulence is
 hundreds of times smaller than what the room makes, so (e) could not hold
 (ADR-012 E, amended; docs/reports/ecr002_val017_annex20.md, section 5.2).
-The rule's version (``ErrorEstimateRule.version``) is 3 without (e) and 5
-with it (4 was (e) on the inlet scale), and the solver reports it, so a
-laminar solve, which applies version 3's conditions, still records 3.
+Until version 5 the rule's version (``ErrorEstimateRule.version``) was 3
+without (e) and 5 with it (4 was (e) on the inlet scale).
+
+Version 6 (prompt 121, audit AUD-05, AUD-07 and AUD-20, 2026-12-19) is one
+version with (e) and without it, since what it changes applies to both:
+
+- a step of exactly zero is an exact fixed point of the iteration, zero
+  iteration error, where version 5 read it as no estimate (``inf``) and a
+  solve that reached one could never stop (AUD-07);
+- the iteration's own solves must have met their stops: the pressure
+  correction not at ``max_pressure_iter`` and, with the turbulence model on,
+  the k and eps solves converged; version 5 checked neither under this rule
+  (AUD-20);
+- every condition must hold for ``hold`` consecutive outer iterations, so a
+  single zero crossing of the signed imbalance, or one iteration on which a
+  stalling history's fit dips under the bound, does not stop the solve
+  (AUD-20).
+
+The solver's masks moved with it: the velocity step and (e)'s scale are taken
+over every live air cell, as the viscosity step and the imbalance already were
+(AUD-05).
 
 IterationState, the snapshot a solver hands its on_iteration callback once
 per outer iteration, is defined here as well: the module that defines when
@@ -65,15 +84,18 @@ import numpy as np
 RATE_WINDOW = 100
 # Which conditions update applies: 1 was (a) and (b), 2 added (c), 3 added (d),
 # 4 added (e), which applies only with the turbulence model on, scaled by the
-# inlet's eddy viscosity, and 5 scales (e) by the room's median. A rule's version
-# is ErrorEstimateRule.version; the scripts read it through the solver and store
-# it with saved solves, since a new condition or scale leaves the tolerances alike.
-RULE_VERSION_WITHOUT_E = 3
-RULE_VERSION_WITH_E = 5
+# inlet's eddy viscosity, and 5 scales (e) by the room's median. 6 reads an exact
+# fixed point as zero error, requires the iteration's own solves converged and
+# every condition held for ``hold`` outer iterations, with (e) and without it, so
+# the two names hold one number from 6 on. A rule's version is
+# ErrorEstimateRule.version; the scripts read it through the solver and store it
+# with saved solves, since a new condition or scale leaves the tolerances alike.
+RULE_VERSION_WITHOUT_E = 6
+RULE_VERSION_WITH_E = 6
 
 
-def viscosity_scale(nu: float, nu_t: np.ndarray, fluid: np.ndarray) -> float:
-    """Condition (e)'s scale: the molecular nu plus the median of nu_t over FLUID cells.
+def viscosity_scale(nu: float, nu_t: np.ndarray, live: np.ndarray) -> float:
+    """Condition (e)'s scale: the molecular nu plus the median of nu_t over air cells.
 
     Parameters
     ----------
@@ -214,14 +236,20 @@ class ErrorEstimateRule:
     viscosity_condition : bool, optional
         True applies condition (e), and every update then takes a viscosity
         step and its scale; False, the default, leaves (e) off.
+    hold : int
+        Keyword-only. The consecutive outer iterations on which every
+        condition must hold before the rule stops, at least 1
+        (``solver.hold``, 10 by default in the configuration).
 
     Attributes
     ----------
     estimate_history : list[float]
-        The estimate over velocity_scale after each step. ``inf`` where there
-        is none: fewer than RATE_WINDOW steps, a step in the window that is
-        zero or not finite, or rho_hat not strictly between 0 and 1. A stall
-        therefore never reads as convergence.
+        The estimate over velocity_scale after each step. 0.0 where the step is
+        exactly zero: the iterate repeated itself, an exact fixed point of a
+        deterministic iteration, so no error is left (version 6; AUD-07).
+        ``inf`` where there is none otherwise: fewer than RATE_WINDOW steps, a
+        step in the window that is zero or not finite, or rho_hat not strictly
+        between 0 and 1. A stall therefore never reads as convergence.
     viscosity_estimate_history : list[float]
         (e)'s left side after each step, ``inf`` likewise; empty with (e) off.
     viscosity_scale_history : list[float]
@@ -330,10 +358,17 @@ class ErrorEstimateRule:
             )
         self._steps.extend(steps)
         self._nu_steps.extend(viscosity_steps)
+        self._held = held
 
     @staticmethod
     def _estimate_of(steps: deque[float], scale: float) -> float:
-        """The estimate of one history over its scale, or inf when there is none."""
+        """The estimate of one history over its scale, or inf when there is none.
+
+        A last step of exactly zero is an exact fixed point and estimates zero
+        error, whatever the window holds (version 6, AUD-07).
+        """
+        if steps and steps[-1] == 0.0:
+            return 0.0
         if len(steps) < RATE_WINDOW:
             return math.inf
         values = np.array(steps)

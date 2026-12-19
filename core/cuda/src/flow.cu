@@ -698,13 +698,18 @@ __device__ void push(double* window, std::int64_t& count, std::int64_t length, d
     window[length - 1] = value;
 }
 
-// `estimate_of` by the whole block: +inf with fewer steps than the window or a
-// step not positive and finite; else the logarithms (a thread each), the rate
+// `estimate_of` by the whole block: zero where the last step is exactly zero (an
+// exact fixed point, rule version 6); else +inf with fewer steps than the window
+// or a step not positive and finite; else the logarithms (a thread each), the rate
 // fit's dot product in `reduce::blocked_dot`'s order (one block of the window)
 // and the exponential, the last two by thread 0. Every thread returns it.
 __device__ double estimate_of(const flow_view& f, const double* steps, std::int64_t count,
                               double scale, double* logs, double* broadcast) {
     const std::int64_t n = f.window;
+    // Every thread reads the same word, so the return is the block's.
+    if (count > 0 && steps[count - 1] == 0.0) {
+        return 0.0;
+    }
     bool good = count >= n;
     for (std::int64_t k = threadIdx.x; k < n; k += blockDim.x) {
         good = good && positive_and_finite(steps[k]);

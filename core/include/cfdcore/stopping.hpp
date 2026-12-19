@@ -139,9 +139,10 @@ public:
     // Whether the rule holds a step, recorded or seeded: `restore` refuses it then.
     bool stepped() const { return recorded_ || !steps_.empty(); }
 
-    // The estimate of one window over its scale (`_estimate_of`): +inf with fewer
-    // than `window` steps, a step that is zero or not finite, or a rate fit whose
-    // factor is not strictly between 0 and 1.
+    // The estimate of one window over its scale (`_estimate_of`): zero where the last
+    // step is exactly zero (an exact fixed point, rule version 6); else +inf with
+    // fewer than `window` steps, a step that is zero or not finite, or a rate fit
+    // whose factor is not strictly between 0 and 1.
     double estimate_of(std::span<const double> steps, double scale);
 
     const rule_keys& keys() const { return keys_; }

@@ -168,14 +168,23 @@ restore_status rule::restore(std::span<const double> steps,
     if (viscosity_steps.size() != expected) {
         return restore_status::viscosity_count;
     }
+    if (held >= keys_.hold || held > steps.size()) {
+        return restore_status::held_range;
+    }
     steps_.assign(steps.begin(), steps.end());
     nu_steps_.assign(viscosity_steps.begin(), viscosity_steps.end());
+    held_ = held;
     return restore_status::ok;
 }
 
 double rule::estimate_of(std::span<const double> steps, double scale) {
     const double infinity = std::numeric_limits<double>::infinity();
     const std::size_t n = keys_.window;
+    // An exact fixed point: the iterate repeated itself, and a deterministic
+    // iteration then repeats it for ever, so no error is left (AUD-07).
+    if (!steps.empty() && steps.back() == 0.0) {
+        return 0.0;
+    }
     if (steps.size() < n) {
         return infinity;
     }

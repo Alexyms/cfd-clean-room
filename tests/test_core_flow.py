@@ -193,6 +193,10 @@ def _assert_estimates(
         assert math.isinf(a) == math.isinf(b), (a, b)
         if math.isinf(b):
             continue
+        if step == 0.0:
+            # An exact fixed point (rule version 6): zero on both, bit for bit.
+            assert a == b == 0.0, (a, b)
+            continue
         factor = 1.0 + b * scale / step
         worst = max(worst, _relative(a, b) / factor)
     assert worst <= LEVEL_ONE
@@ -238,7 +242,11 @@ def test_a_constant_history_has_its_rate_at_one() -> None:
 def test_a_step_that_is_zero_or_not_finite_leaves_no_estimate_while_in_the_window(
     planted: float,
 ) -> None:
-    """The plant reads inf until it leaves the window, then the estimates resume."""
+    """The plant reads inf until it leaves the window, then the estimates resume.
+
+    A zero is an exact fixed point on the step it is the last of (rule version
+    6): its estimate is zero there, and inf while it stays inside the window.
+    """
     rules = _pair()
     steps = _geometric(0.95, 3 * RATE_WINDOW)
     at = RATE_WINDOW + 20
@@ -444,6 +452,102 @@ def test_restore_is_refused_as_the_reference_refuses_it(
         messages.append(str(raised.value))
         assert rule.window()[0] == ((1e-3,) if taken else ())
     assert messages[1] == messages[0]
+
+
+@pytest.mark.parametrize("hold", [1, 3, 10])
+@pytest.mark.parametrize("gate", ["none", "capped", "unconverged", "imbalance"])
+def test_the_hold_and_the_solves_gates_are_the_references(hold: int, gate: str) -> None:
+    """Rule version 6: the hold's count, the cap and the solves' gates, verdict by verdict.
+
+    An iteration inside the hold fails one gate: the count starts again, on both
+    rules alike, and the imbalance is read where the reference reads it.
+    Defects caught: the core's hold off by one, kept across a failure, or
+    ignoring the cap or the solves' outcome.
+    """
+    n = RATE_WINDOW + 40
+    steps = list(_geometric(0.5, n, first=1e-6))
+    capped = [False] * n
+    converged = [True] * n
+    readings = PASSING
+    at = RATE_WINDOW + 5
+    if gate == "capped":
+        capped[at] = True
+    elif gate == "unconverged":
+        converged[at] = False
+    rules = _pair(hold=hold)
+    if gate == "imbalance":
+        ref_v, core_v, calls = [], [], []
+        for k, step in enumerate(steps):
+            reading = (1.0, 1e-7, 0.0) if k == at else readings
+            r, c, m = _feed(rules, [step], reading=reading)
+            ref_v += r
+            core_v += c
+            calls += m
+    else:
+        ref_v, core_v, calls = _feed(rules, steps, capped=capped, converged=converged)
+    assert core_v == ref_v
+    assert any(core_v)
+    assert rules[1].held == rules[0].held
+    if gate in ("capped", "unconverged"):
+        assert calls[at] == 0
+
+
+def test_an_exact_fixed_point_is_zero_error_on_both_rules() -> None:
+    """AUD-07: a last step of exactly zero estimates zero on the core as on the reference."""
+    rules = _pair()
+    ref_v, core_v, _ = _feed(rules, [1e-3, 5e-4, 0.0])
+    assert core_v == ref_v == [False, False, True]
+    assert rules[1].estimate_history[-1] == rules[0].estimate_history[-1] == 0.0
+    assert (
+        core_backend.error_estimate_rule(0.45, 1.3, 1e-6, 1e-9, hold=1).estimate_of(
+            [2.0, 0.0], 0.45
+        )
+        == 0.0
+    )
+
+
+@pytest.mark.parametrize("held", [0, 2, 9])
+def test_a_restored_hold_continues_on_both_rules(held: int) -> None:
+    """The hold's count restored into a new rule: the next verdicts are the reference's."""
+    whole = list(_geometric(0.5, RATE_WINDOW + 20, first=1e-6))
+    window, tail = tuple(whole[:RATE_WINDOW]), whole[RATE_WINDOW:]
+    out = []
+    for rule in _pair(hold=10):
+        rule.restore(window, (), held)
+        assert rule.held == held
+        out.append(rule)
+    ref_v, core_v, _ = _feed(tuple(out), tail)  # type: ignore[arg-type]
+    assert core_v == ref_v
+    assert core_v.index(True) == 10 - held - 1
+
+
+@pytest.mark.parametrize("held", [10, 11, -1, True, 1.0])
+def test_a_hold_count_out_of_range_is_refused_as_the_reference_refuses_it(
+    held: object,
+) -> None:
+    """A count at or past the hold, negative, a bool or a float: the same refusal."""
+    window = tuple(_geometric(0.5, RATE_WINDOW, first=1e-6))
+    messages = []
+    for rule in _pair(hold=10):
+        with pytest.raises(ValueError) as raised:
+            rule.restore(window, (), held)  # type: ignore[arg-type]
+        messages.append(str(raised.value))
+        assert rule.window() == ((), ())
+    assert messages[1] == messages[0]
+
+
+@pytest.mark.parametrize(
+    ("hold", "error"), [(0, ValueError), (True, TypeError), (2.0, TypeError)]
+)
+def test_a_bad_hold_is_refused_as_the_reference_refuses_it(
+    hold: object, error: type[Exception]
+) -> None:
+    """The hold: an int of at least one, a bool refused, in the reference's words."""
+    with pytest.raises(error) as expected:
+        ErrorEstimateRule(0.45, 1.3, 1e-6, 1e-9, hold=hold)  # type: ignore[arg-type]
+    with pytest.raises(error) as got:
+        core_backend.error_estimate_rule(0.45, 1.3, 1e-6, 1e-9, hold=hold)  # type: ignore[arg-type]
+    assert str(got.value) == str(expected.value)
 
 
 def test_the_rate_fits_x_dot_x_is_exact_at_the_window() -> None:

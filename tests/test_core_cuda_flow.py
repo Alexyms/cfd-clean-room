@@ -524,27 +524,47 @@ def _geometric(rate: float, n: int, first: float = 1e-3) -> list[float]:
     return [first * rate**k for k in range(n)]
 
 
+# The hold the planted calls are judged under: more than one, so that the count is
+# carried from call to call on the device as the CPU core carries it (prompt 121).
+HOLD = 3
+# A call whose solves met their stops, and the two that did not (rule version 6).
+FREE, CAPPED, UNCONVERGED = (False, True), (True, True), (False, False)
+
+
 def _calls(on: bool) -> list[tuple]:
-    """Planted rule calls: windows filling, each condition failing alone, odd steps."""
+    """Planted rule calls: windows filling, each condition failing alone, odd steps.
+
+    Each call ends with (capped, converged): every condition holding for HOLD
+    calls in a row, then a capped call and an unconverged one inside a run of
+    passing calls, each of which starts the hold again.
+    """
     passing = (1e-10, 1e-7, -5e-10)
     calls: list[tuple] = []
     for step in _geometric(0.5, 9):
-        calls.append((step, 0.5 * step, 1.0e-3, *passing))
+        calls.append((step, 0.5 * step, 1.0e-3, *passing, *FREE))
     # (b), (c) and (d) failing alone, (d) by a negative signed sum.
     for found in ((1e-3, 1e-7, 0.0), (1e-10, 1.0, 0.0), (1e-10, 1e-7, -1e-3), passing):
-        calls.append((1e-12, 1e-13, 1.0e-3, *found))
-    # A zero, an infinite and a NaN step within the window, then decay again.
+        calls.append((1e-12, 1e-13, 1.0e-3, *found, *FREE))
+    # The solves' gates inside the hold: a capped call, then an unconverged one.
+    for step, gate in zip(
+        _geometric(0.5, 6, 1e-13),
+        (FREE, CAPPED, FREE, FREE, UNCONVERGED, FREE),
+        strict=True,
+    ):
+        calls.append((step, 0.5 * step, 1.0e-3, *passing, *gate))
+    # A zero, an infinite and a NaN step within the window, then decay again; the
+    # zero is an exact fixed point (rule version 6).
     for odd in (0.0, math.inf, math.nan, -1.0):
-        calls.append((odd, 1e-9, 1.0e-3, *passing))
+        calls.append((odd, 1e-9, 1.0e-3, *passing, *FREE))
     for step in _geometric(0.3, 8, 1e-8):
-        calls.append((step, 2.0 * step, 1.0e-3, *passing))
+        calls.append((step, 2.0 * step, 1.0e-3, *passing, *FREE))
     # (e) failing alone: its step does not decay.
     for _ in range(6):
-        calls.append((1e-14, 1.0, 1.0e-3, *passing))
+        calls.append((1e-14, 1.0, 1.0e-3, *passing, *FREE))
     if on:
         # Condition (e)'s scale refused: zero, then not finite.
-        calls.append((1e-14, 1e-14, 0.0, *passing))
-        calls.append((1e-14, 1e-14, math.nan, *passing))
+        calls.append((1e-14, 1e-14, 0.0, *passing, *FREE))
+        calls.append((1e-14, 1e-14, math.nan, *passing, *FREE))
     return calls
 
 
