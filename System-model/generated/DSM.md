@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 96ee10ca3b3d7d43). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a3e608bb5040144a). Do not edit by hand. -->
 # Dependency matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `96ee10ca3b3d7d43`
+- Model hash: `a3e608bb5040144a`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.
@@ -37,7 +37,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | **run_scenario** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |
 | **scalar_scheme** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  | ScalarSchemeContract |  |  |  | ScalarSchemeContract |  |  |
 | **scenarios** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  | (dependency) |  |  |  | -- |  |  |  |  | IntervalPlanContract |  | (dependency) |  |
-| **solver_staggered** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | FlowStateContract |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | -- |  |  |  | FlowStateContract |  |  |  |
+| **solver_staggered** | FlowStateContract |  |  |  |  |  | (dependency) |  |  |  |  |  |  | FlowStateContract |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | -- |  |  |  | FlowStateContract |  |  |  |
 | **solver_transport** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | BudgetContract | (dependency) |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  | -- |  |  | TransportStepContract |  | (dependency) |  |
 | **staggered** | LayoutContract |  | LayoutContract | LayoutContract |  |  | LayoutContract |  |  |  |  |  |  |  |  |  | LayoutContract |  |  |  |  | LayoutContract | LayoutContract |  |  |  |  |  | LayoutContract | LayoutContract | -- |  | LayoutContract | LayoutContract |  |  |
 | **stopping** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | -- |  |  |  |  |
@@ -161,6 +161,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `batchReadsFlowFingerprint` | dependency | `scenarios` | `release_batch` | The batch records the flow state's fingerprint (flow_fingerprint) in the record's provenance. |
 | `planToMarch` | interface | `scenarios.planOut` | `time_integration.planIn` | `IntervalPlanContract` |
 | `framesReadTheTimeline` | dependency | `scenarios` | `visual_frames` | The renderer's data side reads the scenario manager's intervals for the flow state in force at a time and where each event enters the room (ScenarioManager). |
+| `flowToBoundary` | interface | `solver_staggered.flowOut` | `boundary_concentration.flowIn` | `FlowStateContract` |
 | `backendSolvesTheFlow` | dependency | `solver_staggered` | `core_backend` | The backend's CoreSolver subclasses StaggeredSolver, replaces solve_steady with the core's outer iteration and keeps the reference's set-up, checkpoints, log lines and FlowState; it refuses solve_transient. |
 | `flowToRunFile` | interface | `solver_staggered.flowOut` | `io_manager.flowIn` | `FlowStateContract` |
 | `runnerReadsTransientFailures` | dependency | `solver_staggered` | `run_scenario` | The runner reports a tier-2 step at its cap (TransientStepError). A type. |
@@ -221,7 +222,7 @@ Generated from the connections above, in place of the archived SYSTEM.md 3.2's h
 | `release_batch` | `decision_page`, `decision_reference`, `page_data`, `release_batch_runner` | `(dependency)`, `ReleaseRecord` |
 | `scalar_scheme` | `solver_transport`, `turbulence` | `AdvectiveFlux`, `ImplicitResult` |
 | `scenarios` | `core_backend`, `placement`, `release_batch`, `time_integration`, `visual_frames` | `(dependency)`, `IntervalPlan` |
-| `solver_staggered` | `core_backend`, `io_manager`, `run_scenario`, `time_integration` | `(dependency)`, `ConvergenceRecord`, `FlowState` |
+| `solver_staggered` | `boundary_concentration`, `core_backend`, `io_manager`, `run_scenario`, `time_integration` | `(dependency)`, `ConvergenceRecord`, `FlowState`, `WallFriction` |
 | `solver_transport` | `core_backend`, `io_manager`, `march_records`, `run_scenario`, `scalar_scheme`, `time_integration`, `visual_frames` | `(dependency)`, `ClassField`, `MassBudget`, `SchemeInputs`, `StableStep` |
 | `staggered` | `boundary_concentration`, `boundary_staggered`, `boundary_vents`, `core_backend`, `momentum`, `placement`, `pressure`, `solver_staggered`, `solver_transport`, `time_integration`, `turbulence` | `EdgeCellInputs`, `StaggeredLayout` |
 | `stopping` | `core_backend`, `solver_staggered` | `(dependency)` |

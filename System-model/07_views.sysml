@@ -507,13 +507,17 @@ package CFD_Views {
     part def FlowStateView {
         doc /*
          * The flow states the march is given, each with its convergence
-         * record (split from MarchView, prompt 117).
+         * record (split from MarchView, prompt 117), and the wall friction
+         * the concentration boundary's deposition reads (prompt 121).
          */
         part solver_staggered { port flowOut : FlowStatePort; }
         part time_integration { port flowIn : ~FlowStatePort; }
+        part boundary_concentration { port flowIn : ~FlowStatePort; }
 
         interface flowToMarch : FlowStateContract
             connect solver_staggered.flowOut to time_integration.flowIn;
+        interface flowToBoundary : FlowStateContract
+            connect solver_staggered.flowOut to boundary_concentration.flowIn;
     }
 
     part def FlowRecordsView {

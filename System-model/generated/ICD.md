@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 96ee10ca3b3d7d43). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a3e608bb5040144a). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `96ee10ca3b3d7d43`
+- Model hash: `a3e608bb5040144a`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -12,6 +12,7 @@
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `conditionsOut` | `ConcentrationConditionsPort` | out `ConcentrationFaces[1..*]`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `coverageIn` | `~CoveragePort` | in `EdgeCoverage[0..*]`, read-only |
+| `boundary_concentration` | `src/boundary_concentration.py` | modelled | `flowIn` | `~FlowStatePort` | in `FlowState`, read-only; in `ConvergenceRecord[0..1]`, read-only; in `WallFriction`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `boundary_concentration` | `src/boundary_concentration.py` | modelled | `propertiesIn` | `~ParticlePropertiesPort` | in `ParticleProperties`, read-only |
@@ -45,7 +46,7 @@
 | `forces` | `src/forces.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `arrivalIn` | `~ArrivalRecordPort` | in `ArrivalRecord` |
 | `io_manager` | `src/io_manager.py` | modelled | `budgetIn` | `~BudgetPort` | in `MassBudget`, read-only |
-| `io_manager` | `src/io_manager.py` | modelled | `flowIn` | `~FlowStatePort` | in `FlowState`, read-only; in `ConvergenceRecord[0..1]`, read-only |
+| `io_manager` | `src/io_manager.py` | modelled | `flowIn` | `~FlowStatePort` | in `FlowState`, read-only; in `ConvergenceRecord[0..1]`, read-only; in `WallFriction`, read-only |
 | `io_manager` | `src/io_manager.py` | modelled | `recordsIn` | `~TransportRecordsPort` | in `TransportFrames`; in `SensorReadings[0..1]`; in `SweepCounts`; in `AlertTable[0..1]`; in `MarchCheckpoint`; out `MarchCheckpoint[0..1]` |
 | `march_records` | `src/march_records.py` | modelled | - | - | - |
 | `mesh` | `src/mesh.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
@@ -87,7 +88,7 @@
 | `scenarios` | `src/scenarios.py` | modelled | `planOut` | `IntervalPlanPort` | out `IntervalPlan[1..*]`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `conditionsIn` | `~VelocityConditionsPort` | in `VelocityConditions`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
-| `solver_staggered` | `src/solver_staggered.py` | modelled | `flowOut` | `FlowStatePort` | out `FlowState`, read-only; out `ConvergenceRecord[0..1]`, read-only |
+| `solver_staggered` | `src/solver_staggered.py` | modelled | `flowOut` | `FlowStatePort` | out `FlowState`, read-only; out `ConvergenceRecord[0..1]`, read-only; out `WallFriction`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `turbulenceIn` | `~TurbulenceStatePort` | in `TurbulenceState`, read-only |
@@ -105,7 +106,7 @@
 | `stopping` | `src/stopping.py` | modelled | - | - | - |
 | `time_integration` | `src/time_integration.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `fieldsOut` | `ObservedFieldsPort` | out `ClassField[1..*]`, read-only |
-| `time_integration` | `src/time_integration.py` | modelled | `flowIn` | `~FlowStatePort` | in `FlowState`, read-only; in `ConvergenceRecord[0..1]`, read-only |
+| `time_integration` | `src/time_integration.py` | modelled | `flowIn` | `~FlowStatePort` | in `FlowState`, read-only; in `ConvergenceRecord[0..1]`, read-only; in `WallFriction`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `forcesIn` | `~ObstacleForcePort` | in `ObstacleForceSeries` |
 | `time_integration` | `src/time_integration.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `time_integration` | `src/time_integration.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
@@ -221,6 +222,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `VelocityConditions` | - | - | - | - | - | `u: UFaceSpeed`<br>`v: VFaceSpeed`<br>`prescribedU: UFaceMask`<br>`prescribedV: VFaceMask` | **directOnTheFaces**: Dirichlet values are written on the staggered components at the wall's own location, with no ghost cell; nothing is written outside the domain and nothing to the pressure (REQ-S12).<br>**wallsAtZero**: A wall, a SOLID cell behind an edge face included, prescribes zero normal velocity; a moving wall its tangential speed.<br>**fixedFlowResolved**: A fixed-flow outlet is Dirichlet in both components: its stated outward velocity, or the equal share of the discrete inflow less the stated outflow over the faces of the segments that state none, and zero tangentially. It is neither a pressure outlet nor inflow (REQ-S18).<br>**balancedOnTheFaces**: With every outlet stating its velocity and no pressure outlet, the stated outflow equals the inflow on the mesh's faces to MESH_BALANCE_TOLERANCE (1e-12) relative, and a recirculating vent's flow its intake's. |
 | `VelocityStepSeries` | FieldArray | [steps] | float64 | rowMajorContiguous | m/s | `steps: Natural` | - |
 | `ViscosityStepSeries` | FieldArray | [steps] | float64 | rowMajorContiguous | m^2/s | `steps: Natural` | - |
+| `WallFriction` | - | - | - | - | - | - | - |
 | `XCellLengths` | FieldArray | [grid.nx] | float64 | rowMajorContiguous | m | - | - |
 | `XFaceLengths` | FieldArray | [grid.nx + 1] | float64 | rowMajorContiguous | m | - | - |
 | `YCellLengths` | FieldArray | [grid.ny] | float64 | rowMajorContiguous | m | - | - |
@@ -318,6 +320,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 - `VelocityConditions`: Per face of the staggered layout, the prescribed velocity the velocity boundary layer and the vents impose (src/boundary_staggered.py, src/boundary_vents.py), from EdgeCoverage, walls at zero: the normal components on the domain-edge faces and the vents' faces, which are storage locations, and the tangential and pressure-outlet data, which have none on the wall (REQ-S12). Read-only.
 - `VelocityStepSeries`: The largest velocity change of each outer iteration in the rule's window, m/s.
 - `ViscosityStepSeries`: The largest eddy viscosity change of each outer iteration in the rule's window, m^2/s.
+- `WallFriction`: Per wall face, the friction velocity the flow's wall treatment gives at the stop, m/s.
 - `XCellLengths`: A length for each cell along x, metres: shape [nx].
 - `XFaceLengths`: A length at each face along x, metres: shape [nx + 1].
 - `YCellLengths`: A length for each cell along y, metres: shape [ny].
@@ -334,7 +337,7 @@ An item is a data contract, not a signature: what a consumer relies on. Shapes a
 | `ConstantsPort` | out `constants: PhysicalConstants` (read-only) | The physical constants, to a part that computes with them. |
 | `CoveragePort` | out `coverage: EdgeCoverage[0..*]` (read-only) | The coverage of every face of a domain edge or an obstacle face, to a boundary layer. |
 | `DeviceClaimPort` | out `claim: DeviceClaim` | The device's claim, taken by a run before it opens the device. |
-| `FlowStatePort` | out `solved: FlowState` (read-only)<br>out `convergence: ConvergenceRecord[0..1]` (read-only) | A flow state its stopping rule stopped, with the convergence record kept with it (prompt 117: FlowState in place of the faces and the eddy viscosity it carried). |
+| `FlowStatePort` | out `solved: FlowState` (read-only)<br>out `convergence: ConvergenceRecord[0..1]` (read-only)<br>out `wallFriction: WallFriction` (read-only) | A flow state its stopping rule stopped, with the convergence record kept with it (prompt 117: FlowState in place of the faces and the eddy viscosity it carried). |
 | `GridPort` | out `grid: Grid` (read-only) | The mesh, to a part that shapes its arrays on it. |
 | `IntervalPlanPort` | out `plan: IntervalPlan[1..*]` (read-only) | The intervals the march receives from the scenario manager, each with its sources (src/scenarios.py, ScenarioManager.intervals and sources_at). The timeline they are derived from is the manager's own and does not cross to the march (prompt 119; it was carried here beside the intervals by prompt 118). |
 | `LayoutPort` | out `layout: StaggeredLayout` (read-only)<br>out `edgeCells: EdgeCellInputs[0..*]` (read-only) | The staggered layout, to a part that makes, passes or reads face and centre arrays on it, with the edge-cell inputs of every domain edge and obstacle face. |

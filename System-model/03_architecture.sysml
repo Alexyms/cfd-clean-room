@@ -65,6 +65,7 @@ package CFD_Architecture {
         port coverageIn : ~CoveragePort;
         port ventsIn : ~VelocityConditionsPort;
         port propertiesIn : ~ParticlePropertiesPort;
+        port flowIn : ~FlowStatePort;
         port conditionsOut : ConcentrationConditionsPort;
     }
 
@@ -930,6 +931,8 @@ package CFD_Architecture {
         /* What the march is given */
         interface flowToMarch : FlowStateContract
             connect solver_staggered.flowOut to time_integration.flowIn;
+        interface flowToBoundary : FlowStateContract
+            connect solver_staggered.flowOut to boundary_concentration.flowIn;
         interface planToMarch : IntervalPlanContract
             connect scenarios.planOut to time_integration.planIn;
 

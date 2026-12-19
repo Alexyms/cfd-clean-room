@@ -177,16 +177,24 @@ package CFD_Requirements {
 
     requirement def <'REQ-T09'> REQ_T09 {
         doc /*
-         * The particles module shall compute gravitational and diffusional deposition velocity for
-         * each size class, parameterized by boundary layer thickness and surface orientation (floor,
-         * ceiling, wall).
+         * The particles module shall compute each size class's deposition velocity onto each wall face
+         * from the face's friction velocity and orientation (upward-facing, downward-facing, vertical)
+         * by the three-layer model of Lai and Nazaroff (2000), with gravitational settling assisting
+         * deposition onto upward-facing surfaces and opposing it on downward-facing ones.
          */
         doc rationale /*
-         * Deposition velocity is a boundary condition input for the transport solver. Floor deposition
-         * includes gravitational settling; ceiling and wall deposition are diffusion-only.
+         * A fixed laminar film decoupled from the flow underpredicts turbulent deposition on vertical
+         * surfaces and gives positive deposition on downward-facing surfaces that gravity opposes
+         * (audit AUD-04, 2026-12-18). Lai and Nazaroff's model is the standard indoor form and has
+         * published curves to check against. Amended 2026-12-19 (Alex, prompt 121); the earlier text,
+         * accepted, was: "The particles module shall compute gravitational and diffusional deposition
+         * velocity for each size class, parameterized by boundary layer thickness and surface
+         * orientation (floor, ceiling, wall)", with the rationale "Deposition velocity is a boundary
+         * condition input for the transport solver. Floor deposition includes gravitational
+         * settling; ceiling and wall deposition are diffusion-only."
          */
         doc verifiedBy /*
-         * VAL-010
+         * VAL-010 (amended), VAL-025
          */
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
