@@ -547,15 +547,24 @@ class Backtrack:
     size : np.ndarray
         [spots] float64: the release size of the best fit, NaN where none.
     release_time : np.ndarray
-        [spots] float64: the best fit's release time, on the detections' clock.
+        [spots] float64: the best fit's release time, on the detections'
+        clock, inside the feasible interval; NaN where none.
     spread : np.ndarray
         [spots] float64: the best fit's largest deviation, seconds.
+    earliest : np.ndarray
+        [spots] float64: the earliest release time the best fit allows,
+        seconds on the detections' clock; NaN where none.
+    latest : np.ndarray
+        [spots] float64: the latest, never after the first detection; NaN
+        where none.
     """
 
     consistent: np.ndarray
     size: np.ndarray
     release_time: np.ndarray
     spread: np.ndarray
+    earliest: np.ndarray
+    latest: np.ndarray
 
 
 def ladder_sizes(
@@ -582,24 +591,35 @@ def backtrack(
     floor: float,
     size_range: tuple[float, float],
     tolerance: float,
+    window: float | None = None,
 ) -> Backtrack:
     """The release spots consistent with the detections seen, release time and size unknown.
 
     A spot is consistent when, for some release size on the ladder within
-    ``size_range`` (``ladder_sizes``) and some release time t0, every
-    detecting sensor's predicted detection time t0 + d lies within
-    ``tolerance`` of its observed one, and no silent sensor of the layout
-    would have detected by the last observed detection: t0 + d > that time
-    for each, with d its predicted delay (inf for one that never detects).
+    ``size_range`` (``ladder_sizes``), three things hold (prompt 120,
+    AUD-01):
 
-    For one size the release times that fit every detecting sensor form the
-    interval [max(t - d) - tolerance, min(t - d) + tolerance]; the silent
-    sensors need t0 > max over them of (last - d). The spot is consistent
-    with that size when the interval is not empty and its upper end exceeds
-    the silent bound. The release time that best fits is the one that
-    centres the deviations, (max(t - d) + min(t - d)) / 2, and its spread is
-    half their range. Of the sizes that are consistent, the best fit is the
-    one of the smallest spread, the smaller size on a tie.
+    - **Timing.** Some release time t0 puts every detecting sensor's
+      predicted detection time t0 + d within ``tolerance`` of its observed
+      one, d its predicted delay.
+    - **Causality.** That t0 is no later than the first detection: a release
+      never follows its first firing.
+    - **Silence over the window.** The sensors were watched for ``window``
+      seconds after the first detection. Let d_f be the delay to the sensor
+      that fired first (on a tie, the lowest point index among them). A
+      silent sensor of delay d_q would have fired d_q - d_f after it, so the
+      spot is excluded when d_q - d_f < window - tolerance for any silent
+      sensor (inf for one that never detects, which excludes nothing).
+
+    For one size the release times that meet the first two form the interval
+    [max(t - d) - tolerance, min(min(t - d) + tolerance, t_first)], which is
+    not empty when its ends are in order: the spread, half the range of
+    t - d, is at most the tolerance, and max(t - d) - tolerance is at most
+    the first detection t_first. The release time that best fits centres the
+    deviations, (max(t - d) + min(t - d)) / 2, clamped into that interval;
+    its spread is half their range. Of the sizes that are consistent, the
+    best fit is the one of the smallest spread, the smaller size on a tie,
+    and its interval is reported with it.
 
     Parameters
     ----------
@@ -615,10 +635,20 @@ def backtrack(
         The sizes the user considers, in units.
     tolerance : float
         Seconds.
+    window : float or None
+        Seconds the sensors were watched after the first detection, at least
+        the span of the detections; the span itself when None (the
+        observation known to have lasted until the last detection).
 
     Returns
     -------
     Backtrack
+
+    Raises
+    ------
+    ValueError
+        If no detection is given, a detecting sensor is not the layout's, or
+        the window is not a finite number at least the detections' span.
     """
     if not detections:
         raise ValueError("backtracking needs at least one detection")
@@ -627,12 +657,24 @@ def backtrack(
     detecting = sorted(detections)
     silent = sorted(set(layout) - set(detecting))
     observed = np.array([detections[s] for s in detecting], dtype=np.float64)
-    last = float(observed.max())
+    first = float(observed.min())
+    span = float(observed.max()) - first
+    if window is None:
+        window = span
+    if not (math.isfinite(window) and window >= span):
+        raise ValueError(
+            f"the window must be a finite number of seconds at least the "
+            f"detections' span, {span}, got {window}"
+        )
+    # The sensor that fired first: the lowest index among those at the first time.
+    first_sensor = int(np.argmax(observed == first))
     spots = records.first_reach.shape[0]
     consistent = np.zeros(spots, dtype=bool)
     best_size = np.full(spots, np.nan)
     best_time = np.full(spots, np.nan)
     best_spread = np.full(spots, np.inf)
+    best_earliest = np.full(spots, np.nan)
+    best_latest = np.full(spots, np.nan)
     for k, size in ladder_sizes(records, floor, size_range):
         delays = records.first_reach[:, detecting, k]
         implied = observed[None, :] - delays
@@ -641,20 +683,28 @@ def backtrack(
             latest = implied.max(axis=1)
             earliest = implied.min(axis=1)
             spread = (latest - earliest) / 2.0
-        upper = earliest + tolerance
-        fits = all_reached & (spread <= tolerance)
+            lower = latest - tolerance
+            upper = np.minimum(earliest + tolerance, first)
+            fits = all_reached & (spread <= tolerance) & (lower <= first)
         if silent:
             silent_delays = records.first_reach[:, silent, k]
-            bound = (last - silent_delays).max(axis=1)
             with np.errstate(invalid="ignore"):
-                fits &= upper > bound
+                after_first = silent_delays - delays[:, first_sensor, None]
+                fits &= (after_first >= window - tolerance).all(axis=1)
         better = fits & (spread < best_spread)
         consistent |= fits
         best_size[better] = size
-        best_time[better] = ((latest + earliest) / 2.0)[better]
+        centre = (latest + earliest) / 2.0
+        with np.errstate(invalid="ignore"):
+            clamped = np.minimum(np.maximum(centre, lower), upper)
+        best_time[better] = clamped[better]
         best_spread[better] = spread[better]
+        best_earliest[better] = lower[better]
+        best_latest[better] = upper[better]
     best_spread[~consistent] = np.nan
-    return Backtrack(consistent, best_size, best_time, best_spread)
+    return Backtrack(
+        consistent, best_size, best_time, best_spread, best_earliest, best_latest
+    )
 
 
 def clean_times(

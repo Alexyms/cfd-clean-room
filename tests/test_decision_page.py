@@ -728,14 +728,24 @@ def parity_cases(
             # detected by the last detection, so the true spot is ruled out.
             earliest = min(seen, key=lambda p: (seen[p], p))
             sets.append({p: t for p, t in seen.items() if p != earliest})
+        # Every set's span is at most this one's or the 7 s nudge.
+        span = max(max(seen.values()) - min(seen.values()), 7.0)
         for detections in sets:
             for size_range in ranges:
                 # A tolerance of zero too (prompt 114): on a short trial's
                 # runs every time lies within 5 s, and only a tolerance below
                 # that lets a silent sensor rule a spot out.
-                for tolerance in (records.tolerance, 5.0, 0.0):
+                for tolerance, window in itertools.product(
+                    (records.tolerance, 5.0, 0.0), (None, span + 30.0, span + 300.0)
+                ):
                     got = dr.backtrack(
-                        records, layout, detections, floor0, size_range, tolerance
+                        records,
+                        layout,
+                        detections,
+                        floor0,
+                        size_range,
+                        tolerance,
+                        window,
                     )
                     heard = dr.backtrack(
                         records,
@@ -744,6 +754,7 @@ def parity_cases(
                         floor0,
                         size_range,
                         tolerance,
+                        window,
                     )
                     silent_bites += int((heard.consistent & ~got.consistent).any())
                     cases.append(
@@ -754,11 +765,14 @@ def parity_cases(
                             "floor": floor0,
                             "size_range": list(size_range),
                             "tolerance": tolerance,
+                            "window": window,
                             "expected": {
                                 "consistent": expected.slot(got.consistent),
                                 "size": expected.slot(got.size),
                                 "release_time": expected.slot(got.release_time),
                                 "spread": expected.slot(got.spread),
+                                "earliest": expected.slot(got.earliest),
+                                "latest": expected.slot(got.latest),
                             },
                         }
                     )
@@ -859,7 +873,20 @@ JS_PLANTS = {
         "function coverage(R, sensors, floor, size, weights = null, budget = null) {\n"
         "    const w = checkedWeights(R, null);",
     ),
-    "silent_ignored": ("if (fits && silent.length) {", "if (false) {"),
+    "silent_ignored": ("for (const q of silent) {", "for (const q of []) {"),
+    # Prompt 120 (AUD-01): causality, the window and the clamp.
+    "causality_dropped": (
+        "let fits = spread <= tolerance && lower <= first;",
+        "let fits = spread <= tolerance;",
+    ),
+    "window_ignored": (
+        "if (!(reachAt(R, s, q, k) - firstDelay >= watched - tolerance)) {",
+        "if (!(reachAt(R, s, q, k) - firstDelay >= -tolerance)) {",
+    ),
+    "time_not_clamped": (
+        "bestTime[s] = Math.min(Math.max(centre, lower), upper);",
+        "bestTime[s] = centre;",
+    ),
     "hold_ignored": (
         "out[s] = R.runEnd[s] - clean >= h ? clean : Infinity;",
         "out[s] = clean;",
@@ -1054,6 +1081,7 @@ MESSAGES = {
         "records cover."
     ),
     "tolerance": "Timing tolerance (s) must be zero or a positive number.",
+    "window": "Watched after the first detection (s) must be zero or a positive number.",
     "range": (
         "Release sizes traced (units) must be two positive numbers, "
         "the second at least the first."
@@ -1072,6 +1100,11 @@ NO_SEARCH = (
 UNTIMED = (
     "{n} sensor{s} marked as fired {verb} no time; give each a time it fired to "
     "trace the release."
+)
+WINDOW_SHORT = (
+    "The sensors were watched {window} s after the first detection, less than the "
+    "{span} s between the first and the last; give a time watched at least that "
+    "long to trace the release."
 )
 
 
@@ -1136,6 +1169,7 @@ class Shown:
     capped: np.ndarray
     floor: float
     tolerance: float
+    window: float
     size_range: tuple[float, float]
     cap: float
     hold: float
@@ -1281,6 +1315,7 @@ def read_shown(
         capped=capped,
         floor=count / (flow * sample),
         tolerance=float(batch["backtracking"]["tolerance"]),
+        window=float(page_section["window"]),
         size_range=tuple(float(s) for s in batch["ladder"]["sizes"]),
         cap=float(batch["run"]["cap"]),
         hold=float(batch["run"]["hold"]),
@@ -1453,6 +1488,7 @@ def default_state(shown: Shown) -> dict:
         "budget": None,
         "weights": [weight for _, _, weight in shown.regions],
         "tolerance": shown.tolerance,
+        "window": shown.window,
         "size_range": shown.size_range,
         "mode": "spot",
         "release_spot": spot,
@@ -1554,6 +1590,14 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             s="" if untimed == 1 else "s",
             verb="has" if untimed == 1 else "have",
         )
+    elif not demonstration and state["window"] < (
+        span := max(state["detections"].values(), default=0.0)
+        - min(state["detections"].values(), default=0.0)
+    ):
+        # Prompt 120: the sensors were watched at least until the last detection.
+        texts["backtrack"] = WINDOW_SHORT.format(
+            window=js_number(state["window"]), span=js_number(span)
+        )
     else:
         texts["backtrack"], fired, fits = tracing(shown, state, texts)
         drawn.update(fired=fired, quiet=n - fired)
@@ -1607,8 +1651,10 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
     truth = None
     texts["backtrack-detail"] = (
         f"Release sizes considered: {js_number(low)} to {js_number(high)} units; "
-        f"tolerance {js_number(state['tolerance'])} s."
+        f"tolerance {js_number(state['tolerance'])} s; watched "
+        f"{js_number(state['window'])} s after the first detection."
     )
+    window = state["window"]
     if state["mode"] == "spot":
         pick = demonstration_size(shown, state["floor"], state["size"], (low, high))
         if pick is None:
@@ -1629,6 +1675,9 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
             f"your choice whose detections the records hold exactly; {len(detections)} of "
             f"{len(sensors)} sensors fire."
         )
+        # Watched to its run's end, on the release's clock (prompt 120).
+        if detections:
+            window = float(r.run_end[truth]) - min(detections.values())
     if not detections:
         if truth is None:
             words = "Mark at least one sensor that fired to see where the release could have been."
@@ -1639,7 +1688,7 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
         )
         return words, 0, None
     got = dr.backtrack(
-        r, sensors, detections, state["floor"], (low, high), state["tolerance"]
+        r, sensors, detections, state["floor"], (low, high), state["tolerance"], window
     )
     fits = int(got.consistent.sum())
     head = f"These detections fit {fits} of {shown.spots} release spots"
@@ -1774,6 +1823,7 @@ class TestWhatThePageShows:
         assert boxes["budget"] == {**boxes["budget"], "value": "60", "disabled": True}
         assert boxes["floor"]["value"] == js_fixed(shown.floor, 1)
         assert boxes["tolerance"]["value"] == js_number(shown.tolerance)
+        assert boxes["window"]["value"] == js_number(shown.window)
         low, high = shown.size_range
         assert (boxes["size-low"]["value"], boxes["size-high"]["value"]) == (
             js_number(low),
@@ -1796,6 +1846,10 @@ class TestWhatThePageShows:
         assert (
             texts["tolerance-default"]
             == f"{js_number(shown.tolerance)} s: one counting window"
+        )
+        assert texts["window-default"] == (
+            f"{js_number(shown.window)} s, for entered detections; a demonstration is "
+            "watched to its run's end"
         )
         assert texts["range-default"] == (
             f"{js_number(low)} to {js_number(high)} units: the sizes the records cover"
@@ -2024,6 +2078,7 @@ BAD_INPUTS = {
     "size": ("size", ["", "abc", "0", "-2"], "1"),
     "floor": ("floor", ["", "abc", "0", "-5"], None),
     "tolerance": ("tolerance", ["", "abc", "-1"], None),
+    "window": ("window", ["", "abc", "-1"], None),
     "count": ("count", ["", "abc", "0", "-1", "2.5", "{over}"], "4"),
     "budget": ("budget", ["", "abc", "0", "-5"], "60"),
 }
@@ -2039,11 +2094,11 @@ class TestNoAnswerFromAnInputItCannotUse:
     ) -> None:
         box, values, good = BAD_INPUTS[control]
         if good is None:
-            good = (
-                js_fixed(shown.floor, 1)
-                if box == "floor"
-                else js_number(shown.tolerance)
-            )
+            good = {
+                "floor": js_fixed(shown.floor, 1),
+                "tolerance": js_number(shown.tolerance),
+                "window": js_number(shown.window),
+            }[box]
         state = default_state(shown)
         if box == "floor":
             state["floor"] = float(good)
@@ -2314,6 +2369,7 @@ def page_state(state: dict) -> dict:
         "size": state["size"],
         "budget": state["budget"],
         "tolerance": state["tolerance"],
+        "window": state["window"],
         "sizeRange": list(state["size_range"]),
         "mode": state["mode"],
         "releaseSpot": state["release_spot"],
@@ -2445,6 +2501,79 @@ class TestTracingBelowTheRecords:
         )
         assert_shows(views[1], shown, {**state, "floor": float(typed)})
         assert views[1]["texts"]["answer-backtrack"].startswith("These detections fit")
+
+
+@pytest.mark.integration
+class TestTheWindow:
+    """Prompt 120, AUD-01: the time watched after the first detection, on the page.
+
+    The detections carried over from the demonstration are traced at windows
+    from their own span to far past it, at the default tolerance and at none:
+    each sentence is the reference's at that window. A window shorter than
+    the detections' span is refused in words.
+    """
+
+    def test_each_window_is_the_references(self, shown: Shown) -> None:
+        """Each window's sentence is the reference's, on a layout where the window bites.
+
+        The layout is the configured sensors and the candidates that read the
+        most spots; the detection is the first to fire of the demonstration's
+        release, the others declared silent. Of the layouts so made, the first
+        whose count of fitting spots changes with the window is traced at
+        each, so the page's window is shown to change its answer.
+        """
+        base = carried(shown)
+        k, _ = demonstration_size(shown, shown.floor, 1.0, shown.size_range)
+        r = shown.records
+        spot = base["release_spot"]
+        reach = np.isfinite(r.first_reach[:, :, k]).sum(axis=0)
+        ranked = [
+            int(p)
+            for p in np.argsort(-reach, kind="stable")
+            if p not in shown.configured
+        ]
+        for extra in (2, 4, 8, 16):
+            sensors = sorted(shown.configured + ranked[:extra])
+            fired = {
+                p: float(r.first_reach[spot, p, k])
+                for p in sensors
+                if math.isfinite(r.first_reach[spot, p, k])
+            }
+            first = min(fired, key=lambda p: (fired[p], p))
+            detections = {first: fired[first]}
+            windows = (0.0, shown.window, 300.0)
+            counts = {
+                int(
+                    dr.backtrack(
+                        r, sensors, detections, shown.floor, shown.size_range, 0.0, w
+                    ).consistent.sum()
+                )
+                for w in windows
+            }
+            if len(counts) > 1:
+                break
+        # What makes it bite: the window changes how many spots fit.
+        assert len(counts) > 1, counts
+        state = {**base, "sensors": sensors, "detections": detections}
+        for tolerance in (shown.tolerance, 0.0):
+            for window in windows:
+                assert_answers(
+                    shown, {**state, "tolerance": tolerance, "window": window}
+                )
+
+    def test_a_window_shorter_than_the_detections_is_refused(
+        self, shown: Shown
+    ) -> None:
+        state = carried(shown)
+        detections = dict(state["detections"])
+        first = min(detections, key=lambda p: (detections[p], p))
+        detections[first] -= 50.0
+        times = detections.values()
+        span = max(times) - min(times)
+        got = assert_answers(
+            shown, {**state, "detections": detections, "window": span - 1.0}
+        )
+        assert got["backtrack"].startswith("The sensors were watched")
 
 
 @pytest.mark.integration

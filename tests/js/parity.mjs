@@ -69,12 +69,14 @@ function run(c) {
     }
     case "backtrack": {
       const detections = new Map(c.detections.map(([p, t]) => [p, t]));
-      const got = D.backtrack(R, c.layout, detections, c.floor, c.size_range, c.tolerance);
+      const got = D.backtrack(R, c.layout, detections, c.floor, c.size_range, c.tolerance, c.window);
       return {
         consistent: got.consistent,
         size: got.size,
         release_time: got.releaseTime,
         spread: got.spread,
+        earliest: got.earliest,
+        latest: got.latest,
       };
     }
     case "clean":

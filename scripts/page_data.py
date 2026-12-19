@@ -108,6 +108,9 @@ class PageSpec:
         Each region's weight before the reader changes it.
     max_count : int
         The most sensors the page's best layout may be asked for.
+    window : float
+        Backtracking's default observation window, seconds after the first
+        detection (prompt 120).
     lowest_stand : float
         Metres: a point only a stand can hold is left out below it.
     """
@@ -119,6 +122,7 @@ class PageSpec:
     floor_air: float
     default_weight: float
     max_count: int
+    window: float
     lowest_stand: float
 
 
@@ -139,7 +143,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("batch", "spacing", "regions", "max_count"):
+    for key in ("batch", "spacing", "regions", "max_count", "window"):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -164,6 +168,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
             regions["default_weight"], "page.regions.default_weight"
         ),
         max_count=max_count,
+        window=_positive(page["window"], "page.window"),
         lowest_stand=dr.lowest_stand(path),
     )
 
@@ -474,7 +479,7 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
         "surfaces": {name: bit for name, (bit, _) in SURFACES.items()}
         | {"configured": CONFIGURED_BIT},
         "regions": regions(config, spec),
-        "page": {"max_count": spec.max_count},
+        "page": {"max_count": spec.max_count, "window": spec.window},
         "room": geometry(config),
         "release": {
             "unit": (

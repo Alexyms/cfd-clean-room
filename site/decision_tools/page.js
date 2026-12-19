@@ -366,7 +366,7 @@
               `choice whose detections the records hold exactly; ${bt.detections.size} of ` +
               `${n} sensors fire.`
           : `Release sizes considered: ${page.state.sizeRange[0]} to ${page.state.sizeRange[1]} units; ` +
-              `tolerance ${page.state.tolerance} s.`
+              `tolerance ${page.state.tolerance} s; watched ${page.state.window} s after the first detection.`
     );
     const s = page.state.cleanSpot;
     setText(
@@ -539,6 +539,7 @@
     number("size", "size");
     number("floor", "floor");
     number("tolerance", "tolerance");
+    number("window", "window");
     number("count", "count");
     const budget = () => {
       const on = $("budget-on").checked;
@@ -660,6 +661,10 @@
         `in one sample of a counter drawing ${litres} L/min for ${a.counter_sample_time} s`
     );
     setText("tolerance-default", `${R.tolerance} s: one counting window`);
+    setText(
+      "window-default",
+      `${R.window} s, for entered detections; a demonstration is watched to its run's end`
+    );
     setText("range-default", `${R.sizeRange[0]} to ${R.sizeRange[1]} units: the sizes the records cover`);
     const weights = $("weights");
     R.meta.regions.forEach((region, n) => {
@@ -676,6 +681,7 @@
     $("floor").setAttribute("min", String(R.lowestFloor));
     $("count").setAttribute("max", String(D.countLimit(R)));
     $("tolerance").value = String(R.tolerance);
+    $("window").value = String(R.window);
     $("size-low").value = String(R.sizeRange[0]);
     $("size-high").value = String(R.sizeRange[1]);
     setText(
@@ -699,6 +705,7 @@
       budget: null,
       regions: R.meta.regions.map((region) => [...region.box, region.weight]),
       tolerance: R.tolerance,
+      window: R.window,
       sizeRange: [...R.sizeRange],
       mode: "spot",
       releaseSpot: spot,
@@ -752,6 +759,7 @@
       ["budget", { budget: 60 }, { budget: base.budget }],
       ["weights", { regions: heavier }, { regions: base.regions }],
       ["tolerance", { tolerance: 30 }, { tolerance: base.tolerance }],
+      ["window", { window: 300 }, { window: base.window }],
       ["sizeRange", { sizeRange: [0.1, 10] }, { sizeRange: base.sizeRange }],
       ["count", { count: 8 }, { count: base.count }],
       ["sensors", { sensors: [...base.sensors, extra] }, { sensors: base.sensors }],

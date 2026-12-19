@@ -487,35 +487,43 @@ def brute_consistent(
     silent: list[int],
     observed: dict[int, float],
     tolerance: float,
+    window: float | None = None,
 ) -> bool:
     """Is there a release time t0 meeting every condition? Searched over every place it could be.
 
-    The conditions change only at t_i - d_i +- tolerance and at last - d_j, so
-    the candidates are those points, the midpoints between them and points
+    The conditions of prompt 120 (AUD-01), from the definition: each
+    detecting sensor within ``tolerance`` of t0 plus its delay, t0 no later
+    than the first detection, and no silent sensor that would have fired
+    less than ``window - tolerance`` after the sensor that fired first (the
+    lowest index among those at the first time). The timing conditions
+    change only at t_i - d_i +- tolerance and at the first detection, so the
+    candidates are those points, the midpoints between them and points
     beyond both ends; each is tested against the definition.
     """
     delays = {p: records.first_reach[s, p, k] for p in detecting + silent}
     if any(math.isinf(delays[p]) for p in detecting):
         return False
-    last = max(observed.values())
-    marks = []
+    first = min(observed.values())
+    span = max(observed.values()) - first
+    watched = span if window is None else window
+    fired_first = min(p for p in detecting if observed[p] == first)
+    for p in silent:
+        if delays[p] - delays[fired_first] < watched - tolerance:
+            return False
+    marks = [first]
     for p in detecting:
         marks += [
             observed[p] - delays[p] - tolerance,
             observed[p] - delays[p] + tolerance,
         ]
-    for p in silent:
-        if math.isfinite(delays[p]):
-            marks.append(last - delays[p])
     marks = sorted(marks)
     candidates = marks + [(a + b) / 2.0 for a, b in itertools.pairwise(marks)]
     candidates += [marks[0] - 1.0, marks[-1] + 1.0]
-    for t0 in candidates:
-        if all(
-            abs(observed[p] - (t0 + delays[p])) <= tolerance for p in detecting
-        ) and all(t0 + delays[p] > last for p in silent):
-            return True
-    return False
+    return any(
+        t0 <= first
+        and all(abs(observed[p] - (t0 + delays[p])) <= tolerance for p in detecting)
+        for t0 in candidates
+    )
 
 
 @pytest.mark.unit
@@ -531,10 +539,16 @@ class TestBacktracking:
             if math.isfinite(d)
         }
 
+    @pytest.mark.parametrize("extra", [None, 0.0, 30.0, 200.0])
     @pytest.mark.parametrize("seed", [0, 1, 2, 3])
     def test_the_consistent_spots_are_the_searchs(
-        self, synthetic: Synthetic, seed: int
+        self, synthetic: Synthetic, seed: int, extra: float | None
     ) -> None:
+        """Every spot's verdict is the search's, the window the span plus ``extra``.
+
+        The true release is recovered at every window: its silent sensors never
+        fire in the records' run, so they rule nothing out for it.
+        """
         records = synthetic.records
         rng = np.random.default_rng(seed)
         floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
@@ -545,14 +559,18 @@ class TestBacktracking:
         observed = self._observe(records, spot, k_true, layout, 1000.0)
         if not observed:
             pytest.skip("the drawn release reaches no sensor of the layout")
-        got = dr.backtrack(records, layout, observed, floor, size_range, tolerance)
+        span = max(observed.values()) - min(observed.values())
+        window = None if extra is None else span + extra
+        got = dr.backtrack(
+            records, layout, observed, floor, size_range, tolerance, window
+        )
         detecting = sorted(observed)
         silent = [p for p in layout if p not in observed]
         want = np.array(
             [
                 any(
                     brute_consistent(
-                        records, s, k, detecting, silent, observed, tolerance
+                        records, s, k, detecting, silent, observed, tolerance, window
                     )
                     for k, _ in sizes
                 )
@@ -700,6 +718,162 @@ def hand_records(delays: np.ndarray, run_end: float = 600.0) -> dr.ReleaseRecord
     )
 
 
+def brute_interval(
+    records: dr.ReleaseRecords,
+    s: int,
+    k: int,
+    observed: dict[int, float],
+    tolerance: float,
+) -> tuple[float, float]:
+    """The release times that fit every detection within the tolerance, none after the first.
+
+    Read off the definition one sensor at a time: each detection allows
+    [t - d - tolerance, t - d + tolerance]; the first detection caps the end.
+    """
+    low, high = -math.inf, min(observed.values())
+    for p, t in observed.items():
+        d = records.first_reach[s, p, k]
+        low = max(low, t - d - tolerance)
+        high = min(high, t - d + tolerance)
+    return low, high
+
+
+@pytest.mark.unit
+class TestTheWindow:
+    """Prompt 120, AUD-01 (2) to (4): silent sensors judged over the window watched."""
+
+    # Spot 0's silent sensor would fire 7 s after the first, spot 1's never,
+    # spot 2's 195 s after.
+    DELAYS = np.array([[5.0, 12.0], [5.0, np.inf], [5.0, 200.0]])
+
+    def test_a_silent_sensor_due_inside_the_window_rules_out_the_spot(self) -> None:
+        records = hand_records(self.DELAYS)
+        got = dr.backtrack(records, [0, 1], {0: 105.0}, 1.0, (0.1, 10.0), 10.0, 100.0)
+        assert got.consistent.tolist() == [False, True, True]
+        # A window shorter than the silent sensor's lag plus the tolerance
+        # rules nothing out: 7 s is not shorter than 15 - 10.
+        short = dr.backtrack(records, [0, 1], {0: 105.0}, 1.0, (0.1, 10.0), 10.0, 15.0)
+        assert short.consistent.tolist() == [True, True, True]
+
+    def test_a_window_shorter_than_the_detections_is_refused(self) -> None:
+        records = hand_records(self.DELAYS)
+        with pytest.raises(ValueError, match="at least the detections' span"):
+            dr.backtrack(
+                records, [0, 1], {0: 100.0, 1: 150.0}, 1.0, (0.1, 10.0), 10.0, 40.0
+            )
+
+    def test_the_first_sensor_on_a_tie_is_the_lowest_index(self) -> None:
+        """Two sensors fire together; the silent one's lag is read from point 0's delay."""
+        delays = np.array([[5.0, 9.0, 20.0]])
+        records = hand_records(delays)
+        # From point 0 the silent sensor lags 15 s, from point 1 it lags 11 s:
+        # a window of 24 s with 10 s of tolerance keeps the first, not the second.
+        got = dr.backtrack(
+            records, [0, 1, 2], {0: 50.0, 1: 50.0}, 1.0, (0.1, 10.0), 10.0, 24.0
+        )
+        assert got.consistent[0]
+
+    def test_the_release_time_lies_in_the_interval_reported(
+        self, synthetic: Synthetic
+    ) -> None:
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        sizes = dict(dr.ladder_sizes(records, floor, size_range))
+        checked = 0
+        for seed in range(8):
+            rng = np.random.default_rng(seed)
+            layout = sorted(rng.choice(9, size=4, replace=False).tolist())
+            k = list(sizes)[rng.integers(len(sizes))]
+            spot = int(rng.integers(14))
+            observed = {
+                p: 1000.0 + records.first_reach[spot, p, k] + rng.uniform(-5.0, 5.0)
+                for p in layout[:2]
+                if math.isfinite(records.first_reach[spot, p, k])
+            }
+            if not observed:
+                continue
+            got = dr.backtrack(records, layout, observed, floor, size_range, tolerance)
+            for s in np.nonzero(got.consistent)[0]:
+                k_best = next(j for j, size in sizes.items() if size == got.size[s])
+                low, high = brute_interval(records, s, k_best, observed, tolerance)
+                assert got.earliest[s] == pytest.approx(low, abs=1e-9)
+                assert got.latest[s] == pytest.approx(high, abs=1e-9)
+                assert low - 1e-9 <= got.release_time[s] <= high + 1e-9
+                checked += 1
+        assert checked > 0
+
+    def test_off_ladder_sizes_are_the_searchs(self, synthetic: Synthetic) -> None:
+        """A release of a size between two ladder sizes, traced over the ladder.
+
+        Its delays are the reference's own interpolation (``reach_times``),
+        and the search over release times is made size by size on the ladder,
+        as for a size on it. The true spot may be lost: a silent sensor that
+        fires at the next larger ladder size, or a detecting one that does
+        not reach at the next smaller, rules it out at both; the report
+        counts how often on the product's records (prompt 120).
+        """
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        sizes = dr.ladder_sizes(records, floor, size_range)
+        compared = 0
+        for (_, low), (_, high) in itertools.pairwise(sizes):
+            size = math.sqrt(low * high)  # midway in the logarithm, off the ladder
+            delays = dr.reach_times(records, floor / size)
+            for spot in range(14):
+                layout = [0, 2, 4, 6, 8]
+                observed = {
+                    p: 300.0 + delays[spot, p]
+                    for p in layout
+                    if math.isfinite(delays[spot, p])
+                }
+                if not observed:
+                    continue
+                got = dr.backtrack(
+                    records, layout, observed, floor, size_range, tolerance
+                )
+                detecting = sorted(observed)
+                silent = [p for p in layout if p not in observed]
+                want = [
+                    any(
+                        brute_consistent(
+                            records, s, k, detecting, silent, observed, tolerance
+                        )
+                        for k, _ in sizes
+                    )
+                    for s in range(14)
+                ]
+                assert got.consistent.tolist() == want
+                compared += 1
+        assert compared > 0
+
+    def test_the_plant_the_window_ignored_fails(self) -> None:
+        """The plant: silent sensors judged with no window."""
+        plant = planted(
+            "                fits &= (after_first >= window - tolerance).all(axis=1)",
+            "                fits &= (after_first >= -tolerance).all(axis=1)",
+        )
+        records = hand_records(self.DELAYS)
+        got = plant.backtrack(
+            records, [0, 1], {0: 105.0}, 1.0, (0.1, 10.0), 10.0, 100.0
+        )
+        assert got.consistent.tolist() != [False, True, True]
+
+    def test_the_plant_the_time_not_clamped_fails(self, synthetic: Synthetic) -> None:
+        """The plant: the centre reported whether or not it is feasible."""
+        plant = planted(
+            "        best_time[better] = clamped[better]",
+            "        best_time[better] = centre[better]",
+        )
+        records = hand_records(np.array([[0.0, 8.0]]))
+        # Implied release times 100 and 107: the centre 103.5 follows the
+        # first detection at 100, the interval is [97, 100].
+        observed = {0: 100.0, 1: 115.0}
+        good = dr.backtrack(records, [0, 1], observed, 1.0, (0.1, 10.0), 10.0)
+        bad = plant.backtrack(records, [0, 1], observed, 1.0, (0.1, 10.0), 10.0)
+        assert good.release_time[0] == 100.0
+        assert bad.release_time[0] > 100.0
+
+
 @pytest.mark.unit
 class TestCausality:
     """Prompt 120, AUD-01 (1): no release time follows the first detection."""
@@ -721,6 +895,18 @@ class TestCausality:
         assert not got.consistent[0]
         fitted = got.consistent
         assert (got.release_time[fitted] <= first).all()
+
+    def test_the_plant_causality_dropped_fails(self) -> None:
+        """The plant: release times after the first detection allowed."""
+        plant = planted(
+            "            fits = all_reached & (spread <= tolerance) & (lower <= first)",
+            "            fits = all_reached & (spread <= tolerance)",
+        )
+        records = hand_records(np.array([[0.0, 0.0], [0.0, 15.0]]))
+        got = plant.backtrack(
+            records, [0, 1], {0: 100.0, 1: 115.0}, 1.0, (0.1, 10.0), 10.0
+        )
+        assert got.consistent[0]
 
 
 # ---------------------------------------------------------------------------
