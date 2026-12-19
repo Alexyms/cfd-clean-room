@@ -5,12 +5,27 @@ transport properties across size classes. Validation tests verify
 computed values against hand-calculated analytical solutions.
 """
 
+import json
+import math
+from pathlib import Path
+
 import numpy as np
 import pytest
 import yaml
 
 from src.config import SimConfig
-from src.particles import ParticlePhysics
+from src.particles import (
+    TRACER_TAU_PLUS,
+    ParticlePhysics,
+    lai_nazaroff_integral,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+# Lai and Nazaroff's (2000) figure 4, read off the page by
+# docs/reports/probe121/digitize_fig4.py (the paper is not committed).
+FIGURE_4 = ROOT / "docs" / "reports" / "probe121" / "records" / "fig4_digitized.json"
+# A friction velocity for the unit tests: 1 cm/s, the paper's typical indoor one.
+U_STAR = 0.01
 
 # Standard conditions matching the analytical reference calculations
 _STANDARD_CONFIG: dict = {
@@ -20,7 +35,6 @@ _STANDARD_CONFIG: dict = {
         "density": 1000.0,
         "sizes": [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6],
         "mean_free_path": 67.0e-9,
-        "boundary_layer_thickness": 1.0e-3,
         "hepa_reference": {
             "diameters": [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6],
             "efficiencies": [0.99999, 0.99970, 0.99990, 0.99999, 0.99999],

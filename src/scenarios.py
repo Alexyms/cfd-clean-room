@@ -39,7 +39,7 @@ from itertools import pairwise
 
 import numpy as np
 
-from src.boundary_concentration import ConcentrationBoundary
+from src.boundary_concentration import ConcentrationBoundary, WallFriction
 from src.boundary_registry import BoundaryRegistry
 from src.boundary_vents import vent_runs
 from src.config import (
@@ -377,13 +377,20 @@ class ScenarioManager:
                 total += rates
         return {k: np.ascontiguousarray(total[k]) for k in range(self._n_classes)}
 
-    def conditions_for(self, interval: Interval) -> ConcentrationBoundary:
+    def conditions_for(
+        self, interval: Interval, friction: WallFriction
+    ) -> ConcentrationBoundary:
         """The concentration boundary of an interval's merged mapping.
 
         Parameters
         ----------
         interval : Interval
             One of ``intervals()``.
+        friction : WallFriction
+            The friction velocity at the wall faces of the interval's flow
+            state, which the deposition reads (prompt 121). Its type is named
+            through boundary_concentration, the part that reads it (the
+            model's flowToBoundary): this module only hands it on.
 
         Returns
         -------
@@ -393,7 +400,11 @@ class ScenarioManager:
         """
         config = interval.config
         return ConcentrationBoundary(
-            self._mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+            self._mesh,
+            config,
+            ParticlePhysics(config),
+            BoundaryRegistry(config),
+            friction,
         )
 
     def initial_fields(self) -> dict[int, np.ndarray]:

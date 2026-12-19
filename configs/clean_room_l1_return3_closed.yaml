@@ -37,7 +37,6 @@ particles:
   density: 1000.0    # particle material density, kg/m^3
   sizes: [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6]  # diameters, meters
   mean_free_path: 67.0e-9  # mean free path of air, meters
-  boundary_layer_thickness: 1.0e-3  # laminar BL thickness for deposition, meters
   hepa_reference:
     diameters: [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6]  # meters
     efficiencies: [0.99999, 0.99970, 0.99990, 0.99999, 0.99999]

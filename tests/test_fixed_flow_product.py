@@ -28,6 +28,7 @@ from src.mesh import FLUID, SOLID, Mesh
 from src.particles import ParticlePhysics
 from src.pressure import PressureCorrector
 from src.staggered import allocate_fields
+from tests.helpers import uniform_friction
 
 PRODUCT_CONFIG = Path(__file__).resolve().parents[1] / "configs/clean_room_default.yaml"
 RETURNS = ("floor_return_1", "floor_return_2", "floor_return_3", "floor_return_4")
@@ -242,7 +243,11 @@ class TestProductConcentrationFaces:
         config = SimConfig.from_dict(_product_raw(nx, ny))
         mesh = Mesh(config)
         boundary = ConcentrationBoundary(
-            mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+            mesh,
+            config,
+            ParticlePhysics(config),
+            BoundaryRegistry(config),
+            uniform_friction(mesh),
         )
         return config, mesh, boundary.faces_for(size_class)
 

@@ -55,9 +55,9 @@ from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.mesh import Mesh
 from src.particles import ParticlePhysics
-from src.solver_staggered import StaggeredSolver
+from src.solver_staggered import StaggeredSolver, wall_friction
 from src.solver_transport import TransportSolver
-from src.staggered import FaceVelocities
+from src.staggered import FaceVelocities, WallFriction
 from src.turbulence import STANDARD, VARIANTS
 
 # Warhaft (1984) as Viswanathan and Pope (2008, Phys. Fluids 20, table I)
@@ -519,6 +519,7 @@ def march_scalar(
     config: SimConfig,
     nu_t: np.ndarray,
     faces: FaceVelocities,
+    friction: WallFriction,
 ) -> tuple[np.ndarray, dict[str, object]]:
     """March one passive class from a unit source to its steady state.
 
@@ -532,6 +533,9 @@ def march_scalar(
         The converged eddy viscosity, [ny, nx], m^2/s.
     faces : FaceVelocities
         The converged face velocities (``StaggeredSolver.face_velocities``).
+    friction : WallFriction
+        The flow state's friction velocity at the wall faces
+        (``solver_staggered.wall_friction``), which the deposition reads.
 
     Returns
     -------
@@ -547,7 +551,9 @@ def march_scalar(
         mesh,
         config,
         physics,
-        ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config)),
+        ConcentrationBoundary(
+            mesh, config, physics, BoundaryRegistry(config), friction
+        ),
     )
     viscosity = np.ascontiguousarray(nu_t, dtype=np.float64)
     dt = transport.stable_dt(faces, 0)
@@ -609,7 +615,8 @@ def solve(config: SimConfig) -> Solution:
     state, faces = solver.flow_state, solver.face_velocities
     if state is None or faces is None:
         raise RuntimeError("the flow solve left no state to march the plume on")
-    field, march = march_scalar(mesh, config, state.nu_t, faces)
+    friction = wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+    field, march = march_scalar(mesh, config, state.nu_t, faces, friction)
     return Solution(
         mesh=mesh,
         config=config,

@@ -44,7 +44,7 @@ import benchmark
 
 from src.boundary_staggered import StaggeredBoundary
 from src.mesh import Mesh
-from src.solver_staggered import StaggeredSolver
+from src.solver_staggered import StaggeredSolver, wall_friction
 from validation import line_source as ls
 from validation.cases import (
     CASE_GRIDS,
@@ -832,7 +832,8 @@ class TestHarnessRow:
         solver.solve_steady()
         state, faces = solver.flow_state, solver.face_velocities
         assert state is not None and faces is not None
-        field, march = ls.march_scalar(mesh, config, state.nu_t, faces)
+        friction = wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+        field, march = ls.march_scalar(mesh, config, state.nu_t, faces, friction)
         report = ls.evaluate(mesh, config, np.array(state.k), field)
         assert accuracy["report"] == report
         assert accuracy["value"] == report["value"]

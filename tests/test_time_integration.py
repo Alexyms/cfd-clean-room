@@ -82,7 +82,7 @@ from src.placement import (
 )
 from src.pressure import PressureCorrector
 from src.scenarios import Interval, ScenarioManager, flow_fingerprint
-from src.solver_staggered import FlowState, StaggeredSolver
+from src.solver_staggered import FlowState, StaggeredSolver, wall_friction
 from src.solver_transport import TransportSolver, leftover_account
 from src.staggered import FaceVelocities, allocate_fields
 from src.stopping import ErrorEstimateRule
@@ -106,7 +106,7 @@ from src.time_integration import (
     sensor_cells,
     smallest_stable_dt,
 )
-from tests.helpers import same_budgets, same_recovery
+from tests.helpers import same_budgets, same_recovery, uniform_friction
 from validation.transport_cases import conservation_keys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1634,7 +1634,7 @@ class TestDoor:
             after = by_step[before.step + 1]
             state = door.run.read_flow_state(plan.fingerprint).state
             faces = FaceVelocities.copy_of(np.array(state.u), np.array(state.v))
-            transport = _transport(interval, mesh)
+            transport = _transport(interval, mesh, state)
             transport.restore_budgets(before.budgets)
             for k, c in before.fields.items():
                 stepped = transport.solve_timestep(
@@ -2157,11 +2157,24 @@ class TestArrivalMaps:
             run(SimConfig.from_dict(raw), tmp_path / "run.h5", provenance=PROVENANCE)
 
 
-def _transport(interval: Interval, mesh: Mesh) -> TransportSolver:
-    """A transport solver on an interval's boundary, built without the run."""
+def _transport(
+    interval: Interval, mesh: Mesh, state: FlowState | None = None
+) -> TransportSolver:
+    """A transport solver on an interval's boundary, built without the run.
+
+    The deposition reads the wall friction of STATE, the interval's flow state,
+    as the run's does (prompt 121); without one, a uniform friction.
+    """
     config = interval.config
     physics = ParticlePhysics(config)
-    boundary = ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config))
+    friction = (
+        uniform_friction(mesh)
+        if state is None
+        else wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+    )
+    boundary = ConcentrationBoundary(
+        mesh, config, physics, BoundaryRegistry(config), friction
+    )
     return TransportSolver(mesh, config, physics, boundary)
 
 
@@ -3574,10 +3587,13 @@ class TestSweepCounts:
     def test_a_capped_solve_is_flagged_at_its_step(
         self, tmp_path: Path, clean_out: SimpleNamespace
     ) -> None:
-        """A cap of 2 sweeps stops a few solves at it: those rows, and only those, say capped.
+        """A cap of 2 sweeps stops some solves at it: those rows, and only those, say capped.
 
-        The release's solves mostly converge at their second sweep, so many rows
-        hold the count of the cap without the flag (the stop held there). The
+        Since prompt 121's deposition every solve of the release converges at
+        its second sweep at the base's diffusion_tol, so the test asks for half
+        of it (5e-9): most solves then stop at the cap unconverged and some
+        converge at their second sweep, so rows hold the count of the cap
+        without the flag (the stop held there). The
         flag is the solve's own report that it stopped at the cap, not a count
         that reached it. The run does not breach REQ-T05: its limit is raised
         out of reach (0.5 of the supply), so the capped solves are read and the
@@ -3596,6 +3612,7 @@ class TestSweepCounts:
         )
         raw["transport"]["max_diffusion_iter"] = cap
         raw["transport"]["conservation_limit"] = 0.5
+        raw["transport"]["diffusion_tol"] = 5.0e-9
         config = SimConfig.from_dict(raw)
         record = run(
             config,

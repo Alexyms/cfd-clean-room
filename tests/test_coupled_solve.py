@@ -23,17 +23,21 @@ from src.config import SimConfig
 from src.mesh import FLUID, SOLID, Mesh
 from src.momentum import MomentumPredictor
 from src.pressure import PressureCorrector
-from src.solver_staggered import StaggeredSolver, rule_version
+from src.solver_staggered import FlowState, StaggeredSolver, rule_version, wall_friction
 from src.staggered import FaceVelocities, allocate_fields
 from src.stopping import ErrorEstimateRule, ImbalanceSummary
 from src.turbulence import (
+    E_WALL,
+    KAPPA,
     VARIANTS,
+    Y_STAR_FLOOR,
     KEpsilonModel,
     PositivityError,
     TurbulenceBoundary,
     TurbulenceConditions,
     TurbulenceState,
 )
+from tests import couette_reference
 from tests.vent_cases import DISCHARGE, EXHAUST, INTAKE, vent_raw
 from validation.transport_cases import AIR, PARTICLES, SOLVER_BLOCK
 

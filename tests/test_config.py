@@ -75,7 +75,6 @@ def _write_config(tmp_path, overrides: dict | None = None) -> str:
             "density": 1000.0,
             "sizes": [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6],
             "mean_free_path": 67.0e-9,
-            "boundary_layer_thickness": 1.0e-3,
             "hepa_reference": {
                 "diameters": [0.1e-6, 0.3e-6, 0.5e-6, 1.0e-6, 5.0e-6],
                 "efficiencies": [0.99999, 0.99970, 0.99990, 0.99999, 0.99999],
@@ -166,10 +165,19 @@ class TestSimConfigValid:
         assert config.particle_sizes[0] == pytest.approx(0.1e-6)
         assert config.mean_free_path == pytest.approx(67.0e-9)
 
-    def test_boundary_layer_thickness(self, tmp_path) -> None:
-        """boundary_layer_thickness is loaded from the particles section."""
-        config = SimConfig(_write_config(tmp_path))
-        assert config.boundary_layer_thickness == pytest.approx(1.0e-3)
+    def test_the_retired_film_thickness_is_refused(self, tmp_path) -> None:
+        """Prompt 121: boundary_layer_thickness, the retired 1 mm film, is refused by name.
+
+        Defect caught: the key accepted and ignored, so a configuration that
+        still names the film would run as though it set the deposition.
+        """
+        raw = yaml.safe_load(Path(_write_config(tmp_path)).read_text(encoding="utf-8"))
+        raw["particles"]["boundary_layer_thickness"] = 1.0e-3
+        with pytest.raises(ValueError, match="boundary_layer_thickness is retired"):
+            SimConfig.from_dict(raw)
+        assert not hasattr(
+            SimConfig(_write_config(tmp_path)), "boundary_layer_thickness"
+        )
 
     def test_hepa_reference_data(self, tmp_path) -> None:
         """HEPA reference diameters and efficiencies are loaded."""
@@ -349,7 +357,6 @@ class TestSimConfigMissingKeys:
                 "particles": {
                     "density": 1000.0,
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                 }
             },
         )
@@ -421,7 +428,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                 }
             },
         )
@@ -437,7 +443,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [-1e-6],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                 }
             },
         )
@@ -453,7 +458,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [0.1e-6],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                     "hepa_reference": {
                         "diameters": [0.1e-6],
                         "efficiencies": [1.5],
@@ -473,7 +477,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [0.1e-6],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                     "hepa_reference": {
                         "diameters": [0.1e-6, 0.3e-6],
                         "efficiencies": [0.99999],
@@ -913,7 +916,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [True],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                 }
             },
         )
@@ -957,7 +959,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [0.1e-6],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                     "hepa_reference": {
                         "diameters": [0.5e-6, 0.1e-6],
                         "efficiencies": [0.99990, 0.99999],
@@ -977,7 +978,6 @@ class TestSimConfigInvalidValues:
                     "density": 1000.0,
                     "sizes": [0.1e-6],
                     "mean_free_path": 67e-9,
-                    "boundary_layer_thickness": 1e-3,
                 }
             },
         )
@@ -4392,7 +4392,6 @@ class TestUnknownKeysInEverySection:
             "density",
             "sizes",
             "mean_free_path",
-            "boundary_layer_thickness",
             "hepa_reference",
         }
         assert set(raw["particles"]["hepa_reference"]) == {"diameters", "efficiencies"}

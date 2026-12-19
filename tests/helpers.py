@@ -15,6 +15,7 @@ from src.io_manager import RecoveryRecord
 from src.mesh import Mesh
 from src.solver_staggered import StaggeredSolver
 from src.solver_transport import DEPOSIT_SURFACES, MassBudget
+from src.staggered import WallFriction, u_shape, v_shape
 from validation.cases import case_path
 
 FLOW_FIELDS = ("u", "v", "p", "k", "eps", "nu_t")
@@ -141,3 +142,18 @@ def same_recovery(a: RecoveryRecord, b: RecoveryRecord) -> None:
         assert x.shape == y.shape and x.tobytes() == y.tobytes(), name
     assert a.defined.dtype == b.defined.dtype == np.bool_
     assert a.defined.tolist() == b.defined.tolist()
+
+
+# A friction velocity at every wall face for a test that builds the concentration
+# boundary without a flow state: 1 cm/s, Lai and Nazaroff's typical indoor value
+# (their section 3).
+TEST_FRICTION = 0.01
+
+
+def uniform_friction(mesh: Mesh, value: float = TEST_FRICTION) -> WallFriction:
+    """A WallFriction of ``value`` m/s on every face of the mesh (prompt 121)."""
+    u = np.full(u_shape(mesh), value)
+    v = np.full(v_shape(mesh), value)
+    u.flags.writeable = False
+    v.flags.writeable = False
+    return WallFriction(u, v)

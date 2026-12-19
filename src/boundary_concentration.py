@@ -23,10 +23,14 @@ The conditions, per face, for particle class k:
   from the upwind cell, and the budget books it as outflow. A fixed-flow
   outlet never reverses, since its face holds an outward velocity, and
   neither kind deposits.
-- Wall: a deposition flux at ``deposition_velocity(k, surface)`` where the
-  surface is the edge's own (bottom is floor, top is ceiling, left and right
-  are walls) unless the covering wall segment names a ``deposition_surface``;
-  ``none`` switches the flux off. ``deposition_u``, ``deposition_v``.
+- Wall: a deposition flux at ``deposition_velocity(k, surface, u*)`` where
+  the surface is the edge's own (bottom is floor, top is ceiling, left and
+  right are walls) unless the covering wall segment names a
+  ``deposition_surface``; ``none`` switches the flux off. ``u*`` is the face's
+  friction velocity in the flow state's ``WallFriction`` (prompt 121: Lai and
+  Nazaroff's model, by the surface's orientation, a floor upward-facing, a
+  ceiling downward-facing, a wall vertical). ``deposition_u``,
+  ``deposition_v``.
 - Faces between a non-SOLID cell and a SOLID cell: walls of the
   orientation the face normal gives, the top of an obstacle a floor, its
   underside a ceiling, its sides walls, each with the deposition velocity
@@ -94,7 +98,7 @@ from src.config import (
 )
 from src.mesh import SOLID, Mesh
 from src.particles import ParticlePhysics
-from src.staggered import edge_cell_inputs, u_shape, v_shape
+from src.staggered import WallFriction, edge_cell_inputs, u_shape, v_shape
 
 # The small integers surface_u and surface_v carry (ADR-011 E).
 SURFACE_NONE: int = 0
@@ -220,12 +224,16 @@ class ConcentrationBoundary:
     registry : BoundaryRegistry
         The one interpretation of the configured segments, shared with the
         velocity layer.
+    friction : WallFriction
+        The friction velocity at every wall face of the flow state the
+        transport runs on (``solver_staggered.wall_friction``), which the
+        deposition velocity of each face reads (prompt 121).
 
     Raises
     ------
     ValueError
         If ``physics`` was built for a different number of classes than
-        ``config`` names.
+        ``config`` names, or ``friction`` is of another grid.
     """
 
     def __init__(
@@ -234,6 +242,7 @@ class ConcentrationBoundary:
         config: SimConfig,
         physics: ParticlePhysics,
         registry: BoundaryRegistry,
+        friction: WallFriction,
     ) -> None:
         self._physics = physics
         self._n_classes = len(config.particle_sizes)
@@ -412,10 +421,19 @@ class ConcentrationBoundary:
             raise IndexError(
                 f"size_class {size_class} out of range [0, {self._n_classes - 1}]"
             )
-        velocity = np.zeros(len(SURFACE_CODES), dtype=np.float64)
+        deposition_u = np.zeros(self._u_shape, dtype=np.float64)
+        deposition_v = np.zeros(self._v_shape, dtype=np.float64)
         for name, code in SURFACE_CODES.items():
-            if name != DEPOSITION_NONE:
-                velocity[code] = self._physics.deposition_velocity(size_class, name)
+            if name == DEPOSITION_NONE:
+                continue
+            for target, surface, friction in (
+                (deposition_u, self._surface_u, self._friction.u),
+                (deposition_v, self._surface_v, self._friction.v),
+            ):
+                at = surface == code
+                target[at] = self._physics.deposition_velocity(
+                    size_class, name, friction[at]
+                )
         inflow_u = np.zeros(self._u_shape, dtype=np.float64)
         inflow_v = np.zeros(self._v_shape, dtype=np.float64)
         for run in self._inlets:
@@ -424,8 +442,8 @@ class ConcentrationBoundary:
         return ConcentrationFaces(
             inflow_u=_freeze(inflow_u),
             inflow_v=_freeze(inflow_v),
-            deposition_u=_freeze(np.ascontiguousarray(velocity[self._surface_u])),
-            deposition_v=_freeze(np.ascontiguousarray(velocity[self._surface_v])),
+            deposition_u=_freeze(deposition_u),
+            deposition_v=_freeze(deposition_v),
             surface_u=self._surface_u,
             surface_v=self._surface_v,
             settling_v=self._settling_v,

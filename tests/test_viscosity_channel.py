@@ -83,7 +83,6 @@ def _channel(ny: int) -> SimConfig:
             "density": 1000.0,
             "sizes": [0.1e-6],
             "mean_free_path": 67.0e-9,
-            "boundary_layer_thickness": 1.0e-3,
             "hepa_reference": {"diameters": [0.1e-6], "efficiencies": [0.99999]},
         },
         "solver": {

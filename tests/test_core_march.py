@@ -823,7 +823,7 @@ def _hand(state: CoreRun, plan: IntervalPlan, at: int) -> None:
     rates = state.manager.sources_at(interval.t_start)
     core_backend.set_interval(
         state.core,
-        state.manager.conditions_for(interval),
+        state.conditions(interval),
         state.faces(plan.fingerprint),
         state.states[plan.fingerprint].nu_t,
         [rates[k] if rates[k].any() else None for k in range(state.n_classes)],
@@ -886,7 +886,7 @@ def test_march_takes_the_steps_asked_for_and_stops_at_the_hold(tmp_path: Path) -
     interval = state.intervals[plan.index]
     core_backend.set_interval(
         state.core,
-        state.manager.conditions_for(interval),
+        state.conditions(interval),
         state.faces(plan.fingerprint),
         state.states[plan.fingerprint].nu_t,
         [None] * state.n_classes,
@@ -940,7 +940,7 @@ def test_march_refuses_what_it_cannot_read(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"March2\.interval: the first step is not in"):
         core_backend.set_interval(
             core,
-            state.manager.conditions_for(interval),
+            state.conditions(interval),
             state.faces(plan.fingerprint),
             None,
             [None] * state.n_classes,
@@ -949,10 +949,7 @@ def test_march_refuses_what_it_cannot_read(tmp_path: Path) -> None:
         )
     with pytest.raises(TypeError, match="dt must be a number, not a bool"):
         core.interval(
-            [
-                state.manager.conditions_for(interval).faces_for(k)
-                for k in range(state.n_classes)
-            ],
+            [state.conditions(interval).faces_for(k) for k in range(state.n_classes)],
             state.faces(plan.fingerprint).u,
             state.faces(plan.fingerprint).v,
             dt=True,
@@ -970,7 +967,7 @@ def test_march_refuses_what_it_cannot_read(tmp_path: Path) -> None:
         )
     core_backend.set_interval(
         core,
-        state.manager.conditions_for(interval),
+        state.conditions(interval),
         state.faces(plan.fingerprint),
         state.states[plan.fingerprint].nu_t,
         [None] * state.n_classes,
@@ -1447,8 +1444,7 @@ class Ready:
         interval = state.intervals[plan.index]
         args: dict[str, object] = {
             "conditions": [
-                state.manager.conditions_for(interval).faces_for(k)
-                for k in range(state.n_classes)
+                state.conditions(interval).faces_for(k) for k in range(state.n_classes)
             ],
             "u": state.faces(plan.fingerprint).u,
             "v": state.faces(plan.fingerprint).v,
@@ -2031,8 +2027,7 @@ def test_march_binding_imports_nothing_from_src(
     plan = case.plans[0]
     interval = state.intervals[plan.index]
     conditions = [
-        state.manager.conditions_for(interval).faces_for(k)
-        for k in range(state.n_classes)
+        state.conditions(interval).faces_for(k) for k in range(state.n_classes)
     ]
     faces = state.faces(plan.fingerprint)
     nu_t = state.states[plan.fingerprint].nu_t

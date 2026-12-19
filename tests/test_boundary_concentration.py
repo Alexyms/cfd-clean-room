@@ -31,7 +31,8 @@ from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.mesh import SOLID, Mesh
 from src.particles import ParticlePhysics
-from src.staggered import allocate_fields
+from src.staggered import WallFriction, allocate_fields, u_shape, v_shape
+from tests.helpers import uniform_friction
 from tests.vent_cases import DISCHARGE, EXHAUST, INTAKE, SHELF_VENTS, vent_config
 from validation.cases import CONFIG_DIR, case_path, load_case
 
@@ -91,7 +92,6 @@ def _raw(
             "density": 1000.0,
             "sizes": SIZES,
             "mean_free_path": 67.0e-9,
-            "boundary_layer_thickness": 1.0e-3,
             "hepa_reference": {
                 "diameters": SIZES,
                 "efficiencies": [0.99999, 0.99970, 0.99990, 0.99999, 0.99999],
@@ -187,15 +187,30 @@ def _left_obstacle_case() -> SimConfig:
     )
 
 
+def _varied_friction(mesh: Mesh) -> WallFriction:
+    """A friction velocity that differs at every face, 0.5 to 20 cm/s, m/s."""
+    u = 0.005 + 0.195 * np.random.default_rng(121).random(u_shape(mesh))
+    v = 0.005 + 0.195 * np.random.default_rng(122).random(v_shape(mesh))
+    u.flags.writeable = False
+    v.flags.writeable = False
+    return WallFriction(u, v)
+
+
 def _build(
-    config: SimConfig,
+    config: SimConfig, friction: WallFriction | None = None
 ) -> tuple[Mesh, ParticlePhysics, ConcentrationBoundary]:
     mesh = Mesh(config)
     physics = ParticlePhysics(config)
     return (
         mesh,
         physics,
-        ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config)),
+        ConcentrationBoundary(
+            mesh,
+            config,
+            physics,
+            BoundaryRegistry(config),
+            uniform_friction(mesh) if friction is None else friction,
+        ),
     )
 
 
@@ -345,10 +360,15 @@ class TestSynthetic:
             assert np.array_equal(getattr(first, name), getattr(last, name)), name
         depositing = first.surface_v != SURFACE_NONE
         assert np.array_equal(first.deposition_v == 0.0, ~depositing)
-        assert np.array_equal(last.deposition_v == 0.0, ~depositing)
+        # A 5 um particle settles away from a ceiling: zero there, and on no
+        # other depositing face.
+        ceiling = first.surface_v == SURFACE_CEILING
+        assert np.array_equal(last.deposition_v == 0.0, ~depositing | ceiling)
         assert not np.array_equal(first.deposition_v, last.deposition_v)
-        ratio = physics.deposition_velocity(4, "floor") / physics.deposition_velocity(
-            0, "floor"
+        u = np.array([0.01])
+        ratio = (
+            physics.deposition_velocity(4, "floor", u)[0]
+            / physics.deposition_velocity(0, "floor", u)[0]
         )
         floor = first.surface_v == SURFACE_FLOOR
         assert np.allclose(last.deposition_v[floor] / first.deposition_v[floor], ratio)
@@ -429,7 +449,8 @@ class TestSynthetic:
             assert np.all(got_surface[index] == code)
             assert np.all(plain_surface[index] != code)
             assert np.all(
-                got_deposition[index] == physics.deposition_velocity(k, surface)
+                got_deposition[index]
+                == physics.deposition_velocity(k, surface, np.array([0.01]))[0]
             )
             mask = np.zeros_like(got_surface, dtype=bool)
             mask[index] = True
@@ -457,7 +478,11 @@ class TestSynthetic:
         )
         with pytest.raises(ValueError, match="classes"):
             ConcentrationBoundary(
-                Mesh(config), config, ParticlePhysics(other), BoundaryRegistry(config)
+                Mesh(config),
+                config,
+                ParticlePhysics(other),
+                BoundaryRegistry(config),
+                uniform_friction(Mesh(config)),
             )
 
 
@@ -679,7 +704,11 @@ def test_both_layers_agree_on_which_faces_are_inlets(name: str) -> None:
     z_u, z_v = written_u & (u == 0.0), written_v & (v == 0.0)
 
     faces = ConcentrationBoundary(
-        mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+        mesh,
+        config,
+        ParticlePhysics(config),
+        BoundaryRegistry(config),
+        uniform_friction(mesh),
     ).faces_for(0)
     t_u, t_v = faces.inflow_u != 0.0, faces.inflow_v != 0.0
 
@@ -706,7 +735,8 @@ def test_the_cavity_lid_is_a_ceiling_to_the_scalar_layer() -> None:
         faces = bc.faces_for(k)
         assert np.all(faces.surface_v[ny, :] == SURFACE_CEILING)
         assert np.all(
-            faces.deposition_v[ny, :] == physics.deposition_velocity(k, "ceiling")
+            faces.deposition_v[ny, :]
+            == physics.deposition_velocity(k, "ceiling", np.array([0.01]))[0]
         )
         assert not faces.inflow_v.any() and not faces.inflow_u.any()
         assert not faces.settling_v[ny, :].any()
@@ -721,7 +751,7 @@ class TestVents:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         return boundary.faces_for(0), physics
 
@@ -776,7 +806,11 @@ def test_the_shelf_vents_scalar_conditions_in_every_orientation() -> None:
     config = vent_config(SHELF_VENTS, shelf=True)
     mesh = Mesh(config)
     boundary = ConcentrationBoundary(
-        mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+        mesh,
+        config,
+        ParticlePhysics(config),
+        BoundaryRegistry(config),
+        uniform_friction(mesh),
     )
     faces = boundary.faces_for(0)
     assert faces.inflow_v[3, 11] == 300.0

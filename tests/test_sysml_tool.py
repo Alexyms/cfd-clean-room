@@ -100,6 +100,10 @@ MODEL_ONLY_REQUIREMENTS = (
     + USABILITY_REQUIREMENTS
     + RECORD_REQUIREMENTS
 )
+# The requirements Alex amended after SYSTEM.md was archived, each with a phrase
+# of its new text: their rows differ from the archive's (prompt 121: REQ-T09,
+# deposition by Lai and Nazaroff's model, approved 2026-12-19).
+AMENDED_AFTER_ARCHIVE = {"REQ-T09": "three-layer model of Lai and Nazaroff (2000)"}
 # The design prompt 115 builds to: the functions and the classification.
 LOGICAL_LAYER = ROOT / "docs" / "model_migration" / "logical_layer.md"
 # The design prompt 116 builds to: the foundation's parts, requirements and links.
@@ -3120,9 +3124,17 @@ class TestTheCommittedModel:
         assert sorted(generated) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         assert [i for i in MODEL_ONLY_REQUIREMENTS if i in document] == []
         for identifier in SLICE_REQUIREMENTS:
+            if identifier in AMENDED_AFTER_ARCHIVE:
+                continue
             assert st.squeeze(generated[identifier]) == st.squeeze(
                 document[identifier]
             ), identifier
+        for identifier, phrase in AMENDED_AFTER_ARCHIVE.items():
+            assert identifier in SLICE_REQUIREMENTS, identifier
+            assert st.squeeze(generated[identifier]) != st.squeeze(
+                document[identifier]
+            ), identifier
+            assert st.squeeze(phrase) in st.squeeze(generated[identifier]), identifier
 
     def test_the_comparison_can_fail(self) -> None:
         """The control: one word of one generated row changed."""

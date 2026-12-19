@@ -26,6 +26,7 @@ from src.particles import ParticlePhysics
 from src.pressure import PressureCorrector
 from src.solver_transport import TransportSolver
 from src.staggered import allocate_fields
+from tests.helpers import uniform_friction
 from validation.transport_cases import transport_config, uniform_face_field
 
 INLET = {
@@ -428,7 +429,11 @@ class TestConcentrationChannel:
             config = _channel({"inlet": INLET, "drain": outlet})
             mesh = Mesh(config)
             boundary = ConcentrationBoundary(
-                mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+                mesh,
+                config,
+                ParticlePhysics(config),
+                BoundaryRegistry(config),
+                uniform_friction(mesh),
             )
             return boundary.faces_for(0)
 
@@ -449,7 +454,11 @@ class TestConcentrationChannel:
         config = _channel({"inlet": INLET, "drain": _outlet(0.0, 1.0)})
         mesh = Mesh(config)
         boundary = ConcentrationBoundary(
-            mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+            mesh,
+            config,
+            ParticlePhysics(config),
+            BoundaryRegistry(config),
+            uniform_friction(mesh),
         )
         solver = TransportSolver(mesh, config, ParticlePhysics(config), boundary)
         faces = uniform_face_field(mesh, 0.1, 0.0)

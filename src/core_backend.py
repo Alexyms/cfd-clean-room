@@ -1495,7 +1495,7 @@ class CoreMarch:
     The members of the run it is mixed into: ``config``, ``run``, ``on_step``,
     ``mesh``, ``manager``, ``intervals``, ``n_classes``, ``live``, ``cells``,
     ``events``, ``states``, ``arrival``, ``tracker``, ``monitor``, ``names``,
-    ``sweep_rows``, ``records_sweeps`` and the methods ``faces``, ``observe``,
+    ``sweep_rows``, ``records_sweeps`` and the methods ``faces``, ``conditions``, ``observe``,
     ``noted``, ``carried``, ``arrival_record`` and ``write_alert_table``. Each
     march call's sweep counts and cap flags, as ``march(n)`` returns them
     (``sweeps`` and ``converged``), join ``sweep_rows`` as a slab, which this
@@ -1536,6 +1536,9 @@ class CoreMarch:
     names: list[str]
     records_sweeps: bool
     write_alert_table: Callable[[], None]
+    # The run's interval conditions, its deposition at the flow state's wall
+    # friction (prompt 121).
+    conditions: Callable[[Interval], ConcentrationBoundary]
 
     def __init__(
         self,
@@ -1744,7 +1747,7 @@ class CoreMarch:
             rates = self.manager.sources_at(interval.t_start)
             set_interval(
                 core,
-                self.manager.conditions_for(interval),
+                self.conditions(interval),
                 self.faces(plan.fingerprint),
                 self.states[plan.fingerprint].nu_t,
                 [rates[k] if rates[k].any() else None for k in range(self.n_classes)],

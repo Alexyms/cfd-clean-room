@@ -145,11 +145,12 @@ from src.config import (
     VELOCITY_STEP,
     SimConfig,
 )
-from src.mesh import FLUID, SOLID, Mesh
+from src.mesh import SOLID, Mesh
 from src.momentum import MomentumPredictor
 from src.pressure import ZERO_SCALE, PressureCorrector
 from src.staggered import (
     FaceVelocities,
+    WallFriction,
     allocate_fields,
     p_shape,
     to_cell_centers,
@@ -165,6 +166,7 @@ from src.stopping import (
     viscosity_scale,
 )
 from src.turbulence import (
+    VARIANTS,
     KEpsilonModel,
     PositivityError,
     TurbulenceBoundary,
@@ -172,6 +174,92 @@ from src.turbulence import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def wall_friction(
+    mesh: Mesh, config: SimConfig, boundary: StaggeredBoundary, flow: "FlowState"
+) -> WallFriction:
+    """The friction velocity at every wall face of a flow state (``WallFriction``).
+
+    Coupled (a state with k): the wall treatment's own velocity scale,
+    ``u_k = C_mu^(1/4) k_P^(1/2)`` of the air cell P beside the face (ADR-012
+    B), which stays finite where the mean slip vanishes (prompt 121, Alex
+    2026-12-19; Lai and Nazaroff 2000, section 3, propose a fluctuation scale
+    where no flow direction prevails). Laminar (no k): the laminar wall
+    shear's, ``u* = (nu |U_P - U_wall| / y_P)^(1/2)``, Lai and Nazaroff's
+    equation 19 on the first node, with U_P the cell's velocity along the
+    face (the mean of its two faces that way), U_wall the edge's tangential
+    velocity at the cell (zero at an obstacle) and y_P the distance from the
+    cell's centre to the face.
+
+    Parameters
+    ----------
+    mesh : Mesh
+    config : SimConfig
+        The configuration the state was solved under: its turbulence
+        section's variant gives C_mu.
+    boundary : StaggeredBoundary
+        Its boundary layer, for the edges' tangential velocities.
+    flow : FlowState
+        The state, of this grid.
+
+    Returns
+    -------
+    WallFriction
+        Zero on every face that does not have air on exactly one side.
+    """
+    air = mesh.cell_type != SOLID
+    ny, nx = air.shape
+    padded = np.pad(air, 1, constant_values=False)
+    # Per side of each air cell: whether that face has air on this side only,
+    # the distance from the centre to it, and the edge it lies on, if any.
+    sides = {
+        "west": (air & ~padded[1:-1, :-2], (mesh.xc - mesh.x[:-1])[None, :], "left"),
+        "east": (air & ~padded[1:-1, 2:], (mesh.x[1:] - mesh.xc)[None, :], "right"),
+        "south": (air & ~padded[:-2, 1:-1], (mesh.yc - mesh.y[:-1])[:, None], "bottom"),
+        "north": (air & ~padded[2:, 1:-1], (mesh.y[1:] - mesh.yc)[:, None], "top"),
+    }
+    if flow.k is not None:
+        assert config.turbulence is not None
+        c_mu = VARIANTS[config.turbulence.variant].c_mu
+        scale = c_mu**0.25 * np.sqrt(np.where(air, flow.k, 0.0))
+        per_side = dict.fromkeys(sides, scale)
+    else:
+        nu = config.mu / config.rho
+        along = {
+            "u": 0.5 * (flow.u[:, :-1] + flow.u[:, 1:]),
+            "v": 0.5 * (flow.v[:-1, :] + flow.v[1:, :]),
+        }
+        conditions = boundary.tangential_conditions()
+        per_side = {}
+        for side, (_, distance, edge) in sides.items():
+            # The velocity along the face, and the edge's own at the edge row
+            # or column; an obstacle's face is at rest.
+            wall = np.zeros((ny, nx))
+            speed = 0.5 * (conditions[edge].value[:-1] + conditions[edge].value[1:])
+            if side == "west":
+                wall[:, 0] = speed
+            elif side == "east":
+                wall[:, -1] = speed
+            elif side == "south":
+                wall[0, :] = speed
+            else:
+                wall[-1, :] = speed
+            slip = np.abs(along["v" if side in ("west", "east") else "u"] - wall)
+            per_side[side] = np.sqrt(nu * slip / distance)
+    friction_u = np.zeros((ny, nx + 1))
+    friction_v = np.zeros((ny + 1, nx))
+    targets = {
+        "west": friction_u[:, :-1],
+        "east": friction_u[:, 1:],
+        "south": friction_v[:-1, :],
+        "north": friction_v[1:, :],
+    }
+    for side, (one_sided, _, _) in sides.items():
+        targets[side][one_sided] = per_side[side][one_sided]
+    for array in (friction_u, friction_v):
+        array.flags.writeable = False
+    return WallFriction(friction_u, friction_v)
 
 
 def rule_version(config: SimConfig) -> int | None:
