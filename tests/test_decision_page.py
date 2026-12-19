@@ -367,6 +367,70 @@ class TestTheConverter:
 
 
 @pytest.mark.integration
+class TestTheFlowOnRecord:
+    """Prompt 120, AUD-14 (2): the page's data only from records whose flow is on record.
+
+    The batch file names the flow state its runs read by its stop, outer
+    count, rule version and file hash, each read here from the flow file
+    itself; records without them, or whose flow did not stop by the room's
+    rule, are refused by the converter.
+    """
+
+    def test_the_batch_names_the_flow_its_runs_read(self, trial: dict) -> None:
+        flow = trial["folder"] / "flow.h5"
+        with h5py.File(trial["records"], "r") as handle:
+            attrs = dict(handle.attrs)
+            fingerprint = str(handle.attrs["flow_fingerprint"])
+        with h5py.File(flow, "r") as handle:
+            group = handle["flow"][fingerprint]
+            stop = str(group.attrs["stop_reason"])
+            outer = int(group.attrs["outer"])
+            version = int(group["convergence"].attrs["rule_version"])
+        assert attrs["flow_stop_reason"] == stop == "error_estimate_and_continuity"
+        assert attrs["flow_outer"] == outer
+        assert attrs["flow_rule_version"] == version == 5
+        assert attrs["flow_sha256"] == hashlib.sha256(flow.read_bytes()).hexdigest()
+
+    @pytest.mark.parametrize(
+        ("change", "named"),
+        [
+            ({"flow_stop_reason": None}, "carry no flow_stop_reason"),
+            ({"flow_sha256": None}, "carry no flow_sha256"),
+            ({"flow_stop_reason": "max_simple_iter"}, "stopped by max_simple_iter"),
+            ({"flow_rule_version": 4}, "under rule version 4"),
+        ],
+    )
+    def test_records_without_a_converged_flow_are_refused(
+        self, trial: dict, change: dict, named: str
+    ) -> None:
+        copy = trial["folder"] / f"flowless_{named.split()[-1]}.h5"
+        shutil.copyfile(trial["records"], copy)
+        with h5py.File(copy, "a") as handle:
+            for key, value in change.items():
+                if value is None:
+                    del handle.attrs[key]
+                else:
+                    handle.attrs[key] = value
+        with pytest.raises(page_data.PageDataError, match=named):
+            page_data.build(copy, trial["page"])
+
+    @pytest.mark.skipif(not PRODUCT.is_file(), reason="the product records are local")
+    def test_the_command_refuses_the_product_records(self, tmp_path: Path) -> None:
+        """The records of prompt 112 carry no record of their flow: the page is not regenerated."""
+        status = page_data.main(
+            [
+                str(PRODUCT),
+                "--config",
+                str(CONFIGS / "decision" / "page.yaml"),
+                "--out",
+                str(tmp_path),
+            ]
+        )
+        assert status == page_data.EXIT_REFUSED
+        assert not (tmp_path / page_data.DATA_FILE).exists()
+
+
+@pytest.mark.integration
 @pytest.mark.skipif(not PRODUCT.is_file(), reason="the product records are local")
 def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
     """The product record whole, within the page's 20 MB (prompt 113, section 1)."""

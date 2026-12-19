@@ -104,3 +104,54 @@ def test_viewer_refuses_a_wall_clustered_preset_before_solving(
     monkeypatch.setattr(view_field, "StaggeredSolver", no_solver)
     with pytest.raises(ValueError, match="wall-clustered"):
         view_field.solve_and_save("val001_80x40_stretched", tmp_path, "staggered-cg")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("stop", "said"),
+    [
+        ("velocity_step_below_tol", ""),
+        ("error_estimate_and_continuity", ""),
+        ("max_simple_iter", "NOT CONVERGED: STOPPED BY MAX_SIMPLE_ITER"),
+        (None, "NOT CONVERGED OR NOT KNOWN: THE STOP WAS NOT RECORDED"),
+    ],
+)
+def test_a_field_its_rule_did_not_stop_is_labelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: str | None, said: str
+) -> None:
+    """Prompt 120, AUD-14 (3): the figure says "not converged" with the stop.
+
+    The title the figure is given is read where the viewer sets it. Defect
+    caught: an unconverged field drawn under a title that does not say so.
+    """
+    titles: list[str] = []
+    real = view_field.plt.Figure.suptitle
+
+    def spy(self: object, text: str, *args: object, **kwargs: object) -> object:
+        titles.append(text)
+        return real(self, text, *args, **kwargs)
+
+    monkeypatch.setattr(view_field.plt.Figure, "suptitle", spy)
+    n = 8
+    ramp = np.tile(np.linspace(0.0, 1.0, n), (n, 1))
+    npz = tmp_path / "val002_8x8.npz"
+    extra = {} if stop is None else {"stop_reason": np.array(stop)}
+    np.savez(
+        npz,
+        kind=np.array("cavity"),
+        case_id=np.array("val002_8x8"),
+        nx=n,
+        ny=n,
+        u=0.3 + 0.8 * ramp,
+        v=0.3 + 0.8 * ramp.T,
+        p=ramp.T,
+        outer_iterations=np.array(1),
+        **extra,
+    )
+    view_field.render(npz, tmp_path)
+    view_field.plt.close("all")
+    (title,) = titles
+    if said:
+        assert title.endswith("\n" + said)
+    else:
+        assert "\n" not in title and "CONVERGED" not in title

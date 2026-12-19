@@ -807,3 +807,37 @@ def test_marchi_comparison_pairs_ghia_and_carries_it_along_the_extrapolation(
             assert entry[2] == pytest.approx(
                 ghia[g] + carry - rows[k][1], rel=0.0, abs=1e-12
             )
+
+
+@pytest.mark.unit
+def test_the_map_of_an_unconverged_solve_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prompt 120, AUD-14 (3): the grid-to-grid map names each solve its rule did not stop."""
+    assert (
+        self_convergence.unconverged(
+            {40: "velocity_step_below_tol", 80: "velocity_step_below_tol"}
+        )
+        == ""
+    )
+    label = self_convergence.unconverged(
+        {40: "velocity_step_below_tol", 80: "max_simple_iter", 20: None}
+    )
+    assert (
+        label
+        == "not converged: 20x20 stop not recorded, 80x80 stopped by max_simple_iter"
+    )
+    import matplotlib.figure
+
+    titles: list[str] = []
+    real = matplotlib.figure.Figure.suptitle
+
+    def spy(self: object, text: str, *args: object, **kwargs: object) -> object:
+        titles.append(text)
+        return real(self, text, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "suptitle", spy)
+    d2 = {name: np.ones((4, 4)) for name in ("u", "v", "p")}
+    self_convergence.save_map("m", d2, tmp_path / "map.png", label)
+    (title,) = titles
+    assert title.endswith("\n" + label.upper())
