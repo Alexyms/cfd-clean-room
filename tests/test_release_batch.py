@@ -950,6 +950,40 @@ class TestTheReferenceOnTheBatch:
         assert scan_clean(scan, levels, above, config_hold) == 0.0
         assert seen == {"inf", "time"}, seen
 
+    def test_the_batch_and_the_reference_hold_one_clean_boundary(
+        self, coarse: dict
+    ) -> None:
+        """Prompt 120, AUD-02: the batch's stop and the reference's clean time agree.
+
+        One definition: the room is clean from the first frame after the last
+        one at or above the level. For each ladder level the room reached and
+        left before its last frame, the reference's clean time at the level is
+        that frame's time, and with a hold between the run's end less that
+        frame and the run's end less the last frame above, the batch's
+        ``held_clean`` and the reference (a finite clean time or not) give the
+        same verdict.
+        """
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        series = rb.FrameSeries(scan.times, scan.readings, scan.room)
+        checked = 0
+        for level in records.levels:
+            above = np.nonzero(scan.room >= level)[0]
+            if not above.size or above[-1] + 1 >= scan.times.size:
+                continue
+            last, after = scan.times[above[-1]], scan.times[above[-1] + 1]
+            limit = float(level) * 8.0
+            assert dr.clean_times(records, 8.0, limit, 0.0)[row] == pytest.approx(
+                after, rel=1e-12
+            )
+            hold = float(scan.times[-1] - (last + after) / 2.0)
+            held = rb.held_clean(series, float(level), hold)
+            clean = dr.clean_times(records, 8.0, limit, hold)[row]
+            assert held == bool(np.isfinite(clean)), (level, hold)
+            checked += 1
+        assert checked > 0
+
     def test_coverage_is_a_count_over_the_batch_files_spots(self, coarse: dict) -> None:
         """All the batch's spots, one layout of one sensor and one of several, a weight and a budget.
 
