@@ -31,7 +31,8 @@ rule_keys keys(bool e = false, std::size_t window = 5) {
             .viscosity_condition = e,
             .window = window,
             .version_without_e = 3,
-            .version_with_e = 5};
+            .version_with_e = 5,
+            .hold = 1};
 }
 
 TEST(Rule, RefusesKeysThatAreNotFiniteAndPositiveOrAWindowBelowTwo) {
@@ -52,6 +53,10 @@ TEST(Rule, RefusesKeysThatAreNotFiniteAndPositiveOrAWindowBelowTwo) {
         EXPECT_THROW(rule{k}, std::invalid_argument);
     }
     EXPECT_FALSE(rule::check(keys(false, 1)).empty());
+    rule_keys k = keys();
+    k.hold = 0;
+    EXPECT_FALSE(rule::check(k).empty());
+    EXPECT_THROW(rule{k}, std::invalid_argument);
 }
 
 TEST(Rule, TheVersionsAreTheOnesHandedInAndEachIsAtLeastOne) {
@@ -184,25 +189,43 @@ TEST(Rule, AcceptIsConditionsBCAndD) {
 
 TEST(Rule, RestoreSeedsANewRuleAndRefusesInTheReferencesOrder) {
     rule r(keys(true));
-    EXPECT_EQ(r.restore(std::vector<double>{1.0, 2.0}, std::vector<double>{3.0, 4.0}),
+    EXPECT_EQ(r.restore(std::vector<double>{1.0, 2.0}, std::vector<double>{3.0, 4.0}, 0),
               restore_status::ok);
     EXPECT_EQ(r.steps()[1], 2.0);
     EXPECT_EQ(r.viscosity_steps()[0], 3.0);
-    EXPECT_EQ(r.restore({}, {}), restore_status::already_stepped);
+    EXPECT_EQ(r.restore({}, {}, 0), restore_status::already_stepped);
     rule fresh(keys(true));
-    EXPECT_EQ(fresh.restore(std::vector<double>(6, 1.0), std::vector<double>(6, 1.0)),
+    EXPECT_EQ(fresh.restore(std::vector<double>(6, 1.0), std::vector<double>(6, 1.0), 0),
               restore_status::too_long);
-    EXPECT_EQ(fresh.restore(std::vector<double>{1.0, -1.0}, std::vector<double>{1.0, 1.0}),
+    EXPECT_EQ(fresh.restore(std::vector<double>{1.0, -1.0}, std::vector<double>{1.0, 1.0}, 0),
               restore_status::not_finite);
-    EXPECT_EQ(fresh.restore(std::vector<double>{1.0}, std::vector<double>{nan_value}),
+    EXPECT_EQ(fresh.restore(std::vector<double>{1.0}, std::vector<double>{nan_value}, 0),
               restore_status::not_finite);
-    EXPECT_EQ(fresh.restore(std::vector<double>{1.0}, {}), restore_status::viscosity_count);
+    EXPECT_EQ(fresh.restore(std::vector<double>{1.0}, {}, 0), restore_status::viscosity_count);
     EXPECT_FALSE(fresh.stepped());
     rule laminar(keys());
-    EXPECT_EQ(laminar.restore(std::vector<double>{1.0}, std::vector<double>{1.0}),
+    EXPECT_EQ(laminar.restore(std::vector<double>{1.0}, std::vector<double>{1.0}, 0),
               restore_status::viscosity_count);
-    EXPECT_EQ(laminar.restore({}, {}), restore_status::ok);
-    EXPECT_EQ(laminar.restore({}, {}), restore_status::ok);
+    EXPECT_EQ(laminar.restore({}, {}, 0), restore_status::ok);
+    EXPECT_EQ(laminar.restore({}, {}, 0), restore_status::ok);
+}
+
+// The hold's count restores with the window: below `hold` (a rule that reached it
+// stopped) and at most the steps restored; it then continues from where it stood.
+TEST(Rule, RestoreSeedsTheHoldsCountWithinItsRange) {
+    rule_keys k = keys();
+    k.hold = 3;
+    const std::vector<double> two{1.0, 2.0};
+    EXPECT_EQ(rule(k).restore(two, {}, 3), restore_status::held_range);
+    EXPECT_EQ(rule(k).restore(std::vector<double>{1.0}, {}, 2), restore_status::held_range);
+    rule r(k);
+    EXPECT_EQ(r.restore(two, {}, 2), restore_status::ok);
+    EXPECT_EQ(r.held(), 2u);
+    EXPECT_TRUE(r.conclude(true));
+    rule refused(k);
+    EXPECT_EQ(refused.restore(two, {}, 5), restore_status::held_range);
+    EXPECT_TRUE(refused.steps().empty());
+    EXPECT_EQ(refused.held(), 0u);
 }
 
 TEST(Summary, IsTheLargestMagnitudeAndTheTwoPairwiseSums) {

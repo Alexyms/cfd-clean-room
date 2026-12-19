@@ -103,10 +103,10 @@ public:
                  std::span<const double> p, std::span<const double> k,
                  std::span<const double> eps, std::span<const double> nu_t);
 
-    // `host::solver::restore`: the window's checks are the CPU core's rule's; an
-    // accepted window crosses to the device.
+    // `host::solver::restore`: the window's and the hold count's checks are the CPU
+    // core's rule's; an accepted window and count cross to the device.
     status restore(std::span<const double> steps, std::span<const double> viscosity_steps,
-                   cfdcore::stopping::restore_status& result);
+                   std::size_t held, cfdcore::stopping::restore_status& result);
 
     // `host::solver::run`: at most `records.size()` outer iterations, the first
     // numbered `first`, each one's record into `records`; the chunk's result into
@@ -122,6 +122,10 @@ public:
 
     // The rule's window read back, oldest first (empty under velocity_step).
     status window(std::vector<double>& steps, std::vector<double>& viscosity_steps);
+
+    // The rule's hold count read back, the outer iterations in a row on which every
+    // condition held (zero under velocity_step).
+    status held(std::size_t& out);
 
     // The resident faces and eddy viscosity, for the march on the device
     // (march.hpp's `interval` with a run.hpp `flow_source`): device arrays valid
@@ -150,6 +154,8 @@ public:
         double viscosity_step = 0.0;
         double nu_scale = 0.0;
         cfdcore::stopping::imbalance_summary found{};
+        bool capped = false;    // the correction stopped at its cap
+        bool converged = true;  // the k and eps solves converged
     };
     struct rule_outcome {
         cfdcore::stopping::reading reading{};

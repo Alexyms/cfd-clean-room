@@ -72,6 +72,7 @@ besides (the recovery tracker's, the alert monitor's and the arrival maps',
 ``/steady_checkpoint/``, a steady
 solve's SteadyCheckpoint (step 0's layout: ``u``, ``v``, ``p`` and ``k``,
 ``eps``, ``nu_t``, the three series, ``outer``, ``pressure_cap_hits``,
+``held`` (from rule version 6; a checkpoint without it reads 0),
 ``stop_reason`` and ``rule_version`` when not None) with the fingerprint of
 the flow state being solved and the eddy viscosity digest when not None,
 and ``/transient_checkpoint/``, a tier-2 march's step, time and two levels:
@@ -2444,6 +2445,7 @@ class RunFile:
                 group.create_dataset(name, data=values, dtype="<f8")
             group.attrs["outer"] = state.outer
             group.attrs["pressure_cap_hits"] = checkpoint.pressure_cap_hits
+            group.attrs["held"] = checkpoint.held
             group.attrs["fingerprint"] = fingerprint
             if state.stop_reason is not None:
                 group.attrs["stop_reason"] = state.stop_reason
@@ -2497,6 +2499,9 @@ class RunFile:
             rule_version=None if rule_version is None else int(rule_version),
             pressure_cap_hits=int(attrs["pressure_cap_hits"]),
             eddy_viscosity_sha256=None if digest is None else str(digest),
+            # A checkpoint written before rule version 6 has no hold; a resume of
+            # it is refused on its rule version first.
+            held=int(attrs.get("held", 0)),
         )
         return str(attrs["fingerprint"]), checkpoint
 

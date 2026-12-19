@@ -1461,7 +1461,8 @@ TEST(FlowThreeDirections, AnExtrudedClosedRoomsOuterIterationsLeaveNoImbalance) 
                   .viscosity_condition = false,
                   .window = 2,
                   .version_without_e = 3,
-                  .version_with_e = 5};
+                  .version_with_e = 5,
+                  .hold = 1};
         const modules<3> m{.predictor = &x.predictor3, .corrector = &corrector,
                            .outlets = &outlets};
         ASSERT_TRUE(solver<3>::check(x.grid3, m, f).empty());

@@ -99,6 +99,7 @@ from tests.helpers import (
     same_solves,
     solved_solver,
     staggered_solver,
+    uniform_friction,
 )
 from tests.vent_cases import DISCHARGE, INTAKE, vent_raw
 
@@ -127,10 +128,11 @@ def _same_checkpoint(a: SteadyCheckpoint, b: SteadyCheckpoint) -> None:
     assert (a.state.stop_reason, a.state.outer) == (b.state.stop_reason, b.state.outer)
     for name in ("residual_history", "velocity_steps", "viscosity_steps"):
         assert getattr(a, name) == getattr(b, name), name
-    assert (a.rule_version, a.pressure_cap_hits, a.eddy_viscosity_sha256) == (
+    assert (a.rule_version, a.pressure_cap_hits, a.eddy_viscosity_sha256, a.held) == (
         b.rule_version,
         b.pressure_cap_hits,
         b.eddy_viscosity_sha256,
+        b.held,
     )
 
 
@@ -181,9 +183,11 @@ def _steady(
         (0.5, 0.25),
         (3e-7, 2e-7),
         window,
-        5 if turbulent else None,
+        6 if turbulent else None,
         1,
         None if turbulent else "0123456789abcdef" * 4,
+        # The rule's hold count (prompt 121), nonzero so a dropped one shows.
+        held=3 if turbulent else 0,
     )
 
 
@@ -235,7 +239,7 @@ class TestTheStopRequired:
 
     def test_the_rules_own_stop_is_read(self, tmp_path: Path) -> None:
         run = self.stored(tmp_path)
-        required = FlowStop("error_estimate_and_continuity", 5)
+        required = FlowStop("error_estimate_and_continuity", 6)
         assert run.read_flow_state(FINGERPRINT, required).state.outer == 2
 
     @pytest.mark.parametrize(
@@ -1471,7 +1475,9 @@ def _room_raw() -> dict:
 
 def _transport(config: SimConfig, mesh: Mesh) -> TransportSolver:
     physics = ParticlePhysics(config)
-    boundary = ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config))
+    boundary = ConcentrationBoundary(
+        mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
+    )
     return TransportSolver(mesh, config, physics, boundary)
 
 

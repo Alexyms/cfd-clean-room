@@ -1587,14 +1587,15 @@ class TestPressureKeys:
         assert RETIRED_PRESSURE_TOL_KEY == "pressure_tol"
 
     def test_solver_keys_is_the_one_ordered_list(self) -> None:
-        """Sixteen keys, nine required then seven optional, pressure_rtol among them."""
+        """Seventeen keys, nine required then eight optional, pressure_rtol among them."""
         assert isinstance(SOLVER_KEYS, tuple)
-        assert len(SOLVER_KEYS) == len(set(SOLVER_KEYS)) == 16
+        assert len(SOLVER_KEYS) == len(set(SOLVER_KEYS)) == 17
         assert "pressure_rtol" in SOLVER_KEYS
-        assert SOLVER_KEYS[-6:] == (
+        assert SOLVER_KEYS[-7:] == (
             "stopping_rule",
             "iteration_error_tol",
             "mass_imbalance_tol",
+            "hold",
             "pressure_preconditioner",
             "checkpoint_interval",
             "backend",

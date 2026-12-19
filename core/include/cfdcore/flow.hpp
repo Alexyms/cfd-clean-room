@@ -240,11 +240,12 @@ public:
                std::span<const double> p, std::span<const double> k,
                std::span<const double> eps, std::span<const double> nu_t);
 
-    // Seeds the fresh rule with a checkpoint's window (`ErrorEstimateRule.restore`);
-    // under velocity_step, which has no rule, ok with both windows empty and
-    // `no_rule` with either holding a step.
+    // Seeds the fresh rule with a checkpoint's window and hold count
+    // (`ErrorEstimateRule.restore`); under velocity_step, which has no rule, ok with
+    // both windows empty and the count zero, and `no_rule` otherwise.
     stopping::restore_status restore(std::span<const double> steps,
-                                     std::span<const double> viscosity_steps);
+                                     std::span<const double> viscosity_steps,
+                                     std::size_t held);
 
     // At most `records.size()` outer iterations, the first numbered `first`: each
     // one's record into `records`, in order, up to the stop, the end of `records`,

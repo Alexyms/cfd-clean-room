@@ -87,9 +87,12 @@ per-cell mass imbalance below ``mass_imbalance_tol``, the summed imbalance
 over the through-flow below ``iteration_error_tol``, and the absolute signed
 domain sum of the imbalance below ``mass_imbalance_tol``; with the turbulence
 section, condition (e) as well, the eddy viscosity's estimated iteration
-error over the molecular nu plus the median nu_t of the FLUID cells, formed
-each outer iteration from the iterate just computed. Reaching
-``max_simple_iter`` is not convergence under either.
+error over the molecular nu plus the median nu_t of the live air cells, formed
+each outer iteration from the iterate just computed. From rule version 6
+(prompt 121) error_estimate also needs the iteration's pressure correction
+short of its cap and, with the turbulence section, the k and eps solves
+converged, and all of it held for ``solver.hold`` consecutive outer
+iterations. Reaching ``max_simple_iter`` is not convergence under either.
 
 A pressure correction that stops at ``max_pressure_iter`` is reported, not
 hidden: the solver counts such corrections in ``pressure_cap_hits``, warns at
@@ -361,6 +364,10 @@ class SteadyCheckpoint:
         SHA-256, hexadecimal, of the bytes of the prescribed
         ``eddy_viscosity`` field the solve ran under; None for a solve
         without one. A resume needs the same (ADR-014 D, step 3).
+    held : int
+        The error_estimate rule's ``held``, the consecutive outer iterations
+        up to the last on which every condition held (rule version 6); 0
+        under velocity_step and by default.
 
     Raises
     ------
@@ -379,6 +386,7 @@ class SteadyCheckpoint:
     rule_version: int | None
     pressure_cap_hits: int
     eddy_viscosity_sha256: str | None = None
+    held: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.state, FlowState):
@@ -397,6 +405,7 @@ class SteadyCheckpoint:
         if self.rule_version is not None:
             _count("rule_version", self.rule_version)
         _count("pressure_cap_hits", self.pressure_cap_hits)
+        _count("held", self.held)
         digest = self.eddy_viscosity_sha256
         if digest is not None:
             if not isinstance(digest, str):
@@ -797,9 +806,15 @@ class StaggeredSolver:
         # Without the section the call is the laminar one, so a rule a test or
         # a probe substitutes still fits.
         if self._walls is None:
-            return ErrorEstimateRule(scale, self._flux_scale, *self._rule_tols)
+            return ErrorEstimateRule(
+                scale, self._flux_scale, *self._rule_tols, hold=self._hold
+            )
         return ErrorEstimateRule(
-            scale, self._flux_scale, *self._rule_tols, viscosity_condition=True
+            scale,
+            self._flux_scale,
+            *self._rule_tols,
+            viscosity_condition=True,
+            hold=self._hold,
         )
 
     def _imbalance_summary(self, u: np.ndarray, v: np.ndarray) -> ImbalanceSummary:
@@ -973,9 +988,12 @@ class StaggeredSolver:
         self.converged, self.stop_reason = False, None
         rule = self._new_rule()
         if rule is not None and resume is not None:
-            rule.restore(resume.velocity_steps, resume.viscosity_steps)
+            rule.restore(resume.velocity_steps, resume.viscosity_steps, resume.held)
         u_c, v_c = to_cell_centers(u, v)
-        fluid = self._fluid
+        # Every live air cell, the outer ring of the grid with them (rule
+        # version 6, AUD-05): the step, (e)'s scale and the imbalance read the
+        # same cells.
+        live = self._live
 
         for iteration in range(start, self._max_simple_iter):
             t0 = perf_counter()
@@ -1423,6 +1441,7 @@ class StaggeredSolver:
             rule_version=self._rule_version,
             pressure_cap_hits=self.pressure_cap_hits,
             eddy_viscosity_sha256=digest,
+            held=0 if rule is None else rule.held,
         )
 
     def _convergence(

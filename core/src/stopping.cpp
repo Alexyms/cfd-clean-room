@@ -105,6 +105,9 @@ std::string_view rule::check(const rule_keys& keys) {
     if (keys.version_without_e < 1 || keys.version_with_e < 1) {
         return "a version of the rule is below one";
     }
+    if (keys.hold < 1) {
+        return "the hold is below one";
+    }
     return {};
 }
 
@@ -134,6 +137,7 @@ void rule::reset() {
     nu_steps_.clear();
     last_ = {};
     recorded_ = false;
+    held_ = 0;
 }
 
 int rule::version() const {
@@ -150,7 +154,7 @@ void rule::push(std::vector<double>& window, std::size_t length, double value) {
 }
 
 restore_status rule::restore(std::span<const double> steps,
-                             std::span<const double> viscosity_steps) {
+                             std::span<const double> viscosity_steps, std::size_t held) {
     if (stepped()) {
         return restore_status::already_stepped;
     }
@@ -226,6 +230,11 @@ bool rule::accept(const imbalance_summary& found) const {
     return found.worst < keys_.mass_imbalance_tol &&
            found.absolute_sum / keys_.flux_scale < keys_.iteration_error_tol &&
            std::fabs(found.signed_sum) < keys_.mass_imbalance_tol;
+}
+
+bool rule::conclude(bool all) {
+    held_ = all ? held_ + 1 : 0;
+    return held_ >= keys_.hold;
 }
 
 }  // namespace cfdcore::stopping

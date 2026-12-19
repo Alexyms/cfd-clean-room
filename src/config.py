@@ -918,6 +918,11 @@ DEFAULT_ITERATION_ERROR_TOL = 1.0e-6
 # ECR-001 acceptance criterion 6: the per-cell imbalance and its signed domain
 # sum each below 1e-10, absolute.
 DEFAULT_MASS_IMBALANCE_TOL = 1.0e-10
+# The error_estimate rule's hold (rule version 6, prompt 121, AUD-20): the
+# consecutive outer iterations every condition must hold for before a stop, so
+# a single crossing of the signed imbalance's zero, or one iteration of a
+# stalling history whose fit dips under the bound, cannot stop a solve.
+DEFAULT_HOLD = 10
 # Momentum Jacobi sweeps per outer iteration (ECR-002 step 4). One is the
 # sweep every stored result was produced with.
 DEFAULT_MOMENTUM_SWEEPS = 1
@@ -1042,6 +1047,7 @@ SOLVER_KEYS: tuple[str, ...] = (
     "stopping_rule",
     "iteration_error_tol",
     "mass_imbalance_tol",
+    "hold",
     "pressure_preconditioner",
     "checkpoint_interval",
     "backend",
@@ -1291,6 +1297,9 @@ class SimConfig:
     iteration_error_tol, mass_imbalance_tol : float
         The error_estimate rule's tolerances, ``DEFAULT_ITERATION_ERROR_TOL``
         and ``DEFAULT_MASS_IMBALANCE_TOL`` when absent.
+    hold : int
+        The error_estimate rule's hold, the consecutive outer iterations its
+        conditions must hold for, at least 1; ``DEFAULT_HOLD`` when absent.
     pressure_preconditioner : str
         One of ``PRESSURE_PRECONDITIONERS``,
         ``DEFAULT_PRESSURE_PRECONDITIONER`` when absent.
@@ -1594,6 +1603,9 @@ class SimConfig:
         )
         self.mass_imbalance_tol: float = self._optional_positive_float(
             solver, "mass_imbalance_tol", "solver", DEFAULT_MASS_IMBALANCE_TOL
+        )
+        self.hold: int = self._optional_positive_int(
+            solver, "hold", "solver", DEFAULT_HOLD
         )
         self.pressure_preconditioner: str = DEFAULT_PRESSURE_PRECONDITIONER
         if "pressure_preconditioner" in solver:

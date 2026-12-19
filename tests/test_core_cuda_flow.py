@@ -582,17 +582,18 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
     """
     window = 5
     keys = (window, 3, 4, 0.7, 2.0, 1e-6, 1e-9)
-    flow, _ = _device_flow(name, mode, ("error_estimate", *keys))
+    flow, _ = _device_flow(name, mode, ("error_estimate", *keys, HOLD))
     got = []
     windows = []
     for call in _calls(on):
         got.extend(flow.rule_calls([call]))
         windows.append(tuple(_bits(w).tolist() for w in flow.window()))
     assert flow.rule_version == (4 if on else 3)
-    rule = _cfdcore.StoppingRule2(*keys, viscosity_condition=on)
+    rule = _cfdcore.StoppingRule2(*keys, viscosity_condition=on, hold=HOLD)
     expected = []
     expected_windows = []
-    for step, viscosity, scale, *found in _calls(on):
+    for step, viscosity, scale, *rest in _calls(on):
+        found, (capped, converged) = rest[:3], rest[3:]
         if on and not (math.isfinite(scale) and scale > 0.0):
             expected.append((None, None, None, True, False, False))
             expected_windows.append(tuple(_bits(w).tolist() for w in rule.window()))

@@ -101,7 +101,11 @@ def test_a_stall_never_converges(kind: str) -> None:
     if kind in ("zero", "nan"):
         steps[-40] = 0.0 if kind == "zero" else np.nan
     rule = _rule()
-    assert not any(_feed(rule, steps))
+    answers = _feed(rule, steps)
+    if kind == "zero":
+        assert answers[-40] is True
+        answers = answers[-39:]
+    assert not any(answers)
     assert kind == "flat" or rule.estimate_history[-1] == math.inf
 
 
@@ -207,7 +211,7 @@ def test_a_scale_or_tolerance_not_positive_and_finite_is_rejected(
     args = [SCALE, FLUX, 1e-6, 1e-10]
     args[position] = bad
     with pytest.raises(ValueError, match="must be positive and finite"):
-        ErrorEstimateRule(*args)
+        ErrorEstimateRule(*args, hold=1)
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +229,7 @@ ROOM_SCALE = NU_AIR * (1.0 + 367.0)
 
 def _rule_e() -> ErrorEstimateRule:
     """The rule at the default tolerances with condition (e) on."""
-    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=True)
+    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=True, hold=1)
 
 
 def _feed_e(
@@ -255,9 +259,9 @@ def _first_stop(answers: list[bool]) -> int | None:
 
 @pytest.mark.unit
 def test_the_version_is_the_rules() -> None:
-    """3 without (e), 5 with it: a laminar solve records the conditions it applies."""
-    assert _rule().version == 3
-    assert _rule_e().version == 5
+    """6 with (e) and without it (prompt 121): the hold and the gates apply to both."""
+    assert _rule().version == 6
+    assert _rule_e().version == 6
 
 
 @pytest.mark.unit
@@ -462,7 +466,7 @@ def test_a_nu_scale_not_positive_and_finite_is_rejected(bad: float) -> None:
 def test_viscosity_condition_must_be_a_bool(bad: object) -> None:
     """Defect caught: a truthy value turning (e) on, or a scale passed as the flag."""
     with pytest.raises(TypeError, match="viscosity_condition must be a bool"):
-        ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=bad)  # type: ignore[arg-type]
+        ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=bad, hold=1)  # type: ignore[arg-type]
 
 
 def _feed_both(

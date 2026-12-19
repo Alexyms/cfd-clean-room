@@ -14,6 +14,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -50,6 +51,7 @@ enum chunk_word : int {
     c_recorded,   // the rule has recorded a step
     c_count,      // the velocity steps in the window
     c_nu_count,   // the viscosity steps in the window
+    c_held,       // the outer iterations in a row on which every condition held
     f_eddy_nf,    // flags formed by ORs, reset each iteration
     f_eddy_neg,
     f_mu_nf,
@@ -105,6 +107,7 @@ struct flow_view {
     double iteration_tol = 0.0;
     double mass_tol = 0.0;
     double abscissa_square = 0.0;
+    std::int64_t hold = 0;
     const double* abscissa = nullptr;
     double* steps = nullptr;
     double* nu_steps = nullptr;
@@ -259,17 +262,24 @@ __global__ void begin_kernel(flow_view f) {
 }
 
 // The iteration's end: (b) to (d) on the imbalance's summary where (a) and (e)
-// held; the outer count, the stop and the loop's condition.
+// held with the iteration's solves converged, the hold's count, and the stop
+// once the count reaches the hold (rule version 6); the outer count and the
+// loop's condition.
 __global__ void end_kernel(flow_view f, bool loop) {
     std::int64_t* w = f.words;
     bool more = false;
     if (w[c_failed] == 0) {
-        if (w[c_estimates] != 0) {
-            const double worst = f.summary[0];
-            const double absolute = f.summary[1];
-            const double signed_sum = f.summary[2];
-            if (worst < f.mass_tol && absolute / f.flux_scale < f.iteration_tol &&
-                std::fabs(signed_sum) < f.mass_tol) {
+        if (f.error_estimate) {
+            bool all = false;
+            if (w[c_estimates] != 0) {
+                const double worst = f.summary[0];
+                const double absolute = f.summary[1];
+                const double signed_sum = f.summary[2];
+                all = worst < f.mass_tol && absolute / f.flux_scale < f.iteration_tol &&
+                      std::fabs(signed_sum) < f.mass_tol;
+            }
+            w[c_held] = all ? w[c_held] + 1 : 0;
+            if (w[c_held] >= f.hold) {
                 w[c_stopped] = 1;
             }
         }
@@ -1090,6 +1100,7 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
         f.flux_scale = keys.flux_scale;
         f.iteration_tol = keys.iteration_error_tol;
         f.mass_tol = keys.mass_imbalance_tol;
+        f.hold = static_cast<std::int64_t>(keys.hold);
         // np.arange(n) - (n - 1) / 2.0 and its square's sum, as the CPU core's rule
         // forms them.
         std::vector<double> abscissa(keys.window);
@@ -1242,6 +1253,7 @@ status solver::start(const std::array<std::span<const double>, 2>& velocity,
     words[fi::c_count] = 0;
     words[fi::c_nu_count] = 0;
     words[fi::c_recorded] = 0;
+    words[fi::c_held] = 0;
     if (st.ok()) {
         st = run.upload_words({f.words, words.size()}, words);
     }
@@ -1253,10 +1265,10 @@ status solver::start(const std::array<std::span<const double>, 2>& velocity,
 }
 
 status solver::restore(std::span<const double> steps, std::span<const double> viscosity_steps,
-                       cfdcore::stopping::restore_status& result) {
+                       std::size_t held, cfdcore::stopping::restore_status& result) {
     solver_state& s = *state_;
     if (!s.rule) {
-        result = steps.empty() && viscosity_steps.empty()
+        result = steps.empty() && viscosity_steps.empty() && held == 0
                      ? cfdcore::stopping::restore_status::ok
                      : cfdcore::stopping::restore_status::no_rule;
         return {};
@@ -1265,7 +1277,7 @@ status solver::restore(std::span<const double> steps, std::span<const double> vi
         result = cfdcore::stopping::restore_status::already_stepped;
         return {};
     }
-    result = s.rule->restore(steps, viscosity_steps);
+    result = s.rule->restore(steps, viscosity_steps, held);
     if (result != cfdcore::stopping::restore_status::ok) {
         return {};
     }
@@ -1281,6 +1293,7 @@ status solver::restore(std::span<const double> steps, std::span<const double> vi
     std::vector<std::int64_t> words = read_words(run, f, st);
     words[fi::c_count] = static_cast<std::int64_t>(steps.size());
     words[fi::c_nu_count] = static_cast<std::int64_t>(viscosity_steps.size());
+    words[fi::c_held] = static_cast<std::int64_t>(held);
     if (st.ok()) {
         st = run.upload_words({f.words, words.size()}, words);
     }
@@ -1839,6 +1852,18 @@ status solver::window(std::vector<double>& steps, std::vector<double>& viscosity
     if (st.ok() && !viscosity_steps.empty()) {
         st = s.run->download({f.nu_steps, viscosity_steps.size()}, viscosity_steps);
     }
+    return st;
+}
+
+status solver::held(std::size_t& out) {
+    solver_state& s = *state_;
+    out = 0;
+    if (!s.rule) {
+        return {};
+    }
+    status st;
+    const std::vector<std::int64_t> words = read_words(*s.run, s.f, st);
+    out = static_cast<std::size_t>(words[fi::c_held]);
     return st;
 }
 

@@ -136,7 +136,10 @@ struct box {
                    .viscosity_condition = false,
                    .window = 12,
                    .version_without_e = 3,
-                   .version_with_e = 5};
+                   .version_with_e = 5,
+                   // More than one, so that the hold's count is carried across the
+                   // chunks and the graph launches as the CPU core carries it.
+                   .hold = 4};
         return in;
     }
 
@@ -317,8 +320,10 @@ TEST(DeviceFlowSolve, ARestoredWindowContinuesAsTheCpuCores) {
     for (std::size_t i = 0; i < steps.size(); ++i) {
         EXPECT_EQ(bits(steps[i]), bits(cpu_steps[i])) << i;
     }
+    ASSERT_TRUE(s.dev->held(held).ok());
+    EXPECT_EQ(held, s.cpu->rule()->held());
     // A rule that has stepped refuses a window, as the CPU core's.
-    ASSERT_TRUE(s.dev->restore(window, {}, got).ok());
+    ASSERT_TRUE(s.dev->restore(window, {}, 0, got).ok());
     EXPECT_EQ(got, cfdcore::stopping::restore_status::already_stepped);
 }
 

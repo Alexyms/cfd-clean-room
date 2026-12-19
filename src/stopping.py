@@ -213,7 +213,11 @@ class ErrorEstimateRule:
     * rho_hat_nu / (1 - rho_hat_nu) / nu_scale`` is below
     ``iteration_error_tol``, rho_hat_nu fitted to the viscosity steps as
     rho_hat is to the velocity steps and nu_scale the one passed with the
-    step. The imbalance is asked for only when (a) and, with it on, (e) hold.
+    step. The imbalance is asked for only when (a) and, with it on, (e) hold,
+    and the iteration's own solves met their stops: the pressure correction
+    short of its cap and, with the turbulence model on, the k and eps solves
+    converged. The rule stops once all of that has held for ``hold``
+    consecutive outer iterations (version 6).
 
     Parameters
     ----------
@@ -258,9 +262,11 @@ class ErrorEstimateRule:
     Raises
     ------
     ValueError
-        If any scale or tolerance is not positive and finite.
+        If any scale or tolerance is not positive and finite, or ``hold`` is
+        below 1.
     TypeError
-        If ``viscosity_condition`` is not a bool.
+        If ``viscosity_condition`` is not a bool or ``hold`` not an int (a bool
+        is refused).
     """
 
     def __init__(
@@ -271,6 +277,7 @@ class ErrorEstimateRule:
         mass_imbalance_tol: float,
         *,
         viscosity_condition: bool = False,
+        hold: int,
     ) -> None:
         checked = [
             ("velocity_scale", velocity_scale),
@@ -284,6 +291,12 @@ class ErrorEstimateRule:
             raise TypeError(
                 f"viscosity_condition must be a bool, got {type(viscosity_condition).__name__}"
             )
+        if isinstance(hold, bool) or not isinstance(hold, int):
+            raise TypeError(f"hold must be an int, got {type(hold).__name__}")
+        if hold < 1:
+            raise ValueError(f"hold must be at least 1, got {hold}")
+        self._hold = hold
+        self._held = 0
         self._scale = velocity_scale
         self._flux_scale = flux_scale
         self._error_tol = iteration_error_tol
@@ -297,10 +310,20 @@ class ErrorEstimateRule:
 
     @property
     def version(self) -> int:
-        """Which conditions update applies: 3 without (e), 5 with it."""
+        """Which conditions update applies: 6, with (e) and without it."""
         if self._viscosity_condition:
             return RULE_VERSION_WITH_E
         return RULE_VERSION_WITHOUT_E
+
+    @property
+    def hold(self) -> int:
+        """The consecutive outer iterations every condition must hold for."""
+        return self._hold
+
+    @property
+    def held(self) -> int:
+        """The consecutive outer iterations, up to the last, on which all held."""
+        return self._held
 
     def window(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
         """The steps the rate fits read, oldest first: velocity, then viscosity.
@@ -316,7 +339,10 @@ class ErrorEstimateRule:
         return tuple(self._steps), tuple(self._nu_steps)
 
     def restore(
-        self, steps: tuple[float, ...], viscosity_steps: tuple[float, ...] = ()
+        self,
+        steps: tuple[float, ...],
+        viscosity_steps: tuple[float, ...] = (),
+        held: int = 0,
     ) -> None:
         """Seed a rule that has taken no step with a window another rule kept.
 
@@ -327,16 +353,29 @@ class ErrorEstimateRule:
         viscosity_steps : tuple[float, ...], optional
             Viscosity steps, m^2/s, likewise; given exactly when (e) is on
             and ``steps`` is not empty, and as many as ``steps``.
+        held : int, optional
+            The other rule's ``held``: from 0 to one less than ``hold`` (a
+            rule that reached ``hold`` stopped), and at most as many as
+            ``steps``. 0, the default, is a solve the conditions had not yet
+            held for.
 
         Raises
         ------
         ValueError
             If the rule has already taken a step, a window is longer than
-            RATE_WINDOW, a step is not a finite non-negative number, or the
-            viscosity steps do not match the condition and the velocity steps.
+            RATE_WINDOW, a step is not a finite non-negative number, the
+            viscosity steps do not match the condition and the velocity steps,
+            or ``held`` is not an int in its range (a bool is refused).
         """
         if self._steps or self.estimate_history:
             raise ValueError("restore seeds a new rule; this one has taken steps")
+        if isinstance(held, bool) or not isinstance(held, int):
+            raise ValueError(f"held must be an int, got {held!r}")
+        if not 0 <= held < self._hold or held > len(steps):
+            raise ValueError(
+                f"held must be from 0 to {self._hold - 1} and at most the "
+                f"{len(steps)} steps restored, got {held}"
+            )
         windows = (("steps", steps), ("viscosity_steps", viscosity_steps))
         for name, values in windows:
             if len(values) > RATE_WINDOW:

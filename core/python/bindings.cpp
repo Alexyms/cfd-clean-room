@@ -3389,7 +3389,7 @@ cfdcore::stopping::rule_keys read_rule_keys(nb::handle window, nb::handle versio
                                             nb::handle flux_scale,
                                             nb::handle iteration_error_tol,
                                             nb::handle mass_imbalance_tol,
-                                            nb::handle viscosity_condition) {
+                                            nb::handle viscosity_condition, nb::handle hold) {
     cfdcore::stopping::rule_keys keys;
     keys.velocity_scale = read_positive(velocity_scale, "velocity_scale");
     keys.flux_scale = read_positive(flux_scale, "flux_scale");
@@ -3418,6 +3418,15 @@ cfdcore::stopping::rule_keys read_rule_keys(nb::handle window, nb::handle versio
         }
         *targets[i] = static_cast<int>(number);
     }
+    // `ErrorEstimateRule`'s refusals of its hold, in its order: the type, then the range.
+    if (nb::isinstance<bool>(hold) || !nb::isinstance<nb::int_>(hold)) {
+        refuse_type("hold must be an int, got " + python_type_name(hold));
+    }
+    const std::int64_t held_for = nb::cast<std::int64_t>(hold);
+    if (held_for < 1) {
+        refuse_value("hold must be at least 1, got " + std::to_string(held_for));
+    }
+    keys.hold = static_cast<std::size_t>(held_for);
     return keys;
 }
 
@@ -3476,9 +3485,21 @@ std::vector<double> read_window(nb::handle values, const char* name, std::size_t
 }
 
 // `restore`'s refusals in its order, then the core's seeding.
-void restore_rule(Rule& r, bool histories, nb::handle steps, nb::handle viscosity_steps) {
+void restore_rule(Rule& r, bool histories, nb::handle steps, nb::handle viscosity_steps,
+                  nb::handle held) {
     if (r.stepped() || histories) {
         refuse_value("restore seeds a new rule; this one has taken steps");
+    }
+    if (nb::isinstance<bool>(held) || !nb::isinstance<nb::int_>(held)) {
+        refuse_value("held must be an int, got " + nb::cast<std::string>(nb::repr(held)));
+    }
+    const std::int64_t count = nb::cast<std::int64_t>(held);
+    const std::int64_t steps_given = static_cast<std::int64_t>(nb::len(steps));
+    const std::int64_t hold = static_cast<std::int64_t>(r.keys().hold);
+    if (count < 0 || count >= hold || count > steps_given) {
+        refuse_value("held must be from 0 to " + std::to_string(hold - 1) +
+                     " and at most the " + std::to_string(steps_given) +
+                     " steps restored, got " + std::to_string(count));
     }
     const std::size_t window = r.keys().window;
     const std::vector<double> velocity = read_window(steps, "steps", window);
@@ -3784,7 +3805,7 @@ void flow_state(Flow2& self, const Matrix& u, const Matrix& v, const Matrix& p,
                       turbulence[2]);
 }
 
-void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps) {
+void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps, nb::handle held) {
     std::vector<double> velocity;
     std::vector<double> viscosity;
     for (nb::handle s : steps) {
@@ -3793,7 +3814,9 @@ void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps) {
     for (nb::handle s : viscosity_steps) {
         viscosity.push_back(python_float(s));
     }
-    const cfdcore::stopping::restore_status status = self.solver.restore(velocity, viscosity);
+    const std::int64_t count = read_count(held, "held");
+    const cfdcore::stopping::restore_status status =
+        self.solver.restore(velocity, viscosity, static_cast<std::size_t>(count));
     if (status == cfdcore::stopping::restore_status::no_rule) {
         refuse_value("Flow2: a window restored under velocity_step");
     }
@@ -5238,7 +5261,8 @@ void device_flow_state(DeviceFlow2& self, const Matrix& u, const Matrix& v, cons
                                     turbulence[1], turbulence[2]));
 }
 
-void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosity_steps) {
+void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosity_steps,
+                         nb::handle held) {
     std::vector<double> velocity;
     std::vector<double> viscosity;
     for (nb::handle s : steps) {
@@ -5247,8 +5271,10 @@ void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosi
     for (nb::handle s : viscosity_steps) {
         viscosity.push_back(python_float(s));
     }
+    const std::int64_t count = read_count(held, "held");
     cfdcore::stopping::restore_status status{};
-    check_device(self.solver->restore(velocity, viscosity, status));
+    check_device(
+        self.solver->restore(velocity, viscosity, static_cast<std::size_t>(count), status));
     if (status == cfdcore::stopping::restore_status::no_rule) {
         refuse_value("DeviceFlow2: a window restored under velocity_step");
     }
@@ -5296,20 +5322,23 @@ nb::dict device_flow_fields(DeviceFlow2& self) {
 }
 
 // The device rule fed planted calls: each (step, viscosity_step, nu_scale, worst,
-// absolute_sum, signed_sum), each outcome (estimate, viscosity_estimate,
-// nu_scale, refused, estimates, accepted).
+// absolute_sum, signed_sum, capped, converged), each outcome (estimate,
+// viscosity_estimate, nu_scale, refused, estimates, accepted); `accepted` is the
+// stop, after the hold.
 nb::list device_flow_rule_calls(DeviceFlow2& self, nb::handle calls) {
     std::vector<device_flow::solver::rule_call> in;
     for (nb::handle call : calls) {
-        if (nb::len(call) != 6) {
+        if (nb::len(call) != 8) {
             refuse_type("DeviceFlow2: a rule call is (step, viscosity_step, nu_scale, worst, "
-                        "absolute_sum, signed_sum)");
+                        "absolute_sum, signed_sum, capped, converged)");
         }
         device_flow::solver::rule_call c;
         c.step = python_float(call[0]);
         c.viscosity_step = python_float(call[1]);
         c.nu_scale = python_float(call[2]);
         c.found = {python_float(call[3]), python_float(call[4]), python_float(call[5])};
+        c.capped = nb::cast<bool>(call[6]);
+        c.converged = nb::cast<bool>(call[7]);
         in.push_back(c);
     }
     std::vector<device_flow::solver::rule_outcome> out;
@@ -5346,6 +5375,12 @@ const cfdcore::cuda::flow::solver* device_flow_of(nb::handle flow) {
         refuse_type("flow is a DeviceFlow2 or None");
     }
     return f->solver.get();
+}
+
+std::int64_t device_flow_held(DeviceFlow2& self) {
+    std::size_t out = 0;
+    check_device(self.solver->held(out));
+    return static_cast<std::int64_t>(out);
 }
 
 nb::tuple device_flow_window(DeviceFlow2& self) {
@@ -6130,7 +6165,9 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("nu_t").noconvert().none() = nb::none(),
              "Begins a solve from these fields, the rule fresh.")
         .def("restore", &device_flow_restore, nb::arg("steps"), nb::arg("viscosity_steps"),
-             "Seeds the fresh rule with a checkpoint's window.")
+             nb::arg("held"), "Seeds the fresh rule with a checkpoint's window and hold count.")
+        .def("held", &device_flow_held,
+             "The rule's hold count read back; 0 under velocity_step.")
         .def("solve_steady", &device_flow_solve, nb::arg("max_outer"), nb::arg("first"),
              "Flow2.solve_steady on the device; stage_seconds holds the chunk's wall time as\n"
              "\"device\" and zero for the stages.")
@@ -6138,7 +6175,8 @@ NB_MODULE(_cfdcore, m) {
         .def("window", &device_flow_window)
         .def("rule_calls", &device_flow_rule_calls, nb::arg("calls"),
              "For the parity tests: the device's rule fed planted calls, each (step,\n"
-             "viscosity_step, nu_scale, worst, absolute_sum, signed_sum); each outcome\n"
+             "viscosity_step, nu_scale, worst, absolute_sum, signed_sum, capped, converged);\n"
+             "each outcome\n"
              "(estimate, viscosity_estimate, nu_scale, refused, estimates, accepted). Begin a\n"
              "solve again (flow_state) after it.")
         .def("viscosity_scale", &device_flow_viscosity_scale, nb::arg("nu_t").noconvert(),
@@ -6711,7 +6749,14 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("nu_t").noconvert().none() = nb::none(),
              "Begins a solve from these fields, the rule fresh.")
         .def("restore", &flow_restore, nb::arg("steps"), nb::arg("viscosity_steps"),
-             "Seeds the fresh rule with a checkpoint's window.")
+             nb::arg("held"), "Seeds the fresh rule with a checkpoint's window and hold count.")
+        .def("held",
+             [](const Flow2& self) -> std::int64_t {
+                 const Rule* r = self.solver.rule();
+                 return r == nullptr ? 0 : static_cast<std::int64_t>(r->held());
+             },
+             "The rule's hold count, the consecutive iterations every condition held; 0\n"
+             "under velocity_step.")
         .def("solve_steady", &flow_solve, nb::arg("max_outer"), nb::arg("first"),
              "At most max_outer outer iterations, the first numbered first: the stop's\n"
              "state, the readings and the records by name.")

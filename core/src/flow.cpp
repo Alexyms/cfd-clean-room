@@ -324,12 +324,14 @@ void solver<D>::start(const std::array<std::span<const double>, D>& velocity,
 template <int D>
     requires(D >= 1)
 stopping::restore_status solver<D>::restore(std::span<const double> steps,
-                                            std::span<const double> viscosity_steps) {
+                                            std::span<const double> viscosity_steps,
+                                            std::size_t held) {
     if (!rule_) {
-        return steps.empty() && viscosity_steps.empty() ? stopping::restore_status::ok
-                                                        : stopping::restore_status::no_rule;
+        return steps.empty() && viscosity_steps.empty() && held == 0
+                   ? stopping::restore_status::ok
+                   : stopping::restore_status::no_rule;
     }
-    return rule_->restore(steps, viscosity_steps);
+    return rule_->restore(steps, viscosity_steps, held);
 }
 
 template <int D>

@@ -346,11 +346,12 @@ class TestWarmStart:
     def test_a_converged_state_stops_when_the_window_fills(
         self, name: str, converged: dict
     ) -> None:
-        """Warm-started from its converged state, a solve stops at RATE_WINDOW outer.
+        """Warm-started from its converged state, a solve stops at RATE_WINDOW + hold - 1.
 
         The rule starts fresh, so no stop can come before its window is full,
         and the state is already within the rule's tolerance, so the first
-        full window stops it. The faces move by the iteration error the first
+        full window meets every condition and the hold (rule version 6) then
+        ends the solve hold - 1 iterations later. The faces move by the iteration error the first
         solve left, which the rule bounded: under iteration_error_tol times
         the velocity scale. Defects caught: the rule carried over from the
         state (a stop at once); the warm start ignored (a solve from rest).
@@ -359,7 +360,7 @@ class TestWarmStart:
         before = converged[name]
         after = solved_solver(config, initial=before.flow_state)
         assert after.converged
-        assert len(after.residual_history) == RATE_WINDOW
+        assert len(after.residual_history) == RATE_WINDOW + config.hold - 1
         scale = StaggeredBoundary(Mesh(config), config).get_max_boundary_velocity()
         bound = config.iteration_error_tol * scale
         for face in ("u", "v"):
@@ -497,7 +498,7 @@ class TestResume:
         checkpoint = solved_solver(SimConfig.from_dict(raw)).steady_checkpoint
         assert checkpoint.rule_version is None
         with pytest.raises(
-            ValueError, match="rule version is None and this solve applies 3"
+            ValueError, match="rule version is None and this solve applies 6"
         ):
             staggered_solver(channel_config()).solve_steady(resume=checkpoint)
 
