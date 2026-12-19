@@ -258,6 +258,20 @@ ADR and ECR files, ADR-001 to ADR-007 among them as files transcribed from its r
 change process is the charter's section 5; and its history stays with the archive. Where each
 sentence went is `docs/model_migration/ledger_core_retire.md`.
 
+An independent audit (`docs/reports/audit_2026-12.md`, PR 153) is being acted on in three rounds.
+The first (prompt 120, 2026-12-18, `docs/reports/audit_round1.md`) fixed what was wrong without
+changing a flow solve, the core or a computed field: tracing a release now refuses a release
+time after the first alarm and judges the quiet sensors over the time watched; the clean time
+has one definition in the batch, the reference and the page, and the page's median is a true
+median; sensor candidates follow four stated rules (no sensor low in the room, on a stand over a
+floor return, on the door or in a gap too narrow to reach); a march refuses a flow state its
+stopping rule did not stop unless told otherwise, and the batch records which flow it ran on;
+the budget's leftover is stated apart from its closure; and CI's model check reads the core
+job's results and shows a requirement left unverified. The decision page's data waits on
+prompt 121's batch, since the existing records do not show their flow converged; prompt 121
+changes the physics and the stopping rule and reruns everything, and prompt 122 restates the
+headline and the page's disclosures on its records.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the
