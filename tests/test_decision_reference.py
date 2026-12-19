@@ -668,6 +668,61 @@ class TestBacktracking:
         assert differs
 
 
+def hand_records(delays: np.ndarray, run_end: float = 600.0) -> dr.ReleaseRecords:
+    """Records of a delay per (spot, point) that is the same at every ladder level.
+
+    ``delays`` is [spots, points], seconds (inf for a point a spot never
+    reaches). Every reached point peaks far above the ladder's top, so every
+    ladder size in range reads the same delays: backtracking's search over
+    sizes then turns on the timing rules alone.
+    """
+    spots, points = delays.shape
+    first = np.repeat(delays[:, :, None], LEVELS.size, axis=2)
+    reached = np.isfinite(delays)
+    peak = np.where(reached, 10.0 * LEVELS[-1], 0.0)
+    return dr.ReleaseRecords(
+        levels=LEVELS,
+        first_reach=first,
+        peak=peak,
+        peak_time=np.where(reached, delays + 1.0, np.inf),
+        room_last_above=np.full((spots, LEVELS.size), -np.inf),
+        room_peak=np.zeros(spots),
+        room_peak_time=np.full(spots, -np.inf),
+        run_end=np.full(spots, run_end),
+        spot_centre=np.zeros((spots, 2)),
+        point_configured=np.zeros(points, dtype=bool),
+        class_limit=LIMIT,
+        hold=HOLD,
+        default_floor=1.0,
+        tolerance=10.0,
+        size_range=(0.1, 10.0),
+        point_usable=np.ones(points, dtype=bool),
+    )
+
+
+@pytest.mark.unit
+class TestCausality:
+    """Prompt 120, AUD-01 (1): no release time follows the first detection."""
+
+    def test_no_release_follows_its_first_firing(self) -> None:
+        """Two sensors read at the release instant: one fired at 100 s, the other at 115 s.
+
+        Spot 0's delays are both 0, so the release times that fit the two
+        within 10 s are [105, 110]: every one after the first detection, so
+        the spot cannot be the source. Spot 1's delays (0 and 15) fit at
+        t0 = 100 exactly, the control that a causal fit is kept.
+        """
+        records = hand_records(np.array([[0.0, 0.0], [0.0, 15.0]]))
+        observed = {0: 100.0, 1: 115.0}
+        got = dr.backtrack(records, [0, 1], observed, 1.0, (0.1, 10.0), 10.0)
+        first = min(observed.values())
+        assert got.consistent[1]
+        assert got.release_time[1] == pytest.approx(100.0)
+        assert not got.consistent[0]
+        fitted = got.consistent
+        assert (got.release_time[fitted] <= first).all()
+
+
 # ---------------------------------------------------------------------------
 # Clean time (REQ-D06)
 # ---------------------------------------------------------------------------
