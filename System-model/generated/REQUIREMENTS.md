@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash d4c9f498b792fcc9). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 96ee10ca3b3d7d43). Do not edit by hand. -->
 # Requirements register
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `d4c9f498b792fcc9`
+- Model hash: `96ee10ca3b3d7d43`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The rows below are the model's requirements in the form of docs/SYSTEM.md section 2, which the model replaced (archived as docs/archive/SYSTEM_2026-12-18.md): the statement, the rationale with its dated history, and the register's own account of what verifies it.
@@ -111,24 +111,24 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-D08 | accepted | capability | supportDecisions | VC-D08 | - |
 | REQ-N01 | accepted | designConstraint | solver_transport | VC-N01 | OBL-N01-1 |
 | REQ-N02 | accepted | capability | carryTheParticles | VAL-008 | - |
-| REQ-N03 | accepted | designConstraint | cpu_core, device_core | VC-N03 | OBL-N03-1, OBL-N03-2, OBL-N03-3, OBL-N03-4, OBL-N03-5, OBL-N03-6, OBL-N03-7 |
+| REQ-N03 | accepted | designConstraint | cpu_core, device_core, march_records | VC-N03 | OBL-N03-1, OBL-N03-2, OBL-N03-3, OBL-N03-4, OBL-N03-5, OBL-N03-6, OBL-N03-7 |
 | REQ-N04 | accepted | designConstraint | solver_staggered | VAL-023 | OBL-N04-1, OBL-N04-2, OBL-N04-3 |
 | REQ-S01 | accepted | capability | solveTheAirflow | VAL-001, VAL-002, VC-S01, VC-S01-R | OBL-S01-1, OBL-S01-2, OBL-S01-3 |
 | REQ-S02 | accepted | capability | solveTheAirflow | VAL-001 | - |
 | REQ-S03 | accepted | capability | solveTheAirflow | VAL-002 | - |
 | REQ-S04 | accepted | capability | solveTheAirflow | VAL-001, VAL-002, VAL-007, VC-S04 | OBL-S04-1 |
 | REQ-S05 | accepted | designConstraint | solver_staggered | VC-S05-I | OBL-S05-1, OBL-S05-2 |
-| REQ-S06 | accepted | designConstraint | cpu_core, device_core, solver_staggered, solver_transport | VC-S06 | OBL-S06-1, OBL-S06-2, OBL-S06-3, OBL-S06-4, OBL-S06-5, OBL-S06-6, OBL-S06-7 |
-| REQ-S07 | accepted | designConstraint | solver_staggered, staggered | VAL-001, VAL-002, VC-S07-I | OBL-S07-1, OBL-S07-2 |
+| REQ-S06 | accepted | designConstraint | cpu_core, device_core, march_records, solver_staggered, solver_transport | VC-S06 | OBL-S06-1, OBL-S06-2, OBL-S06-3, OBL-S06-4, OBL-S06-5, OBL-S06-6, OBL-S06-7 |
+| REQ-S07 | accepted | designConstraint | momentum, solver_staggered, staggered | VAL-001, VAL-002, VC-S07-I | OBL-S07-1, OBL-S07-2 |
 | REQ-S08 | accepted | designConstraint | multigrid, pressure | VAL-001, VAL-002, VC-S08 | OBL-S08-1, OBL-S08-2, OBL-S08-3, OBL-S08-4, OBL-S08-5 |
 | REQ-S09 | accepted | designConstraint | momentum | VAL-001, VAL-002 | OBL-S09-1, OBL-S09-2, OBL-S09-3 |
-| REQ-S10 | accepted | designConstraint | solver_staggered | VC-S10 | - |
+| REQ-S10 | accepted | designConstraint | config, solver_staggered | VC-S10 | - |
 | REQ-S11 | accepted | designConstraint | mesh | VC-S11 | OBL-S11-1, OBL-S11-2 |
 | REQ-S12 | accepted | designConstraint | boundary_staggered | VAL-001, VC-S12 | OBL-S12-1, OBL-S12-2, OBL-S12-3, OBL-S12-4, OBL-S12-5 |
 | REQ-S12.1 | accepted | capability | defineTheRoom | VC-S12.1 | OBL-S12.1-1, OBL-S12.1-2, OBL-S12.1-3, OBL-S12.1-4, OBL-S12.1-5, OBL-S12.1-6, OBL-S12.1-7 |
 | REQ-S13 | accepted | designConstraint | solver_staggered | VAL-012, VC-S13 | OBL-S13-1, OBL-S13-2 |
 | REQ-S14 | accepted | designConstraint | turbulence | VAL-024, VC-S14, VC-S14-R | OBL-S14-1, OBL-S14-2, OBL-S14-3, OBL-S14-4 |
-| REQ-S15 | accepted | designConstraint | turbulence | VC-S15 | OBL-S15-1, OBL-S15-2 |
+| REQ-S15 | accepted | designConstraint | solver_staggered, turbulence | VC-S15 | OBL-S15-1, OBL-S15-2 |
 | REQ-S16 | accepted | designConstraint | solver_staggered, solver_transport | VAL-001, VAL-002, VC-S16 | OBL-S16-1, OBL-S16-2 |
 | REQ-S17 | accepted | designConstraint | turbulence | VC-S17 | OBL-S17-1, OBL-S17-2 |
 | REQ-S18 | accepted | capability | solveTheAirflow | VAL-001, VAL-002, VC-S18 | OBL-S18-1 |
@@ -158,7 +158,7 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-T24 | accepted | designConstraint | io_manager | VC-D18-1 | - |
 | REQ-U01 | accepted | capability | supportDecisions | VC-U01 | - |
 | REQ-U02 | accepted | capability | supportDecisions | VC-U02 | - |
-| REQ-U03 | accepted | capability | supportDecisions | VC-U03 | - |
+| REQ-U03 | accepted | capability | supportDecisions | VC-U03-P, VC-U03-T | - |
 | REQ-U04 | accepted | capability | supportDecisions | VC-U04 | - |
 | REQ-V01 | accepted | capability | recordAndPresent | VC-V01 | OBL-V01-1, OBL-V01-2 |
 | REQ-V02 | accepted | capability | recordAndPresent | VC-V02 | OBL-V02-1 |

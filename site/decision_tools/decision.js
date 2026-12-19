@@ -119,6 +119,7 @@
       spotCentre: a.spot_centre,
       spotBox: a.spot_box,
       runEnd: a.spot_run_end,
+      frameInterval: a.spot_frame_interval,
       capped: a.spot_capped,
       extra: a.spot_extra,
       roomLastAbove: a.room_last_above,
@@ -141,6 +142,7 @@
       defaultFloor: attrs.default_floor,
       lowestFloor: attrs.lowest_floor,
       maxCount: meta.page.max_count,
+      window: meta.page.window,
       tolerance: attrs.tolerance,
       sizeRange: [attrs.size_range[0], attrs.size_range[1]],
       cap: attrs.cap,
@@ -231,8 +233,12 @@
   // Detection (REQ-D02)
   // ---------------------------------------------------------------------
 
-  /** REQ-D02's noise floor: `count` particles in one sample's volume, per cubic metre. */
-  function defaultFloor(flowRate, sampleTime, count = 20.0) {
+  /**
+   * REQ-D02's noise floor: `count` particles in one sample's volume, per cubic
+   * metre. The count is the batch configuration's (ISO 14644-1's 20), with no
+   * default here (prompt 120).
+   */
+  function defaultFloor(flowRate, sampleTime, count) {
     return count / (flowRate * sampleTime);
   }
 
@@ -412,11 +418,18 @@
 
   /**
    * The release spots consistent with the detections seen, release time and
-   * size unknown (decision_reference.backtrack). `detections` maps each
-   * detecting sensor (a point of the layout) to its time on any one clock.
-   * Returns {consistent, size, releaseTime, spread}, one value per spot.
+   * size unknown (decision_reference.backtrack, prompt 120). `detections`
+   * maps each detecting sensor (a point of the layout) to its time on any one
+   * clock; `window` is the seconds the sensors were watched after the first
+   * detection, at least the detections' span (the span when null). A spot is
+   * consistent at a ladder size when some release time, no later than the
+   * first detection, fits every detection within the tolerance, and no silent
+   * sensor would have fired less than window - tolerance after the sensor
+   * that fired first (the lowest index on a tie). Returns {consistent, size,
+   * releaseTime, spread, earliest, latest}, one value per spot; releaseTime
+   * is the centre of the deviations clamped into [earliest, latest].
    */
-  function backtrack(R, layout, detections, floor, sizeRange, tolerance) {
+  function backtrack(R, layout, detections, floor, sizeRange, tolerance, window = null) {
     const given = detections instanceof Map ? detections : new Map(Object.entries(detections).map(([p, t]) => [Number(p), t]));
     if (given.size === 0) throw new RangeError("backtracking needs at least one detection");
     const inLayout = new Set(layout.map(Number));
@@ -426,51 +439,80 @@
     const detecting = Array.from(given.keys()).sort((a, b) => a - b);
     const silent = Array.from(inLayout).filter((p) => !given.has(p)).sort((a, b) => a - b);
     const observed = detecting.map((p) => given.get(p));
+    let first = Infinity;
     let last = -Infinity;
-    for (const t of observed) if (t > last) last = t;
+    for (const t of observed) {
+      if (t < first) first = t;
+      if (t > last) last = t;
+    }
+    const span = last - first;
+    const watched = window == null ? span : window;
+    if (!(Number.isFinite(watched) && watched >= span)) {
+      throw new RangeError(
+        `the window must be a finite number of seconds at least the detections' span, ${span}, got ${watched}`
+      );
+    }
+    // The sensor that fired first: the lowest index among those at the first time.
+    let firstSensor = 0;
+    while (observed[firstSensor] !== first) firstSensor++;
     const S = R.nSpots;
     const consistent = new Uint8Array(S);
     const bestSize = new Float64Array(S).fill(NaN);
     const bestTime = new Float64Array(S).fill(NaN);
     const bestSpread = new Float64Array(S).fill(Infinity);
+    const bestEarliest = new Float64Array(S).fill(NaN);
+    const bestLatest = new Float64Array(S).fill(NaN);
     for (const [k, size] of ladderSizes(R, floor, sizeRange)) {
       for (let s = 0; s < S; s++) {
         let allReached = true;
         let latest = -Infinity;
         let earliest = Infinity;
+        let firstDelay = NaN;
         for (let j = 0; j < detecting.length; j++) {
           const d = reachAt(R, s, detecting[j], k);
           if (!Number.isFinite(d)) {
             allReached = false;
             break;
           }
+          if (j === firstSensor) firstDelay = d;
           const implied = observed[j] - d;
           if (implied > latest) latest = implied;
           if (implied < earliest) earliest = implied;
         }
         if (!allReached) continue;
         const spread = (latest - earliest) / 2.0;
-        const upper = earliest + tolerance;
-        let fits = spread <= tolerance;
-        if (fits && silent.length) {
-          let bound = -Infinity;
+        const lower = latest - tolerance;
+        const upper = Math.min(earliest + tolerance, first);
+        let fits = spread <= tolerance && lower <= first;
+        if (fits) {
           for (const q of silent) {
-            const b = last - reachAt(R, s, q, k);
-            if (b > bound) bound = b;
+            if (!(reachAt(R, s, q, k) - firstDelay >= watched - tolerance)) {
+              fits = false;
+              break;
+            }
           }
-          fits = upper > bound;
         }
         if (!fits) continue;
         consistent[s] = 1;
         if (spread < bestSpread[s]) {
+          const centre = (latest + earliest) / 2.0;
           bestSize[s] = size;
-          bestTime[s] = (latest + earliest) / 2.0;
+          bestTime[s] = Math.min(Math.max(centre, lower), upper);
           bestSpread[s] = spread;
+          bestEarliest[s] = lower;
+          bestLatest[s] = upper;
         }
       }
     }
     for (let s = 0; s < S; s++) if (!consistent[s]) bestSpread[s] = NaN;
-    return { consistent, size: bestSize, releaseTime: bestTime, spread: bestSpread };
+    return {
+      consistent,
+      size: bestSize,
+      releaseTime: bestTime,
+      spread: bestSpread,
+      earliest: bestEarliest,
+      latest: bestLatest,
+    };
   }
 
   /** The ladder size within the range nearest `size` in its logarithm, the smaller on a tie: [k, size]. */
@@ -485,6 +527,16 @@
       }
     }
     return best;
+  }
+
+  /**
+   * The demonstration's window: from its first detection to its run's end,
+   * on the release's clock; 0 when nothing fired.
+   */
+  function demonstrationWindow(R, spot, detections) {
+    let first = Infinity;
+    for (const t of detections.values()) if (t < first) first = t;
+    return Number.isFinite(first) ? R.runEnd[spot] - first : 0;
   }
 
   /** What a release at `spot` of the ladder's size k shows: each sensor that ever detects, and when. */
@@ -524,7 +576,8 @@
 
   /**
    * When the whole room is clean after a release of `size` at each spot:
-   * after the last time any air cell was at or above limit / size, the run
+   * from the first frame after the last one at which any air cell was at or
+   * above limit / size (one frame spacing after it, prompt 120), the run
    * continuing at least `hold` past it; Infinity where it does not.
    */
   function cleanTimes(R, size, limit = null, hold = null) {
@@ -548,7 +601,7 @@
         aHigh = R.roomPeakTime[s];
       }
       const above = R.roomPeak[s] >= level;
-      const clean = above ? between(level, R.levels[k], aLow, high, aHigh) : 0.0;
+      const clean = above ? between(level, R.levels[k], aLow, high, aHigh) + R.frameInterval[s] : 0.0;
       out[s] = R.runEnd[s] - clean >= h ? clean : Infinity;
     }
     return out;
@@ -604,9 +657,18 @@
     return `${trimmed(seconds / 60, 1)} minutes`;
   }
 
+  /**
+   * The median of times, infinities among them (decision_reference.median):
+   * on an even count the mean of the two middle values, Infinity when either is.
+   */
   function median(values) {
     const sorted = Array.from(values).sort((a, b) => a - b);
-    return sorted[Math.floor((sorted.length - 1) / 2)];
+    if (sorted.length === 0 || sorted.some(Number.isNaN)) {
+      throw new RangeError("a median needs at least one value and no NaN");
+    }
+    const middle = sorted.length >> 1;
+    if (sorted.length % 2) return sorted[middle];
+    return (sorted[middle - 1] + sorted[middle]) / 2.0;
   }
 
   function spotWords(R, s) {
@@ -658,6 +720,9 @@
     }
     if (!(Number.isFinite(state.tolerance) && state.tolerance >= 0)) {
       problems.push("Timing tolerance (s) must be zero or a positive number.");
+    }
+    if (!(Number.isFinite(state.window) && state.window >= 0)) {
+      problems.push("Watched after the first detection (s) must be zero or a positive number.");
     }
     const [low, high] = state.sizeRange;
     if (!(positive(low) && positive(high) && high >= low)) {
@@ -803,10 +868,29 @@
       words =
         `${n} sensor${n === 1 ? "" : "s"} marked as fired ${n === 1 ? "has" : "have"} no time; ` +
         `give each a time it fired to trace the release.`;
+    } else if (!demonstration && state.window < detectionSpan(state.detections)) {
+      // Prompt 120: the sensors were watched at least until the last detection.
+      words =
+        `The sensors were watched ${state.window} s after the first detection, less than the ` +
+        `${detectionSpan(state.detections)} s between the first and the last; give a time watched ` +
+        `at least that long to trace the release.`;
     }
     if (words === null) return backtrackWords(R, state, out);
     out.refused.backtrack = true;
     return words;
+  }
+
+  /** Seconds from the first entered detection to the last; 0 for none. */
+  function detectionSpan(detections) {
+    let first = Infinity;
+    let last = -Infinity;
+    if (detections) {
+      for (const t of detections.values()) {
+        if (t < first) first = t;
+        if (t > last) last = t;
+      }
+    }
+    return Number.isFinite(first) ? last - first : 0;
   }
 
   /** How many of the entered detections hold no time: a box left empty or not a number. */
@@ -819,12 +903,16 @@
   function backtrackWords(R, state, out) {
     let detections = state.detections;
     let truth = null;
+    let window = state.window;
     if (state.mode === "spot") {
       const pick = nearestLadderSize(R, state.floor, state.size, state.sizeRange);
       if (pick == null) return `No release size in the range sets off a sensor at this floor.`;
       detections = simulateDetections(R, state.releaseSpot, state.sensors, pick[0]);
       out.simulated = { detections, k: pick[0], size: pick[1] };
       truth = state.releaseSpot;
+      // The demonstration's release is watched to its run's end: a sensor
+      // silent in it stayed silent through the whole run.
+      window = demonstrationWindow(R, truth, detections);
     }
     if (!detections || detections.size === 0) {
       return truth == null
@@ -837,7 +925,8 @@
       detections,
       state.floor,
       state.sizeRange,
-      state.tolerance
+      state.tolerance,
+      window
     );
     let fits = 0;
     for (let s = 0; s < R.nSpots; s++) fits += out.backtrack.consistent[s];
@@ -869,8 +958,10 @@
     backtrack,
     nearestLadderSize,
     simulateDetections,
+    demonstrationWindow,
     defaultReleaseSpot,
     cleanTimes,
+    median,
     confirmedUpTo,
     atLeast,
     notShownWords,

@@ -88,7 +88,7 @@ def test_the_sysml_job_validates_then_checks_against_this_runs_tests() -> None:
     """Validation, then the views and the reconciliation on the test job's JUnit XML."""
     jobs = _jobs()
     job = jobs["sysml"]
-    assert job["needs"] == "test"
+    assert "test" in job["needs"]
     names = [s.get("name") for s in job["steps"]]
     validate = _step(job, "Validate the model in the Pilot kernel")
     check = _step(
@@ -106,10 +106,44 @@ def test_the_sysml_job_validates_then_checks_against_this_runs_tests() -> None:
     assert written is not None
     assert download["with"]["name"] == upload["with"]["name"]
     assert upload["with"]["path"].rstrip("/") == download["with"]["path"] == "reports"
-    assert (
-        check["run"]
-        == f"bash scripts/sysml_wsl.sh views --check --junit {written.group(1)}"
+    assert check["run"].startswith(
+        f"bash scripts/sysml_wsl.sh views --check --junit {written.group(1)} "
     )
+    assert names.index(download["name"]) < names.index(check["name"])
+
+
+@pytest.mark.unit
+def test_the_reconciliation_reads_the_core_jobs_results() -> None:
+    """Prompt 120, AUD-22 (3): the core job's JUnit is read beside the test job's.
+
+    The parity tests skip in the test job, where the core is not built; only
+    the core job runs them, so the reconciliation reads its JUnit too. The
+    file the core job writes is the one it uploads, the sysml job downloads
+    and the check reads, and the sysml job waits for both jobs.
+    """
+    jobs = _jobs()
+    job = jobs["sysml"]
+    assert sorted(job["needs"]) == ["core", "test"]
+    test_written = re.search(
+        r"--junitxml=(\S+)", _step(jobs["test"], "Run all tests with coverage")["run"]
+    )
+    core_written = re.search(
+        r"--junitxml=(\S+)", _step(jobs["core"], "Run the parity tests")["run"]
+    )
+    assert test_written is not None and core_written is not None
+    upload = _step(jobs["core"], "Upload the core's test reports")
+    download = _step(job, "Download the core job's reports")
+    assert upload["if"] == "always()"
+    assert download["with"]["name"] == upload["with"]["name"]
+    assert upload["with"]["path"].rstrip("/") == download["with"]["path"] == "reports"
+    check = _step(
+        job, "Check the views and reconcile the model with the code and the test run"
+    )
+    assert check["run"] == (
+        "bash scripts/sysml_wsl.sh views --check "
+        f"--junit {test_written.group(1)} --junit {core_written.group(1)}"
+    )
+    names = [s.get("name") for s in job["steps"]]
     assert names.index(download["name"]) < names.index(check["name"])
 
 

@@ -17,13 +17,33 @@ page:
   # over every candidate took more than REQ-U04's second at the product's
   # 8,286 candidates (test 113b, S2).
   max_count: 50
-  # The candidates a layout may use (prompt 114, Alex, 2026-12-15): a sensor
-  # at floor level is impractical in a real room, so a point only a stand can
-  # hold is left out below this height, metres, by the page's data converter
-  # and by the reference (src/decision_reference.py, usable_candidates). The
-  # records keep every point. The base's stand band starts at 0.1 m.
+  # Backtracking's observation window, seconds (prompt 120, AUD-01): how long
+  # the sensors were watched after the first detection, the default of the
+  # page's input for entered detections. A spot is ruled out when a sensor that
+  # stayed silent would have fired, after the sensor that fired first, sooner
+  # than this window less the timing tolerance. Two counting windows: with the
+  # tolerance's default of one, a sensor due within a minute of the first
+  # firing and still silent a minute later rules its spot out.
+  window: 120.0
+  # The candidates a layout may use: each rule below leaves points out, in the
+  # page's data converter and in the reference alike
+  # (src/decision_reference.py, candidate_rules and usable_candidates; the
+  # rules that read the room's geometry are src/release_batch.py's
+  # candidate_exclusions). The records keep every point. Prompt 114 (Alex,
+  # 2026-12-15) set the height for stands; prompt 120 (AUD-09) applies it to
+  # every surface and adds the other three.
   candidates:
-    lowest_stand: 0.5
+    below_height:
+      height: 0.5
+      reason: a counter this low, on a surface or a stand, is impractical to install and service
+    on_floor_returns:
+      reason: a stand cannot stand on a floor return's grille, and would block the return
+    on_door_leaves:
+      segments: [door]
+      reason: the door stays a door in normal operation, so nothing is mounted on its leaf
+    in_narrow_gaps:
+      width: 0.5
+      reason: no one can reach into a gap this narrow to install or service a sensor, or to stand a stand in it
   # The regions a reader can weight up. Each spot's weight is the weight of
   # the last region listed whose box holds its centre, edges included, and 1
   # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes

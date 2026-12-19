@@ -3374,6 +3374,7 @@ package CFD_Requirements {
     satisfy requirement oblS13_1 : OBL_S13_1 by sim.staggered;
 
     satisfy requirement s07_by_solver_staggered : REQ_S07 by sim.solver_staggered;
+    satisfy requirement s07_by_momentum : REQ_S07 by sim.momentum;
     satisfy requirement s01 : REQ_S01 by tool.solveTheAirflow;
     satisfy requirement s02 : REQ_S02 by tool.solveTheAirflow;
     satisfy requirement s03 : REQ_S03 by tool.solveTheAirflow;
@@ -3383,10 +3384,12 @@ package CFD_Requirements {
     satisfy requirement s08_by_multigrid : REQ_S08 by sim.multigrid;
     satisfy requirement s09 : REQ_S09 by sim.momentum;
     satisfy requirement s10 : REQ_S10 by sim.solver_staggered;
+    satisfy requirement s10_by_config : REQ_S10 by sim.config;
     satisfy requirement s12 : REQ_S12 by sim.boundary_staggered;
     satisfy requirement s13 : REQ_S13 by sim.solver_staggered;
     satisfy requirement s14 : REQ_S14 by sim.turbulence;
     satisfy requirement s15 : REQ_S15 by sim.turbulence;
+    satisfy requirement s15_by_solver_staggered : REQ_S15 by sim.solver_staggered;
     satisfy requirement s16 : REQ_S16 by sim.solver_staggered;
     satisfy requirement s16_by_solver_transport : REQ_S16 by sim.solver_transport;
     satisfy requirement s17 : REQ_S17 by sim.turbulence;
@@ -3455,12 +3458,14 @@ package CFD_Requirements {
     satisfy requirement s06_by_solver_transport : REQ_S06 by sim.solver_transport;
     satisfy requirement s06_by_cpu_core : REQ_S06 by sim.cpu_core;
     satisfy requirement s06_by_device_core : REQ_S06 by sim.device_core;
+    satisfy requirement s06_by_march_records : REQ_S06 by sim.march_records;
     satisfy requirement v01 : REQ_V01 by tool.recordAndPresent;
     satisfy requirement v02 : REQ_V02 by tool.recordAndPresent;
     satisfy requirement v03 : REQ_V03 by tool.recordAndPresent;
     satisfy requirement n02 : REQ_N02 by tool.carryTheParticles;
     satisfy requirement n03 : REQ_N03 by sim.cpu_core;
     satisfy requirement n03_by_device_core : REQ_N03 by sim.device_core;
+    satisfy requirement n03_by_march_records : REQ_N03 by sim.march_records;
 
     satisfy requirement oblN03_1 : OBL_N03_1 by sim.cpu_core;
     satisfy requirement oblN03_2 : OBL_N03_2 by sim.cpu_core;

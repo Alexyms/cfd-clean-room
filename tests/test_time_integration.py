@@ -82,7 +82,7 @@ from src.placement import (
 from src.pressure import PressureCorrector
 from src.scenarios import Interval, ScenarioManager, flow_fingerprint
 from src.solver_staggered import FlowState, StaggeredSolver
-from src.solver_transport import TransportSolver
+from src.solver_transport import TransportSolver, leftover_account
 from src.staggered import FaceVelocities, allocate_fields
 from src.stopping import ErrorEstimateRule
 from src.time_integration import (
@@ -962,6 +962,103 @@ class TestRunGuardsOnAKeptFile:
         with pytest.raises(ValueError, match=rf"flows_from: {named} differs"):
             run(config, tmp_path / "run.h5", flows_from=clean_out.record.path)
         assert not (tmp_path / "run.h5").exists()
+
+
+def _mark_flow_states(
+    path: Path, stop_reason: str | None, rule_version: int | None
+) -> None:
+    """Rewrite every flow state's stop reason or rule version in a run file, in place.
+
+    A state that the configured rule did not stop: a capped solve's stop
+    reason, or a version of the rule before the current one.
+    """
+    with h5py.File(path, "a") as handle:
+        for key in handle["flow"]:
+            group = handle["flow"][key]
+            if stop_reason is not None:
+                group.attrs["stop_reason"] = stop_reason
+            if rule_version is not None:
+                group["convergence"].attrs["rule_version"] = rule_version
+
+
+@pytest.mark.integration
+class TestAStateTheRuleDidNotStopIsRefused:
+    """Prompt 120, AUD-14 (1): every read of a flow state for a march checks its stop.
+
+    A state read from a kept file (``flows_from``) or from the run file a
+    restart continues must have stopped by the configured rule's stop, under
+    the rule's current version. Here the clean-out's converged state is
+    marked as capped, or as stopped by an older version of the rule, and
+    the march must refuse it, naming what it found and what it expected.
+    """
+
+    MARKS = (("max_simple_iter", None), (None, 4))
+
+    @pytest.mark.parametrize(("stop_reason", "rule_version"), MARKS)
+    def test_a_kept_state_is_refused(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        stop_reason: str | None,
+        rule_version: int | None,
+    ) -> None:
+        kept = tmp_path / "kept.h5"
+        _copy_run(clean_out.record.path, kept)
+        _mark_flow_states(kept, stop_reason, rule_version)
+        raw = rescheduled(coarse_raw("scenario_clean_out.yaml"), 6.0, {})
+        found = stop_reason if stop_reason is not None else f"version {rule_version}"
+        with pytest.raises(ValueError, match=found):
+            run(
+                SimConfig.from_dict(raw),
+                tmp_path / "run.h5",
+                flows_from=kept,
+                provenance=PROVENANCE,
+            )
+
+    def test_the_flag_marches_and_records_the_state(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """--accept-unconverged-flow: the march runs, says so and records the state."""
+        kept = tmp_path / "kept.h5"
+        _copy_run(clean_out.record.path, kept)
+        _mark_flow_states(kept, "max_simple_iter", None)
+        raw = rescheduled(coarse_raw("scenario_clean_out.yaml"), 1.0, {})
+        scenario = _scenario_file(tmp_path, raw)
+        out = tmp_path / "run.h5"
+        argv = [str(scenario), "--out", str(out), "--flows-from", str(kept)]
+        argv += ["--quiet", "--accept-unconverged-flow"]
+        assert run_scenario.main(argv) == run_scenario.EXIT_DONE
+        err = capsys.readouterr().err
+        assert run_scenario.ACCEPT_WARNING in err
+        assert "1 flow state(s) marched on though their rule did not stop them" in err
+        (accepted,) = RunFile(out).accepted_flows()
+        assert accepted["stop_reason"] == "max_simple_iter"
+        assert accepted["rule_version"] == 5
+        assert accepted["fingerprint"] in RunFile(out).flow_fingerprints()
+        # The control: without the flag the same run is refused.
+        again = [str(scenario), "--out", str(tmp_path / "b.h5"), "--quiet"]
+        again += ["--flows-from", str(kept)]
+        assert run_scenario.main(again) == run_scenario.EXIT_REFUSED
+        assert "max_simple_iter" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(("stop_reason", "rule_version"), MARKS)
+    def test_a_restarted_state_is_refused(
+        self,
+        tmp_path: Path,
+        door: SimpleNamespace,
+        stop_reason: str | None,
+        rule_version: int | None,
+    ) -> None:
+        config = _door_clean_out(10)
+        path = tmp_path / "whole.h5"
+        run(config, path, flows_from=door.record.path, provenance=PROVENANCE)
+        _mark_flow_states(path, stop_reason, rule_version)
+        found = stop_reason if stop_reason is not None else f"version {rule_version}"
+        with pytest.raises(ValueError, match=found):
+            run(_with_t_end(config, 4.5), restart=path)
 
 
 # ---------------------------------------------------------------------------
@@ -2488,7 +2585,16 @@ class TestRunScenario:
             f"  class {k} ({d * 1e6:g} um)"
             for k, d in enumerate(clean_out.config.particle_sizes)
         ]
-        assert lines[14] == "recovery (ADR-014 C):"
+        assert lines[14].startswith("the implicit solve's leftover, physical")
+        accounts = lines[15:20]
+        for k, line in enumerate(accounts):
+            account = leftover_account([frame[k] for frame in frames.budgets])
+            assert line == (
+                f"  class {k} ({clean_out.config.particle_sizes[k] * 1e6:g} um): "
+                f"signed {account.signed:.3e}, absolute {account.absolute:.3e} "
+                f"over {len(frames.budgets)} frames"
+            )
+        assert lines[20] == "recovery (ADR-014 C):"
         assert "  room recovery time: not recovered by 6.0000 s" in lines
         assert (
             sum("free-area mean 100:1: not reached by 6.0000 s" in x for x in lines)
@@ -2550,6 +2656,11 @@ class TestRunScenario:
             supplied = "relative not defined (nothing supplied)" in line
             assert supplied == (k != 2), line
         assert "relative " in closure[2]
+        # The leftover's account: not defined where nothing was supplied.
+        accounts = lines[start + 7 : start + 12]
+        for k, line in enumerate(accounts):
+            undefined = "not defined (no particles were supplied" in line
+            assert undefined == (k != 2), line
         assert len(RunFile(tmp_path / "run.h5").read_alerts()) == 0
         assert lines[-8] == (
             "alerts (ADR-015 C): none (no sensor at or above its threshold)"

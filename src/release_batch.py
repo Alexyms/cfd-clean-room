@@ -67,6 +67,8 @@ import numpy as np
 import yaml
 
 from src.config import MOUNT_FREE, MOUNT_STAND, SimConfig
+from src.decision_reference import IN_NARROW_GAPS, ON_DOOR_LEAVES, ON_FLOOR_RETURNS
+from src.io_manager import RunFile, required_stop
 from src.mesh import SOLID, Mesh
 from src.monitor import channel_sum, sensor_cells
 from src.placement import candidates
@@ -599,6 +601,102 @@ def stand_only(config: SimConfig, mesh: Mesh, cells: np.ndarray) -> np.ndarray:
     ).reshape(len(cells))
 
 
+def _gap_cells(solid: np.ndarray, faces: np.ndarray, narrowest: float) -> np.ndarray:
+    """[lines, cells] bool: each line's runs of air between two walls narrower than ``narrowest``.
+
+    ``solid`` is [lines, cells] along one direction, ``faces`` the cells'
+    face coordinates along it ([cells + 1]). A run is bounded by a SOLID cell
+    or the domain's edge at each end; its width is the distance between its
+    outer faces, compared within a nanometre so a run exactly at the bound
+    is kept.
+    """
+    out = np.zeros(solid.shape, dtype=bool)
+    for line in range(solid.shape[0]):
+        start = None
+        for cell in range(solid.shape[1] + 1):
+            air = cell < solid.shape[1] and not solid[line, cell]
+            if air and start is None:
+                start = cell
+            elif not air and start is not None:
+                if faces[cell] - faces[start] < narrowest - 1e-9:
+                    out[line, start:cell] = True
+                start = None
+    return out
+
+
+def candidate_exclusions(
+    config: SimConfig,
+    mesh: Mesh,
+    cells: np.ndarray,
+    door_segments: Sequence[str],
+    narrowest: float,
+) -> dict[str, np.ndarray]:
+    """The candidate rules that read the room's geometry, a [points] bool mask each (AUD-09).
+
+    Prompt 120: a stand cannot stand on a floor return's grille (a point
+    only a stand can hold whose centre lies over a floor opening's span, the
+    opening a bottom segment that is not a wall); a door stays a door in
+    normal operation (a point within the placement's standoff of a named
+    door segment's leaf, along its span); no one can reach into a gap
+    narrower than ``narrowest`` to install or service a sensor (a point in a
+    run of air cells, along a row or a column, bounded at both ends by a
+    SOLID cell or the domain's edge and narrower than that, or a point only
+    a stand holds whose stand stands in such a gap: some cell below it in
+    its column is in one). The names are
+    ``decision_reference``'s rules; the height rule is the reference's own.
+
+    Parameters
+    ----------
+    config : SimConfig
+        The room's normal operation, with a placement section.
+    mesh : Mesh
+    cells : np.ndarray
+        [points, 2] int, (j, i).
+    door_segments : Sequence[str]
+        Boundary segments that are doors.
+    narrowest : float
+        Metres.
+
+    Raises
+    ------
+    ValueError
+        If a door segment is not one of the configuration's boundaries.
+    """
+    placement = config.placement
+    assert placement is not None
+    j, i = cells[:, 0], cells[:, 1]
+    x, y = mesh.xc[i], mesh.yc[j]
+    stands = stand_only(config, mesh, cells)
+    returns = np.zeros(len(cells), dtype=bool)
+    doors = np.zeros(len(cells), dtype=bool)
+    width, height = float(mesh.x[-1]), float(mesh.y[-1])
+    for segment in config.boundaries.values():
+        if segment.location == "bottom" and segment.type != "wall":
+            returns |= stands & (segment.x_start <= x) & (x <= segment.x_end)
+    for name in door_segments:
+        if name not in config.boundaries:
+            raise ValueError(f"the door segment {name!r} is not a boundary of the room")
+        segment = config.boundaries[name]
+        across, along, low, high = {
+            "left": (x, y, segment.y_start, segment.y_end),
+            "right": (width - x, y, segment.y_start, segment.y_end),
+            "bottom": (y, x, segment.x_start, segment.x_end),
+            "top": (height - y, x, segment.x_start, segment.x_end),
+        }[segment.location]
+        doors |= (across <= placement.standoff) & (low <= along) & (along <= high)
+    solid = mesh.cell_type == SOLID
+    gaps = (
+        _gap_cells(solid, mesh.x, narrowest) | _gap_cells(solid.T, mesh.y, narrowest).T
+    )
+    # Row 0 is the floor's: a cell with a gap cell at or below it in its column.
+    footed = np.logical_or.accumulate(gaps, axis=0)
+    return {
+        ON_FLOOR_RETURNS: returns,
+        ON_DOOR_LEAVES: doors,
+        IN_NARROW_GAPS: gaps[j, i] | (stands & footed[j, i]),
+    }
+
+
 def channel_of(
     config: SimConfig, diameter: float
 ) -> tuple[int, tuple[int, ...], float]:
@@ -796,19 +894,30 @@ def spot_record(
     )
 
 
-def held_clean(series: FrameSeries, level: float, hold: float) -> bool:
-    """Whether every air cell has stayed below ``level`` for ``hold`` by the last frame.
+def clean_since(series: FrameSeries, level: float) -> float:
+    """When every air cell is below ``level`` for good: the clean time's one definition.
 
-    Clean since the first frame after the last one at or above the level (the
-    first frame from the release's start when none was); held when the last
-    frame is at least ``hold`` after that.
+    The first frame after the last one at or above the level, seconds from
+    the release's start; 0, the release's start, when no frame was; inf when
+    the last frame is (prompt 120, AUD-02: the reference's ``clean_times``
+    and the page read the same frame).
     """
     times, room = series.times, series.room
     above = np.nonzero(room >= level)[0]
-    if above.size and above[-1] == times.size - 1:
-        return False
-    since = times[above[-1] + 1] if above.size else times[0]
-    return bool(times[-1] - since >= hold)
+    if not above.size:
+        return 0.0
+    if above[-1] == times.size - 1:
+        return math.inf
+    return float(times[above[-1] + 1])
+
+
+def held_clean(series: FrameSeries, level: float, hold: float) -> bool:
+    """Whether every air cell has stayed below ``level`` for ``hold`` by the last frame.
+
+    Clean from ``clean_since``; held when the last frame is at least ``hold``
+    after that.
+    """
+    return bool(series.times[-1] - clean_since(series, level) >= hold)
 
 
 # A function that runs scripts/run_scenario.py: the arguments after the script
@@ -1164,17 +1273,106 @@ def run_batch(
     return ran
 
 
-def write_batch(done: BatchSetup, space: Workspace, out: Path, commit: str) -> None:
+@dataclass(frozen=True)
+class FlowProvenance:
+    """The flow state the batch's runs read, as the batch file records it (prompt 120).
+
+    Parameters
+    ----------
+    stop_reason : str
+        What stopped its solve.
+    outer : int
+        Its outer iterations.
+    rule_version : int
+        The stopping rule's version its convergence record holds; 0 for a
+        rule without versions or a state with no record.
+    sha256 : str
+        The flow file's bytes' SHA-256.
+    """
+
+    stop_reason: str
+    outer: int
+    rule_version: int
+    sha256: str
+
+
+def flow_provenance(flows_from: Path, fingerprint: str) -> FlowProvenance:
+    """Read the flow state the batch's runs read from ``flows_from`` (AUD-14).
+
+    Raises
+    ------
+    KeyError
+        If the file holds no flow state of that fingerprint.
+    """
+    record = RunFile(flows_from).read_flow_state(fingerprint)
+    version = None if record.convergence is None else record.convergence.rule_version
+    digest = hashlib.sha256()
+    with flows_from.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return FlowProvenance(
+        stop_reason=str(record.state.stop_reason),
+        outer=int(record.state.outer),
+        rule_version=0 if version is None else int(version),
+        sha256=digest.hexdigest(),
+    )
+
+
+# The batch file's record of the flow state its runs read (prompt 120, AUD-14).
+FLOW_PROVENANCE = ("flow_stop_reason", "flow_outer", "flow_rule_version", "flow_sha256")
+
+
+def check_flow_provenance(attrs: Mapping[str, object], config: SimConfig) -> None:
+    """Refuse a batch file whose flow state is not shown stopped by the room's rule.
+
+    The file names the flow state its runs read by its stop, outer count,
+    rule version (0 for a rule without versions) and file hash
+    (``write_batch``); the stop must be the configured rule's, at the version
+    its solver applies now (``io_manager.required_stop``).
+
+    Raises
+    ------
+    ValueError
+        Naming the attributes missing, or the stop and version found and
+        required.
+    """
+    missing = [key for key in FLOW_PROVENANCE if key not in attrs]
+    if missing:
+        raise ValueError(
+            f"the records carry no {', '.join(missing)}: they do not show that the "
+            "flow state their runs read was converged (prompt 120); make them again"
+        )
+    required = required_stop(config.stopping_rule, config.turbulence is not None)
+    version = required.rule_version or 0
+    if (
+        attrs["flow_stop_reason"] != required.stop_reason
+        or attrs["flow_rule_version"] != version
+    ):
+        raise ValueError(
+            f"the records' flow state stopped by {attrs['flow_stop_reason']} under rule "
+            f"version {attrs['flow_rule_version']}, and the room's rule stops by "
+            f"{required.stop_reason} under version {version}"
+        )
+
+
+def write_batch(
+    done: BatchSetup, space: Workspace, out: Path, commit: str, flows_from: Path
+) -> None:
     """Assemble every spot's record into the batch file, written whole, and copy it out.
 
-    The batch file is ``CFD_Interfaces::ReleaseRecord`` (``RECORDS.json``).
+    The batch file is ``CFD_Interfaces::ReleaseRecord`` (``RECORDS.json``),
+    with the flow state its runs read named by its stop, its outer count,
+    its rule's version and its file's SHA-256 (prompt 120, AUD-14).
 
     Raises
     ------
     BatchError
         If a spot has no record yet.
+    KeyError
+        If ``flows_from`` holds no flow state of the batch's fingerprint.
     """
     spots, points, spec = done.spots, done.points, done.spec
+    flow = flow_provenance(flows_from, done.fingerprint)
     missing = [n for n in spots.names if not space.record(n).exists()]
     if missing:
         raise BatchError(f"{len(missing)} spots have no record yet, first {missing[0]}")
@@ -1211,6 +1409,10 @@ def write_batch(done: BatchSetup, space: Workspace, out: Path, commit: str) -> N
         attrs["base_sha256"] = file_sha256(spec.base)
         attrs["scenario_sha256"] = file_sha256(spec.scenario)
         attrs["flow_fingerprint"] = done.fingerprint
+        attrs["flow_stop_reason"] = flow.stop_reason
+        attrs["flow_outer"] = flow.outer
+        attrs["flow_rule_version"] = flow.rule_version
+        attrs["flow_sha256"] = flow.sha256
         attrs["commit"] = commit
         handle["levels"] = done.levels
         handle["spot_box"] = spots.boxes

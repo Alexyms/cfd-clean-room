@@ -57,6 +57,7 @@ from src.config import SimConfig  # noqa: E402 -- follows sys.path.insert
 from src.mesh import FLUID, Mesh  # noqa: E402 -- follows sys.path.insert
 from src.pressure import STAGGERED_METHOD  # noqa: E402 -- follows sys.path.insert
 from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
+    STOP_REASONS,
     StaggeredSolver,
 )
 from src.stopping import IterationState  # noqa: E402 -- follows sys.path.insert
@@ -116,7 +117,15 @@ def solve_and_save(method: str, n: int) -> Path:
     u, v, p = solver.solve_steady()
     seconds = time.perf_counter() - start
     FIELD_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(path, u=u, v=v, p=p, outer=len(solver.residual_history), seconds=seconds)
+    np.savez(
+        path,
+        u=u,
+        v=v,
+        p=p,
+        outer=len(solver.residual_history),
+        seconds=seconds,
+        stop_reason=np.array(str(solver.stop_reason)),
+    )
     print(f"solved {method} {n}x{n} in {seconds:.0f} s")
     return path
 
@@ -353,8 +362,35 @@ def run_control(c: float = 1.0) -> dict[str, dict[str, float]]:
     return results
 
 
-def save_map(method: str, d2: dict[str, np.ndarray], out: Path) -> None:
-    """Write |d2| on the 40x40 grid for u, v and p as one three-panel PNG."""
+def unconverged(stops: dict[int, str | None]) -> str:
+    """The grids whose solve its rule did not stop, for the figure (prompt 120, AUD-14).
+
+    Parameters
+    ----------
+    stops : dict[int, str | None]
+        Each grid's saved stop reason; None where the file did not record it.
+
+    Returns
+    -------
+    str
+        Empty when every solve converged; else "not converged: " and each
+        grid's stop, the study of such fields being this script's purpose.
+    """
+    named = [
+        f"{n}x{n} {'stop not recorded' if stop is None else 'stopped by ' + stop}"
+        for n, stop in sorted(stops.items())
+        if stop not in STOP_REASONS.values()
+    ]
+    return f"not converged: {', '.join(named)}" if named else ""
+
+
+def save_map(
+    method: str, d2: dict[str, np.ndarray], out: Path, label: str = ""
+) -> None:
+    """Write |d2| on the 40x40 grid for u, v and p as one three-panel PNG.
+
+    ``label`` (``unconverged``) is added under the title when not empty.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -365,7 +401,10 @@ def save_map(method: str, d2: dict[str, np.ndarray], out: Path) -> None:
         image = ax.imshow(np.abs(d2[name]), origin="lower", extent=(0, 1, 0, 1))
         ax.set_title(f"|R(f80) - f40|, {name}")
         fig.colorbar(image, ax=ax, shrink=0.85)
-    fig.suptitle(f"{method}: grid-to-grid difference on the 40x40 grid (lid on top)")
+    fig.suptitle(
+        f"{method}: grid-to-grid difference on the 40x40 grid (lid on top)"
+        + (f"\n{label.upper()}" if label else "")
+    )
     fig.tight_layout()
     fig.savefig(out, dpi=80)
     plt.close(fig)
@@ -855,15 +894,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     for method in METHODS:
         fields = {}
+        stops: dict[int, str | None] = {}
         for n in GRIDS:
             with np.load(FIELD_DIR / f"{method}_{n}.npz") as data:
                 fields[n] = {k: data[k] for k in ("u", "v", "p")}
+                stops[n] = (
+                    str(data["stop_reason"]) if "stop_reason" in data.files else None
+                )
         d2 = {name: differences(fields, name)[1] for name in ("u", "v", "p")}
         summary[method] = {
             "orders": orders(fields),
             "shares": {name: region_shares(d) for name, d in d2.items()},
         }
-        save_map(method, d2, MAP_DIR / f"cavity_self_convergence_{method}.png")
+        save_map(
+            method,
+            d2,
+            MAP_DIR / f"cavity_self_convergence_{method}.png",
+            unconverged(stops),
+        )
         summary[method]["centerline_offset"] = {
             n: offset_errors(n, fields[n]) for n in GRIDS
         }

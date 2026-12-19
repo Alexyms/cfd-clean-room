@@ -108,7 +108,7 @@ def coarse(tmp_path_factory: pytest.TempPathFactory) -> dict:
     assert rb.script_runner([str(flow_yaml), "--out", str(flow), "--quiet"], log) == 0
     space = rb.Workspace(folder / "unbroken")
     rb.run_batch(done, flow, space)
-    rb.write_batch(done, space, folder / "unbroken.h5", COMMIT)
+    rb.write_batch(done, space, folder / "unbroken.h5", COMMIT, flow)
     return {
         "folder": folder,
         "spec": spec,
@@ -240,6 +240,146 @@ class TestTheRoom:
 
 
 @pytest.mark.unit
+class TestTheCandidateRules:
+    """Prompt 120, AUD-09: the rules that read the room's geometry, on the product room.
+
+    Each mask against a computation of its own here, from the configuration
+    file's numbers and the mesh's cell centres: a stand over a floor
+    return's span, a point within the standoff of the door's leaf, and a
+    point in a run of air narrower than the bound along its row or column,
+    found by walking the cells. What makes each bite is asserted, and the
+    plant of each is in TestTheCandidateRulesPlants.
+    """
+
+    WIDTH = 0.5
+
+    def room(self) -> tuple[SimConfig, Mesh, np.ndarray, dict]:
+        config = SimConfig(CONFIGS / "clean_room_default.yaml")
+        mesh = Mesh(config)
+        cells = rb.record_points(config, mesh).cells
+        found = rb.candidate_exclusions(config, mesh, cells, ["door"], self.WIDTH)
+        return config, mesh, cells, found
+
+    def test_stands_over_a_floor_return(self) -> None:
+        config, mesh, cells, found = self.room()
+        raw = yaml.safe_load((CONFIGS / "clean_room_default.yaml").read_text("utf-8"))
+        spans = [
+            (b["x_start"], b["x_end"])
+            for b in raw["boundaries"].values()
+            if b.get("location") == "bottom" and b["type"] != "wall"
+        ]
+        assert len(spans) == 4
+        stands = rb.stand_only(config, mesh, cells)
+        x = mesh.xc[cells[:, 1]]
+        want = np.array(
+            [
+                stands[n] and any(a <= x[n] <= b for a, b in spans)
+                for n in range(len(cells))
+            ]
+        )
+        assert np.array_equal(found[dr.ON_FLOOR_RETURNS], want)
+        assert want.any() and (stands & ~want).any()
+
+    def test_points_on_the_doors_leaf(self) -> None:
+        _, mesh, cells, found = self.room()
+        raw = yaml.safe_load((CONFIGS / "clean_room_default.yaml").read_text("utf-8"))
+        door = raw["boundaries"]["door"]
+        assert door["location"] == "left"
+        standoff = raw["placement"]["standoff"]
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        want = (x <= standoff) & (door["y_start"] <= y) & (y <= door["y_end"])
+        assert np.array_equal(found[dr.ON_DOOR_LEAVES], want)
+        # What makes it bite: points on the left wall above the door stay.
+        assert want.any() and ((x <= standoff) & ~want).any()
+
+    def test_points_in_a_narrow_gap(self) -> None:
+        config, mesh, cells, found = self.room()
+        solid = mesh.cell_type == SOLID
+        ny, nx = solid.shape
+        narrow = np.zeros_like(solid)
+        for j in range(ny):
+            runs = np.split(
+                np.arange(nx), np.nonzero(np.diff(solid[j].astype(int)))[0] + 1
+            )
+            for run in runs:
+                if (
+                    not solid[j, run[0]]
+                    and mesh.x[run[-1] + 1] - mesh.x[run[0]] < self.WIDTH - 1e-9
+                ):
+                    narrow[j, run] = True
+        for i in range(nx):
+            runs = np.split(
+                np.arange(ny), np.nonzero(np.diff(solid[:, i].astype(int)))[0] + 1
+            )
+            for run in runs:
+                if (
+                    not solid[run[0], i]
+                    and mesh.y[run[-1] + 1] - mesh.y[run[0]] < self.WIDTH - 1e-9
+                ):
+                    narrow[run, i] = True
+        # A stand stands on the floor: one whose column holds a gap cell below
+        # it stands in the gap.
+        stands = rb.stand_only(config, mesh, cells)
+        footed = np.array([narrow[: j + 1, i].any() for j, i in cells], dtype=bool)
+        want = narrow[cells[:, 0], cells[:, 1]] | (stands & footed)
+        assert np.array_equal(found[dr.IN_NARROW_GAPS], want)
+        # What makes the stand's part bite: a stand above the hood's slot.
+        assert (stands & footed & ~narrow[cells[:, 0], cells[:, 1]]).any()
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        # The 0.4 m slot behind the hood bench is out; the 0.5 m gap between
+        # the litho tool and the etch chamber, exactly at the bound, stays.
+        assert want[(x > 7.6) & (y < 0.9)].all() and want.any()
+        assert not want[(x > 4.5) & (x < 5.0) & (y < 2.0)].any()
+
+    def test_a_door_that_is_not_a_boundary_is_refused(self) -> None:
+        config, mesh, cells, _ = self.room()
+        with pytest.raises(ValueError, match="'gate' is not a boundary"):
+            rb.candidate_exclusions(config, mesh, cells, ["gate"], self.WIDTH)
+
+
+@pytest.mark.unit
+class TestTheCandidateRulesPlants:
+    """Each geometric rule's plant, in a copy of the module, fails its test above."""
+
+    PLANTS = (
+        (
+            "            returns |= stands & (segment.x_start <= x) & (x <= segment.x_end)",
+            "            returns |= (segment.x_start <= x) & (x <= segment.x_end)",
+            "test_stands_over_a_floor_return",
+        ),
+        (
+            "        doors |= (across <= placement.standoff) & (low <= along) & (along <= high)",
+            "        doors |= across <= placement.standoff",
+            "test_points_on_the_doors_leaf",
+        ),
+        (
+            "                if faces[cell] - faces[start] < narrowest - 1e-9:",
+            "                if faces[cell] - faces[start] <= narrowest:",
+            "test_points_in_a_narrow_gap",
+        ),
+        (
+            "        IN_NARROW_GAPS: gaps[j, i] | (stands & footed[j, i]),",
+            "        IN_NARROW_GAPS: gaps[j, i],",
+            "test_points_in_a_narrow_gap",
+        ),
+    )
+
+    @pytest.mark.parametrize(("old", "new", "test"), PLANTS)
+    def test_each_plant_fails(
+        self, monkeypatch: pytest.MonkeyPatch, old: str, new: str, test: str
+    ) -> None:
+        source = Path(rb.__file__).read_text(encoding="utf-8")
+        assert source.count(old) == 1, old
+        namespace: dict = {"__name__": "planted_batch"}
+        exec(compile(source.replace(old, new), "planted_batch", "exec"), namespace)
+        monkeypatch.setattr(
+            rb, "candidate_exclusions", namespace["candidate_exclusions"]
+        )
+        with pytest.raises(AssertionError):
+            getattr(TestTheCandidateRules(), test)()
+
+
+@pytest.mark.unit
 class TestTheStop:
     """``held_clean`` and the segments."""
 
@@ -353,7 +493,7 @@ class TestTheRuns:
             rb.run_batch(done, coarse["flow"], space, after_record=kill)
         assert len(list(space.records.glob("*.h5"))) == 1
         rb.run_batch(done, coarse["flow"], space)
-        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT)
+        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT, coarse["flow"])
         same_files(tmp_path / "resumed.h5", coarse["batch"])
 
     def test_a_batch_killed_during_a_spot_resumes_to_the_unbroken_records(
@@ -375,7 +515,7 @@ class TestTheRuns:
         assert list(space.runs.glob("*.h5"))  # the part-made run is there
         (space.records / f"stale.h5{rb.PARTIAL_SUFFIX}").write_bytes(b"half")
         rb.run_batch(done, coarse["flow"], space)
-        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT)
+        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT, coarse["flow"])
         same_files(tmp_path / "resumed.h5", coarse["batch"])
 
     def test_the_resume_comparison_can_fail(self, coarse: dict, tmp_path: Path) -> None:
@@ -667,7 +807,7 @@ class TestTheRecordContract:
 # The reference's fields whose dataset in the batch file has another name, and
 # the ones that are the file's attributes: written out here, not derived from
 # the reader, so a renamed or mis-mapped field fails.
-READ_FROM = {"run_end": "spot_run_end"}
+READ_FROM = {"run_end": "spot_run_end", "frame_interval": "spot_frame_interval"}
 ATTRIBUTES = ("class_limit", "hold", "default_floor", "tolerance")
 
 
@@ -789,16 +929,21 @@ def scan_reach(scan: Scan, levels: np.ndarray, level: float) -> np.ndarray:
 def scan_clean(scan: Scan, levels: np.ndarray, level: float, hold: float) -> float:
     """The room's clean time at ``level`` from the frames alone (REQ-D06).
 
-    The last frame at or above the level (``np.interp`` straight in ln(level)
-    on the two ladder levels' last times off the ladder, the room's peak and
-    the last time it stood there closing the bracket), 0 where the room never
-    reached it, kept when the run goes on for ``hold`` after it and inf if not.
+    The first frame after the last one at or above the level (prompt 120,
+    AUD-02); off the ladder, the last frame at or above by ``np.interp``
+    straight in ln(level) on the two ladder levels' last times (the room's
+    peak and the last time it stood there closing the bracket) plus the
+    frames' spacing; 0 where the room never reached it; kept when the run
+    goes on for ``hold`` after it and inf if not.
     """
     peak = float(scan.room.max())
+    spacing = float(np.median(np.diff(scan.times)))
     if peak < level:
         clean = 0.0
     elif level in levels:
-        clean = scan_last(scan, level)
+        dirty = np.nonzero(scan.room >= level)[0]
+        last = dirty[-1]
+        clean = np.inf if last + 1 == scan.times.size else float(scan.times[last + 1])
     else:
         k = int(np.searchsorted(levels, level, side="right")) - 1
         high = scan_last(scan, levels[k + 1])
@@ -819,7 +964,7 @@ def scan_clean(scan: Scan, levels: np.ndarray, level: float, hold: float) -> flo
                     float(scan.times[at_peak[-1]]),
                 ],
             )
-        clean = float(np.interp(np.log(level), xs, ys))
+        clean = float(np.interp(np.log(level), xs, ys)) + spacing
     return clean if scan.times[-1] - clean >= hold else np.inf
 
 
@@ -922,6 +1067,12 @@ class TestTheReferenceOnTheBatch:
         records = dr.read_records(coarse["batch"])
         with h5py.File(coarse["batch"], "r") as handle:
             levels = handle["levels"][()]
+        gaps = np.diff(scan.times)
+        spread = float(np.abs(gaps - np.median(gaps)).max())
+        # The frames are evenly spaced within an interval but not across two
+        # (each divides its own length into steps), and a run's last frame is
+        # its last step's, sooner: the spread is under one frame.
+        assert spread < float(np.median(gaps))
         config_hold = float(
             yaml.safe_load((coarse["folder"] / "spec.yaml").read_text("utf-8"))[
                 "batch"
@@ -935,7 +1086,11 @@ class TestTheReferenceOnTheBatch:
                 limit = float(levels[k]) * 8.0
                 got = dr.clean_times(records, 8.0, limit, hold)[row]
                 want = scan_clean(scan, levels, float(levels[k]), hold)
-                assert got == want, (k, hold)
+                # The next frame read, against the last one plus the median
+                # spacing the record holds: equal where the frames are evenly
+                # spaced, within the spacings' spread where an interval's own
+                # step makes them differ (prompt 120).
+                assert got == pytest.approx(want, rel=1e-12, abs=spread), (k, hold)
                 seen.add("inf" if np.isinf(want) else "zero" if want == 0.0 else "time")
         # Off the ladder: halfway in ln between levels 60 and 61, and the
         # product's class limit; then a limit above the room's peak.
@@ -949,6 +1104,44 @@ class TestTheReferenceOnTheBatch:
         assert dr.clean_times(records, 1.0, above, config_hold)[row] == 0.0
         assert scan_clean(scan, levels, above, config_hold) == 0.0
         assert seen == {"inf", "time"}, seen
+
+    def test_the_batch_and_the_reference_hold_one_clean_boundary(
+        self, coarse: dict
+    ) -> None:
+        """Prompt 120, AUD-02: the batch's stop and the reference's clean time agree.
+
+        One definition: the room is clean from the first frame after the last
+        one at or above the level. For each ladder level the room reached and
+        left before its last frame, the reference's clean time at the level is
+        that frame's time, and with a hold between the run's end less that
+        frame and the run's end less the last frame above, the batch's
+        ``held_clean`` and the reference (a finite clean time or not) give the
+        same verdict.
+        """
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        series = rb.FrameSeries(scan.times, scan.readings, scan.room)
+        # The record holds the median spacing, not each frame: the frames of
+        # an interval are spaced by its own step (test_clean_times_are_...).
+        gaps = np.diff(scan.times)
+        spread = float(np.abs(gaps - np.median(gaps)).max())
+        checked = 0
+        for level in records.levels:
+            above = np.nonzero(scan.room >= level)[0]
+            if not above.size or above[-1] + 1 >= scan.times.size:
+                continue
+            last, after = scan.times[above[-1]], scan.times[above[-1] + 1]
+            limit = float(level) * 8.0
+            assert dr.clean_times(records, 8.0, limit, 0.0)[row] == pytest.approx(
+                after, rel=1e-12, abs=spread
+            )
+            hold = float(scan.times[-1] - (last + after) / 2.0)
+            held = rb.held_clean(series, float(level), hold)
+            clean = dr.clean_times(records, 8.0, limit, hold)[row]
+            assert held == bool(np.isfinite(clean)), (level, hold)
+            checked += 1
+        assert checked > 0
 
     def test_coverage_is_a_count_over_the_batch_files_spots(self, coarse: dict) -> None:
         """All the batch's spots, one layout of one sensor and one of several, a weight and a budget.

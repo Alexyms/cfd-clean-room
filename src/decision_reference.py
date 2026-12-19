@@ -15,6 +15,10 @@ Two rules every function shares:
   background is zero, so a release ``size`` times the unit reaches a level
   ``L`` exactly when the unit release reaches ``L / size``. Every question is
   asked of the unit records at a level per unit release.
+- **Clean is from the first frame after the last one dirty** (prompt 120,
+  AUD-02): the room is clean from the first stored frame after the last one
+  at which any air cell was at or above the level, the definition the
+  batch's stop (``release_batch.clean_since``) and the page share.
 - **Between ladder levels, interpolate in the logarithm of the level.** A time
   at a level between two levels of the ladder is the straight line between
   the times at the two levels, with the natural logarithm of the level as
@@ -78,12 +82,17 @@ class ReleaseRecords:
         [points, 2] float64, metres: each point's cell centre; None where a
         test builds records without it.
     point_usable : np.ndarray or None
-        [points] bool: the candidates the configured rule allows, every
-        point that is no configured sensor and no stand below the lowest
-        stand (``with_candidate_rule``, prompt 115). None until the rule is
-        applied: the batch file does not say which points only a stand can
-        hold, so ``read_records`` cannot, and ``greedy`` then needs its
-        candidates named.
+        [points] bool: the candidates the configured rules allow, every
+        point that is no configured sensor and that no rule leaves out
+        (``with_candidate_rule``, prompts 115 and 120). None until the rules
+        are applied: the batch file does not hold the room's geometry, so
+        ``read_records`` cannot, and ``greedy`` then needs its candidates
+        named.
+    frame_interval : np.ndarray or None
+        [spots] float64, seconds: the spacing of each run's stored frames
+        (the median), which ``clean_times`` adds to the last frame dirty to
+        reach the first frame clean; None where a test builds records
+        without it.
     """
 
     levels: np.ndarray
@@ -103,6 +112,7 @@ class ReleaseRecords:
     size_range: tuple[float, float]
     point_centre: np.ndarray | None = None
     point_usable: np.ndarray | None = None
+    frame_interval: np.ndarray | None = None
 
 
 def read_records(path: str | Path) -> ReleaseRecords:
@@ -127,10 +137,11 @@ def read_records(path: str | Path) -> ReleaseRecords:
             tolerance=float(attrs["tolerance"]),
             size_range=(float(size_range[0]), float(size_range[1])),
             point_centre=handle["point_centre"][()],
+            frame_interval=handle["spot_frame_interval"][()].astype(np.float64),
         )
 
 
-def default_floor(flow_rate: float, sample_time: float, count: float = 20.0) -> float:
+def default_floor(flow_rate: float, sample_time: float, count: float) -> float:
     """REQ-D02's noise floor: ``count`` particles in one sample's volume.
 
     Parameters
@@ -140,7 +151,9 @@ def default_floor(flow_rate: float, sample_time: float, count: float = 20.0) -> 
     sample_time : float
         Seconds.
     count : float
-        Particles in one sample, 20 by ISO 14644-1 Annex A.4.4.
+        Particles in one sample: ISO 14644-1 Annex A.4.4's 20, a standard's
+        value held in ``configs/decision/release_batch.yaml``
+        (``batch.counter.count``), never a default here (prompt 120, AUD-24).
 
     Returns
     -------
@@ -382,50 +395,139 @@ class Placement:
     shares: tuple[float, ...]
 
 
-def lowest_stand(path: str | Path) -> float:
-    """The lowest stand the decision tools place a sensor on, metres (prompt 114).
+# The candidate rules' names in configs/decision/page.yaml (prompt 120, AUD-09).
+BELOW_HEIGHT = "below_height"
+ON_FLOOR_RETURNS = "on_floor_returns"
+ON_DOOR_LEAVES = "on_door_leaves"
+IN_NARROW_GAPS = "in_narrow_gaps"
+CANDIDATE_RULES = (BELOW_HEIGHT, ON_FLOOR_RETURNS, ON_DOOR_LEAVES, IN_NARROW_GAPS)
 
-    Read from the page's configuration (``configs/decision/page.yaml``,
-    ``page.candidates.lowest_stand``), the one place the value is held: the
-    page's data converter reads it there too.
+
+@dataclass(frozen=True)
+class CandidateRules:
+    """The rules that leave points out of the candidates (prompt 114; prompt 120, AUD-09).
+
+    Read from ``configs/decision/page.yaml`` (``page.candidates``), the one
+    place they are held: the page's data converter reads them there too.
+
+    Parameters
+    ----------
+    lowest : float
+        Metres: a point below it is left out, on any surface or a stand.
+    door_segments : tuple[str, ...]
+        The boundary segments that are doors: a point within the placement's
+        standoff of a door's leaf is left out.
+    narrowest : float
+        Metres: a point in a gap narrower than this is left out.
+    reasons : dict[str, str]
+        Each rule's reason, by its name in ``CANDIDATE_RULES``.
+
+    Notes
+    -----
+    The fourth rule, a stand over a floor return, takes no value: the
+    returns are the configuration's floor openings.
+    """
+
+    lowest: float
+    door_segments: tuple[str, ...]
+    narrowest: float
+    reasons: dict[str, str]
+
+
+def _positive_number(value: object, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{where} must be a number")
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f"{where} must be positive")
+    return float(value)
+
+
+def candidate_rules(path: str | Path) -> CandidateRules:
+    """The candidate rules of the page's configuration, checked.
 
     Raises
     ------
     ValueError
-        If the key is missing or not a positive finite number.
+        If a rule or its reason is missing, a number is not positive and
+        finite, or the door segments are not a list of names.
     """
     document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     try:
-        value = document["page"]["candidates"]["lowest_stand"]
+        section = document["page"]["candidates"]
     except (KeyError, TypeError) as error:
-        raise ValueError(f"{path}: page.candidates.lowest_stand is missing") from error
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{path}: page.candidates.lowest_stand must be a number")
-    if not (math.isfinite(value) and value > 0.0):
-        raise ValueError(f"{path}: page.candidates.lowest_stand must be positive")
-    return float(value)
+        raise ValueError(f"{path}: page.candidates is missing") from error
+    where = f"{path}: page.candidates"
+    reasons = {}
+    for name in CANDIDATE_RULES:
+        rule = section.get(name) if isinstance(section, Mapping) else None
+        if not isinstance(rule, Mapping):
+            raise ValueError(f"{where}.{name} is missing")
+        reason = rule.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"{where}.{name}.reason must be a sentence")
+        reasons[name] = reason
+    segments = section[ON_DOOR_LEAVES].get("segments")
+    if not isinstance(segments, list) or not all(
+        isinstance(s, str) and s for s in segments
+    ):
+        raise ValueError(f"{where}.{ON_DOOR_LEAVES}.segments must be a list of names")
+    return CandidateRules(
+        lowest=_positive_number(
+            section[BELOW_HEIGHT].get("height"), f"{where}.{BELOW_HEIGHT}.height"
+        ),
+        door_segments=tuple(segments),
+        narrowest=_positive_number(
+            section[IN_NARROW_GAPS].get("width"), f"{where}.{IN_NARROW_GAPS}.width"
+        ),
+        reasons=reasons,
+    )
 
 
-def usable_candidates(
-    records: ReleaseRecords, stand_only: np.ndarray, lowest: float
-) -> np.ndarray:
-    """The candidates a layout may use: every one but a stand below ``lowest`` (prompt 114).
+def left_out(
+    point_centre: np.ndarray,
+    point_configured: np.ndarray,
+    excluded: Mapping[str, np.ndarray],
+    lowest: float,
+) -> dict[str, np.ndarray]:
+    """Each candidate rule's points, by its name: the height rule here, the rest as given.
 
-    A sensor at the floor is impractical in a real room (Alex, 2026-12-15),
-    so a point that only a stand can hold is left out below ``lowest``
-    metres; a point on a wall, the ceiling or furniture is kept at any
-    height. The records keep every point; only the choice of candidates
-    changes.
+    A sensor low in the room is impractical to install and service (Alex,
+    2026-12-15, for stands; prompt 120 for every surface), so a point below
+    ``lowest`` metres is left out wherever it is. The rules that read the
+    room's geometry (a stand over a floor return, a door's leaf, a narrow
+    gap) are worked out from the configuration by
+    ``release_batch.candidate_exclusions`` and handed in.
 
     Parameters
     ----------
-    records : ReleaseRecords
-        With ``point_centre``.
-    stand_only : np.ndarray
-        [points] bool: a point no surface but a stand can hold
-        (``release_batch.stand_only``).
+    point_centre : np.ndarray
+        [points, 2] float64, metres.
+    point_configured : np.ndarray
+        [points] bool.
+    excluded : Mapping[str, np.ndarray]
+        Each geometric rule's [points] bool mask, by its name.
     lowest : float
-        Metres, ``lowest_stand``.
+        Metres, ``CandidateRules.lowest``.
+
+    Returns
+    -------
+    dict[str, np.ndarray]
+        [points] bool per rule, the height rule first; a configured sensor
+        is in none.
+    """
+    candidate = ~np.asarray(point_configured, dtype=bool)
+    found = {BELOW_HEIGHT: candidate & (np.asarray(point_centre)[:, 1] < lowest)}
+    for name, mask in excluded.items():
+        found[name] = candidate & np.asarray(mask, dtype=bool)
+    return found
+
+
+def usable_candidates(
+    records: ReleaseRecords, excluded: Mapping[str, np.ndarray], lowest: float
+) -> np.ndarray:
+    """The candidates a layout may use: every one no rule leaves out (``left_out``).
+
+    The records keep every point; only the choice of candidates changes.
 
     Returns
     -------
@@ -434,26 +536,28 @@ def usable_candidates(
     """
     if records.point_centre is None:
         raise ValueError("the records carry no point centres")
-    low = np.asarray(stand_only, dtype=bool) & (records.point_centre[:, 1] < lowest)
-    return np.nonzero(~records.point_configured & ~low)[0]
+    out = np.zeros(records.point_configured.shape[0], dtype=bool)
+    rules = left_out(records.point_centre, records.point_configured, excluded, lowest)
+    for mask in rules.values():
+        out |= mask
+    return np.nonzero(~records.point_configured & ~out)[0]
 
 
 def with_candidate_rule(
-    records: ReleaseRecords, stand_only: np.ndarray, page: str | Path
+    records: ReleaseRecords, excluded: Mapping[str, np.ndarray], page: str | Path
 ) -> ReleaseRecords:
-    """The records with the configured candidate rule applied (prompt 115).
+    """The records with the configured candidate rules applied (prompt 115; prompt 120).
 
-    The rule is ``usable_candidates`` at the lowest stand the page's
-    configuration holds (``lowest_stand``), the value the page's data
+    The rules are ``usable_candidates`` at the height the page's
+    configuration holds (``candidate_rules``), the value the page's data
     converter reads, so the reference's default candidates are the page's.
 
     Parameters
     ----------
     records : ReleaseRecords
         With ``point_centre``.
-    stand_only : np.ndarray
-        [points] bool: a point no surface but a stand can hold
-        (``release_batch.stand_only``).
+    excluded : Mapping[str, np.ndarray]
+        The geometric rules' masks (``release_batch.candidate_exclusions``).
     page : str or Path
         The page's configuration, ``configs/decision/page.yaml``.
 
@@ -463,7 +567,7 @@ def with_candidate_rule(
         The same records with ``point_usable`` set.
     """
     usable = np.zeros(records.point_configured.shape[0], dtype=bool)
-    usable[usable_candidates(records, stand_only, lowest_stand(page))] = True
+    usable[usable_candidates(records, excluded, candidate_rules(page).lowest)] = True
     return replace(records, point_usable=usable)
 
 
@@ -503,7 +607,7 @@ def greedy(
     ------
     ValueError
         If ``candidates`` is None and the records carry no candidate rule
-        (``with_candidate_rule``): the points before the rule, stands at the
+        (``with_candidate_rule``): the points before the rules, stands at the
         floor among them, are never a silent default.
     """
     weights = _weights(records, weights)
@@ -547,15 +651,24 @@ class Backtrack:
     size : np.ndarray
         [spots] float64: the release size of the best fit, NaN where none.
     release_time : np.ndarray
-        [spots] float64: the best fit's release time, on the detections' clock.
+        [spots] float64: the best fit's release time, on the detections'
+        clock, inside the feasible interval; NaN where none.
     spread : np.ndarray
         [spots] float64: the best fit's largest deviation, seconds.
+    earliest : np.ndarray
+        [spots] float64: the earliest release time the best fit allows,
+        seconds on the detections' clock; NaN where none.
+    latest : np.ndarray
+        [spots] float64: the latest, never after the first detection; NaN
+        where none.
     """
 
     consistent: np.ndarray
     size: np.ndarray
     release_time: np.ndarray
     spread: np.ndarray
+    earliest: np.ndarray
+    latest: np.ndarray
 
 
 def ladder_sizes(
@@ -582,24 +695,35 @@ def backtrack(
     floor: float,
     size_range: tuple[float, float],
     tolerance: float,
+    window: float | None = None,
 ) -> Backtrack:
     """The release spots consistent with the detections seen, release time and size unknown.
 
     A spot is consistent when, for some release size on the ladder within
-    ``size_range`` (``ladder_sizes``) and some release time t0, every
-    detecting sensor's predicted detection time t0 + d lies within
-    ``tolerance`` of its observed one, and no silent sensor of the layout
-    would have detected by the last observed detection: t0 + d > that time
-    for each, with d its predicted delay (inf for one that never detects).
+    ``size_range`` (``ladder_sizes``), three things hold (prompt 120,
+    AUD-01):
 
-    For one size the release times that fit every detecting sensor form the
-    interval [max(t - d) - tolerance, min(t - d) + tolerance]; the silent
-    sensors need t0 > max over them of (last - d). The spot is consistent
-    with that size when the interval is not empty and its upper end exceeds
-    the silent bound. The release time that best fits is the one that
-    centres the deviations, (max(t - d) + min(t - d)) / 2, and its spread is
-    half their range. Of the sizes that are consistent, the best fit is the
-    one of the smallest spread, the smaller size on a tie.
+    - **Timing.** Some release time t0 puts every detecting sensor's
+      predicted detection time t0 + d within ``tolerance`` of its observed
+      one, d its predicted delay.
+    - **Causality.** That t0 is no later than the first detection: a release
+      never follows its first firing.
+    - **Silence over the window.** The sensors were watched for ``window``
+      seconds after the first detection. Let d_f be the delay to the sensor
+      that fired first (on a tie, the lowest point index among them). A
+      silent sensor of delay d_q would have fired d_q - d_f after it, so the
+      spot is excluded when d_q - d_f < window - tolerance for any silent
+      sensor (inf for one that never detects, which excludes nothing).
+
+    For one size the release times that meet the first two form the interval
+    [max(t - d) - tolerance, min(min(t - d) + tolerance, t_first)], which is
+    not empty when its ends are in order: the spread, half the range of
+    t - d, is at most the tolerance, and max(t - d) - tolerance is at most
+    the first detection t_first. The release time that best fits centres the
+    deviations, (max(t - d) + min(t - d)) / 2, clamped into that interval;
+    its spread is half their range. Of the sizes that are consistent, the
+    best fit is the one of the smallest spread, the smaller size on a tie,
+    and its interval is reported with it.
 
     Parameters
     ----------
@@ -615,10 +739,20 @@ def backtrack(
         The sizes the user considers, in units.
     tolerance : float
         Seconds.
+    window : float or None
+        Seconds the sensors were watched after the first detection, at least
+        the span of the detections; the span itself when None (the
+        observation known to have lasted until the last detection).
 
     Returns
     -------
     Backtrack
+
+    Raises
+    ------
+    ValueError
+        If no detection is given, a detecting sensor is not the layout's, or
+        the window is not a finite number at least the detections' span.
     """
     if not detections:
         raise ValueError("backtracking needs at least one detection")
@@ -627,12 +761,24 @@ def backtrack(
     detecting = sorted(detections)
     silent = sorted(set(layout) - set(detecting))
     observed = np.array([detections[s] for s in detecting], dtype=np.float64)
-    last = float(observed.max())
+    first = float(observed.min())
+    span = float(observed.max()) - first
+    if window is None:
+        window = span
+    if not (math.isfinite(window) and window >= span):
+        raise ValueError(
+            f"the window must be a finite number of seconds at least the "
+            f"detections' span, {span}, got {window}"
+        )
+    # The sensor that fired first: the lowest index among those at the first time.
+    first_sensor = int(np.argmax(observed == first))
     spots = records.first_reach.shape[0]
     consistent = np.zeros(spots, dtype=bool)
     best_size = np.full(spots, np.nan)
     best_time = np.full(spots, np.nan)
     best_spread = np.full(spots, np.inf)
+    best_earliest = np.full(spots, np.nan)
+    best_latest = np.full(spots, np.nan)
     for k, size in ladder_sizes(records, floor, size_range):
         delays = records.first_reach[:, detecting, k]
         implied = observed[None, :] - delays
@@ -641,20 +787,28 @@ def backtrack(
             latest = implied.max(axis=1)
             earliest = implied.min(axis=1)
             spread = (latest - earliest) / 2.0
-        upper = earliest + tolerance
-        fits = all_reached & (spread <= tolerance)
+            lower = latest - tolerance
+            upper = np.minimum(earliest + tolerance, first)
+            fits = all_reached & (spread <= tolerance) & (lower <= first)
         if silent:
             silent_delays = records.first_reach[:, silent, k]
-            bound = (last - silent_delays).max(axis=1)
             with np.errstate(invalid="ignore"):
-                fits &= upper > bound
+                after_first = silent_delays - delays[:, first_sensor, None]
+                fits &= (after_first >= window - tolerance).all(axis=1)
         better = fits & (spread < best_spread)
         consistent |= fits
         best_size[better] = size
-        best_time[better] = ((latest + earliest) / 2.0)[better]
+        centre = (latest + earliest) / 2.0
+        with np.errstate(invalid="ignore"):
+            clamped = np.minimum(np.maximum(centre, lower), upper)
+        best_time[better] = clamped[better]
         best_spread[better] = spread[better]
+        best_earliest[better] = lower[better]
+        best_latest[better] = upper[better]
     best_spread[~consistent] = np.nan
-    return Backtrack(consistent, best_size, best_time, best_spread)
+    return Backtrack(
+        consistent, best_size, best_time, best_spread, best_earliest, best_latest
+    )
 
 
 def clean_times(
@@ -665,15 +819,19 @@ def clean_times(
 ) -> np.ndarray:
     """When the whole room is clean after a release of ``size`` at each spot (REQ-D06).
 
-    Clean is every air cell's channel below the class limit to the run's end:
-    after the last time any cell was at or above it. For the unit records the
-    level is ``limit / size``; the last time at or above it is interpolated
-    in the logarithm of the level between the two ladder levels around it,
-    the upper one replaced by the room's peak and the last time it stood
-    there when no cell reached the upper level. A level above the room's
-    peak was never reached: clean from the release's start, 0. A spot whose
-    run does not continue at least ``hold`` past that time is longer than the
-    run allows: inf.
+    Clean is every air cell's channel below the class limit to the run's end,
+    from the first stored frame after the last one at which any cell was at
+    or above it (prompt 120, AUD-02: the batch's stop reads the same frame,
+    ``release_batch.clean_since``). For the unit records the level is
+    ``limit / size``; the last time at or above it is interpolated in the
+    logarithm of the level between the two ladder levels around it, the
+    upper one replaced by the room's peak and the last time it stood there
+    when no cell reached the upper level, and the next frame is one frame
+    spacing later (``frame_interval``: exact where the frames are evenly
+    spaced, as within a run's segment; at a segment's seam the next frame
+    may come sooner). A level above the room's peak was never reached: clean
+    from the release's start, 0. A spot whose run does not continue at least
+    ``hold`` past its clean time is longer than the run allows: inf.
 
     Parameters
     ----------
@@ -690,7 +848,14 @@ def clean_times(
     np.ndarray
         [spots] float64, seconds from the release's start; inf where the run
         does not show the room clean for the hold.
+
+    Raises
+    ------
+    ValueError
+        If the records carry no frame interval.
     """
+    if records.frame_interval is None:
+        raise ValueError("the records carry no frame interval")
     limit = records.class_limit if limit is None else limit
     hold = records.hold if hold is None else hold
     level = limit / size
@@ -708,5 +873,30 @@ def clean_times(
     above = records.room_peak >= level
     with np.errstate(invalid="ignore"):
         last = _between(level, np.full(high.shape, levels[k]), a_low, high, a_high)
-    clean = np.where(above, last, 0.0)
+    clean = np.where(above, last + records.frame_interval, 0.0)
     return np.where(records.run_end - clean >= hold, clean, np.inf)
+
+
+def median(values: np.ndarray) -> float:
+    """The median of times, infinities among them: the page's "half of all spots".
+
+    On an even count the mean of the two middle values (prompt 120, AUD-02),
+    which is inf when either is.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        [n] float64, n at least one; inf allowed, NaN not.
+
+    Raises
+    ------
+    ValueError
+        If there is no value or a value is NaN.
+    """
+    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    if ordered.size == 0 or np.isnan(ordered).any():
+        raise ValueError("a median needs at least one value and no NaN")
+    middle = ordered.size // 2
+    if ordered.size % 2:
+        return float(ordered[middle])
+    return float((ordered[middle - 1] + ordered[middle]) / 2.0)

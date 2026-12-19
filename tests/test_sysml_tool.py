@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -110,6 +111,29 @@ SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
 # The design prompt 119 builds to: the compiled core's and the scripts' parts and
 # requirements, and SYSTEM.md retired.
 SLICE_CORE = ROOT / "docs" / "model_migration" / "slice_core_retire.md"
+
+
+# Prompt 120 (AUD-24, its item 4e): satisfy links added after the designs' tables
+# were written, each design constraint satisfied by the part the archived
+# register linked it to. The tables are the strategy chat's and are not edited;
+# the model's departure from them is stated here, and only here.
+AUDIT_SATISFY: dict[str, frozenset[str]] = {
+    "REQ-S10": frozenset({"config"}),
+    "REQ-S06": frozenset({"march_records"}),
+    "REQ-N03": frozenset({"march_records"}),
+    "REQ-S07": frozenset({"momentum"}),
+    "REQ-S15": frozenset({"solver_staggered"}),
+}
+
+
+def with_audit_links(
+    rows: dict[str, tuple[str, frozenset[str]]],
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """A design table's rows with prompt 120's satisfy links joined (``AUDIT_SATISFY``)."""
+    return {
+        i: (kind, by | AUDIT_SATISFY.get(i, frozenset()))
+        for i, (kind, by) in rows.items()
+    }
 
 
 def ledger_text() -> str:
@@ -1723,13 +1747,16 @@ class TestVerification:
 
         The control of the plant below: the two lock tests that run on Linux
         alone skip on Windows with such a reason (prompt 119), and a CI case
-        naming them reads them as not run here.
+        naming them reads them as not run here. The case names a second test
+        that ran: a case none of whose tests ran fails (prompt 120,
+        ``TestNoneRan``).
         """
         path = tmp_path / "junit.xml"
         path.write_text(
             "<testsuites><testsuite><testcase classname='tests.test_solver.TestBudget' "
             "name='test_it_closes'><skipped type='pytest.skip' "
             f"message='{st.PLATFORM_SKIP_PREFIX}on Linux only'/></testcase>"
+            "<testcase classname='tests.test_solver.TestBudget' name='test_it_refuses'/>"
             "</testsuite></testsuites>",
             encoding="utf-8",
         )
@@ -1737,9 +1764,21 @@ class TestVerification:
         assert results == [
             st.TestResult(
                 "tests/test_solver.py::TestBudget::test_it_closes", st.NOT_RUN_HERE
-            )
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_refuses", st.PASSED
+            ),
         ]
-        facts = model()
+        facts = model(
+            cases=(
+                case(
+                    tests=(
+                        "tests/test_solver.py::TestBudget::test_it_closes",
+                        "tests/test_solver.py::TestBudget::test_it_refuses",
+                    )
+                ),
+            )
+        )
         assert st.check_verification(facts, repo(tmp_path), results) == []
         assert st.not_run_here(facts, results) == [
             ("VC-1", "tests/test_solver.py::TestBudget::test_it_closes")
@@ -1901,6 +1940,278 @@ def drawing(elements: Sequence[str], connections: list[list[str]]) -> str:
         '<rect x="10" y="10" width="60" height="40"/><rect x="120" y="10" width="60" '
         'height="40"/><line x1="70" y1="30" x2="120" y2="30" stroke="black"/></svg>'
     )
+
+
+def reasoned_junit(path: Path, *cases: tuple[str, str, str]) -> Path:
+    """A JUnit file of ``(classname, name, outcome)`` cases: passed, or a skip's reason."""
+    body = []
+    for classname, name, outcome in cases:
+        inner = "" if outcome == "passed" else f"<skipped message='{outcome}'/>"
+        body.append(
+            f"<testcase classname='{classname}' name='{name}'>{inner}</testcase>"
+        )
+    path.write_text(
+        f"<testsuites><testsuite>{''.join(body)}</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.unit
+class TestNoneRan:
+    """Prompt 120, AUD-22 (3): a CI case none of whose tests ran is not green."""
+
+    def test_a_ci_case_whose_every_test_was_not_run_here_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """Every test of the case skipped for its platform, in every run read."""
+        results = st.read_junit(
+            reasoned_junit(
+                tmp_path / "junit.xml",
+                (
+                    "tests.test_solver.TestBudget",
+                    "test_it_closes",
+                    f"{st.PLATFORM_SKIP_PREFIX}on Linux only",
+                ),
+            )
+        )
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert len(found) == 1 and "none of its tests ran" in found[0], found
+
+
+@pytest.mark.unit
+class TestRunsReadTogether:
+    """Prompt 120, AUD-22 (3): CI's test and core jobs' runs read as one."""
+
+    NODE = "tests/test_solver.py::TestBudget::test_it_closes"
+
+    def test_a_test_skipped_in_one_run_and_passed_in_another_ran(
+        self, tmp_path: Path
+    ) -> None:
+        skipped = st.read_junit(
+            junit(
+                tmp_path / "a.xml",
+                [("tests.test_solver.TestBudget", "test_it_closes", "skipped")],
+            )
+        )
+        passed = st.read_junit(
+            junit(
+                tmp_path / "b.xml",
+                [("tests.test_solver.TestBudget", "test_it_closes", "passed")],
+            )
+        )
+        merged = st.merge_results([skipped, passed])
+        assert merged == [st.TestResult(self.NODE, st.PASSED)]
+        root = repo(tmp_path)
+        assert st.check_verification(model(), root, merged) == []
+        # Read alone, the first run fails the case.
+        assert st.check_verification(model(), root, skipped)
+
+    def test_a_failure_in_any_run_is_a_failure(self, tmp_path: Path) -> None:
+        runs = [
+            [st.TestResult(self.NODE, st.PASSED)],
+            [st.TestResult(self.NODE, st.FAILED)],
+        ]
+        assert st.merge_results(runs) == [st.TestResult(self.NODE, st.FAILED)]
+
+    def test_the_plant_the_last_run_wins_fails(self) -> None:
+        """The plant: a merge that keeps the last run's outcome reads a pass as a skip."""
+        runs = [
+            [st.TestResult(self.NODE, st.PASSED)],
+            [st.TestResult(self.NODE, st.SKIPPED)],
+        ]
+        last = {r.node: r for results in runs for r in results}
+        assert list(last.values()) != st.merge_results(runs)
+
+
+@pytest.mark.unit
+class TestAParameterNamed:
+    """Prompt 120 (VC-U03 split): a test named with a parameter's id covers that id alone."""
+
+    def test_a_class_named_with_an_id_covers_its_tests_of_that_id(self) -> None:
+        results = [
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes[trial]", st.PASSED
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes[product]", st.SKIPPED
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_refuses[trial]", st.PASSED
+            ),
+        ]
+        found = st.results_for("tests/test_solver.py::TestBudget[trial]", results)
+        assert [r.node for r in found] == [
+            "tests/test_solver.py::TestBudget::test_it_closes[trial]",
+            "tests/test_solver.py::TestBudget::test_it_refuses[trial]",
+        ]
+        assert [
+            r.outcome
+            for r in st.results_for(
+                "tests/test_solver.py::TestBudget[product]", results
+            )
+        ] == [st.SKIPPED]
+
+    def test_an_id_is_a_whole_part_of_a_joined_id(self) -> None:
+        """Prompt 120b: a test parametrised again runs under a joined id, ``[trial-budget]``.
+
+        The label is a whole part of the id, the parts joined by ``-``, in
+        either place, since pytest orders the parts by the fixtures' scopes.
+        An id that only holds the label's letters is not covered.
+        """
+        under = "tests/test_solver.py::TestBudget::"
+        results = [
+            st.TestResult(f"{under}test_it_closes[trial-budget]", st.FAILED),
+            st.TestResult(f"{under}test_it_closes[budget-trial]", st.PASSED),
+            st.TestResult(f"{under}test_it_closes[trials]", st.PASSED),
+            st.TestResult(f"{under}test_it_closes[pretrial-budget]", st.PASSED),
+            st.TestResult(f"{under}test_it_closes[product-trial_budget]", st.PASSED),
+            st.TestResult(f"{under}test_it_refuses[product-budget]", st.SKIPPED),
+        ]
+        found = st.results_for("tests/test_solver.py::TestBudget[trial]", results)
+        assert [(r.node, r.outcome) for r in found] == [
+            (f"{under}test_it_closes[trial-budget]", st.FAILED),
+            (f"{under}test_it_closes[budget-trial]", st.PASSED),
+        ]
+        found = st.results_for("tests/test_solver.py::TestBudget[product]", results)
+        assert [(r.node, r.outcome) for r in found] == [
+            (f"{under}test_it_closes[product-trial_budget]", st.PASSED),
+            (f"{under}test_it_refuses[product-budget]", st.SKIPPED),
+        ]
+        found = st.results_for(f"{under}test_it_closes[trial]", results)
+        assert [(r.node, r.outcome) for r in found] == [
+            (f"{under}test_it_closes[trial-budget]", st.FAILED),
+            (f"{under}test_it_closes[budget-trial]", st.PASSED),
+        ]
+        # A label holding a "-" is a run of whole parts, in its own order.
+        found = st.results_for(f"{under}test_it_closes[trial-budget]", results)
+        assert [r.node for r in found] == [f"{under}test_it_closes[trial-budget]"]
+        found = st.results_for(
+            "tests/test_solver.py::TestBudget[trial-budget]",
+            [
+                st.TestResult(f"{under}test_it_closes[low-trial-budget]", st.PASSED),
+                st.TestResult(f"{under}test_it_closes[trial-budgets]", st.PASSED),
+            ],
+        )
+        assert [r.node for r in found] == [f"{under}test_it_closes[low-trial-budget]"]
+
+    def test_a_name_with_an_id_exists_when_its_test_does(self, tmp_path: Path) -> None:
+        root = repo(tmp_path)
+        assert st.missing_test("tests/test_solver.py::TestBudget[trial]", root) is None
+        assert (
+            st.missing_test("tests/test_solver.py::TestNone[trial]", root) is not None
+        )
+
+
+@pytest.mark.unit
+class TestArchivedLinks:
+    """Prompt 120, AUD-24 (1): the archived register's links reached by the model.
+
+    The small model's ``solver`` satisfies REQ-T05 (a design constraint) and
+    is allocated to the function ``transport``; an archived link is reached
+    by a satisfy link of the part, by a function it is allocated to that
+    satisfies the requirement, or through an obligation derived from it.
+    """
+
+    def archive(self, tmp_path: Path, serves: dict[str, list[str]]) -> Path:
+        path = tmp_path / st.ARCHIVED_LINKS
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "".join(
+                f'[modules."src/{module}.py"]\nserves = {json.dumps(found)}\n\n'
+                for module, found in serves.items()
+            ),
+            encoding="utf-8",
+        )
+        return tmp_path
+
+    def test_a_link_reached_three_ways_and_one_reached_by_none(
+        self, tmp_path: Path
+    ) -> None:
+        capability = requirement(
+            "REQ-A01", satisfied_by=("tool.transport",), kind=st.KIND_CAPABILITY
+        )
+        derived = requirement(
+            "OBL-B01-1", satisfied_by=("sim.solver",), derived_from=("REQ-B01",)
+        )
+        orphan = requirement("REQ-B01", satisfied_by=("sim.scheme",))
+        lone = requirement("REQ-C09", satisfied_by=("sim.scheme",))
+        facts = model(
+            requirements=(requirement("REQ-T05"), capability, derived, orphan, lone)
+        )
+        root = self.archive(
+            tmp_path, {"solver": ["REQ-T05", "REQ-A01", "REQ-B01", "REQ-C09"]}
+        )
+        assert st.link_route(facts, "src/solver.py", "REQ-T05") is not None
+        assert "allocated" in st.link_route(facts, "src/solver.py", "REQ-A01")
+        assert st.link_route(facts, "src/solver.py", "REQ-B01").startswith("OBL-B01-1")
+        found = messages(st.check_archived_links(facts, root), st.CHECK_TRACEABILITY)
+        assert found == [
+            "src/solver.py served REQ-C09 in the archived register, and neither a "
+            "satisfy link of its part nor an allocation of it to a function that "
+            "satisfies it reaches it"
+        ]
+
+    def test_a_link_awaiting_feedback_that_is_reached_is_a_finding(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            st, "AWAITING_MODEL_FEEDBACK", {("src/solver.py", "REQ-T05"): "waits"}
+        )
+        root = self.archive(tmp_path, {"solver": ["REQ-T05"]})
+        found = messages(st.check_archived_links(model(), root), st.CHECK_TRACEABILITY)
+        assert found == [
+            "src/solver.py reaches REQ-T05 (REQ-T05 satisfied by the part): remove it "
+            "from AWAITING_MODEL_FEEDBACK"
+        ]
+
+    def test_the_plant_the_allocation_route_dropped_fails(self, tmp_path: Path) -> None:
+        """The plant: only the part's own satisfy links counted, in a copy of the tool."""
+        source = Path(st.__file__).read_text(encoding="utf-8")
+        old = "        if functions & satisfiers:"
+        assert source.count(old) == 1
+        planted = types.ModuleType("planted_tool")
+        planted.__file__ = st.__file__
+        sys.modules["planted_tool"] = planted
+        exec(
+            compile(source.replace(old, "        if False:"), "planted_tool", "exec"),
+            planted.__dict__,
+        )
+        namespace = planted.__dict__
+        capability = requirement(
+            "REQ-A01", satisfied_by=("tool.transport",), kind=st.KIND_CAPABILITY
+        )
+        facts = model(requirements=(requirement("REQ-T05"), capability))
+        root = self.archive(tmp_path, {"solver": ["REQ-A01"]})
+        assert st.check_archived_links(facts, root) == []
+        assert namespace["check_archived_links"](facts, root) != []
+
+
+@pytest.mark.unit
+class TestPendingShown:
+    """Prompt 120, AUD-22 (4): a pending case, and an accepted requirement it leaves unverified."""
+
+    def facts(self) -> st.ModelFacts:
+        pending = case(tests=(), pending_on="a second room (Phase 8, in 3D)")
+        return model(cases=(pending,))
+
+    def test_the_rtm_names_what_a_case_waits_on(self) -> None:
+        text = st.render_traceability(self.facts())
+        # In the matrix's row, its own column, not only in the section below.
+        assert (
+            "| REQ-T05 | solver | VC-1 | Test | ci | a second room (Phase 8, in 3D) | - | - |"
+            in text.split("## Requirements accepted and unverified")[0]
+        )
+        assert "REQ-T05" in text.split("## Requirements accepted and unverified")[1]
+
+    def test_the_reconciliation_names_it_and_does_not_call_it_verified(self) -> None:
+        text = st.render_reconciliation(self.facts(), [])
+        assert "a second room (Phase 8, in 3D)" in text
+        assert "| REQ-T05 | accepted | VC-1 | a second room (Phase 8, in 3D) |" in text
+        assert "UNVERIFIED" in text
 
 
 @pytest.mark.unit
@@ -3183,7 +3494,7 @@ class TestTheClassification:
         design names them (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
@@ -3230,7 +3541,7 @@ class TestTheClassification:
     ) -> None:
         """The controls: one kind or one satisfy link of the committed model changed."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         target = obligations if identifier.startswith("OBL-") else register
         first, by = target[identifier]
@@ -3298,10 +3609,12 @@ class TestTheFoundationSlice:
         assert sorted(rows) == sorted(FOUNDATION_REQUIREMENTS)
         assert deferred == {"REQ-S07": frozenset({"solver_staggered"})}
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        joined = {
-            i: (kind, by | deferred.get(i, frozenset()))
-            for i, (kind, by) in rows.items()
-        }
+        joined = with_audit_links(
+            {
+                i: (kind, by | deferred.get(i, frozenset()))
+                for i, (kind, by) in rows.items()
+            }
+        )
         assert {i: register[i] for i in rows} == joined
 
     def test_the_seven_comparison_can_fail(self) -> None:
@@ -3324,14 +3637,14 @@ class TestTheFoundationSlice:
         table's "the core" is read as its two parts (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
             rows, functions, register, obligations, deferred=foundation_design()[1]
         ) == [
-            "REQ-S07 is satisfied by ['solver_staggered', 'staggered'], the table "
-            "says ['staggered']"
+            "REQ-S07 is satisfied by ['momentum', 'solver_staggered', 'staggered'], the "
+            "table says ['momentum', 'staggered']"
         ]
 
     def test_the_links_are_the_designs_table(self) -> None:
@@ -3493,8 +3806,10 @@ class TestTheFlowSlice:
         rows = flow_design()
         assert sorted(rows) == sorted(FLOW_REQUIREMENTS)
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        assert {i: register[i] for i in rows} == rows
-        assert register["REQ-S07"][1] == frozenset({"staggered", "solver_staggered"})
+        assert {i: register[i] for i in rows} == with_audit_links(rows)
+        assert register["REQ-S07"][1] == frozenset(
+            {"staggered", "solver_staggered", "momentum"}
+        )
 
     def test_the_sixteen_comparison_can_fail(self) -> None:
         """The control: one satisfier of the design's table changed."""
@@ -4002,7 +4317,7 @@ class TestTheCoreSlice:
         rows = core_design()
         assert sorted(rows) == sorted(CORE_REQUIREMENTS)
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        assert {i: register[i] for i in rows} == rows
+        assert {i: register[i] for i in rows} == with_audit_links(rows)
         assert register["REQ-N02"] == (
             st.KIND_CAPABILITY,
             frozenset({"carryTheParticles"}),
@@ -4411,7 +4726,7 @@ class TestThroughTheKernel:
             for link in facts.function_links
         ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         assert {f.usage for f in facts.functions} == functions
         register = {
             r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))

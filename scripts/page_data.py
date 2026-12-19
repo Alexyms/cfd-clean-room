@@ -108,8 +108,12 @@ class PageSpec:
         Each region's weight before the reader changes it.
     max_count : int
         The most sensors the page's best layout may be asked for.
-    lowest_stand : float
-        Metres: a point only a stand can hold is left out below it.
+    window : float
+        Backtracking's default observation window, seconds after the first
+        detection (prompt 120).
+    rules : CandidateRules
+        The rules that leave points out of the candidates (prompt 120,
+        AUD-09).
     """
 
     path: Path
@@ -119,7 +123,8 @@ class PageSpec:
     floor_air: float
     default_weight: float
     max_count: int
-    lowest_stand: float
+    window: float
+    rules: dr.CandidateRules
 
 
 def _positive(value: object, where: str) -> float:
@@ -139,7 +144,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("batch", "spacing", "regions", "max_count"):
+    for key in ("batch", "spacing", "regions", "max_count", "window"):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -164,7 +169,8 @@ def load_page_spec(path: str | Path) -> PageSpec:
             regions["default_weight"], "page.regions.default_weight"
         ),
         max_count=max_count,
-        lowest_stand=dr.lowest_stand(path),
+        window=_positive(page["window"], "page.window"),
+        rules=dr.candidate_rules(path),
     )
 
 
@@ -348,21 +354,40 @@ def _sections(arrays: Sequence[tuple[str, np.ndarray]]) -> tuple[bytes, list[dic
     return b"".join(parts), table
 
 
-def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
+def build(
+    records_path: Path, spec: PageSpec, *, require_flow: bool = True
+) -> tuple[dict, bytes]:
     """The page's description and its arrays, from the batch file.
+
+    Parameters
+    ----------
+    records_path : Path
+        The batch file.
+    spec : PageSpec
+        The page's configuration.
+    require_flow : bool
+        Refuse records that do not show their flow state converged
+        (``release_batch.check_flow_provenance``). The command always requires it; only a test of the
+        page's arithmetic on records made before prompt 120 passes False.
 
     Raises
     ------
     PageDataError
         If the records were not made under the configuration's batch, base and
-        scenario (their SHA-256 differ from the records' attributes), or a
-        point reaches a level above its peak.
+        scenario (their SHA-256 differ from the records' attributes), their
+        flow state is not shown converged, or a point reaches a level above
+        its peak.
     """
     batch = rb.load_spec(spec.batch)
     config = rb.room_config(batch)
     mesh = Mesh(config)
     with h5py.File(records_path, "r") as handle:
         attrs = {key: _attribute(handle.attrs[key]) for key in sorted(handle.attrs)}
+        if require_flow:
+            try:
+                rb.check_flow_provenance(attrs, config)
+            except ValueError as error:
+                raise PageDataError(str(error)) from error
         expected = {
             "batch_sha256": batch.sha256,
             "base_sha256": rb.file_sha256(batch.base),
@@ -381,15 +406,21 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
         dx = float(mesh.x[1] - mesh.x[0])
         dy = float(mesh.y[1] - mesh.y[0])
         keep = kept_points(cells, configured, bits, spec.spacing, (dx, dy))
-        # Prompt 114: a point only a stand can hold is no candidate below the
-        # lowest stand; the records keep it.
+        # Prompts 114 and 120: the points a candidate rule leaves out are no
+        # candidates; the records keep them.
         centres = handle["point_centre"][()]
-        low = (
-            rb.stand_only(config, mesh, cells)
-            & (centres[:, 1] < spec.lowest_stand)
-            & ~configured
+        rules = dr.left_out(
+            centres,
+            configured,
+            rb.candidate_exclusions(
+                config, mesh, cells, spec.rules.door_segments, spec.rules.narrowest
+            ),
+            spec.rules.lowest,
         )
-        keep = keep[~low[keep]]
+        out = np.zeros(len(cells), dtype=bool)
+        for mask in rules.values():
+            out |= mask
+        keep = keep[~out[keep]]
         levels = handle["levels"][()].astype(np.float64)
         spots = handle["spot_name"].shape[0]
         pair_start = np.zeros(spots + 1, dtype=np.uint32)
@@ -426,6 +457,10 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
             ("spot_centre", handle["spot_centre"][()].astype(np.float64)),
             ("spot_box", handle["spot_box"][()].astype(np.float64)),
             ("spot_run_end", handle["spot_run_end"][()].astype(np.float64)),
+            (
+                "spot_frame_interval",
+                handle["spot_frame_interval"][()].astype(np.float64),
+            ),
             ("room_last_above", handle["room_last_above"][()].astype(np.float64)),
             ("room_peak", handle["room_peak"][()].astype(np.float64)),
             ("room_peak_time", handle["room_peak_time"][()].astype(np.float64)),
@@ -459,8 +494,17 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
             "points": len(cells),
             "candidates_kept": int((~configured[keep]).sum()),
             "candidates": int((~configured).sum()),
-            "lowest_stand": spec.lowest_stand,
-            "low_stands": int(low.sum()),
+            "left_out": int(out.sum()),
+            "rules": [
+                {
+                    "name": name,
+                    "reason": spec.rules.reasons[name],
+                    "count": int(mask.sum()),
+                }
+                for name, mask in rules.items()
+            ],
+            "lowest": spec.rules.lowest,
+            "narrowest": spec.rules.narrowest,
         },
         "counts": {
             "spots": int(spots),
@@ -474,7 +518,7 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
         "surfaces": {name: bit for name, (bit, _) in SURFACES.items()}
         | {"configured": CONFIGURED_BIT},
         "regions": regions(config, spec),
-        "page": {"max_count": spec.max_count},
+        "page": {"max_count": spec.max_count, "window": spec.window},
         "room": geometry(config),
         "release": {
             "unit": (

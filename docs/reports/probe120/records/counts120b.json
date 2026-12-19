@@ -1,0 +1,351 @@
+{
+ "before": "3b2425f",
+ "sets": {
+  "builder120 CI-like pair": {
+   "files": [
+    "results/builder120/wsl/all-results.xml",
+    "results/builder120/wsl/core-results.xml"
+   ],
+   "results": 10280,
+   "VC-U03-T": {
+    "before": {
+     "passed": 32,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 32
+    },
+    "after": {
+     "passed": 47,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 47
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "VC-U03-P": {
+    "before": {
+     "passed": 0,
+     "failed": 0,
+     "skipped": 31,
+     "not run here": 0,
+     "total": 31
+    },
+    "after": {
+     "passed": 0,
+     "failed": 0,
+     "skipped": 46,
+     "not run here": 0,
+     "total": 46
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "names_changed": [
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[product]",
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[trial]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[product]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[trial]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[product]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]"
+   ],
+   "names_changed_outside_cases": []
+  },
+  "tester120 CI-like files": {
+   "files": [
+    "results/tester120/wsl/part0-results.xml",
+    "results/tester120/wsl/part1-results.xml",
+    "results/tester120/wsl/core-results.xml"
+   ],
+   "results": 10280,
+   "VC-U03-T": {
+    "before": {
+     "passed": 32,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 32
+    },
+    "after": {
+     "passed": 47,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 47
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "VC-U03-P": {
+    "before": {
+     "passed": 0,
+     "failed": 0,
+     "skipped": 31,
+     "not run here": 0,
+     "total": 31
+    },
+    "after": {
+     "passed": 0,
+     "failed": 0,
+     "skipped": 46,
+     "not run here": 0,
+     "total": 46
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "names_changed": [
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[product]",
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[trial]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[product]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[trial]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[product]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]"
+   ],
+   "names_changed_outside_cases": []
+  },
+  "builder120b CI-like pair": {
+   "files": [
+    "results/builder120b/wsl/all-results.xml",
+    "results/builder120b/wsl/core-results.xml"
+   ],
+   "results": 10281,
+   "VC-U03-T": {
+    "before": {
+     "passed": 32,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 32
+    },
+    "after": {
+     "passed": 47,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 47
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "VC-U03-P": {
+    "before": {
+     "passed": 0,
+     "failed": 0,
+     "skipped": 31,
+     "not run here": 0,
+     "total": 31
+    },
+    "after": {
+     "passed": 0,
+     "failed": 0,
+     "skipped": 46,
+     "not run here": 0,
+     "total": 46
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "names_changed": [
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[product]",
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[trial]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[product]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[trial]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[product]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]"
+   ],
+   "names_changed_outside_cases": []
+  },
+  "builder120b machine of record, test_decision_page.py": {
+   "files": [
+    "results/builder120b/decision-product.xml"
+   ],
+   "results": 131,
+   "VC-U03-T": {
+    "before": {
+     "passed": 32,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 32
+    },
+    "after": {
+     "passed": 47,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 47
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[trial-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[trial-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[trial-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[trial-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "VC-U03-P": {
+    "before": {
+     "passed": 31,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 31
+    },
+    "after": {
+     "passed": 46,
+     "failed": 0,
+     "skipped": 0,
+     "not run here": 0,
+     "total": 46
+    },
+    "added": [
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_below_low]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-high_negative]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_empty]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_a_traced_range_no_answer_can_use[product-low_zero]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-budget]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-count]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-floor]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-size]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-tolerance]",
+     "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse::test_each_bad_value_shows_no_answer_until_corrected[product-window]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-high]",
+     "tests/test_decision_page.py::TestSizesOutsideTheRecords::test_a_traced_range_reaching_outside_is_refused[product-low]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_above_level_below]",
+     "tests/test_decision_page.py::TestTheEdgesOfTheRules::test_the_level_rule_reads_floor_over_size[product-floor_below_level_above]"
+    ],
+    "added_joined": 15,
+    "dropped": []
+   },
+   "names_changed": [
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[product]",
+    "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[trial]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[product]",
+    "tests/test_decision_page.py::TestSizesOutsideTheRecords[trial]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[product]",
+    "tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]"
+   ],
+   "names_changed_outside_cases": []
+  }
+ },
+ "head": "9cb1b4374b29f3294e8083846a7ae6711c8701dd",
+ "names": 458
+}

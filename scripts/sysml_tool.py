@@ -2636,6 +2636,17 @@ def test_names(path: Path) -> set[str]:
     return names
 
 
+def split_parameter(node: str) -> tuple[str, str]:
+    """Split a named test's parameter id off: ``file::Class[trial]`` to the node and ``trial``.
+
+    The id is empty when the name ends in no bracket.
+    """
+    if node.endswith("]") and "[" in node:
+        base, _, rest = node.partition("[")
+        return base, rest[:-1]
+    return node, ""
+
+
 def split_node(node: str) -> tuple[str, str]:
     """Split ``tests/file.py::Class::test`` into the file and the rest."""
     file, _, rest = node.partition("::")
@@ -2646,8 +2657,11 @@ def missing_test(node: str, repo_root: Path) -> str | None:
     """Why a named test does not exist, or None when it does.
 
     ``node`` is a file, ``file::Class``, ``file::test`` or
-    ``file::Class::test``. A file by itself must define at least one test.
+    ``file::Class::test``, any of them with a parameter's id in brackets
+    after it (prompt 120: ``file::Class[trial]``, every test under it run
+    with that id). A file by itself must define at least one test.
     """
+    node, _ = split_parameter(node)
     file, rest = split_node(node)
     path = repo_root / file
     if not file.startswith("tests/") or not file.endswith(".py"):
@@ -2729,7 +2743,32 @@ def read_junit(path: Path) -> list[TestResult]:
 
 
 def results_for(node: str, results: Sequence[TestResult]) -> list[TestResult]:
-    """The results a named test covers: itself, its parameters, or all under it."""
+    """The results a named test covers: itself, its parameters, or all under it.
+
+    A name with a parameter's id in brackets (``file::Class[trial]``) covers
+    only the results run with that id (prompt 120): a result of the named
+    test itself or of a test under it, whose id holds the label as whole
+    parts, the parts joined by ``-`` (prompt 120b). A test that takes a
+    parametrised fixture and is parametrised again runs under a joined id,
+    ``[trial-budget]`` or ``[budget-trial]`` by the fixtures' scopes; both are
+    covered, and ``[trials]`` or ``[product-trial_budget]`` are not. A label
+    holding a ``-`` itself is a run of whole parts in its own order.
+    """
+    base, parameter = split_parameter(node)
+    if parameter:
+        label = parameter.split("-")
+        width = len(label)
+
+        def covered(result: TestResult) -> bool:
+            owner, joined = split_parameter(result.node)
+            if owner != base and not owner.startswith(base + "::"):
+                return False
+            parts = joined.split("-")
+            return any(
+                parts[i : i + width] == label for i in range(len(parts) - width + 1)
+            )
+
+        return [r for r in results if covered(r)]
     return [
         r
         for r in results
@@ -2737,6 +2776,29 @@ def results_for(node: str, results: Sequence[TestResult]) -> list[TestResult]:
         or r.node.startswith(node + "::")
         or r.node.startswith(node + "[")
     ]
+
+
+def merge_results(runs: Sequence[Sequence[TestResult]]) -> list[TestResult]:
+    """The results of several test runs read as one, a test's outcome over every run.
+
+    Prompt 120 (AUD-22): CI's test job and its core job each write a JUnit
+    file, and a parity test skips in the first and runs in the second. A
+    test is failed if it failed in any run, passed if it passed in any run
+    and failed in none, not run here if it was skipped for its platform in a
+    run and passed in none, and skipped otherwise. Tests keep the order of
+    their first appearance.
+    """
+    outcomes: dict[str, set[str]] = {}
+    for results in runs:
+        for result in results:
+            outcomes.setdefault(result.node, set()).add(result.outcome)
+    merged = []
+    for node, seen in outcomes.items():
+        for outcome in (FAILED, PASSED, NOT_RUN_HERE, SKIPPED):
+            if outcome in seen:
+                merged.append(TestResult(node, outcome))
+                break
+    return merged
 
 
 def check_verification(
@@ -2754,7 +2816,10 @@ def check_verification(
     gives them (prompt 113: the page's usability cases). A test skipped because
     of the platform is not run here (prompt 119): neither a pass nor a
     failure, so it settles nothing either way and ``not_run_here`` lists it;
-    a skip for any other reason fails a CI case. Without a JUnit file only
+    a skip for any other reason fails a CI case. A CI case none of whose
+    tests ran in the runs read fails (prompt 120, AUD-22): a test skipped for
+    its platform settles the case only where another CI platform's run is
+    read too (``merge_results``) and it passed there. Without a JUnit file only
     existence is checked, which is all a generated view may depend on.
     """
     findings: list[Finding] = []
@@ -2819,6 +2884,9 @@ def check_verification(
                         f"case {case.id} names the record {record}, which does not exist",
                     )
                 )
+        ran = False
+        named = False
+        flagged = False
         for node in case.tests:
             reason = missing_test(node, repo_root)
             if reason is not None:
@@ -2829,6 +2897,8 @@ def check_verification(
             if results is None:
                 continue
             found = results_for(node, results)
+            named = named or bool(found)
+            ran = ran or any(r.outcome in (PASSED, FAILED) for r in found)
             if not found:
                 findings.append(
                     Finding(
@@ -2839,6 +2909,11 @@ def check_verification(
                 continue
             failed = [r.node for r in found if r.outcome == FAILED]
             skipped = [r.node for r in found if r.outcome == SKIPPED]
+            flagged = (
+                flagged
+                or bool(failed)
+                or (bool(skipped) and case.runs_on == RUNS_ON_CI)
+            )
             if failed:
                 findings.append(
                     Finding(
@@ -2855,6 +2930,15 @@ def check_verification(
                         "run on the machine of record, with its report",
                     )
                 )
+        if case.runs_on == RUNS_ON_CI and named and not ran and not flagged:
+            findings.append(
+                Finding(
+                    CHECK_VERIFICATION,
+                    f"case {case.id}: none of its tests ran in the runs read; a case "
+                    "run in CI needs at least one of them run on a CI platform read "
+                    "(a test skipped for its platform settles nothing)",
+                )
+            )
     return findings
 
 
@@ -2976,6 +3060,106 @@ def document_rows(document_text: str) -> dict[str, str]:
     return rows
 
 
+# The register's archived links of each module to the requirements it served
+# (SYSTEM.md's component register, archived by prompt 119).
+ARCHIVED_LINKS = Path("docs") / "archive" / "system_map_annotations_2026-12-18.toml"
+# The archived links neither route reaches, each awaiting the strategy chat's
+# decision (prompt 120, AUD-24: a capability whose function the part is not
+# allocated to is model feedback, not an edit). An entry that a route reaches
+# again is a finding, so the list cannot go stale.
+AWAITING_MODEL_FEEDBACK: dict[tuple[str, str], str] = {
+    ("src/config.py", "REQ-A02"): (
+        "a capability watchTheSensors satisfies; config is allocated to "
+        "defineTheRoom alone"
+    ),
+    ("src/config.py", "REQ-A03"): (
+        "a capability watchTheSensors satisfies; config is allocated to "
+        "defineTheRoom alone"
+    ),
+    ("src/placement.py", "REQ-A04"): (
+        "a capability watchTheSensors satisfies; placement is allocated to "
+        "supportDecisions alone"
+    ),
+}
+
+
+def archived_links(repo_root: Path) -> list[tuple[str, str]]:
+    """The (module, requirement) pairs of the archived register, in file order; empty without it."""
+    path = repo_root / ARCHIVED_LINKS
+    if not path.is_file():
+        return []
+    import tomllib
+
+    document = tomllib.loads(path.read_text(encoding="utf-8"))
+    return [
+        (module, requirement)
+        for module, entry in document.get("modules", {}).items()
+        for requirement in entry.get("serves", [])
+    ]
+
+
+def link_route(facts: ModelFacts, module: str, requirement_id: str) -> str | None:
+    """How the part holding ``module`` reaches a requirement, or None when it does not.
+
+    A design constraint is reached when the part satisfies it; a capability
+    when the part is allocated to a function that satisfies it. Either
+    counts through an obligation derived from the requirement as through the
+    requirement itself.
+    """
+    usages = {p.usage for p in facts.parts if p.module == module}
+    functions = {
+        a.function.split(".")[-1]
+        for a in facts.allocations
+        if a.allocated.split(".")[-1] in usages
+    }
+    for requirement in facts.requirements:
+        if requirement.id != requirement_id and requirement_id not in (
+            requirement.derived_from
+        ):
+            continue
+        satisfiers = {s.split(".")[-1] for s in requirement.satisfied_by}
+        if usages & satisfiers:
+            return f"{requirement.id} satisfied by the part"
+        if functions & satisfiers:
+            return f"{requirement.id} satisfied by a function the part is allocated to"
+    return None
+
+
+def check_archived_links(facts: ModelFacts, repo_root: Path) -> list[Finding]:
+    """Every archived module-requirement link reached by the model, or awaiting a decision.
+
+    Prompt 120 (AUD-24): a link of the archived register whose module the
+    model holds as a part must be reached by one route of ``link_route``,
+    unless ``AWAITING_MODEL_FEEDBACK`` names it; a named link that is reached
+    is a finding too, so the list is kept current.
+    """
+    findings: list[Finding] = []
+    modules = {p.module for p in facts.parts}
+    for module, requirement in archived_links(repo_root):
+        if module not in modules:
+            continue
+        route = link_route(facts, module, requirement)
+        awaiting = (module, requirement) in AWAITING_MODEL_FEEDBACK
+        if route is None and not awaiting:
+            findings.append(
+                Finding(
+                    CHECK_TRACEABILITY,
+                    f"{module} served {requirement} in the archived register, and "
+                    "neither a satisfy link of its part nor an allocation of it to a "
+                    "function that satisfies it reaches it",
+                )
+            )
+        elif route is not None and awaiting:
+            findings.append(
+                Finding(
+                    CHECK_TRACEABILITY,
+                    f"{module} reaches {requirement} ({route}): remove it from "
+                    "AWAITING_MODEL_FEEDBACK",
+                )
+            )
+    return findings
+
+
 def reconcile(
     facts: ModelFacts, paths: Paths, results: Sequence[TestResult] | None = None
 ) -> list[Finding]:
@@ -2985,6 +3169,7 @@ def reconcile(
         check_model_rules(facts)
         + check_structure(facts, source)
         + check_traceability(facts, KnownIdentifiers.read(paths))
+        + check_archived_links(facts, paths.repo_root)
         + check_verification(facts, paths.repo_root, results)
         + check_drawings(facts, paths.drawings_dir)
     )
@@ -3076,22 +3261,43 @@ def render_traceability(facts: ModelFacts) -> str:
         "record names the report that holds its result.\n\n"
     )
     lines.append(
-        "| Requirement | Satisfied by | Case | Method | Runs on | Tests | Records |\n"
+        "| Requirement | Satisfied by | Case | Method | Runs on | Pending on | Tests "
+        "| Records |\n"
     )
-    lines.append("|---|---|---|---|---|---|---|\n")
+    lines.append("|---|---|---|---|---|---|---|---|\n")
     cases = {c.id: c for c in facts.cases}
     for requirement in facts.requirements:
         satisfied = ", ".join(requirement.satisfied_by) or "**none**"
         if not requirement.cases:
-            lines.append(f"| {requirement.id} | {satisfied} | **none** | | | | |\n")
+            lines.append(f"| {requirement.id} | {satisfied} | **none** | | | | | |\n")
         for case_id in requirement.cases:
             case = cases[case_id]
             tests = "<br>".join(f"`{t}`" for t in case.tests) or "-"
             records = "<br>".join(f"`{r}`" for r in case.records) or "-"
             lines.append(
                 f"| {requirement.id} | {satisfied} | {case.id} | {case.method} | "
-                f"{case.runs_on} | {tests} | {records} |\n"
+                f"{case.runs_on} | {_cell(case.pending_on) or '-'} | {tests} | "
+                f"{records} |\n"
             )
+    unverified = unverified_requirements(facts)
+    lines.append("\n## Requirements accepted and unverified\n\n")
+    lines.append(
+        "An accepted requirement every case of which is pending on later work "
+        "names no test and no record yet: it is unverified, whatever the checks "
+        "say of the rest (prompt 120).\n\n"
+    )
+    if unverified:
+        lines.append(
+            "| Requirement | Status | Case | Pending on |\n|---|---|---|---|\n"
+        )
+        for requirement, pending in unverified:
+            for case in pending:
+                lines.append(
+                    f"| {requirement.id} | {requirement.status} | {case.id} | "
+                    f"{_cell(case.pending_on)} |\n"
+                )
+    else:
+        lines.append("None.\n")
     lines.append("\n## Verification cases\n\n")
     lines.append("| Case | What it shows | Verifies |\n|---|---|---|\n")
     for case in facts.cases:
@@ -3312,6 +3518,25 @@ def render_dependencies(facts: ModelFacts, source: SourceGraph) -> str:
     return "".join(lines)
 
 
+def unverified_requirements(
+    facts: ModelFacts,
+) -> list[tuple[RequirementFact, list[CaseFact]]]:
+    """Each accepted requirement whose every case is pending, with those cases.
+
+    Prompt 120 (AUD-22): such a requirement names no test and no record and
+    passes the checks for that reason; it is unverified.
+    """
+    cases = {c.id: c for c in facts.cases}
+    found = []
+    for requirement in facts.requirements:
+        if requirement.status != "accepted" or not requirement.cases:
+            continue
+        own = [cases[c] for c in requirement.cases if c in cases]
+        if own and all(c.pending_on for c in own):
+            found.append((requirement, own))
+    return found
+
+
 def render_reconciliation(facts: ModelFacts, findings: Sequence[Finding]) -> str:
     """The reconciliation report: each check, what it read, and what it found."""
     lines = [generated_header("Reconciliation of the model with the code", facts)]
@@ -3360,6 +3585,26 @@ def render_reconciliation(facts: ModelFacts, findings: Sequence[Finding]) -> str
         lines.append(
             f"| {check} | {'PASS' if count == 0 else '**FAIL**'} | {count} |\n"
         )
+    unverified = unverified_requirements(facts)
+    lines.append(
+        "\n## Pending and unverified\n\n"
+        "A case pending on later work names no test and no record, and passes the "
+        "checks for that reason alone: the requirements it alone verifies are "
+        "**UNVERIFIED**, not settled (prompt 120).\n\n"
+    )
+    if unverified:
+        lines.append(
+            "| Requirement | Status | Case | Pending on |\n|---|---|---|---|\n"
+        )
+        for requirement, pending in unverified:
+            for case in pending:
+                lines.append(
+                    f"| {requirement.id} | {requirement.status} | {case.id} | "
+                    f"{_cell(case.pending_on)} |\n"
+                )
+        lines.append(f"\n{len(unverified)} requirement(s) UNVERIFIED.\n")
+    else:
+        lines.append("None.\n")
     if findings:
         lines.append("\n## Findings\n\n")
         for finding in findings:
@@ -3844,18 +4089,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--check", action="store_true", help="Read-only; exit 1 when stale."
     )
     views.add_argument(
-        "--junit", type=Path, help="Also check the tests' results in this file."
+        "--junit",
+        type=Path,
+        action="append",
+        help="Also check the tests' results in this file; give it once per run read.",
     )
     recon = commands.add_parser(
         "reconcile", help="Run the checks and print the report."
     )
     recon.add_argument(
-        "--junit", type=Path, help="A pytest JUnit XML file to read results from."
+        "--junit",
+        type=Path,
+        action="append",
+        help="A pytest JUnit XML file to read results from; once per run read.",
     )
     everything = commands.add_parser(
         "all", help="Validate, render, write the views, reconcile."
     )
-    everything.add_argument("--junit", type=Path)
+    everything.add_argument("--junit", type=Path, action="append")
     query = commands.add_parser("query", help="Print one topic of the exported model.")
     query.add_argument(
         "topic", choices=["parts", "interfaces", "items", "reqs", "cases", "orphans"]
@@ -3905,7 +4156,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 check=False,
             ).returncode
 
-        results = read_junit(junit) if junit else None
+        # Prompt 120 (AUD-22): every run read as one (CI's test and core jobs).
+        results = merge_results([read_junit(path) for path in junit]) if junit else None
         if args.command == "validate":
             run_validate_and_export(paths, render_viz=False)
         elif args.command == "viz":
@@ -3923,7 +4175,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(f"NOT RUN HERE: case {case_id}: {node}")
                 record = paths.cache_ast.parent / "VERIFICATION.md"
                 record.write_text(
-                    render_verification(facts, results, junit.name),
+                    render_verification(
+                        facts, results, ", ".join(path.name for path in junit)
+                    ),
                     encoding="utf-8",
                     newline="\n",
                 )

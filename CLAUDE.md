@@ -4,7 +4,7 @@
 
 Read `docs/CHARTER.md` first.
 
-Computational Fluid Dynamics engine built from scratch in Python (with a compiled C++ core) simulating clean room airflow and contamination transport. Finite Volume discretization, incompressible laminar Navier-Stokes, Eulerian multi-class particle transport with gravitational settling. Alert monitoring layer for contamination detection and sensor placement analysis.
+Computational Fluid Dynamics engine built from scratch in Python (with a compiled C++ core) simulating clean room airflow and contamination transport. Finite Volume discretization, incompressible Reynolds-averaged Navier-Stokes closed by the standard k-epsilon model with scalable wall functions (laminar for the validation cases that set no turbulence section), Eulerian multi-class particle transport with gravitational settling. Alert monitoring layer for contamination detection and sensor placement analysis.
 
 **This is a portfolio project. Code quality, readability, and professional engineering practices matter as much as functionality.**
 

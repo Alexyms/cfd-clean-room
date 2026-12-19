@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from src import decision_reference as dr
 
@@ -33,6 +34,9 @@ SOURCE = (ROOT / "src" / "decision_reference.py").read_text(encoding="utf-8")
 
 LEVELS = 1.0e-2 * 10.0 ** (np.arange(41) / 8.0)  # 0.01 to 1e3, eight a decade
 FRAMES = np.arange(0.0, 300.0, 2.0)  # seconds from the release's start
+# The frames' spacing, which a clean time adds to the last frame dirty to reach
+# the first frame clean (prompt 120, AUD-02).
+SPACING = float(FRAMES[1] - FRAMES[0])
 HOLD = 30.0
 LIMIT = 10.0
 
@@ -136,6 +140,7 @@ class Synthetic:
             # The candidate rule with no stand among the points: every point
             # is a candidate (prompt 115; TestTheCandidateRule makes one).
             point_usable=np.ones(points, dtype=bool),
+            frame_interval=np.full(spots, SPACING),
         )
 
     # -- brute force on the series --------------------------------------
@@ -198,10 +203,21 @@ class TestDetection:
     """``reach_times`` and ``detection_times`` against the frames scanned."""
 
     def test_the_default_floor_is_twenty_in_one_sample(self) -> None:
-        """REQ-D02's arithmetic: 20 / (28.3 L/min x 60 s), about 707 per m^3."""
-        floor = dr.default_floor(28.3e-3 / 60.0, 60.0)
+        """REQ-D02's arithmetic: 20 / (28.3 L/min x 60 s), about 707 per m^3.
+
+        The count is the batch configuration's, ISO 14644-1's 20 (prompt 120,
+        AUD-24: no default in the code).
+        """
+        batch = (ROOT / "configs" / "decision" / "release_batch.yaml").read_text(
+            encoding="utf-8"
+        )
+        count = yaml.safe_load(batch)["batch"]["counter"]["count"]
+        assert count == 20
+        floor = dr.default_floor(28.3e-3 / 60.0, 60.0, count)
         assert floor == pytest.approx(20.0 / 0.0283, rel=1e-12)
         assert 706.0 < floor < 708.0
+        with pytest.raises(TypeError):
+            dr.default_floor(28.3e-3 / 60.0, 60.0)  # type: ignore[call-arg]
 
     def test_every_ladder_level_is_the_scan(self, synthetic: Synthetic) -> None:
         """On the ladder the records are the scan, exactly."""
@@ -403,17 +419,21 @@ class TestPlacement:
 
 @pytest.mark.unit
 class TestTheCandidateRule:
-    """Prompt 115, preamble a: ``greedy`` defaults to the configured candidate rule.
+    """Prompts 115 and 120: ``greedy`` defaults to the configured candidate rules.
 
-    The rule (prompt 114) leaves out a point only a stand can hold below the
-    lowest stand ``configs/decision/page.yaml`` sets, the value the page's
-    data converter reads. Here the best point of every candidate is made a
-    stand at 0.1 m, the others at 1 m, so a default that ignores the rule
-    picks it and one that keeps it does not.
+    The rules (``configs/decision/page.yaml``) leave out a point below the
+    lowest height on any surface (prompt 120, AUD-09; prompt 114 left out
+    stands alone), and the points each geometric rule hands in. Here the best
+    point of every candidate is set at 0.1 m, the others at 1 m, so a default
+    that ignores the height picks it and one that keeps it does not.
     """
 
     def _ruled(
-        self, synthetic: Synthetic, tmp_path: Path, lowest: float
+        self,
+        synthetic: Synthetic,
+        tmp_path: Path,
+        lowest: float,
+        excluded: dict[str, np.ndarray] | None = None,
     ) -> tuple[dr.ReleaseRecords, int, float]:
         records = replace(synthetic.records, point_usable=None)
         size = on_ladder(records, 22, 20.0)
@@ -427,17 +447,15 @@ class TestTheCandidateRule:
                 [np.arange(heights.size, dtype=float), heights], axis=1
             ),
         )
-        stand_only = np.zeros(heights.size, dtype=bool)
-        stand_only[best] = True
         page = tmp_path / "page.yaml"
         text = (ROOT / "configs" / "decision" / "page.yaml").read_text(encoding="utf-8")
+        assert text.count("height: 0.5") == 1
         page.write_text(
-            text.replace("lowest_stand: 0.5", f"lowest_stand: {lowest}"),
-            encoding="utf-8",
+            text.replace("height: 0.5", f"height: {lowest}"), encoding="utf-8"
         )
-        return dr.with_candidate_rule(centred, stand_only, page), best, size
+        return dr.with_candidate_rule(centred, excluded or {}, page), best, size
 
-    def test_the_default_leaves_out_the_low_stand(
+    def test_the_default_leaves_out_the_low_point(
         self, synthetic: Synthetic, tmp_path: Path
     ) -> None:
         records, best, size = self._ruled(synthetic, tmp_path, 0.5)
@@ -445,17 +463,36 @@ class TestTheCandidateRule:
         assert best not in found.sensors
         usable = [p for p in range(records.peak.shape[1]) if p != best]
         assert found == dr.greedy(records, 4, 20.0, size, candidates=usable)
-        # The control: with every point allowed the low stand comes first.
+        # The control: with every point allowed the low point comes first.
         every = range(records.peak.shape[1])
         assert dr.greedy(records, 4, 20.0, size, candidates=every).sensors[0] == best
 
     def test_the_bound_is_the_configurations(
         self, synthetic: Synthetic, tmp_path: Path
     ) -> None:
-        """A bound below the stand's height keeps it: the value is read, not assumed."""
+        """A bound below the point's height keeps it: the value is read, not assumed."""
         records, best, size = self._ruled(synthetic, tmp_path, 0.05)
         assert records.point_usable is not None and records.point_usable.all()
         assert dr.greedy(records, 1, 20.0, size).sensors[0] == best
+
+    def test_a_geometric_rule_leaves_its_points_out(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        """A mask handed in by name leaves its points out; a configured sensor stays one."""
+        points = synthetic.records.peak.shape[1]
+        mask = np.zeros(points, dtype=bool)
+        mask[[2, 5]] = True
+        records, _, _ = self._ruled(
+            synthetic, tmp_path, 0.05, {dr.IN_NARROW_GAPS: mask}
+        )
+        assert records.point_usable is not None
+        assert not records.point_usable[[2, 5]].any()
+        assert records.point_usable.sum() == points - 2
+        configured = replace(records, point_configured=mask.copy())
+        rules = dr.left_out(
+            configured.point_centre, configured.point_configured, {"x": mask}, 0.05
+        )
+        assert not rules["x"].any() and not rules[dr.BELOW_HEIGHT].any()
 
     def test_no_rule_and_no_candidates_is_refused(self, synthetic: Synthetic) -> None:
         records = replace(synthetic.records, point_usable=None)
@@ -473,6 +510,70 @@ class TestTheCandidateRule:
         records, best, size = self._ruled(synthetic, tmp_path, 0.5)
         assert best in plant.greedy(records, 4, 20.0, size).sensors
 
+    def test_the_plant_a_mask_ignored_fails(
+        self, synthetic: Synthetic, tmp_path: Path
+    ) -> None:
+        """The plant: the geometric rules' masks dropped."""
+        plant = planted(
+            "    for name, mask in excluded.items():\n"
+            "        found[name] = candidate & np.asarray(mask, dtype=bool)\n",
+            "",
+        )
+        mask = np.zeros(synthetic.records.peak.shape[1], dtype=bool)
+        mask[3] = True
+        found = plant.left_out(
+            synthetic.records.point_centre
+            if synthetic.records.point_centre is not None
+            else np.ones((mask.size, 2)),
+            np.zeros(mask.size, dtype=bool),
+            {dr.ON_DOOR_LEAVES: mask},
+            0.05,
+        )
+        assert dr.ON_DOOR_LEAVES not in found
+
+
+@pytest.mark.unit
+class TestTheRulesConfiguration:
+    """Prompt 120, AUD-09: each rule and its reason read from the one configuration."""
+
+    PAGE = ROOT / "configs" / "decision" / "page.yaml"
+
+    def test_the_rules_are_the_files(self) -> None:
+        rules = dr.candidate_rules(self.PAGE)
+        assert (rules.lowest, rules.narrowest) == (0.5, 0.5)
+        assert rules.door_segments == ("door",)
+        assert set(rules.reasons) == set(dr.CANDIDATE_RULES)
+        assert all(r.strip() for r in rules.reasons.values())
+
+    @pytest.mark.parametrize(
+        ("old", "new", "named"),
+        [
+            ("height: 0.5", "height: 0", "below_height.height"),
+            ("height: 0.5", "height: true", "below_height.height"),
+            ("width: 0.5", "width: -1", "in_narrow_gaps.width"),
+            ("segments: [door]", "segments: door", "on_door_leaves.segments"),
+            (
+                "    on_floor_returns:\n      reason: a stand cannot stand",
+                "    on_floor_returns:\n      why: a stand cannot stand",
+                "on_floor_returns.reason",
+            ),
+            (
+                "  candidates:\n    below_height:",
+                "  candidates:\n    under_height:",
+                "below_height is missing",
+            ),
+        ],
+    )
+    def test_a_bad_rule_is_refused(
+        self, tmp_path: Path, old: str, new: str, named: str
+    ) -> None:
+        text = self.PAGE.read_text(encoding="utf-8")
+        assert text.count(old) == 1, old
+        path = tmp_path / "page.yaml"
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        with pytest.raises(ValueError, match=named.replace(".", r"\.")):
+            dr.candidate_rules(path)
+
 
 # ---------------------------------------------------------------------------
 # Backtracking (REQ-D05)
@@ -487,35 +588,43 @@ def brute_consistent(
     silent: list[int],
     observed: dict[int, float],
     tolerance: float,
+    window: float | None = None,
 ) -> bool:
     """Is there a release time t0 meeting every condition? Searched over every place it could be.
 
-    The conditions change only at t_i - d_i +- tolerance and at last - d_j, so
-    the candidates are those points, the midpoints between them and points
+    The conditions of prompt 120 (AUD-01), from the definition: each
+    detecting sensor within ``tolerance`` of t0 plus its delay, t0 no later
+    than the first detection, and no silent sensor that would have fired
+    less than ``window - tolerance`` after the sensor that fired first (the
+    lowest index among those at the first time). The timing conditions
+    change only at t_i - d_i +- tolerance and at the first detection, so the
+    candidates are those points, the midpoints between them and points
     beyond both ends; each is tested against the definition.
     """
     delays = {p: records.first_reach[s, p, k] for p in detecting + silent}
     if any(math.isinf(delays[p]) for p in detecting):
         return False
-    last = max(observed.values())
-    marks = []
+    first = min(observed.values())
+    span = max(observed.values()) - first
+    watched = span if window is None else window
+    fired_first = min(p for p in detecting if observed[p] == first)
+    for p in silent:
+        if delays[p] - delays[fired_first] < watched - tolerance:
+            return False
+    marks = [first]
     for p in detecting:
         marks += [
             observed[p] - delays[p] - tolerance,
             observed[p] - delays[p] + tolerance,
         ]
-    for p in silent:
-        if math.isfinite(delays[p]):
-            marks.append(last - delays[p])
     marks = sorted(marks)
     candidates = marks + [(a + b) / 2.0 for a, b in itertools.pairwise(marks)]
     candidates += [marks[0] - 1.0, marks[-1] + 1.0]
-    for t0 in candidates:
-        if all(
-            abs(observed[p] - (t0 + delays[p])) <= tolerance for p in detecting
-        ) and all(t0 + delays[p] > last for p in silent):
-            return True
-    return False
+    return any(
+        t0 <= first
+        and all(abs(observed[p] - (t0 + delays[p])) <= tolerance for p in detecting)
+        for t0 in candidates
+    )
 
 
 @pytest.mark.unit
@@ -531,10 +640,16 @@ class TestBacktracking:
             if math.isfinite(d)
         }
 
+    @pytest.mark.parametrize("extra", [None, 0.0, 30.0, 200.0])
     @pytest.mark.parametrize("seed", [0, 1, 2, 3])
     def test_the_consistent_spots_are_the_searchs(
-        self, synthetic: Synthetic, seed: int
+        self, synthetic: Synthetic, seed: int, extra: float | None
     ) -> None:
+        """Every spot's verdict is the search's, the window the span plus ``extra``.
+
+        The true release is recovered at every window: its silent sensors never
+        fire in the records' run, so they rule nothing out for it.
+        """
         records = synthetic.records
         rng = np.random.default_rng(seed)
         floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
@@ -545,14 +660,18 @@ class TestBacktracking:
         observed = self._observe(records, spot, k_true, layout, 1000.0)
         if not observed:
             pytest.skip("the drawn release reaches no sensor of the layout")
-        got = dr.backtrack(records, layout, observed, floor, size_range, tolerance)
+        span = max(observed.values()) - min(observed.values())
+        window = None if extra is None else span + extra
+        got = dr.backtrack(
+            records, layout, observed, floor, size_range, tolerance, window
+        )
         detecting = sorted(observed)
         silent = [p for p in layout if p not in observed]
         want = np.array(
             [
                 any(
                     brute_consistent(
-                        records, s, k, detecting, silent, observed, tolerance
+                        records, s, k, detecting, silent, observed, tolerance, window
                     )
                     for k, _ in sizes
                 )
@@ -668,18 +787,251 @@ class TestBacktracking:
         assert differs
 
 
+def hand_records(delays: np.ndarray, run_end: float = 600.0) -> dr.ReleaseRecords:
+    """Records of a delay per (spot, point) that is the same at every ladder level.
+
+    ``delays`` is [spots, points], seconds (inf for a point a spot never
+    reaches). Every reached point peaks far above the ladder's top, so every
+    ladder size in range reads the same delays: backtracking's search over
+    sizes then turns on the timing rules alone.
+    """
+    spots, points = delays.shape
+    first = np.repeat(delays[:, :, None], LEVELS.size, axis=2)
+    reached = np.isfinite(delays)
+    peak = np.where(reached, 10.0 * LEVELS[-1], 0.0)
+    return dr.ReleaseRecords(
+        levels=LEVELS,
+        first_reach=first,
+        peak=peak,
+        peak_time=np.where(reached, delays + 1.0, np.inf),
+        room_last_above=np.full((spots, LEVELS.size), -np.inf),
+        room_peak=np.zeros(spots),
+        room_peak_time=np.full(spots, -np.inf),
+        run_end=np.full(spots, run_end),
+        spot_centre=np.zeros((spots, 2)),
+        point_configured=np.zeros(points, dtype=bool),
+        class_limit=LIMIT,
+        hold=HOLD,
+        default_floor=1.0,
+        tolerance=10.0,
+        size_range=(0.1, 10.0),
+        point_usable=np.ones(points, dtype=bool),
+    )
+
+
+def brute_interval(
+    records: dr.ReleaseRecords,
+    s: int,
+    k: int,
+    observed: dict[int, float],
+    tolerance: float,
+) -> tuple[float, float]:
+    """The release times that fit every detection within the tolerance, none after the first.
+
+    Read off the definition one sensor at a time: each detection allows
+    [t - d - tolerance, t - d + tolerance]; the first detection caps the end.
+    """
+    low, high = -math.inf, min(observed.values())
+    for p, t in observed.items():
+        d = records.first_reach[s, p, k]
+        low = max(low, t - d - tolerance)
+        high = min(high, t - d + tolerance)
+    return low, high
+
+
+@pytest.mark.unit
+class TestTheWindow:
+    """Prompt 120, AUD-01 (2) to (4): silent sensors judged over the window watched."""
+
+    # Spot 0's silent sensor would fire 7 s after the first, spot 1's never,
+    # spot 2's 195 s after.
+    DELAYS = np.array([[5.0, 12.0], [5.0, np.inf], [5.0, 200.0]])
+
+    def test_a_silent_sensor_due_inside_the_window_rules_out_the_spot(self) -> None:
+        records = hand_records(self.DELAYS)
+        got = dr.backtrack(records, [0, 1], {0: 105.0}, 1.0, (0.1, 10.0), 10.0, 100.0)
+        assert got.consistent.tolist() == [False, True, True]
+        # A window shorter than the silent sensor's lag plus the tolerance
+        # rules nothing out: 7 s is not shorter than 15 - 10.
+        short = dr.backtrack(records, [0, 1], {0: 105.0}, 1.0, (0.1, 10.0), 10.0, 15.0)
+        assert short.consistent.tolist() == [True, True, True]
+
+    def test_a_window_shorter_than_the_detections_is_refused(self) -> None:
+        records = hand_records(self.DELAYS)
+        with pytest.raises(ValueError, match="at least the detections' span"):
+            dr.backtrack(
+                records, [0, 1], {0: 100.0, 1: 150.0}, 1.0, (0.1, 10.0), 10.0, 40.0
+            )
+
+    def test_the_first_sensor_on_a_tie_is_the_lowest_index(self) -> None:
+        """Two sensors fire together; the silent one's lag is read from point 0's delay."""
+        delays = np.array([[5.0, 9.0, 20.0]])
+        records = hand_records(delays)
+        # From point 0 the silent sensor lags 15 s, from point 1 it lags 11 s:
+        # a window of 24 s with 10 s of tolerance keeps the first, not the second.
+        got = dr.backtrack(
+            records, [0, 1, 2], {0: 50.0, 1: 50.0}, 1.0, (0.1, 10.0), 10.0, 24.0
+        )
+        assert got.consistent[0]
+
+    def test_the_release_time_lies_in_the_interval_reported(
+        self, synthetic: Synthetic
+    ) -> None:
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        sizes = dict(dr.ladder_sizes(records, floor, size_range))
+        checked = 0
+        for seed in range(8):
+            rng = np.random.default_rng(seed)
+            layout = sorted(rng.choice(9, size=4, replace=False).tolist())
+            k = list(sizes)[rng.integers(len(sizes))]
+            spot = int(rng.integers(14))
+            observed = {
+                p: 1000.0 + records.first_reach[spot, p, k] + rng.uniform(-5.0, 5.0)
+                for p in layout[:2]
+                if math.isfinite(records.first_reach[spot, p, k])
+            }
+            if not observed:
+                continue
+            got = dr.backtrack(records, layout, observed, floor, size_range, tolerance)
+            for s in np.nonzero(got.consistent)[0]:
+                k_best = next(j for j, size in sizes.items() if size == got.size[s])
+                low, high = brute_interval(records, s, k_best, observed, tolerance)
+                assert got.earliest[s] == pytest.approx(low, abs=1e-9)
+                assert got.latest[s] == pytest.approx(high, abs=1e-9)
+                assert low - 1e-9 <= got.release_time[s] <= high + 1e-9
+                checked += 1
+        assert checked > 0
+
+    def test_off_ladder_sizes_are_the_searchs(self, synthetic: Synthetic) -> None:
+        """A release of a size between two ladder sizes, traced over the ladder.
+
+        Its delays are the reference's own interpolation (``reach_times``),
+        and the search over release times is made size by size on the ladder,
+        as for a size on it. The true spot may be lost: a silent sensor that
+        fires at the next larger ladder size, or a detecting one that does
+        not reach at the next smaller, rules it out at both; the report
+        counts how often on the product's records (prompt 120).
+        """
+        records = synthetic.records
+        floor, size_range, tolerance = 20.0, (0.3, 3.0), 10.0
+        sizes = dr.ladder_sizes(records, floor, size_range)
+        compared = 0
+        for (_, low), (_, high) in itertools.pairwise(sizes):
+            size = math.sqrt(low * high)  # midway in the logarithm, off the ladder
+            delays = dr.reach_times(records, floor / size)
+            for spot in range(14):
+                layout = [0, 2, 4, 6, 8]
+                observed = {
+                    p: 300.0 + delays[spot, p]
+                    for p in layout
+                    if math.isfinite(delays[spot, p])
+                }
+                if not observed:
+                    continue
+                got = dr.backtrack(
+                    records, layout, observed, floor, size_range, tolerance
+                )
+                detecting = sorted(observed)
+                silent = [p for p in layout if p not in observed]
+                want = [
+                    any(
+                        brute_consistent(
+                            records, s, k, detecting, silent, observed, tolerance
+                        )
+                        for k, _ in sizes
+                    )
+                    for s in range(14)
+                ]
+                assert got.consistent.tolist() == want
+                compared += 1
+        assert compared > 0
+
+    def test_the_plant_the_window_ignored_fails(self) -> None:
+        """The plant: silent sensors judged with no window."""
+        plant = planted(
+            "                fits &= (after_first >= window - tolerance).all(axis=1)",
+            "                fits &= (after_first >= -tolerance).all(axis=1)",
+        )
+        records = hand_records(self.DELAYS)
+        got = plant.backtrack(
+            records, [0, 1], {0: 105.0}, 1.0, (0.1, 10.0), 10.0, 100.0
+        )
+        assert got.consistent.tolist() != [False, True, True]
+
+    def test_the_plant_the_time_not_clamped_fails(self, synthetic: Synthetic) -> None:
+        """The plant: the centre reported whether or not it is feasible."""
+        plant = planted(
+            "        best_time[better] = clamped[better]",
+            "        best_time[better] = centre[better]",
+        )
+        records = hand_records(np.array([[0.0, 8.0]]))
+        # Implied release times 100 and 107: the centre 103.5 follows the
+        # first detection at 100, the interval is [97, 100].
+        observed = {0: 100.0, 1: 115.0}
+        good = dr.backtrack(records, [0, 1], observed, 1.0, (0.1, 10.0), 10.0)
+        bad = plant.backtrack(records, [0, 1], observed, 1.0, (0.1, 10.0), 10.0)
+        assert good.release_time[0] == 100.0
+        assert bad.release_time[0] > 100.0
+
+
+@pytest.mark.unit
+class TestCausality:
+    """Prompt 120, AUD-01 (1): no release time follows the first detection."""
+
+    def test_no_release_follows_its_first_firing(self) -> None:
+        """Two sensors read at the release instant: one fired at 100 s, the other at 115 s.
+
+        Spot 0's delays are both 0, so the release times that fit the two
+        within 10 s are [105, 110]: every one after the first detection, so
+        the spot cannot be the source. Spot 1's delays (0 and 15) fit at
+        t0 = 100 exactly, the control that a causal fit is kept.
+        """
+        records = hand_records(np.array([[0.0, 0.0], [0.0, 15.0]]))
+        observed = {0: 100.0, 1: 115.0}
+        got = dr.backtrack(records, [0, 1], observed, 1.0, (0.1, 10.0), 10.0)
+        first = min(observed.values())
+        assert got.consistent[1]
+        assert got.release_time[1] == pytest.approx(100.0)
+        assert not got.consistent[0]
+        fitted = got.consistent
+        assert (got.release_time[fitted] <= first).all()
+
+    def test_the_plant_causality_dropped_fails(self) -> None:
+        """The plant: release times after the first detection allowed."""
+        plant = planted(
+            "            fits = all_reached & (spread <= tolerance) & (lower <= first)",
+            "            fits = all_reached & (spread <= tolerance)",
+        )
+        records = hand_records(np.array([[0.0, 0.0], [0.0, 15.0]]))
+        got = plant.backtrack(
+            records, [0, 1], {0: 100.0, 1: 115.0}, 1.0, (0.1, 10.0), 10.0
+        )
+        assert got.consistent[0]
+
+
 # ---------------------------------------------------------------------------
 # Clean time (REQ-D06)
 # ---------------------------------------------------------------------------
 
 
 def brute_clean(synthetic: Synthetic, level: float, hold: float) -> np.ndarray:
-    """An independent scan of the stored room maximum series, level on the ladder."""
+    """An independent scan of the stored room maximum series, level on the ladder.
+
+    Clean from the first frame after the last one at or above the level
+    (prompt 120, AUD-02); from the start when none was; never when the last
+    frame is.
+    """
     spots = synthetic.room.shape[0]
     out = np.empty(spots)
     for s in range(spots):
-        last = synthetic.room_last_at(s, level)
-        clean = 0.0 if last == -math.inf else last
+        dirty = np.nonzero(synthetic.room[s] >= level)[0]
+        if not dirty.size:
+            clean = 0.0
+        elif dirty[-1] + 1 == FRAMES.size:
+            clean = math.inf
+        else:
+            clean = float(FRAMES[dirty[-1] + 1])
         out[s] = clean if synthetic.run_end[s] - clean >= hold else math.inf
     return out
 
@@ -723,9 +1075,10 @@ class TestCleanTime:
             if records.room_peak[s] > LEVELS[len(xs) - 1]:
                 xs.append(math.log(records.room_peak[s]))
                 ys.append(records.room_peak_time[s])
-            assert got[s] == pytest.approx(
-                float(np.interp(math.log(level), xs, ys)), rel=1e-12
-            )
+            clean = float(np.interp(math.log(level), xs, ys)) + SPACING
+            # Dirty at the last frame: the run never shows it clean.
+            want = clean if clean <= records.run_end[s] else math.inf
+            assert got[s] == pytest.approx(want, rel=1e-12)
 
     def test_the_plant_the_hold_ignored_fails(self, synthetic: Synthetic) -> None:
         """The plant: the clean time reported whatever the run's length after it."""
@@ -790,7 +1143,7 @@ class TestCleanTime:
             [last_at_or_above(s, LEVELS[k]), top_time],
         )
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(want, rel=1e-12), "case 1"
+        assert got == pytest.approx(want + SPACING, rel=1e-12), "case 1"
 
         # Case 2: a level at or above the top rung, under the peak.
         s = 1
@@ -803,7 +1156,7 @@ class TestCleanTime:
             [last_at_or_above(s, LEVELS[-1]), top_time],
         )
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(want, rel=1e-12), "case 2"
+        assert got == pytest.approx(want + SPACING, rel=1e-12), "case 2"
 
         # Case 3: a release so small that the room never reaches the
         # limit's level is clean from its start, on the ladder and above it.
@@ -829,7 +1182,10 @@ class TestCleanTime:
             assert answer is None, f"case 4 at {factor} x the lowest rung"
         # On the lowest rung itself it is an answer, the scan of each room.
         got = dr.clean_times(records, 1.0, limit=LEVELS[0], hold=0.0)
-        want = [last_at_or_above(s, LEVELS[0]) for s in range(rooms.shape[0])]
+        # Clean from the frame after the last dirty one; dirty at the run's
+        # last frame, never shown clean.
+        firsts = [last_at_or_above(s, LEVELS[0]) + SPACING for s in range(3)]
+        want = [t if t <= FRAMES[-1] else np.inf for t in firsts]
         assert np.array_equal(got, want), "case 4 on the lowest rung"
 
     def test_a_level_equal_to_a_peak_or_to_a_rung(self) -> None:
@@ -865,7 +1221,7 @@ class TestCleanTime:
         level = float(records.room_peak[s])
         assert LEVELS[k] < level < LEVELS[k + 1], "at the peak: branch"
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(last_at_or_above(s, level), rel=1e-12), (
+        assert got == pytest.approx(last_at_or_above(s, level) + SPACING, rel=1e-12), (
             "at the peak"
         )
         assert got > 0.0, "at the peak: reached, so not clean from the start"
@@ -875,7 +1231,24 @@ class TestCleanTime:
         assert records.room_peak[s] == LEVELS[k], "on a rung: the peak is the rung"
         assert np.isneginf(records.room_last_above[s, k + 1]), "on a rung: branch"
         got = dr.clean_times(records, 1.0, limit=LEVELS[k], hold=0.0)[s]
-        assert got == last_at_or_above(s, LEVELS[k]), "on a rung"
+        assert got == last_at_or_above(s, LEVELS[k]) + SPACING, "on a rung"
+
+    def test_the_plant_the_last_dirty_frame_fails(self, synthetic: Synthetic) -> None:
+        """The plant: clean from the last frame dirty, main's rule before prompt 120."""
+        plant = planted(
+            "    clean = np.where(above, last + records.frame_interval, 0.0)",
+            "    clean = np.where(above, last, 0.0)",
+        )
+        size = LIMIT / LEVELS[16]
+        got = plant.clean_times(synthetic.records, size)
+        assert not np.array_equal(got, brute_clean(synthetic, LEVELS[16], HOLD))
+
+    def test_records_without_a_frame_interval_are_refused(
+        self, synthetic: Synthetic
+    ) -> None:
+        records = replace(synthetic.records, frame_interval=None)
+        with pytest.raises(ValueError, match="no frame interval"):
+            dr.clean_times(records, 1.0)
 
     @pytest.mark.parametrize(
         ("old", "new", "case"),
@@ -905,3 +1278,40 @@ class TestCleanTime:
                 self.test_a_level_equal_to_a_peak_or_to_a_rung()
         finally:
             dr.clean_times = original
+
+
+@pytest.mark.unit
+class TestTheMedian:
+    """Prompt 120, AUD-02: the page's "half of all spots", a true median."""
+
+    @pytest.mark.parametrize(
+        ("values", "want"),
+        [
+            ([3.0], 3.0),
+            ([4.0, 1.0, 3.0], 3.0),
+            ([4.0, 1.0, 3.0, 2.0], 2.5),
+            ([1.0, math.inf], math.inf),
+            ([1.0, 2.0, math.inf, math.inf], math.inf),
+            ([1.0, 2.0, 5.0, math.inf], 3.5),
+        ],
+    )
+    def test_the_middle_values_meaned_on_an_even_count(
+        self, values: list[float], want: float
+    ) -> None:
+        assert dr.median(np.array(values)) == want
+        # The count's middle, by the definition: half the values at or below.
+        if math.isfinite(want):
+            assert float(np.median(values)) == want
+
+    def test_no_value_or_a_nan_is_refused(self) -> None:
+        for values in ([], [1.0, math.nan]):
+            with pytest.raises(ValueError, match="at least one value and no NaN"):
+                dr.median(np.array(values))
+
+    def test_the_plant_the_lower_middle_fails(self) -> None:
+        """The plant: the lower of the two middle values, main's page rule."""
+        plant = planted(
+            "    return float((ordered[middle - 1] + ordered[middle]) / 2.0)",
+            "    return float(ordered[middle - 1])",
+        )
+        assert plant.median(np.array([1.0, 2.0, 3.0, 4.0])) != 2.5

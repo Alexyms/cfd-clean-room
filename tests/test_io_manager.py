@@ -66,6 +66,8 @@ from src.io_manager import (
     STEADY_CHECKPOINT,
     AlertTable,
     ArrivalRecord,
+    FlowStateRefusedError,
+    FlowStop,
     RecoveryRecord,
     RunFile,
     StepSeries,
@@ -205,6 +207,84 @@ def _convergence(checkpoint: SteadyCheckpoint) -> ConvergenceRecord:
         rule_version=checkpoint.rule_version,
         readings=readings,
     )
+
+
+@pytest.mark.unit
+class TestTheStopRequired:
+    """Prompt 120, AUD-14: a state read for a march must have stopped by the rule.
+
+    A turbulent state stopped by the error estimate under version 5, read
+    with what each rule requires: the rule's own stop and version are read,
+    another stop, another version or no record at all is refused naming what
+    it found and what it required; read with nothing required, it is read.
+    """
+
+    def stored(self, tmp_path: Path, *, recorded: bool = True) -> RunFile:
+        checkpoint = _steady(True)
+        state = replace(checkpoint.state, stop_reason="error_estimate_and_continuity")
+        run = RunFile(tmp_path / "run.h5")
+        run.write_flow_state(
+            FINGERPRINT,
+            state,
+            wall_seconds=1.0,
+            stage_seconds={},
+            rule_readings={},
+            convergence=_convergence(checkpoint) if recorded else None,
+        )
+        return run
+
+    def test_the_rules_own_stop_is_read(self, tmp_path: Path) -> None:
+        run = self.stored(tmp_path)
+        required = FlowStop("error_estimate_and_continuity", 5)
+        assert run.read_flow_state(FINGERPRINT, required).state.outer == 2
+
+    @pytest.mark.parametrize(
+        ("required", "found"),
+        [
+            (
+                FlowStop("velocity_step_below_tol", None),
+                "error_estimate_and_continuity",
+            ),
+            (FlowStop("error_estimate_and_continuity", 6), "rule version 5"),
+        ],
+    )
+    def test_another_stop_or_version_is_refused(
+        self, tmp_path: Path, required: FlowStop, found: str
+    ) -> None:
+        run = self.stored(tmp_path)
+        with pytest.raises(FlowStateRefusedError, match=found) as raised:
+            run.read_flow_state(FINGERPRINT, required)
+        assert required.stop_reason in str(raised.value)
+
+    def test_a_state_with_no_record_has_no_version(self, tmp_path: Path) -> None:
+        run = self.stored(tmp_path, recorded=False)
+        with pytest.raises(FlowStateRefusedError, match="rule version not recorded"):
+            run.read_flow_state(
+                FINGERPRINT, FlowStop("error_estimate_and_continuity", 5)
+            )
+        # Nothing required: a script that studies the state reads it.
+        assert run.read_flow_state(FINGERPRINT).convergence is None
+
+    def test_an_accepted_state_is_recorded_in_config(self, tmp_path: Path) -> None:
+        run = self.stored(tmp_path)
+        run.write_config(
+            {"solver": {}}, commit="c", started="s", machine="m", concurrent=0
+        )
+        assert run.accepted_flows() == []
+        run.record_accepted_flow(FINGERPRINT, "max_simple_iter", 5)
+        run.record_accepted_flow(OTHER_FINGERPRINT, None, None)
+        assert run.accepted_flows() == [
+            {
+                "fingerprint": FINGERPRINT,
+                "stop_reason": "max_simple_iter",
+                "rule_version": 5,
+            },
+            {
+                "fingerprint": OTHER_FINGERPRINT,
+                "stop_reason": None,
+                "rule_version": None,
+            },
+        ]
 
 
 # ---------------------------------------------------------------------------

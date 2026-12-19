@@ -50,7 +50,7 @@ import yaml
 from src import decision_reference as dr
 from src import release_batch as rb
 from src.config import MOUNT_SURFACES
-from src.mesh import Mesh
+from src.mesh import SOLID, Mesh
 from src.placement import candidates
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,7 +143,7 @@ def trial(tmp_path_factory: pytest.TempPathFactory) -> dict:
     space = rb.Workspace(folder / "batch")
     rb.run_batch(done, flow, space)
     records = folder / "records.h5"
-    rb.write_batch(done, space, records, "test")
+    rb.write_batch(done, space, records, "test", flow)
     return {
         "folder": folder,
         "records": records,
@@ -176,19 +176,25 @@ def dense(meta: dict, arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {"first_reach": first, "peak": peak, "peak_time": peak_time}
 
 
-def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndarray:
-    """[points] bool: the points left out as stands below the lowest (prompt 114, preamble e).
+RULE_ORDER = ("below_height", "on_floor_returns", "on_door_leaves", "in_narrow_gaps")
 
-    Found here from the placement's own surfaces: a point among the stand
-    candidates and no other surface's, whose cell centre is below page.yaml's
-    lowest stand, and no configured sensor.
+
+def rule_masks(
+    records_path: Path, batch_path: Path, page_path: Path
+) -> dict[str, np.ndarray]:
+    """[points] bool per candidate rule (prompts 114 and 120), found here, in the page's order.
+
+    From the configuration files' numbers and the placement's own surfaces,
+    with loops of this test's own: a point below page.yaml's height; a point
+    only a stand holds whose centre lies over a floor opening's span; a
+    point within the standoff of a door segment's leaf; a point in a run of
+    air cells, along its row or column, narrower than page.yaml's width. No
+    configured sensor is in any.
     """
     config = rb.room_config(rb.load_spec(batch_path))
     mesh = Mesh(config)
     placement = config.placement
-    lowest = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"][
-        "candidates"
-    ]["lowest_stand"]
+    rules = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]["candidates"]
     surfaces = {
         name: {
             (int(j), int(i))
@@ -205,17 +211,71 @@ def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndar
     with h5py.File(records_path, "r") as handle:
         cells = handle["point_cell"][()]
         configured = handle["point_configured"][()].astype(bool)
-    out = np.zeros(len(cells), dtype=bool)
+    solid = mesh.cell_type == SOLID
+    narrow = np.zeros_like(solid)
+    width = float(rules["in_narrow_gaps"]["width"])
+    for lines, faces, flip in ((solid, mesh.x, False), (solid.T, mesh.y, True)):
+        for line in range(lines.shape[0]):
+            start = None
+            for cell in range(lines.shape[1] + 1):
+                air = cell < lines.shape[1] and not lines[line, cell]
+                if air and start is None:
+                    start = cell
+                elif not air and start is not None:
+                    if faces[cell] - faces[start] < width - 1e-9:
+                        if flip:
+                            narrow[start:cell, line] = True
+                        else:
+                            narrow[line, start:cell] = True
+                    start = None
+    opens = [
+        (b.x_start, b.x_end)
+        for b in config.boundaries.values()
+        if b.location == "bottom" and b.type != "wall"
+    ]
+    doors = [config.boundaries[name] for name in rules["on_door_leaves"]["segments"]]
+    out = {name: np.zeros(len(cells), dtype=bool) for name in RULE_ORDER}
     for n, (j, i) in enumerate(cells):
-        key = (int(j), int(i))
-        on = {name for name, cells_ in surfaces.items() if key in cells_}
-        out[n] = on == {"stand"} and mesh.yc[j] < lowest and not configured[n]
+        if configured[n]:
+            continue
+        x, y = float(mesh.xc[i]), float(mesh.yc[j])
+        on = {name for name, found in surfaces.items() if (int(j), int(i)) in found}
+        out["below_height"][n] = y < float(rules["below_height"]["height"])
+        out["on_floor_returns"][n] = on == {"stand"} and any(
+            a <= x <= b for a, b in opens
+        )
+        for door in doors:
+            assert door.location == "left", "the product's door is on the left wall"
+            out["on_door_leaves"][n] |= (
+                x <= placement.standoff and door.y_start <= y <= door.y_end
+            )
+        out["in_narrow_gaps"][n] = narrow[j, i] or (
+            on == {"stand"} and bool(narrow[: j + 1, i].any())
+        )
     return out
 
 
-def converted(records: Path, spec: page_data.PageSpec, out: Path) -> Path:
+def left_out_points(
+    records_path: Path, batch_path: Path, page_path: Path
+) -> np.ndarray:
+    """[points] bool: the points some candidate rule leaves out (``rule_masks``)."""
+    out = np.zeros(0, dtype=bool)
+    for mask in rule_masks(records_path, batch_path, page_path).values():
+        out = mask if out.size == 0 else out | mask
+    return out
+
+
+# The product's records were made before prompt 120 and carry no record of the
+# flow state's stop, so the command refuses them (TestTheFlowOnRecord); the
+# page's arithmetic is still checked on them, converted without the check.
+PRODUCT_FLOW = {"require_flow": False}
+
+
+def converted(
+    records: Path, spec: page_data.PageSpec, out: Path, *, require_flow: bool = True
+) -> Path:
     """Run the converter into ``out``; the data file."""
-    meta, blob = page_data.build(records, spec)
+    meta, blob = page_data.build(records, spec, require_flow=require_flow)
     page_data.write(out, page_data.render(meta, blob))
     return out / page_data.DATA_FILE
 
@@ -229,7 +289,7 @@ class TestTheConverter:
         path = converted(trial["records"], trial["page"], trial["folder"] / "data")
         meta, arrays = page_data.read(path)
         keep = arrays["point_record_index"].astype(np.int64)
-        low = low_stands(
+        low = left_out_points(
             trial["records"],
             trial["folder"] / "batch.yaml",
             trial["folder"] / "page.yaml",
@@ -351,7 +411,7 @@ class TestTheConverter:
                     (j, i)[axis] % step == 0 for axis in along[name]
                 ):
                     on_lattice[n] = True
-        low = low_stands(
+        low = left_out_points(
             trial["records"],
             trial["folder"] / "batch.yaml",
             trial["folder"] / "page.yaml",
@@ -367,14 +427,78 @@ class TestTheConverter:
 
 
 @pytest.mark.integration
+class TestTheFlowOnRecord:
+    """Prompt 120, AUD-14 (2): the page's data only from records whose flow is on record.
+
+    The batch file names the flow state its runs read by its stop, outer
+    count, rule version and file hash, each read here from the flow file
+    itself; records without them, or whose flow did not stop by the room's
+    rule, are refused by the converter.
+    """
+
+    def test_the_batch_names_the_flow_its_runs_read(self, trial: dict) -> None:
+        flow = trial["folder"] / "flow.h5"
+        with h5py.File(trial["records"], "r") as handle:
+            attrs = dict(handle.attrs)
+            fingerprint = str(handle.attrs["flow_fingerprint"])
+        with h5py.File(flow, "r") as handle:
+            group = handle["flow"][fingerprint]
+            stop = str(group.attrs["stop_reason"])
+            outer = int(group.attrs["outer"])
+            version = int(group["convergence"].attrs["rule_version"])
+        assert attrs["flow_stop_reason"] == stop == "error_estimate_and_continuity"
+        assert attrs["flow_outer"] == outer
+        assert attrs["flow_rule_version"] == version == 5
+        assert attrs["flow_sha256"] == hashlib.sha256(flow.read_bytes()).hexdigest()
+
+    @pytest.mark.parametrize(
+        ("change", "named"),
+        [
+            ({"flow_stop_reason": None}, "carry no flow_stop_reason"),
+            ({"flow_sha256": None}, "carry no flow_sha256"),
+            ({"flow_stop_reason": "max_simple_iter"}, "stopped by max_simple_iter"),
+            ({"flow_rule_version": 4}, "under rule version 4"),
+        ],
+    )
+    def test_records_without_a_converged_flow_are_refused(
+        self, trial: dict, change: dict, named: str
+    ) -> None:
+        copy = trial["folder"] / f"flowless_{named.split()[-1]}.h5"
+        shutil.copyfile(trial["records"], copy)
+        with h5py.File(copy, "a") as handle:
+            for key, value in change.items():
+                if value is None:
+                    del handle.attrs[key]
+                else:
+                    handle.attrs[key] = value
+        with pytest.raises(page_data.PageDataError, match=named):
+            page_data.build(copy, trial["page"])
+
+    @pytest.mark.skipif(not PRODUCT.is_file(), reason="the product records are local")
+    def test_the_command_refuses_the_product_records(self, tmp_path: Path) -> None:
+        """The records of prompt 112 carry no record of their flow: the page is not regenerated."""
+        status = page_data.main(
+            [
+                str(PRODUCT),
+                "--config",
+                str(CONFIGS / "decision" / "page.yaml"),
+                "--out",
+                str(tmp_path),
+            ]
+        )
+        assert status == page_data.EXIT_REFUSED
+        assert not (tmp_path / page_data.DATA_FILE).exists()
+
+
+@pytest.mark.integration
 @pytest.mark.skipif(not PRODUCT.is_file(), reason="the product records are local")
 def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
     """The product record whole, within the page's 20 MB (prompt 113, section 1)."""
     spec = page_data.load_page_spec(CONFIGS / "decision" / "page.yaml")
-    path = converted(PRODUCT, spec, tmp_path)
+    path = converted(PRODUCT, spec, tmp_path, **PRODUCT_FLOW)
     assert path.stat().st_size <= 20.0e6
     meta, _ = page_data.read(path)
-    low = low_stands(
+    low = left_out_points(
         PRODUCT,
         CONFIGS / "decision" / "release_batch.yaml",
         CONFIGS / "decision" / "page.yaml",
@@ -386,23 +510,31 @@ def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
 
 
 @pytest.mark.integration
-class TestTheLowestStand:
-    """Prompt 114, preamble e: no stand below 0.5 m among the candidates, in the page and the reference."""
+class TestTheCandidateRules:
+    """Prompts 114 and 120 (AUD-09): the page and the reference leave out the same points.
+
+    Each rule's points found here (``rule_masks``), against the converter's
+    data and the reference's usable candidates; the page's assumption row
+    names each rule with its count.
+    """
 
     def test_the_page_and_the_reference_leave_out_the_same_points(
         self, trial: dict
     ) -> None:
         batch, page = trial["folder"] / "batch.yaml", trial["folder"] / "page.yaml"
-        low = low_stands(trial["records"], batch, page)
+        masks = rule_masks(trial["records"], batch, page)
+        out = left_out_points(trial["records"], batch, page)
         records = dr.read_records(trial["records"])
         config = trial["done"].config
+        rules = dr.candidate_rules(page)
         with h5py.File(trial["records"], "r") as handle:
             cells = handle["point_cell"][()]
-        usable = dr.usable_candidates(
-            records, rb.stand_only(config, Mesh(config), cells), dr.lowest_stand(page)
+        excluded = rb.candidate_exclusions(
+            config, Mesh(config), cells, rules.door_segments, rules.narrowest
         )
+        usable = dr.usable_candidates(records, excluded, rules.lowest)
         assert (
-            usable.tolist() == np.nonzero(~low & ~records.point_configured)[0].tolist()
+            usable.tolist() == np.nonzero(~out & ~records.point_configured)[0].tolist()
         )
         meta, arrays = page_data.read(
             converted(trial["records"], trial["page"], trial["folder"] / "low")
@@ -411,52 +543,54 @@ class TestTheLowestStand:
         assert (
             kept[~arrays["point_configured"].astype(bool)].tolist() == usable.tolist()
         )
-        assert meta["thinning"]["low_stands"] == int(low.sum())
-        # What makes it bite: some stand points are left out, and points
-        # below the bound on a surface stay, as do stands above it.
+        assert meta["thinning"]["left_out"] == int(out.sum())
+        assert [(r["name"], r["count"]) for r in meta["thinning"]["rules"]] == [
+            (name, int(masks[name].sum())) for name in RULE_ORDER
+        ]
+        # What makes it bite on the trial: the height and the door leave points
+        # out, and points above the height stay.
+        assert masks["below_height"].any() and masks["on_door_leaves"].any()
         heights = records.point_centre[:, 1]
-        assert low.any()
-        assert ((heights < 0.5) & ~low & ~records.point_configured).any()
-        assert ((heights >= 0.5) & np.isin(np.arange(len(low)), usable)).any()
+        assert ((heights >= 0.5) & np.isin(np.arange(len(out)), usable)).any()
 
     def _raised(self, trial: dict, folder: Path) -> Path:
-        """The trial's page configuration with the lowest stand at 0.8 m, not 0.5."""
+        """The trial's page configuration with the lowest height at 0.8 m, not 0.5."""
         text = (trial["folder"] / "page.yaml").read_text(encoding="utf-8")
-        assert text.count("lowest_stand: 0.5") == 1
+        assert text.count("height: 0.5") == 1
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "page.yaml"
-        path.write_text(
-            text.replace("lowest_stand: 0.5", "lowest_stand: 0.8"), encoding="utf-8"
-        )
+        path.write_text(text.replace("height: 0.5", "height: 0.8"), encoding="utf-8")
         return path
 
     def test_the_converter_reads_the_bound_from_its_configuration(
         self, trial: dict, tmp_path: Path
     ) -> None:
-        """Prompt 115, preamble b: page.yaml's bound moved to 0.8 m moves what the data leaves out."""
+        """Prompt 115, preamble b: page.yaml's height moved to 0.8 m moves what the data leaves out."""
         path = self._raised(trial, tmp_path / "raised")
         spec = page_data.load_page_spec(path)
-        assert spec.lowest_stand == 0.8
+        assert spec.rules.lowest == 0.8
         meta, arrays = page_data.read(
             converted(trial["records"], spec, tmp_path / "raised" / "data")
         )
         batch = trial["folder"] / "batch.yaml"
-        low = low_stands(trial["records"], batch, path)
-        assert meta["thinning"]["lowest_stand"] == 0.8
-        assert meta["thinning"]["low_stands"] == int(low.sum())
+        out = left_out_points(trial["records"], batch, path)
+        assert meta["thinning"]["lowest"] == 0.8
+        assert meta["thinning"]["left_out"] == int(out.sum())
         assert np.array_equal(
-            arrays["point_record_index"].astype(np.int64), np.nonzero(~low)[0]
+            arrays["point_record_index"].astype(np.int64), np.nonzero(~out)[0]
         )
-        # What makes it bite: more stands are left out at 0.8 m than at 0.5 m.
+        # What makes it bite: more points are left out at 0.8 m than at 0.5 m.
         assert (
-            low.sum()
-            > low_stands(trial["records"], batch, trial["folder"] / "page.yaml").sum()
+            out.sum()
+            > left_out_points(
+                trial["records"], batch, trial["folder"] / "page.yaml"
+            ).sum()
         )
 
-    def test_the_page_states_the_bound_it_was_given(
+    def test_the_page_states_the_rules_it_was_given(
         self, trial: dict, tmp_path: Path
     ) -> None:
-        """The candidates' assumption row, on data made at 0.8 m, names 0.8 m and its count."""
+        """The candidates' assumption row, on data made at 0.8 m, names 0.8 m and each count."""
         path = self._raised(trial, tmp_path / "raised")
         data = converted(
             trial["records"],
@@ -466,31 +600,18 @@ class TestTheLowestStand:
         raised = read_shown(
             "raised", data, trial["records"], trial["folder"] / "batch.yaml", path
         )
-        assert raised.lowest_stand == 0.8
+        assert raised.lowest == 0.8
         rows = drive(raised, [snap("default")])["snapshots"][0]["rows"]["fixed-body"]
-        (candidates,) = [row for row in rows if row[0] == "Sensor candidates"]
+        (candidates_row,) = [row for row in rows if row[0] == "Sensor candidates"]
         (expected,) = [
             row for row in fixed_rows(raised) if row[0] == "Sensor candidates"
         ]
-        assert candidates == expected and "from 0.8 m up" in candidates[1]
+        assert candidates_row == expected and "below 0.8 m" in candidates_row[1]
 
-    def test_the_bound_is_read_from_the_one_configuration(self, tmp_path: Path) -> None:
-        text = (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
-        assert dr.lowest_stand(CONFIGS / "decision" / "page.yaml") == 0.5
-        assert text.count("lowest_stand") == 1
-        for bad in ("0", "-0.5", "true", "'high'"):
-            planted = tmp_path / "page.yaml"
-            planted.write_text(
-                text.replace("lowest_stand: 0.5", f"lowest_stand: {bad}"),
-                encoding="utf-8",
-            )
-            with pytest.raises(ValueError, match="lowest_stand"):
-                dr.lowest_stand(planted)
-        planted.write_text(
-            text.replace("lowest_stand: 0.5", "highest: 1"), encoding="utf-8"
-        )
-        with pytest.raises(ValueError, match="missing"):
-            dr.lowest_stand(planted)
+    def test_the_rules_are_read_from_the_one_configuration(self) -> None:
+        path = CONFIGS / "decision" / "page.yaml"
+        assert page_data.load_page_spec(path).rules == dr.candidate_rules(path)
+        assert path.read_text(encoding="utf-8").count("height: 0.5") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -724,18 +845,33 @@ def parity_cases(
         nudged[min(nudged)] += 7.0
         sets = [seen, nudged]
         if len(seen) >= 2:
+            # Prompt 120 (AUD-01): the second sensor 100 s after the first, so
+            # at the default tolerance a fit of the two follows the first
+            # detection, which causality rules out.
+            first_two = sorted(seen, key=lambda p: (seen[p], p))[:2]
+            sets.append({first_two[0]: 0.0, first_two[1]: 100.0})
+        if len(seen) >= 2:
             # The earliest sensor to fire declared silent: it would have
             # detected by the last detection, so the true spot is ruled out.
             earliest = min(seen, key=lambda p: (seen[p], p))
             sets.append({p: t for p, t in seen.items() if p != earliest})
         for detections in sets:
+            span = max(detections.values()) - min(detections.values())
             for size_range in ranges:
                 # A tolerance of zero too (prompt 114): on a short trial's
                 # runs every time lies within 5 s, and only a tolerance below
                 # that lets a silent sensor rule a spot out.
-                for tolerance in (records.tolerance, 5.0, 0.0):
+                for tolerance, window in itertools.product(
+                    (records.tolerance, 5.0, 0.0), (None, span + 30.0, span + 300.0)
+                ):
                     got = dr.backtrack(
-                        records, layout, detections, floor0, size_range, tolerance
+                        records,
+                        layout,
+                        detections,
+                        floor0,
+                        size_range,
+                        tolerance,
+                        window,
                     )
                     heard = dr.backtrack(
                         records,
@@ -744,6 +880,7 @@ def parity_cases(
                         floor0,
                         size_range,
                         tolerance,
+                        window,
                     )
                     silent_bites += int((heard.consistent & ~got.consistent).any())
                     cases.append(
@@ -754,11 +891,14 @@ def parity_cases(
                             "floor": floor0,
                             "size_range": list(size_range),
                             "tolerance": tolerance,
+                            "window": window,
                             "expected": {
                                 "consistent": expected.slot(got.consistent),
                                 "size": expected.slot(got.size),
                                 "release_time": expected.slot(got.release_time),
                                 "spread": expected.slot(got.spread),
+                                "earliest": expected.slot(got.earliest),
+                                "latest": expected.slot(got.latest),
                             },
                         }
                     )
@@ -784,6 +924,23 @@ def parity_cases(
                 ):
                     case["capped_spot"] = capped_spot
                 cases.append(case)
+    # The page's median of the clean times (prompt 120, AUD-02), and of values
+    # set here: an even count, infinities among the middle ones, an odd count.
+    medians = [dr.clean_times(records, size) for size in (1.0, 0.3, 40.0, 100.0)]
+    medians += [
+        np.array([4.0, 1.0, 3.0, 2.0]),
+        np.array([1.0, 2.0, np.inf, np.inf]),
+        np.array([1.0, 2.0, 5.0, np.inf]),
+        np.array([3.0, 1.0, 2.0]),
+    ]
+    for values in medians:
+        cases.append(
+            {
+                "kind": "median",
+                "values": [float(v) if np.isfinite(v) else None for v in values],
+                "expected": {"median": expected.slot([dr.median(values)])},
+            }
+        )
     # A level below the ladder: the reference refuses it, and so must the page.
     # The size is one unit, inside the records' range, and the floor half the
     # ladder's lowest level: a size outside the range is refused first.
@@ -859,10 +1016,33 @@ JS_PLANTS = {
         "function coverage(R, sensors, floor, size, weights = null, budget = null) {\n"
         "    const w = checkedWeights(R, null);",
     ),
-    "silent_ignored": ("if (fits && silent.length) {", "if (false) {"),
+    "silent_ignored": ("for (const q of silent) {", "for (const q of []) {"),
+    # Prompt 120 (AUD-01): causality, the window and the clamp.
+    "causality_dropped": (
+        "let fits = spread <= tolerance && lower <= first;",
+        "let fits = spread <= tolerance;",
+    ),
+    "window_ignored": (
+        "if (!(reachAt(R, s, q, k) - firstDelay >= watched - tolerance)) {",
+        "if (!(reachAt(R, s, q, k) - firstDelay >= -tolerance)) {",
+    ),
+    "time_not_clamped": (
+        "bestTime[s] = Math.min(Math.max(centre, lower), upper);",
+        "bestTime[s] = centre;",
+    ),
     "hold_ignored": (
         "out[s] = R.runEnd[s] - clean >= h ? clean : Infinity;",
         "out[s] = clean;",
+    ),
+    # Prompt 120 (AUD-02): the clean time from the last frame dirty, and the
+    # lower of the two middle values.
+    "clean_last_dirty": (
+        "between(level, R.levels[k], aLow, high, aHigh) + R.frameInterval[s]",
+        "between(level, R.levels[k], aLow, high, aHigh)",
+    ),
+    "median_lower": (
+        "return (sorted[middle - 1] + sorted[middle]) / 2.0;",
+        "return sorted[middle - 1];",
     ),
     "level_one_off": (
         "    return lo - 1;\n  }",
@@ -941,7 +1121,7 @@ class TestParity:
 def test_the_product_data_is_the_references(tmp_path: Path) -> None:
     """The product records whole (prompt 113, section 3): every answer of the same states."""
     spec = page_data.load_page_spec(CONFIGS / "decision" / "page.yaml")
-    data = converted(PRODUCT, spec, tmp_path / "data")
+    data = converted(PRODUCT, spec, tmp_path / "data", **PRODUCT_FLOW)
     summary = run_parity(data, PRODUCT, tmp_path / "run")
     assert summary["differences"] == 0, summary["first"]
 
@@ -1054,6 +1234,7 @@ MESSAGES = {
         "records cover."
     ),
     "tolerance": "Timing tolerance (s) must be zero or a positive number.",
+    "window": "Watched after the first detection (s) must be zero or a positive number.",
     "range": (
         "Release sizes traced (units) must be two positive numbers, "
         "the second at least the first."
@@ -1072,6 +1253,11 @@ NO_SEARCH = (
 UNTIMED = (
     "{n} sensor{s} marked as fired {verb} no time; give each a time it fired to "
     "trace the release."
+)
+WINDOW_SHORT = (
+    "The sensors were watched {window} s after the first detection, less than the "
+    "{span} s between the first and the last; give a time watched at least that "
+    "long to trace the release."
 )
 
 
@@ -1136,6 +1322,7 @@ class Shown:
     capped: np.ndarray
     floor: float
     tolerance: float
+    window: float
     size_range: tuple[float, float]
     cap: float
     hold: float
@@ -1151,8 +1338,10 @@ class Shown:
     release_duration: float
     lowest_floor: float
     max_count: int
-    lowest_stand: float
-    low_stands: int
+    lowest: float
+    narrowest: float
+    rules: list[tuple[str, int, str]]
+    left_out: int
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1214,7 +1403,7 @@ def read_shown(
     """The data set's records and the defaults its configuration files give."""
     # The page's points: every point but the stands below the lowest
     # (prompt 114, preamble e), found here, so a point's index is the page's.
-    low = low_stands(records_path, batch_path, page_path)
+    low = left_out_points(records_path, batch_path, page_path)
     records = cut(dr.read_records(records_path), np.nonzero(~low)[0])
     with h5py.File(records_path, "r") as handle:
         spot_names = [
@@ -1281,6 +1470,7 @@ def read_shown(
         capped=capped,
         floor=count / (flow * sample),
         tolerance=float(batch["backtracking"]["tolerance"]),
+        window=float(page_section["window"]),
         size_range=tuple(float(s) for s in batch["ladder"]["sizes"]),
         cap=float(batch["run"]["cap"]),
         hold=float(batch["run"]["hold"]),
@@ -1301,8 +1491,17 @@ def read_shown(
         release_duration=float(event["duration"]),
         lowest_floor=float(batch["ladder"]["lowest_floor"]),
         max_count=int(page_section["max_count"]),
-        lowest_stand=float(page_section["candidates"]["lowest_stand"]),
-        low_stands=int(low.sum()),
+        lowest=float(page_section["candidates"]["below_height"]["height"]),
+        narrowest=float(page_section["candidates"]["in_narrow_gaps"]["width"]),
+        rules=[
+            (
+                name,
+                int(mask.sum()),
+                str(page_section["candidates"][name]["reason"]),
+            )
+            for name, mask in rule_masks(records_path, batch_path, page_path).items()
+        ],
+        left_out=int(low.sum()),
     )
 
 
@@ -1325,7 +1524,10 @@ def shown(
         pytest.skip("the product records are local")
     page_path = CONFIGS / "decision" / "page.yaml"
     data = converted(
-        PRODUCT, page_data.load_page_spec(page_path), tmp_path_factory.mktemp("shown")
+        PRODUCT,
+        page_data.load_page_spec(page_path),
+        tmp_path_factory.mktemp("shown"),
+        **PRODUCT_FLOW,
     )
     return read_shown(
         "product", data, PRODUCT, CONFIGS / "decision" / "release_batch.yaml", page_path
@@ -1453,6 +1655,7 @@ def default_state(shown: Shown) -> dict:
         "budget": None,
         "weights": [weight for _, _, weight in shown.regions],
         "tolerance": shown.tolerance,
+        "window": shown.window,
         "size_range": shown.size_range,
         "mode": "spot",
         "release_spot": spot,
@@ -1554,6 +1757,14 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             s="" if untimed == 1 else "s",
             verb="has" if untimed == 1 else "have",
         )
+    elif not demonstration and state["window"] < (
+        span := max(state["detections"].values(), default=0.0)
+        - min(state["detections"].values(), default=0.0)
+    ):
+        # Prompt 120: the sensors were watched at least until the last detection.
+        texts["backtrack"] = WINDOW_SHORT.format(
+            window=js_number(state["window"]), span=js_number(span)
+        )
     else:
         texts["backtrack"], fired, fits = tracing(shown, state, texts)
         drawn.update(fired=fired, quiet=n - fired)
@@ -1573,7 +1784,9 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             if capped
             else math.inf
         )
-        middle = float(np.sort(clean)[(every - 1) // 2])
+        # The median by NumPy's rule, the two middle values meaned on an even
+        # count (prompt 120, AUD-02).
+        middle = float(np.median(clean))
         half = (
             f"clear within {shown.duration(middle)}"
             if math.isfinite(middle)
@@ -1607,8 +1820,10 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
     truth = None
     texts["backtrack-detail"] = (
         f"Release sizes considered: {js_number(low)} to {js_number(high)} units; "
-        f"tolerance {js_number(state['tolerance'])} s."
+        f"tolerance {js_number(state['tolerance'])} s; watched "
+        f"{js_number(state['window'])} s after the first detection."
     )
+    window = state["window"]
     if state["mode"] == "spot":
         pick = demonstration_size(shown, state["floor"], state["size"], (low, high))
         if pick is None:
@@ -1629,6 +1844,9 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
             f"your choice whose detections the records hold exactly; {len(detections)} of "
             f"{len(sensors)} sensors fire."
         )
+        # Watched to its run's end, on the release's clock (prompt 120).
+        if detections:
+            window = float(r.run_end[truth]) - min(detections.values())
     if not detections:
         if truth is None:
             words = "Mark at least one sensor that fired to see where the release could have been."
@@ -1639,7 +1857,7 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
         )
         return words, 0, None
     got = dr.backtrack(
-        r, sensors, detections, state["floor"], (low, high), state["tolerance"]
+        r, sensors, detections, state["floor"], (low, high), state["tolerance"], window
     )
     fits = int(got.consistent.sum())
     head = f"These detections fit {fits} of {shown.spots} release spots"
@@ -1654,6 +1872,15 @@ def en_gb(value: float) -> str:
     """``Number.prototype.toLocaleString("en-GB")``: thousands by commas, at most three decimals."""
     text = f"{Decimal(value).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP):,f}"
     return text.rstrip("0").rstrip(".")
+
+
+# Where each candidate rule's points are, in the page's words (prompt 120).
+RULE_WORDS = {
+    "below_height": "below {lowest} m",
+    "on_floor_returns": "on stands over a floor return",
+    "on_door_leaves": "on a door's leaf",
+    "in_narrow_gaps": "in a gap narrower than {narrowest} m",
+}
 
 
 def fixed_rows(shown: Shown) -> list[list[str]]:
@@ -1684,11 +1911,13 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
         ],
         [
             "Sensor candidates",
-            "every point the runs read on a wall, the ceiling or furniture, and on a stand "
-            f"from {js_number(shown.lowest_stand)} m up: the {shown.low_stands} stand points "
-            f"below {js_number(shown.lowest_stand)} m are left out, a counter at floor level "
-            "being impractical",
-            "configs/decision/page.yaml (Alex, 2026-12-15)",
+            "every point the runs read on a wall, the ceiling, furniture or a stand, but "
+            f"the {shown.left_out} a rule leaves out: "
+            + "; ".join(
+                f"{count} {RULE_WORDS[name].format(lowest=js_number(shown.lowest), narrowest=js_number(shown.narrowest))} ({reason})"
+                for name, count, reason in shown.rules
+            ),
+            "configs/decision/page.yaml (Alex, 2026-12-15; prompt 120)",
         ],
         [
             "What is counted",
@@ -1774,6 +2003,7 @@ class TestWhatThePageShows:
         assert boxes["budget"] == {**boxes["budget"], "value": "60", "disabled": True}
         assert boxes["floor"]["value"] == js_fixed(shown.floor, 1)
         assert boxes["tolerance"]["value"] == js_number(shown.tolerance)
+        assert boxes["window"]["value"] == js_number(shown.window)
         low, high = shown.size_range
         assert (boxes["size-low"]["value"], boxes["size-high"]["value"]) == (
             js_number(low),
@@ -1796,6 +2026,10 @@ class TestWhatThePageShows:
         assert (
             texts["tolerance-default"]
             == f"{js_number(shown.tolerance)} s: one counting window"
+        )
+        assert texts["window-default"] == (
+            f"{js_number(shown.window)} s, for entered detections; a demonstration is "
+            "watched to its run's end"
         )
         assert texts["range-default"] == (
             f"{js_number(low)} to {js_number(high)} units: the sizes the records cover"
@@ -1895,7 +2129,7 @@ class TestWhatThePageShows:
         capped = np.nonzero(np.isinf(clean))[0]
         finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
         assert capped.size and finite.size
-        assert math.isfinite(np.sort(clean)[(clean.size - 1) // 2])
+        assert math.isfinite(np.median(clean))
         assert np.isinf(clean.max())
         state = {**default_state(shown), "size": low}
         out = drive(
@@ -1922,15 +2156,20 @@ class TestWhatThePageShows:
         r = shown.records
         reach = np.isfinite(r.first_reach[:, :, 0]).sum(axis=0)
         reach[r.point_configured] = -1
-        added = int(np.argmax(reach))
         removed = shown.configured[0]
-        changed = [*shown.configured[1:], added]
         best = list(dr.greedy(r, 4, shown.floor, 1.0).sensors)
-        # What makes it bite: each layout detects a different share.
-        shares = {
-            tuple(layout): dr.coverage(r, layout, shown.floor, 1.0).share
-            for layout in (shown.configured, changed, best)
-        }
+        # The candidate that reads the most spots and, added, makes the three
+        # layouts detect three different shares: what makes it bite.
+        for added in (int(p) for p in np.argsort(-reach, kind="stable")):
+            if reach[added] < 0:
+                continue
+            changed = [*shown.configured[1:], added]
+            shares = {
+                tuple(layout): dr.coverage(r, layout, shown.floor, 1.0).share
+                for layout in (shown.configured, changed, best)
+            }
+            if len(set(shares.values())) == 3:
+                break
         assert len(set(shares.values())) == 3, shares
         out = drive(
             shown,
@@ -2024,6 +2263,7 @@ BAD_INPUTS = {
     "size": ("size", ["", "abc", "0", "-2"], "1"),
     "floor": ("floor", ["", "abc", "0", "-5"], None),
     "tolerance": ("tolerance", ["", "abc", "-1"], None),
+    "window": ("window", ["", "abc", "-1"], None),
     "count": ("count", ["", "abc", "0", "-1", "2.5", "{over}"], "4"),
     "budget": ("budget", ["", "abc", "0", "-5"], "60"),
 }
@@ -2039,11 +2279,11 @@ class TestNoAnswerFromAnInputItCannotUse:
     ) -> None:
         box, values, good = BAD_INPUTS[control]
         if good is None:
-            good = (
-                js_fixed(shown.floor, 1)
-                if box == "floor"
-                else js_number(shown.tolerance)
-            )
+            good = {
+                "floor": js_fixed(shown.floor, 1),
+                "tolerance": js_number(shown.tolerance),
+                "window": js_number(shown.window),
+            }[box]
         state = default_state(shown)
         if box == "floor":
             state["floor"] = float(good)
@@ -2183,10 +2423,20 @@ class TestSizesOutsideTheRecords:
     """Finding 2: a size the records do not cover is refused in words (REQ-U03)."""
 
     def test_no_spot_is_called_longer_than_its_run(self, shown: Shown) -> None:
-        """At both ends of the range and at one unit, each spot never clean is a capped run."""
+        """At both ends of the range and at one unit, each spot never clean is a capped run.
+
+        Or, between two ladder levels, within a frame of what its run confirms:
+        the batch stopped on the room's own frames at the largest size's level,
+        and the reference interpolates the frame after the last one dirty
+        between the ladder levels around it, good to a frame (prompt 120).
+        """
+        r = shown.records
         for size in (*shown.size_range, 1.0):
-            clean = dr.clean_times(shown.records, size)
-            assert not (np.isinf(clean) & ~shown.capped).any(), size
+            clean = dr.clean_times(r, size)
+            at = dr.clean_times(r, size, hold=0.0)
+            never = np.isinf(clean) & ~shown.capped
+            edge = r.run_end - r.hold - at > -r.frame_interval
+            assert not (never & ~edge).any(), size
 
     def test_a_size_outside_is_refused(self, shown: Shown) -> None:
         low, high = shown.size_range
@@ -2314,6 +2564,7 @@ def page_state(state: dict) -> dict:
         "size": state["size"],
         "budget": state["budget"],
         "tolerance": state["tolerance"],
+        "window": state["window"],
         "sizeRange": list(state["size_range"]),
         "mode": state["mode"],
         "releaseSpot": state["release_spot"],
@@ -2445,6 +2696,79 @@ class TestTracingBelowTheRecords:
         )
         assert_shows(views[1], shown, {**state, "floor": float(typed)})
         assert views[1]["texts"]["answer-backtrack"].startswith("These detections fit")
+
+
+@pytest.mark.integration
+class TestTheWindow:
+    """Prompt 120, AUD-01: the time watched after the first detection, on the page.
+
+    The detections carried over from the demonstration are traced at windows
+    from their own span to far past it, at the default tolerance and at none:
+    each sentence is the reference's at that window. A window shorter than
+    the detections' span is refused in words.
+    """
+
+    def test_each_window_is_the_references(self, shown: Shown) -> None:
+        """Each window's sentence is the reference's, on a layout where the window bites.
+
+        The layout is the configured sensors and the candidates that read the
+        most spots; the detection is the first to fire of the demonstration's
+        release, the others declared silent. Of the layouts so made, the first
+        whose count of fitting spots changes with the window is traced at
+        each, so the page's window is shown to change its answer.
+        """
+        base = carried(shown)
+        k, _ = demonstration_size(shown, shown.floor, 1.0, shown.size_range)
+        r = shown.records
+        spot = base["release_spot"]
+        reach = np.isfinite(r.first_reach[:, :, k]).sum(axis=0)
+        ranked = [
+            int(p)
+            for p in np.argsort(-reach, kind="stable")
+            if p not in shown.configured
+        ]
+        for extra in (2, 4, 8, 16):
+            sensors = sorted(shown.configured + ranked[:extra])
+            fired = {
+                p: float(r.first_reach[spot, p, k])
+                for p in sensors
+                if math.isfinite(r.first_reach[spot, p, k])
+            }
+            first = min(fired, key=lambda p: (fired[p], p))
+            detections = {first: fired[first]}
+            windows = (0.0, shown.window, 300.0)
+            counts = {
+                int(
+                    dr.backtrack(
+                        r, sensors, detections, shown.floor, shown.size_range, 0.0, w
+                    ).consistent.sum()
+                )
+                for w in windows
+            }
+            if len(counts) > 1:
+                break
+        # What makes it bite: the window changes how many spots fit.
+        assert len(counts) > 1, counts
+        state = {**base, "sensors": sensors, "detections": detections}
+        for tolerance in (shown.tolerance, 0.0):
+            for window in windows:
+                assert_answers(
+                    shown, {**state, "tolerance": tolerance, "window": window}
+                )
+
+    def test_a_window_shorter_than_the_detections_is_refused(
+        self, shown: Shown
+    ) -> None:
+        state = carried(shown)
+        detections = dict(state["detections"])
+        first = min(detections, key=lambda p: (detections[p], p))
+        detections[first] -= 50.0
+        times = detections.values()
+        span = max(times) - min(times)
+        got = assert_answers(
+            shown, {**state, "detections": detections, "window": span - 1.0}
+        )
+        assert got["backtrack"].startswith("The sensors were watched")
 
 
 @pytest.mark.integration

@@ -99,6 +99,7 @@ from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
 )
 from src.solver_transport import (  # noqa: E402 -- follows sys.path.insert
     ConservationBreachError,
+    leftover_account,
 )
 from src.time_integration import (  # noqa: E402 -- follows sys.path.insert
     FlowNotConvergedError,
@@ -110,6 +111,12 @@ from src.time_integration import (  # noqa: E402 -- follows sys.path.insert
 
 EXIT_DONE = 0
 EXIT_NOT_CONVERGED = 1
+# Said on the error stream when a run accepts an unconverged flow (prompt 120).
+ACCEPT_WARNING = (
+    "WARNING: --accept-unconverged-flow: this run marches on any flow state it "
+    "reads whatever stopped its solve; every state its rule did not stop is "
+    "recorded in the run file"
+)
 EXIT_REFUSED = 2
 # The device's error 719 ended the run (a cuda run's child, or the runner when
 # it does not resume).
@@ -388,6 +395,10 @@ def summary(record: RunRecord, config: SimConfig, scenario: Path) -> list[str]:
         "budget closure (residual, relative to the particles supplied; the "
         "implicit solve's leftover, booked, ADR-016):"
     )
+    # Prompt 120 (AUD-06): the leftover is physical and is stated apart from
+    # the booking's closure, signed and as the running sum of its absolute
+    # value over the stored frames.
+    frames = RunFile(record.path).read_frame_budgets()
     for k, budget in enumerate(record.budgets):
         size = config.particle_sizes[k]
         if budget.current is None:
@@ -413,6 +424,22 @@ def summary(record: RunRecord, config: SimConfig, scenario: Path) -> list[str]:
         lines.append(
             f"  class {k} ({size * 1e6:g} um): residual {budget.residual():.6g}, "
             f"{relative}; {leftover}"
+        )
+    lines.append(
+        "the implicit solve's leftover, physical (relative to the particles "
+        "supplied; signed, then the running sum of its absolute value over the "
+        "stored frames, a lower bound on the steps' own, prompt 120):"
+    )
+    for k in range(len(record.budgets)):
+        size = config.particle_sizes[k]
+        try:
+            account = leftover_account([frame[k] for frame in frames])
+        except ValueError as reason:
+            lines.append(f"  class {k} ({size * 1e6:g} um): not defined ({reason})")
+            continue
+        lines.append(
+            f"  class {k} ({size * 1e6:g} um): signed {account.signed:.3e}, "
+            f"absolute {account.absolute:.3e} over {account.frames} frames"
         )
     if record.recovery is not None:
         lines.extend(recovery_lines(record.recovery, config.particle_sizes))
@@ -491,6 +518,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--flows-from", type=Path, help="a run file whose flow states to reuse"
     )
     parser.add_argument(
+        "--accept-unconverged-flow",
+        action="store_true",
+        help=(
+            "march on a flow state its stopping rule did not stop (prompt 120): "
+            "said on the error stream and recorded in the run file"
+        ),
+    )
+    parser.add_argument(
         "--concurrent",
         type=int,
         default=0,
@@ -514,6 +549,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ValueError, KeyError, FileNotFoundError, TypeError) as err:
         print(f"error: {err}", file=sys.stderr)
         return EXIT_REFUSED
+    if args.accept_unconverged_flow and not args.child:
+        print(ACCEPT_WARNING, file=sys.stderr)
     if config.backend == CUDA_BACKEND and not args.child:
         return supervise(args)
     lock = None
@@ -529,6 +566,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             restart=args.restart,
             flows_from=args.flows_from,
             provenance=Provenance.here(commit(), args.concurrent),
+            accept_unconverged_flow=args.accept_unconverged_flow,
         )
     except (FlowNotConvergedError, TransientStepError, ConservationBreachError) as err:
         print(f"error: {err}", file=sys.stderr)
@@ -550,6 +588,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\n".join(transient_summary(record, args.scenario)))
     else:
         print("\n".join(summary(record, config, args.scenario)))
+    accepted = RunFile(record.path).accepted_flows()
+    if accepted:
+        print(
+            f"WARNING: {len(accepted)} flow state(s) marched on though their rule did "
+            "not stop them (--accept-unconverged-flow), recorded in the run file: "
+            + ", ".join(
+                f"{a['fingerprint'][:12]} ({a['stop_reason']}, rule version "
+                f"{a['rule_version']})"
+                for a in accepted
+            ),
+            file=sys.stderr,
+        )
     return EXIT_DONE
 
 
@@ -797,6 +847,8 @@ def child_arguments(args: argparse.Namespace, restart: Path | None) -> list[str]
     if args.flows_from is not None and restart is None:
         out += ["--flows-from", str(args.flows_from)]
     out += ["--concurrent", str(args.concurrent)]
+    if args.accept_unconverged_flow:
+        out.append("--accept-unconverged-flow")
     if args.quiet:
         out.append("--quiet")
     return [*out, "--child"]
