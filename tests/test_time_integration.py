@@ -1015,6 +1015,35 @@ class TestAStateTheRuleDidNotStopIsRefused:
                 provenance=PROVENANCE,
             )
 
+    def test_the_flag_marches_and_records_the_state(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """--accept-unconverged-flow: the march runs, says so and records the state."""
+        kept = tmp_path / "kept.h5"
+        _copy_run(clean_out.record.path, kept)
+        _mark_flow_states(kept, "max_simple_iter", None)
+        raw = rescheduled(coarse_raw("scenario_clean_out.yaml"), 1.0, {})
+        scenario = _scenario_file(tmp_path, raw)
+        out = tmp_path / "run.h5"
+        argv = [str(scenario), "--out", str(out), "--flows-from", str(kept)]
+        argv += ["--quiet", "--accept-unconverged-flow"]
+        assert run_scenario.main(argv) == run_scenario.EXIT_DONE
+        err = capsys.readouterr().err
+        assert run_scenario.ACCEPT_WARNING in err
+        assert "1 flow state(s) marched on though their rule did not stop them" in err
+        (accepted,) = RunFile(out).accepted_flows()
+        assert accepted["stop_reason"] == "max_simple_iter"
+        assert accepted["rule_version"] == 5
+        assert accepted["fingerprint"] in RunFile(out).flow_fingerprints()
+        # The control: without the flag the same run is refused.
+        again = [str(scenario), "--out", str(tmp_path / "b.h5"), "--quiet"]
+        again += ["--flows-from", str(kept)]
+        assert run_scenario.main(again) == run_scenario.EXIT_REFUSED
+        assert "max_simple_iter" in capsys.readouterr().err
+
     @pytest.mark.parametrize(("stop_reason", "rule_version"), MARKS)
     def test_a_restarted_state_is_refused(
         self,

@@ -113,6 +113,7 @@ from src.io_manager import (
     OPEN_STEP,
     AlertTable,
     ArrivalRecord,
+    FlowStop,
     RecoveryRecord,
     RunFile,
     StepSeries,
@@ -139,12 +140,14 @@ from src.monitor import SENSOR_FACE_RTOL as SENSOR_FACE_RTOL
 from src.particles import ParticlePhysics
 from src.scenarios import Interval, ScenarioManager
 from src.solver_staggered import (
+    STOP_REASONS,
     FlowState,
     StaggeredSolver,
     SteadyCheckpoint,
     TransientResume,
     TransientStep,
     TransientStepError,
+    rule_version,
 )
 from src.solver_transport import MassBudget, TransportSolver
 from src.staggered import FaceVelocities, allocate_fields
@@ -873,6 +876,8 @@ class _Run:
         self.cells = sensor_cells(config, self.mesh)
         self.names = [sensor.name for sensor in config.sensors]
         self.states: dict[str, FlowState] = {}
+        # Prompt 120 (AUD-14): set by run() from its argument.
+        self.accept_unconverged_flow = False
         # Each state this run solved on the device, by fingerprint: the solve
         # whose resident fields the device's march copies on the device (prompt
         # 105); a state read from a file, or solved elsewhere, has none.
@@ -931,10 +936,10 @@ class _Run:
             key = interval.fingerprint
             if key not in self.states:
                 if key in held:
-                    self._read(self.run, key, RUN_FILE)
+                    self._read(self.run, key, RUN_FILE, interval.config)
                 elif key in kept_held:
                     assert kept is not None
-                    self._read(kept, key, KEPT, copy=True)
+                    self._read(kept, key, KEPT, interval.config, copy=True)
                 else:
                     resume = None
                     if steady is not None and steady[0] == key:
@@ -942,9 +947,48 @@ class _Run:
                     self._solve(interval, previous, resume)
             previous = (key, self.states[key])
 
-    def _read(self, source: RunFile, key: str, origin: str, copy: bool = False) -> None:
-        """A state from a run file; with ``copy`` written into this run's."""
-        record = source.read_flow_state(key)
+    def _read(
+        self,
+        source: RunFile,
+        key: str,
+        origin: str,
+        config: SimConfig,
+        copy: bool = False,
+    ) -> None:
+        """A state from a run file; with ``copy`` written into this run's.
+
+        The state must have stopped by the interval's rule, at its current
+        version (prompt 120, AUD-14), unless the run accepts an unconverged
+        flow, when it is read whatever its stop, a warning is logged and the
+        state is recorded in this run's file.
+
+        Raises
+        ------
+        FlowStateRefusedError
+            If the state's stop or rule version is not the rule's and the run
+            does not accept an unconverged flow.
+        """
+        required = required_stop(config)
+        if self.accept_unconverged_flow:
+            record = source.read_flow_state(key)
+            version = (
+                None if record.convergence is None else record.convergence.rule_version
+            )
+            if record.state.stop_reason != required.stop_reason or (
+                required.rule_version is not None and version != required.rule_version
+            ):
+                logger.warning(
+                    "ACCEPTED AN UNCONVERGED FLOW: state %s stopped by %s under rule "
+                    "version %s, not by %s under %s (--accept-unconverged-flow)",
+                    key[:12],
+                    record.state.stop_reason,
+                    version,
+                    required.stop_reason,
+                    required.rule_version,
+                )
+                self.run.record_accepted_flow(key, record.state.stop_reason, version)
+        else:
+            record = source.read_flow_state(key, required)
         if copy:
             self.run.write_flow_state(
                 key,
@@ -1312,6 +1356,15 @@ class CoreRun(CoreMarch, _Run):
     """
 
 
+def required_stop(config: SimConfig) -> FlowStop:
+    """The stop a march requires of a flow state it reads (prompt 120, AUD-14).
+
+    The configured rule's stop, at the version a solver built from the
+    configuration applies (``solver_staggered.rule_version``).
+    """
+    return FlowStop(STOP_REASONS[config.stopping_rule], rule_version(config))
+
+
 def _run_state(
     config: SimConfig,
     run: RunFile,
@@ -1353,6 +1406,7 @@ def run(
     | None = None,
     provenance: Provenance | None = None,
     initial: FlowState | None = None,
+    accept_unconverged_flow: bool = False,
 ) -> RunRecord | TransientRunRecord:
     """Run a scenario under tier 1 or a transient flow under tier 2 (ADR-014 A, D).
 
@@ -1383,6 +1437,11 @@ def run(
         Tier 2 only: a new run's state at t = 0 (the state at rest when
         None), stored as its step-0 frame. Refused under tier 1 and on a
         restart, which reads the run file's.
+    accept_unconverged_flow : bool, optional
+        Tier 1: march on a flow state read from ``flows_from`` or from the
+        run file a restart continues though its configured rule did not
+        stop it (prompt 120, AUD-14), logged as a warning and recorded in
+        the run file (``RunFile.accepted_flows``). False refuses it.
 
     Returns
     -------
@@ -1513,6 +1572,7 @@ def run(
                 f"{kept.path} was run with, so its flow states are not this run's"
             )
     state = _run_state(config, run_path, on_step)
+    state.accept_unconverged_flow = accept_unconverged_flow
     if restart is None:
         given = provenance if provenance is not None else Provenance.here()
         run_path.write_config(

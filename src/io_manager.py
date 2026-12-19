@@ -208,6 +208,9 @@ _SERIES = ("residual_history", "velocity_steps", "viscosity_steps")
 # The child of /flow/<fingerprint>/ that holds the solve's ConvergenceRecord
 # (REQ-V04), and how a state whose file has none reads.
 CONVERGENCE = "convergence"
+# The /config attribute that lists the flow states a run marched on though
+# their rule did not stop them (prompt 120, AUD-14: --accept-unconverged-flow).
+ACCEPTED_FLOWS_ATTR = "accepted_unconverged_flows"
 READINGS = "readings"
 CONVERGENCE_NOT_RECORDED = "convergence not recorded"
 _SHA256_DIGITS = 64
@@ -264,6 +267,66 @@ class RunConfig:
     machine: str
     concurrent: int
     device_stages: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class FlowStop:
+    """The stop a march accepts of a flow state it reads (prompt 120, AUD-14).
+
+    Parameters
+    ----------
+    stop_reason : str
+        The configured rule's stop (``solver_staggered.STOP_REASONS``).
+    rule_version : int or None
+        The rule's current version (``solver_staggered.rule_version``); None
+        under a rule that has none (velocity_step).
+    """
+
+    stop_reason: str
+    rule_version: int | None
+
+
+class FlowStateRefusedError(ValueError):
+    """A flow state its configured rule did not stop, refused for a march (AUD-14).
+
+    Parameters
+    ----------
+    path : Path
+        The file the state was read from.
+    fingerprint : str
+        The state's key.
+    stop_reason : str or None
+        The stop the state records.
+    rule_version : int or None
+        The rule version its convergence record holds; None where it holds
+        none.
+    required : FlowStop
+        What the configuration's rule stops with.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        fingerprint: str,
+        stop_reason: str | None,
+        rule_version: int | None,
+        required: FlowStop,
+    ) -> None:
+        self.path = path
+        self.fingerprint = fingerprint
+        self.stop_reason = stop_reason
+        self.rule_version = rule_version
+        self.required = required
+        found = "not recorded" if rule_version is None else str(rule_version)
+        wanted = "none" if required.rule_version is None else str(required.rule_version)
+        super().__init__(
+            f"{path}: flow state {fingerprint[:12]} stopped by {stop_reason} under "
+            f"rule version {found}, and the configuration's rule stops by "
+            f"{required.stop_reason} under rule version {wanted}: a march reads only "
+            "a state its rule stopped (scripts/run_scenario.py "
+            "--accept-unconverged-flow marches on it anyway and records it in the "
+            "run file)"
+        )
 
 
 @dataclass(frozen=True)
@@ -1330,8 +1393,20 @@ class RunFile:
                 return ()
             return tuple(sorted(run_file[FLOW]))
 
-    def read_flow_state(self, fingerprint: str) -> FlowRecord:
+    def read_flow_state(
+        self, fingerprint: str, required: FlowStop | None = None
+    ) -> FlowRecord:
         """Read back a flow state written by ``write_flow_state``.
+
+        Parameters
+        ----------
+        fingerprint : str
+            The state's key.
+        required : FlowStop or None
+            For a march (prompt 120, AUD-14): the state must have stopped by
+            this stop under this rule version, its convergence record's (a
+            state with no record holds no version). None reads the state
+            whatever its stop, for a script that studies it.
 
         Returns
         -------
@@ -1347,6 +1422,9 @@ class RunFile:
             If the group holds some but not all of ``k``, ``eps`` and ``nu_t``,
             or a convergence record whose residual history does not hold one
             entry per outer iteration of the state.
+        FlowStateRefusedError
+            With ``required``, when the state's stop or rule version is not
+            the one required.
         """
         with h5py.File(self.path, "r") as run_file:
             if fingerprint not in run_file.get(FLOW, {}):
@@ -1370,9 +1448,54 @@ class RunFile:
         )
         if convergence is not None:
             _check_convergence(convergence, state)
+        if required is not None:
+            version = None if convergence is None else convergence.rule_version
+            if state.stop_reason != required.stop_reason or (
+                required.rule_version is not None and version != required.rule_version
+            ):
+                raise FlowStateRefusedError(
+                    self.path, fingerprint, state.stop_reason, version, required
+                )
         return FlowRecord(
             state, float(attrs["wall_seconds"]), stages, readings, convergence
         )
+
+    def record_accepted_flow(
+        self, fingerprint: str, stop_reason: str | None, rule_version: int | None
+    ) -> None:
+        """Record in ``/config`` a flow state marched on though its rule did not stop it.
+
+        Written only under ``--accept-unconverged-flow`` (prompt 120, AUD-14),
+        as the attribute ACCEPTED_FLOWS_ATTR: a JSON list of each state's
+        fingerprint, stop reason and rule version, appended to by a restart.
+
+        Raises
+        ------
+        KeyError
+            If the file holds no ``/config``.
+        """
+        with h5py.File(self.path, "a") as run_file:
+            if CONFIG not in run_file:
+                raise KeyError(f"{self.path} holds no /{CONFIG}")
+            group = run_file[CONFIG]
+            found = json.loads(str(group.attrs.get(ACCEPTED_FLOWS_ATTR, "[]")))
+            found.append(
+                {
+                    "fingerprint": fingerprint,
+                    "stop_reason": stop_reason,
+                    "rule_version": rule_version,
+                }
+            )
+            group.attrs[ACCEPTED_FLOWS_ATTR] = json.dumps(found)
+
+    def accepted_flows(self) -> list[dict]:
+        """The flow states recorded by ``record_accepted_flow``; empty when none."""
+        with h5py.File(self.path, "r") as run_file:
+            if CONFIG not in run_file:
+                return []
+            return json.loads(
+                str(run_file[CONFIG].attrs.get(ACCEPTED_FLOWS_ATTR, "[]"))
+            )
 
     # ------------------------------------------------------------------
     # /transport/
