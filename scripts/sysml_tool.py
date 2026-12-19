@@ -2746,18 +2746,29 @@ def results_for(node: str, results: Sequence[TestResult]) -> list[TestResult]:
     """The results a named test covers: itself, its parameters, or all under it.
 
     A name with a parameter's id in brackets (``file::Class[trial]``) covers
-    only the results run with that id: the test itself so parametrised, or
-    every test under it whose id is the one named (prompt 120).
+    only the results run with that id (prompt 120): a result of the named
+    test itself or of a test under it, whose id holds the label as whole
+    parts, the parts joined by ``-`` (prompt 120b). A test that takes a
+    parametrised fixture and is parametrised again runs under a joined id,
+    ``[trial-budget]`` or ``[budget-trial]`` by the fixtures' scopes; both are
+    covered, and ``[trials]`` or ``[product-trial_budget]`` are not. A label
+    holding a ``-`` itself is a run of whole parts in its own order.
     """
     base, parameter = split_parameter(node)
     if parameter:
-        mark = f"[{parameter}]"
-        return [
-            r
-            for r in results
-            if r.node == node
-            or (r.node.startswith(base + "::") and r.node.endswith(mark))
-        ]
+        label = parameter.split("-")
+        width = len(label)
+
+        def covered(result: TestResult) -> bool:
+            owner, joined = split_parameter(result.node)
+            if owner != base and not owner.startswith(base + "::"):
+                return False
+            parts = joined.split("-")
+            return any(
+                parts[i : i + width] == label for i in range(len(parts) - width + 1)
+            )
+
+        return [r for r in results if covered(r)]
     return [
         r
         for r in results
