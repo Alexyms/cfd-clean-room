@@ -83,6 +83,9 @@ function run(c) {
       return { time: D.cleanTimes(R, c.size, c.limit, c.hold) };
     case "weights":
       return { weights: D.regionWeights(R, c.regions) };
+    case "median":
+      // JSON holds no infinity: null stands for one.
+      return { median: [D.median(c.values.map((v) => (v === null ? Infinity : v)))] };
     default:
       throw new Error(`unknown case ${c.kind}`);
   }

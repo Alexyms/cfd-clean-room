@@ -33,6 +33,9 @@ SOURCE = (ROOT / "src" / "decision_reference.py").read_text(encoding="utf-8")
 
 LEVELS = 1.0e-2 * 10.0 ** (np.arange(41) / 8.0)  # 0.01 to 1e3, eight a decade
 FRAMES = np.arange(0.0, 300.0, 2.0)  # seconds from the release's start
+# The frames' spacing, which a clean time adds to the last frame dirty to reach
+# the first frame clean (prompt 120, AUD-02).
+SPACING = float(FRAMES[1] - FRAMES[0])
 HOLD = 30.0
 LIMIT = 10.0
 
@@ -136,6 +139,7 @@ class Synthetic:
             # The candidate rule with no stand among the points: every point
             # is a candidate (prompt 115; TestTheCandidateRule makes one).
             point_usable=np.ones(points, dtype=bool),
+            frame_interval=np.full(spots, SPACING),
         )
 
     # -- brute force on the series --------------------------------------
@@ -915,12 +919,22 @@ class TestCausality:
 
 
 def brute_clean(synthetic: Synthetic, level: float, hold: float) -> np.ndarray:
-    """An independent scan of the stored room maximum series, level on the ladder."""
+    """An independent scan of the stored room maximum series, level on the ladder.
+
+    Clean from the first frame after the last one at or above the level
+    (prompt 120, AUD-02); from the start when none was; never when the last
+    frame is.
+    """
     spots = synthetic.room.shape[0]
     out = np.empty(spots)
     for s in range(spots):
-        last = synthetic.room_last_at(s, level)
-        clean = 0.0 if last == -math.inf else last
+        dirty = np.nonzero(synthetic.room[s] >= level)[0]
+        if not dirty.size:
+            clean = 0.0
+        elif dirty[-1] + 1 == FRAMES.size:
+            clean = math.inf
+        else:
+            clean = float(FRAMES[dirty[-1] + 1])
         out[s] = clean if synthetic.run_end[s] - clean >= hold else math.inf
     return out
 
@@ -964,9 +978,10 @@ class TestCleanTime:
             if records.room_peak[s] > LEVELS[len(xs) - 1]:
                 xs.append(math.log(records.room_peak[s]))
                 ys.append(records.room_peak_time[s])
-            assert got[s] == pytest.approx(
-                float(np.interp(math.log(level), xs, ys)), rel=1e-12
-            )
+            clean = float(np.interp(math.log(level), xs, ys)) + SPACING
+            # Dirty at the last frame: the run never shows it clean.
+            want = clean if clean <= records.run_end[s] else math.inf
+            assert got[s] == pytest.approx(want, rel=1e-12)
 
     def test_the_plant_the_hold_ignored_fails(self, synthetic: Synthetic) -> None:
         """The plant: the clean time reported whatever the run's length after it."""
@@ -1031,7 +1046,7 @@ class TestCleanTime:
             [last_at_or_above(s, LEVELS[k]), top_time],
         )
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(want, rel=1e-12), "case 1"
+        assert got == pytest.approx(want + SPACING, rel=1e-12), "case 1"
 
         # Case 2: a level at or above the top rung, under the peak.
         s = 1
@@ -1044,7 +1059,7 @@ class TestCleanTime:
             [last_at_or_above(s, LEVELS[-1]), top_time],
         )
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(want, rel=1e-12), "case 2"
+        assert got == pytest.approx(want + SPACING, rel=1e-12), "case 2"
 
         # Case 3: a release so small that the room never reaches the
         # limit's level is clean from its start, on the ladder and above it.
@@ -1070,7 +1085,10 @@ class TestCleanTime:
             assert answer is None, f"case 4 at {factor} x the lowest rung"
         # On the lowest rung itself it is an answer, the scan of each room.
         got = dr.clean_times(records, 1.0, limit=LEVELS[0], hold=0.0)
-        want = [last_at_or_above(s, LEVELS[0]) for s in range(rooms.shape[0])]
+        # Clean from the frame after the last dirty one; dirty at the run's
+        # last frame, never shown clean.
+        firsts = [last_at_or_above(s, LEVELS[0]) + SPACING for s in range(3)]
+        want = [t if t <= FRAMES[-1] else np.inf for t in firsts]
         assert np.array_equal(got, want), "case 4 on the lowest rung"
 
     def test_a_level_equal_to_a_peak_or_to_a_rung(self) -> None:
@@ -1106,7 +1124,7 @@ class TestCleanTime:
         level = float(records.room_peak[s])
         assert LEVELS[k] < level < LEVELS[k + 1], "at the peak: branch"
         got = dr.clean_times(records, 1.0, limit=level, hold=0.0)[s]
-        assert got == pytest.approx(last_at_or_above(s, level), rel=1e-12), (
+        assert got == pytest.approx(last_at_or_above(s, level) + SPACING, rel=1e-12), (
             "at the peak"
         )
         assert got > 0.0, "at the peak: reached, so not clean from the start"
@@ -1116,7 +1134,24 @@ class TestCleanTime:
         assert records.room_peak[s] == LEVELS[k], "on a rung: the peak is the rung"
         assert np.isneginf(records.room_last_above[s, k + 1]), "on a rung: branch"
         got = dr.clean_times(records, 1.0, limit=LEVELS[k], hold=0.0)[s]
-        assert got == last_at_or_above(s, LEVELS[k]), "on a rung"
+        assert got == last_at_or_above(s, LEVELS[k]) + SPACING, "on a rung"
+
+    def test_the_plant_the_last_dirty_frame_fails(self, synthetic: Synthetic) -> None:
+        """The plant: clean from the last frame dirty, main's rule before prompt 120."""
+        plant = planted(
+            "    clean = np.where(above, last + records.frame_interval, 0.0)",
+            "    clean = np.where(above, last, 0.0)",
+        )
+        size = LIMIT / LEVELS[16]
+        got = plant.clean_times(synthetic.records, size)
+        assert not np.array_equal(got, brute_clean(synthetic, LEVELS[16], HOLD))
+
+    def test_records_without_a_frame_interval_are_refused(
+        self, synthetic: Synthetic
+    ) -> None:
+        records = replace(synthetic.records, frame_interval=None)
+        with pytest.raises(ValueError, match="no frame interval"):
+            dr.clean_times(records, 1.0)
 
     @pytest.mark.parametrize(
         ("old", "new", "case"),
@@ -1146,3 +1181,40 @@ class TestCleanTime:
                 self.test_a_level_equal_to_a_peak_or_to_a_rung()
         finally:
             dr.clean_times = original
+
+
+@pytest.mark.unit
+class TestTheMedian:
+    """Prompt 120, AUD-02: the page's "half of all spots", a true median."""
+
+    @pytest.mark.parametrize(
+        ("values", "want"),
+        [
+            ([3.0], 3.0),
+            ([4.0, 1.0, 3.0], 3.0),
+            ([4.0, 1.0, 3.0, 2.0], 2.5),
+            ([1.0, math.inf], math.inf),
+            ([1.0, 2.0, math.inf, math.inf], math.inf),
+            ([1.0, 2.0, 5.0, math.inf], 3.5),
+        ],
+    )
+    def test_the_middle_values_meaned_on_an_even_count(
+        self, values: list[float], want: float
+    ) -> None:
+        assert dr.median(np.array(values)) == want
+        # The count's middle, by the definition: half the values at or below.
+        if math.isfinite(want):
+            assert float(np.median(values)) == want
+
+    def test_no_value_or_a_nan_is_refused(self) -> None:
+        for values in ([], [1.0, math.nan]):
+            with pytest.raises(ValueError, match="at least one value and no NaN"):
+                dr.median(np.array(values))
+
+    def test_the_plant_the_lower_middle_fails(self) -> None:
+        """The plant: the lower of the two middle values, main's page rule."""
+        plant = planted(
+            "    return float((ordered[middle - 1] + ordered[middle]) / 2.0)",
+            "    return float(ordered[middle - 1])",
+        )
+        assert plant.median(np.array([1.0, 2.0, 3.0, 4.0])) != 2.5

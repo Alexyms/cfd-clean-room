@@ -798,6 +798,23 @@ def parity_cases(
                 ):
                     case["capped_spot"] = capped_spot
                 cases.append(case)
+    # The page's median of the clean times (prompt 120, AUD-02), and of values
+    # set here: an even count, infinities among the middle ones, an odd count.
+    medians = [dr.clean_times(records, size) for size in (1.0, 0.3, 40.0, 100.0)]
+    medians += [
+        np.array([4.0, 1.0, 3.0, 2.0]),
+        np.array([1.0, 2.0, np.inf, np.inf]),
+        np.array([1.0, 2.0, 5.0, np.inf]),
+        np.array([3.0, 1.0, 2.0]),
+    ]
+    for values in medians:
+        cases.append(
+            {
+                "kind": "median",
+                "values": [float(v) if np.isfinite(v) else None for v in values],
+                "expected": {"median": expected.slot([dr.median(values)])},
+            }
+        )
     # A level below the ladder: the reference refuses it, and so must the page.
     # The size is one unit, inside the records' range, and the floor half the
     # ladder's lowest level: a size outside the range is refused first.
@@ -890,6 +907,16 @@ JS_PLANTS = {
     "hold_ignored": (
         "out[s] = R.runEnd[s] - clean >= h ? clean : Infinity;",
         "out[s] = clean;",
+    ),
+    # Prompt 120 (AUD-02): the clean time from the last frame dirty, and the
+    # lower of the two middle values.
+    "clean_last_dirty": (
+        "between(level, R.levels[k], aLow, high, aHigh) + R.frameInterval[s]",
+        "between(level, R.levels[k], aLow, high, aHigh)",
+    ),
+    "median_lower": (
+        "return (sorted[middle - 1] + sorted[middle]) / 2.0;",
+        "return sorted[middle - 1];",
     ),
     "level_one_off": (
         "    return lo - 1;\n  }",
@@ -1617,7 +1644,9 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             if capped
             else math.inf
         )
-        middle = float(np.sort(clean)[(every - 1) // 2])
+        # The median by NumPy's rule, the two middle values meaned on an even
+        # count (prompt 120, AUD-02).
+        middle = float(np.median(clean))
         half = (
             f"clear within {shown.duration(middle)}"
             if math.isfinite(middle)
@@ -1949,7 +1978,7 @@ class TestWhatThePageShows:
         capped = np.nonzero(np.isinf(clean))[0]
         finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
         assert capped.size and finite.size
-        assert math.isfinite(np.sort(clean)[(clean.size - 1) // 2])
+        assert math.isfinite(np.median(clean))
         assert np.isinf(clean.max())
         state = {**default_state(shown), "size": low}
         out = drive(

@@ -431,6 +431,10 @@ def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
             ("spot_centre", handle["spot_centre"][()].astype(np.float64)),
             ("spot_box", handle["spot_box"][()].astype(np.float64)),
             ("spot_run_end", handle["spot_run_end"][()].astype(np.float64)),
+            (
+                "spot_frame_interval",
+                handle["spot_frame_interval"][()].astype(np.float64),
+            ),
             ("room_last_above", handle["room_last_above"][()].astype(np.float64)),
             ("room_peak", handle["room_peak"][()].astype(np.float64)),
             ("room_peak_time", handle["room_peak_time"][()].astype(np.float64)),

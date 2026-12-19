@@ -667,7 +667,7 @@ class TestTheRecordContract:
 # The reference's fields whose dataset in the batch file has another name, and
 # the ones that are the file's attributes: written out here, not derived from
 # the reader, so a renamed or mis-mapped field fails.
-READ_FROM = {"run_end": "spot_run_end"}
+READ_FROM = {"run_end": "spot_run_end", "frame_interval": "spot_frame_interval"}
 ATTRIBUTES = ("class_limit", "hold", "default_floor", "tolerance")
 
 
@@ -789,16 +789,21 @@ def scan_reach(scan: Scan, levels: np.ndarray, level: float) -> np.ndarray:
 def scan_clean(scan: Scan, levels: np.ndarray, level: float, hold: float) -> float:
     """The room's clean time at ``level`` from the frames alone (REQ-D06).
 
-    The last frame at or above the level (``np.interp`` straight in ln(level)
-    on the two ladder levels' last times off the ladder, the room's peak and
-    the last time it stood there closing the bracket), 0 where the room never
-    reached it, kept when the run goes on for ``hold`` after it and inf if not.
+    The first frame after the last one at or above the level (prompt 120,
+    AUD-02); off the ladder, the last frame at or above by ``np.interp``
+    straight in ln(level) on the two ladder levels' last times (the room's
+    peak and the last time it stood there closing the bracket) plus the
+    frames' spacing; 0 where the room never reached it; kept when the run
+    goes on for ``hold`` after it and inf if not.
     """
     peak = float(scan.room.max())
+    spacing = float(np.median(np.diff(scan.times)))
     if peak < level:
         clean = 0.0
     elif level in levels:
-        clean = scan_last(scan, level)
+        dirty = np.nonzero(scan.room >= level)[0]
+        last = dirty[-1]
+        clean = np.inf if last + 1 == scan.times.size else float(scan.times[last + 1])
     else:
         k = int(np.searchsorted(levels, level, side="right")) - 1
         high = scan_last(scan, levels[k + 1])
@@ -819,7 +824,7 @@ def scan_clean(scan: Scan, levels: np.ndarray, level: float, hold: float) -> flo
                     float(scan.times[at_peak[-1]]),
                 ],
             )
-        clean = float(np.interp(np.log(level), xs, ys))
+        clean = float(np.interp(np.log(level), xs, ys)) + spacing
     return clean if scan.times[-1] - clean >= hold else np.inf
 
 
@@ -922,6 +927,12 @@ class TestTheReferenceOnTheBatch:
         records = dr.read_records(coarse["batch"])
         with h5py.File(coarse["batch"], "r") as handle:
             levels = handle["levels"][()]
+        gaps = np.diff(scan.times)
+        spread = float(np.abs(gaps - np.median(gaps)).max())
+        # The frames are evenly spaced within an interval but not across two
+        # (each divides its own length into steps), and a run's last frame is
+        # its last step's, sooner: the spread is under one frame.
+        assert spread < float(np.median(gaps))
         config_hold = float(
             yaml.safe_load((coarse["folder"] / "spec.yaml").read_text("utf-8"))[
                 "batch"
@@ -935,7 +946,11 @@ class TestTheReferenceOnTheBatch:
                 limit = float(levels[k]) * 8.0
                 got = dr.clean_times(records, 8.0, limit, hold)[row]
                 want = scan_clean(scan, levels, float(levels[k]), hold)
-                assert got == want, (k, hold)
+                # The next frame read, against the last one plus the median
+                # spacing the record holds: equal where the frames are evenly
+                # spaced, within the spacings' spread where an interval's own
+                # step makes them differ (prompt 120).
+                assert got == pytest.approx(want, rel=1e-12, abs=spread), (k, hold)
                 seen.add("inf" if np.isinf(want) else "zero" if want == 0.0 else "time")
         # Off the ladder: halfway in ln between levels 60 and 61, and the
         # product's class limit; then a limit above the room's peak.
@@ -967,6 +982,10 @@ class TestTheReferenceOnTheBatch:
         scan = scan_run(coarse, name)
         records = dr.read_records(coarse["batch"])
         series = rb.FrameSeries(scan.times, scan.readings, scan.room)
+        # The record holds the median spacing, not each frame: the frames of
+        # an interval are spaced by its own step (test_clean_times_are_...).
+        gaps = np.diff(scan.times)
+        spread = float(np.abs(gaps - np.median(gaps)).max())
         checked = 0
         for level in records.levels:
             above = np.nonzero(scan.room >= level)[0]
@@ -975,7 +994,7 @@ class TestTheReferenceOnTheBatch:
             last, after = scan.times[above[-1]], scan.times[above[-1] + 1]
             limit = float(level) * 8.0
             assert dr.clean_times(records, 8.0, limit, 0.0)[row] == pytest.approx(
-                after, rel=1e-12
+                after, rel=1e-12, abs=spread
             )
             hold = float(scan.times[-1] - (last + after) / 2.0)
             held = rb.held_clean(series, float(level), hold)

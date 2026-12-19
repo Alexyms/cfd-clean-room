@@ -796,19 +796,30 @@ def spot_record(
     )
 
 
-def held_clean(series: FrameSeries, level: float, hold: float) -> bool:
-    """Whether every air cell has stayed below ``level`` for ``hold`` by the last frame.
+def clean_since(series: FrameSeries, level: float) -> float:
+    """When every air cell is below ``level`` for good: the clean time's one definition.
 
-    Clean since the first frame after the last one at or above the level (the
-    first frame from the release's start when none was); held when the last
-    frame is at least ``hold`` after that.
+    The first frame after the last one at or above the level, seconds from
+    the release's start; 0, the release's start, when no frame was; inf when
+    the last frame is (prompt 120, AUD-02: the reference's ``clean_times``
+    and the page read the same frame).
     """
     times, room = series.times, series.room
     above = np.nonzero(room >= level)[0]
-    if above.size and above[-1] == times.size - 1:
-        return False
-    since = times[above[-1] + 1] if above.size else times[0]
-    return bool(times[-1] - since >= hold)
+    if not above.size:
+        return 0.0
+    if above[-1] == times.size - 1:
+        return math.inf
+    return float(times[above[-1] + 1])
+
+
+def held_clean(series: FrameSeries, level: float, hold: float) -> bool:
+    """Whether every air cell has stayed below ``level`` for ``hold`` by the last frame.
+
+    Clean from ``clean_since``; held when the last frame is at least ``hold``
+    after that.
+    """
+    return bool(series.times[-1] - clean_since(series, level) >= hold)
 
 
 # A function that runs scripts/run_scenario.py: the arguments after the script

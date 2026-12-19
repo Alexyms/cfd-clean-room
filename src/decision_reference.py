@@ -15,6 +15,10 @@ Two rules every function shares:
   background is zero, so a release ``size`` times the unit reaches a level
   ``L`` exactly when the unit release reaches ``L / size``. Every question is
   asked of the unit records at a level per unit release.
+- **Clean is from the first frame after the last one dirty** (prompt 120,
+  AUD-02): the room is clean from the first stored frame after the last one
+  at which any air cell was at or above the level, the definition the
+  batch's stop (``release_batch.clean_since``) and the page share.
 - **Between ladder levels, interpolate in the logarithm of the level.** A time
   at a level between two levels of the ladder is the straight line between
   the times at the two levels, with the natural logarithm of the level as
@@ -84,6 +88,11 @@ class ReleaseRecords:
         applied: the batch file does not say which points only a stand can
         hold, so ``read_records`` cannot, and ``greedy`` then needs its
         candidates named.
+    frame_interval : np.ndarray or None
+        [spots] float64, seconds: the spacing of each run's stored frames
+        (the median), which ``clean_times`` adds to the last frame dirty to
+        reach the first frame clean; None where a test builds records
+        without it.
     """
 
     levels: np.ndarray
@@ -103,6 +112,7 @@ class ReleaseRecords:
     size_range: tuple[float, float]
     point_centre: np.ndarray | None = None
     point_usable: np.ndarray | None = None
+    frame_interval: np.ndarray | None = None
 
 
 def read_records(path: str | Path) -> ReleaseRecords:
@@ -127,6 +137,7 @@ def read_records(path: str | Path) -> ReleaseRecords:
             tolerance=float(attrs["tolerance"]),
             size_range=(float(size_range[0]), float(size_range[1])),
             point_centre=handle["point_centre"][()],
+            frame_interval=handle["spot_frame_interval"][()].astype(np.float64),
         )
 
 
@@ -715,15 +726,19 @@ def clean_times(
 ) -> np.ndarray:
     """When the whole room is clean after a release of ``size`` at each spot (REQ-D06).
 
-    Clean is every air cell's channel below the class limit to the run's end:
-    after the last time any cell was at or above it. For the unit records the
-    level is ``limit / size``; the last time at or above it is interpolated
-    in the logarithm of the level between the two ladder levels around it,
-    the upper one replaced by the room's peak and the last time it stood
-    there when no cell reached the upper level. A level above the room's
-    peak was never reached: clean from the release's start, 0. A spot whose
-    run does not continue at least ``hold`` past that time is longer than the
-    run allows: inf.
+    Clean is every air cell's channel below the class limit to the run's end,
+    from the first stored frame after the last one at which any cell was at
+    or above it (prompt 120, AUD-02: the batch's stop reads the same frame,
+    ``release_batch.clean_since``). For the unit records the level is
+    ``limit / size``; the last time at or above it is interpolated in the
+    logarithm of the level between the two ladder levels around it, the
+    upper one replaced by the room's peak and the last time it stood there
+    when no cell reached the upper level, and the next frame is one frame
+    spacing later (``frame_interval``: exact where the frames are evenly
+    spaced, as within a run's segment; at a segment's seam the next frame
+    may come sooner). A level above the room's peak was never reached: clean
+    from the release's start, 0. A spot whose run does not continue at least
+    ``hold`` past its clean time is longer than the run allows: inf.
 
     Parameters
     ----------
@@ -740,7 +755,14 @@ def clean_times(
     np.ndarray
         [spots] float64, seconds from the release's start; inf where the run
         does not show the room clean for the hold.
+
+    Raises
+    ------
+    ValueError
+        If the records carry no frame interval.
     """
+    if records.frame_interval is None:
+        raise ValueError("the records carry no frame interval")
     limit = records.class_limit if limit is None else limit
     hold = records.hold if hold is None else hold
     level = limit / size
@@ -758,5 +780,30 @@ def clean_times(
     above = records.room_peak >= level
     with np.errstate(invalid="ignore"):
         last = _between(level, np.full(high.shape, levels[k]), a_low, high, a_high)
-    clean = np.where(above, last, 0.0)
+    clean = np.where(above, last + records.frame_interval, 0.0)
     return np.where(records.run_end - clean >= hold, clean, np.inf)
+
+
+def median(values: np.ndarray) -> float:
+    """The median of times, infinities among them: the page's "half of all spots".
+
+    On an even count the mean of the two middle values (prompt 120, AUD-02),
+    which is inf when either is.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        [n] float64, n at least one; inf allowed, NaN not.
+
+    Raises
+    ------
+    ValueError
+        If there is no value or a value is NaN.
+    """
+    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    if ordered.size == 0 or np.isnan(ordered).any():
+        raise ValueError("a median needs at least one value and no NaN")
+    middle = ordered.size // 2
+    if ordered.size % 2:
+        return float(ordered[middle])
+    return float((ordered[middle - 1] + ordered[middle]) / 2.0)

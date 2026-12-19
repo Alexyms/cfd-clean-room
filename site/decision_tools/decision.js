@@ -119,6 +119,7 @@
       spotCentre: a.spot_centre,
       spotBox: a.spot_box,
       runEnd: a.spot_run_end,
+      frameInterval: a.spot_frame_interval,
       capped: a.spot_capped,
       extra: a.spot_extra,
       roomLastAbove: a.room_last_above,
@@ -571,7 +572,8 @@
 
   /**
    * When the whole room is clean after a release of `size` at each spot:
-   * after the last time any air cell was at or above limit / size, the run
+   * from the first frame after the last one at which any air cell was at or
+   * above limit / size (one frame spacing after it, prompt 120), the run
    * continuing at least `hold` past it; Infinity where it does not.
    */
   function cleanTimes(R, size, limit = null, hold = null) {
@@ -595,7 +597,7 @@
         aHigh = R.roomPeakTime[s];
       }
       const above = R.roomPeak[s] >= level;
-      const clean = above ? between(level, R.levels[k], aLow, high, aHigh) : 0.0;
+      const clean = above ? between(level, R.levels[k], aLow, high, aHigh) + R.frameInterval[s] : 0.0;
       out[s] = R.runEnd[s] - clean >= h ? clean : Infinity;
     }
     return out;
@@ -651,9 +653,18 @@
     return `${trimmed(seconds / 60, 1)} minutes`;
   }
 
+  /**
+   * The median of times, infinities among them (decision_reference.median):
+   * on an even count the mean of the two middle values, Infinity when either is.
+   */
   function median(values) {
     const sorted = Array.from(values).sort((a, b) => a - b);
-    return sorted[Math.floor((sorted.length - 1) / 2)];
+    if (sorted.length === 0 || sorted.some(Number.isNaN)) {
+      throw new RangeError("a median needs at least one value and no NaN");
+    }
+    const middle = sorted.length >> 1;
+    if (sorted.length % 2) return sorted[middle];
+    return (sorted[middle - 1] + sorted[middle]) / 2.0;
   }
 
   function spotWords(R, s) {
@@ -946,6 +957,7 @@
     demonstrationWindow,
     defaultReleaseSpot,
     cleanTimes,
+    median,
     confirmedUpTo,
     atLeast,
     notShownWords,
