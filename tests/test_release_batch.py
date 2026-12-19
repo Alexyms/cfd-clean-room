@@ -27,10 +27,12 @@ The release is the equipment dust scenario's source, rescheduled to start at
 """
 
 import json
+import math
 import re
 import shutil
 from dataclasses import dataclass, fields
 from pathlib import Path
+from types import SimpleNamespace
 
 import h5py
 import numpy as np
@@ -555,9 +557,16 @@ class TestTheRuns:
             ):
                 assert np.array_equal(a[key][()], b[key][()]), key
         series = rb.frame_series(run, done.points, done.live, done.classes, ONSET, 1.0)
-        direct = rb.spot_record(series, done.levels, record.capped, record.segments)
+        direct = rb.spot_record(
+            series,
+            done.levels,
+            done.class_limit / done.clean_sizes,
+            record.capped,
+            record.segments,
+        )
         assert np.array_equal(direct.first_reach, record.first_reach)
         assert np.array_equal(direct.room_last_above, record.room_last_above)
+        assert np.array_equal(direct.room_clean_since, record.room_clean_since)
 
     def test_a_batch_killed_between_spots_resumes_to_the_unbroken_records(
         self, coarse: dict, tmp_path: Path
@@ -762,6 +771,18 @@ CHECKERS = {
 }
 
 
+# The datasets the batch writes that the model's ReleaseRecord does not hold yet:
+# prompt 121's clean time per release size (preamble c). The record's drawing is at
+# the renderer's limit, so one more member leaves a view incomplete; the strategy
+# chat decides how the record is drawn or split (prompt 121's model feedback).
+# Each is checked here as the model would state it, and the test fails once the
+# model holds it, so the entry is removed then.
+AWAITING_MODEL: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "clean_sizes": (("sizes",), "float64", "one"),
+    "room_clean_since": (("spots", "sizes"), "float64", "s"),
+}
+
+
 @pytest.mark.integration
 class TestTheRecordContract:
     """The batch file against ``CFD_Interfaces::ReleaseRecord`` (DoD item 3)."""
@@ -769,7 +790,18 @@ class TestTheRecordContract:
     def test_every_dataset_and_attribute_is_the_models(self, coarse: dict) -> None:
         stated = contract()
         with h5py.File(coarse["batch"], "r") as handle:
-            assert sorted(handle) == sorted(d["name"] for d in stated["datasets"])
+            modelled = {d["name"] for d in stated["datasets"]}
+            assert not modelled & set(AWAITING_MODEL), "the model holds it now"
+            assert sorted(handle) == sorted(modelled | set(AWAITING_MODEL))
+            clean = handle["clean_sizes"].shape[0]
+            for name, (dims, dtype, unit) in AWAITING_MODEL.items():
+                shape = tuple(
+                    clean if d == "sizes" else handle["spot_name"].shape[0]
+                    for d in dims
+                )
+                assert handle[name].shape == shape, name
+                assert handle[name].dtype == np.dtype(dtype), name
+                assert str(handle[name].attrs["unit"]) == unit, name
             assert sorted(handle.attrs) == sorted(
                 a["name"] for a in stated["attributes"]
             )
@@ -1186,6 +1218,58 @@ class TestTheReferenceOnTheBatch:
         assert dr.clean_times(records, 1.0, above, config_hold)[row] == 0.0
         assert scan_clean(scan, levels, above, config_hold) == 0.0
         assert seen == {"inf", "time"}, seen
+
+    def test_each_recorded_size_reads_its_clean_time_from_the_frames(
+        self, coarse: dict
+    ) -> None:
+        """Prompt 121: at every recorded size the clean time is the frames', exactly.
+
+        The room's series is scanned here: the first frame after the last one
+        at or above the class limit over the size, 0 where none was, inf where
+        the last frame was. ``clean_times`` at a recorded size returns that
+        time with no frame spacing added and nothing interpolated, and at the
+        largest size, with the batch's hold, it is inf exactly where the batch
+        flagged the run capped. Between two recorded sizes it lies between
+        their clean times. Defects caught: the size ladder off by one, the
+        clean time read at the ladder's level (version 120's), the record
+        read at the neighbouring size, the hold dropped.
+        """
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        sizes = records.clean_sizes
+        assert sizes is not None and records.room_clean_since is not None
+        low, high = records.size_range
+        assert sizes[0] == low and sizes[-1] == high
+        assert np.allclose(np.diff(np.log10(sizes)), 1.0 / 8.0)
+        assert 1.0 in sizes.tolist()
+        seen = set()
+        for k, size in enumerate(sizes):
+            level = records.class_limit / float(size)
+            above = np.nonzero(scan.room >= level)[0]
+            if not above.size:
+                want = 0.0
+            elif above[-1] == scan.times.size - 1:
+                want = np.inf
+            else:
+                want = float(scan.times[above[-1] + 1])
+            assert records.room_clean_since[row, k] == want, k
+            got = dr.clean_times(records, float(size), hold=0.0)[row]
+            assert got == (want if scan.times[-1] - want >= 0.0 else np.inf), k
+            seen.add("inf" if np.isinf(want) else "zero" if want == 0.0 else "time")
+        assert "time" in seen
+        with h5py.File(coarse["batch"], "r") as handle:
+            capped = handle["spot_capped"][()].astype(bool)
+        at_high = dr.clean_times(records, high)
+        assert np.array_equal(np.isinf(at_high), capped)
+        for k in range(sizes.size - 1):
+            middle = float(np.sqrt(sizes[k] * sizes[k + 1]))
+            between = dr.clean_times(records, middle, hold=0.0)[row]
+            lo, hi = (
+                records.room_clean_since[row, k],
+                records.room_clean_since[row, k + 1],
+            )
+            assert lo <= between <= hi or (np.isinf(hi) and np.isinf(between)), k
 
     def test_the_batch_and_the_reference_hold_one_clean_boundary(
         self, coarse: dict

@@ -123,6 +123,8 @@
       capped: a.spot_capped,
       extra: a.spot_extra,
       roomLastAbove: a.room_last_above,
+      cleanSizes: a.clean_sizes,
+      roomCleanSince: a.room_clean_since,
       roomPeak: a.room_peak,
       roomPeakTime: a.room_peak_time,
       pointCentre: a.point_centre,
@@ -578,11 +580,22 @@
    * When the whole room is clean after a release of `size` at each spot:
    * from the first frame after the last one at which any air cell was at or
    * above limit / size (one frame spacing after it, prompt 120), the run
-   * continuing at least `hold` past it; Infinity where it does not.
+   * continuing at least `hold` past it; Infinity where it does not. At the
+   * sizes the batch recorded (prompt 121) the clean time is the record's,
+   * read from the frames; between two of them it is on the straight line in
+   * ln(size), Infinity where the larger size's is (the reference's
+   * `_recorded_clean`).
    */
   function cleanTimes(R, size, limit = null, hold = null) {
     const lim = limit == null ? R.classLimit : limit;
     const h = hold == null ? R.hold : hold;
+    const recorded = recordedClean(R, size, lim);
+    if (recorded != null) {
+      for (let s = 0; s < R.nSpots; s++) {
+        if (!(R.runEnd[s] - recorded[s] >= h)) recorded[s] = Infinity;
+      }
+      return recorded;
+    }
     const level = lim / size;
     const L = R.nLevels;
     const k = bracket(R.levels, level);
@@ -603,6 +616,29 @@
       const above = R.roomPeak[s] >= level;
       const clean = above ? between(level, R.levels[k], aLow, high, aHigh) + R.frameInterval[s] : 0.0;
       out[s] = R.runEnd[s] - clean >= h ? clean : Infinity;
+    }
+    return out;
+  }
+
+  /** Each spot's clean time at `size` from the recorded sizes, or null off them. */
+  function recordedClean(R, size, limit) {
+    const sizes = R.cleanSizes;
+    if (sizes == null || R.roomCleanSince == null || limit !== R.classLimit) return null;
+    if (!(Number.isFinite(size) && size > 0)) {
+      throw new RangeError(`a release size must be positive and finite, got ${size}`);
+    }
+    const n = sizes.length;
+    if (size < sizes[0] || size > sizes[n - 1]) return null;
+    const k = bracket(sizes, size);
+    const out = new Float64Array(R.nSpots);
+    for (let s = 0; s < R.nSpots; s++) {
+      const low = R.roomCleanSince[s * n + k];
+      if (sizes[k] === size || k + 1 === n) {
+        out[s] = low;
+        continue;
+      }
+      const high = R.roomCleanSince[s * n + k + 1];
+      out[s] = high === Infinity ? Infinity : between(size, sizes[k], low, sizes[k + 1], high);
     }
     return out;
   }

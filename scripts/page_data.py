@@ -483,6 +483,16 @@ def build(
             ("point_record_index", keep.astype(np.uint16)),
             ("pair_count", np.concatenate(pair_count)),
         ]
+        # Each spot's clean time at the recorded sizes (prompt 121); records
+        # made before hold none, and the page then reads the ladder.
+        if "clean_sizes" in handle:
+            arrays += [
+                ("clean_sizes", handle["clean_sizes"][()].astype(np.float64)),
+                (
+                    "room_clean_since",
+                    handle["room_clean_since"][()].astype(np.float64),
+                ),
+            ]
     if len(keep) > np.iinfo(np.uint16).max:
         raise PageDataError("more points than a uint16 index holds")
     blob, table = _sections(arrays)

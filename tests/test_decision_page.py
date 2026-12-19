@@ -2449,18 +2449,29 @@ class TestSizesOutsideTheRecords:
     def test_no_spot_is_called_longer_than_its_run(self, shown: Shown) -> None:
         """At both ends of the range and at one unit, each spot never clean is a capped run.
 
-        Or, between two ladder levels, within a frame of what its run confirms:
-        the batch stopped on the room's own frames at the largest size's level,
-        and the reference interpolates the frame after the last one dirty
-        between the ladder levels around it, good to a frame (prompt 120).
+        The batch stopped on the room's own frames at the largest size's level,
+        and from prompt 121 it records each spot's clean time at that size, so
+        at the largest size a spot is not shown clean exactly when its run was
+        capped, with no frame's allowance (prompt 120 allowed one at the two
+        edge spots); at the other two sizes a capped run is the only one not
+        shown clean.
         """
         r = shown.records
+        if r.clean_sizes is None:
+            # The product's records predate prompt 121 (prompt 122 makes them
+            # again): their clean times between ladder levels are good to a frame.
+            for size in (*shown.size_range, 1.0):
+                clean = dr.clean_times(r, size)
+                at = dr.clean_times(r, size, hold=0.0)
+                never = np.isinf(clean) & ~shown.capped
+                edge = r.run_end - r.hold - at > -r.frame_interval
+                assert not (never & ~edge).any(), size
+            return
         for size in (*shown.size_range, 1.0):
             clean = dr.clean_times(r, size)
-            at = dr.clean_times(r, size, hold=0.0)
-            never = np.isinf(clean) & ~shown.capped
-            edge = r.run_end - r.hold - at > -r.frame_interval
-            assert not (never & ~edge).any(), size
+            assert not (np.isinf(clean) & ~shown.capped).any(), size
+        high = dr.clean_times(r, shown.size_range[1])
+        assert np.array_equal(np.isinf(high), shown.capped)
 
     def test_a_size_outside_is_refused(self, shown: Shown) -> None:
         low, high = shown.size_range
