@@ -99,6 +99,9 @@ GREEDY = "greedy_exchange"
 # The set cover's dynamic programme holds one entry per subset of the
 # coverable units, 2^units of them: 2^20 is a megabyte of flags. The
 # reference set has twenty (four scenarios, five classes), which is the cap.
+# Part of the exact set cover's definition, not a configuration value (prompt 120,
+# AUD-24; REQ-C01): it bounds the programme's memory, 2^units flags, and is no threshold
+# of the room's.
 MAX_SET_COVER_UNITS = 20
 # Members of the reachable unions combined with the masks at once in the
 # programme, which bounds its working array to this times the masks.

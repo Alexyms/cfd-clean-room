@@ -141,7 +141,7 @@ def read_records(path: str | Path) -> ReleaseRecords:
         )
 
 
-def default_floor(flow_rate: float, sample_time: float, count: float = 20.0) -> float:
+def default_floor(flow_rate: float, sample_time: float, count: float) -> float:
     """REQ-D02's noise floor: ``count`` particles in one sample's volume.
 
     Parameters
@@ -151,7 +151,9 @@ def default_floor(flow_rate: float, sample_time: float, count: float = 20.0) -> 
     sample_time : float
         Seconds.
     count : float
-        Particles in one sample, 20 by ISO 14644-1 Annex A.4.4.
+        Particles in one sample: ISO 14644-1 Annex A.4.4's 20, a standard's
+        value held in ``configs/decision/release_batch.yaml``
+        (``batch.counter.count``), never a default here (prompt 120, AUD-24).
 
     Returns
     -------

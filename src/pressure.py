@@ -130,6 +130,8 @@ STAGGERED_METHOD = STAGGERED_METHODS[PRESSURE_SOLVER_VERSION]
 # itself shrinks toward rounding, and this floor, not pressure_rtol, ends the
 # correction (section 12.2). It is a property of the arithmetic, not a tolerance
 # a case chooses, so it is a constant here rather than a configuration key.
+# Part of the correction's stopping test, not a configuration value (prompt 120, AUD-24;
+# REQ-C01): a property of the face arithmetic's rounding, as the comment above says.
 RESIDUAL_FLOOR = 1e-13
 
 # Guard against a zero inflow when the flux scale is formed. StaggeredSolver

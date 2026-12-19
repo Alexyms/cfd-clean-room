@@ -59,6 +59,9 @@ import numpy as np
 # decade. On the fastest case, VAL-001 40x20 at about 71 outer iterations per
 # decade, 100 spans 1.4 decades and is full by outer iteration 142, the
 # residual's 1e-5, where 200 was not.
+# Part of the error-estimate rule's definition, not a configuration value (prompt 120,
+# AUD-24; REQ-C01): a change of it is a new version of the stopping rule, which is
+# Alex's to decide, not a value a case sets.
 RATE_WINDOW = 100
 # Which conditions update applies: 1 was (a) and (b), 2 added (c), 3 added (d),
 # 4 added (e), which applies only with the turbulence model on, scaled by the

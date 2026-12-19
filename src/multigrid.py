@@ -62,6 +62,9 @@ import numpy as np
 # this size against one smoothing sweep of the finest level. The value is the
 # one ADR-013's probe used for its geometric multigrid (the report, section
 # 2.3).
+# Part of the multigrid's definition, not a configuration value (prompt 120, AUD-24;
+# REQ-C01): changing it changes the hierarchy every correction is solved on, so it is
+# the method's, as a scheme's coefficients are.
 COARSEST_CELLS = 64
 
 # Weighted Jacobi sweeps before and after each coarse correction: nu of the
@@ -75,6 +78,9 @@ SMOOTHING_SWEEPS = 1
 # The weight is SMOOTHER_FACTOR / 2: lambda_max(D^-1 A) is at most 2 on every
 # level (module docstring), so omega lambda_max is at most SMOOTHER_FACTOR,
 # inside the contraction limit 2.
+# Part of the smoother's definition, not a configuration value (prompt 120, AUD-24;
+# REQ-C01): the weight follows from the contraction bound above, and a case does not
+# choose it.
 SMOOTHER_FACTOR = 4.0 / 3.0
 
 # Rounding allowed when testing a row for diagonal dominance: a diagonal is

@@ -233,8 +233,12 @@
   // Detection (REQ-D02)
   // ---------------------------------------------------------------------
 
-  /** REQ-D02's noise floor: `count` particles in one sample's volume, per cubic metre. */
-  function defaultFloor(flowRate, sampleTime, count = 20.0) {
+  /**
+   * REQ-D02's noise floor: `count` particles in one sample's volume, per cubic
+   * metre. The count is the batch configuration's (ISO 14644-1's 20), with no
+   * default here (prompt 120).
+   */
+  function defaultFloor(flowRate, sampleTime, count) {
     return count / (flowRate * sampleTime);
   }
 

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from src import decision_reference as dr
 
@@ -202,10 +203,21 @@ class TestDetection:
     """``reach_times`` and ``detection_times`` against the frames scanned."""
 
     def test_the_default_floor_is_twenty_in_one_sample(self) -> None:
-        """REQ-D02's arithmetic: 20 / (28.3 L/min x 60 s), about 707 per m^3."""
-        floor = dr.default_floor(28.3e-3 / 60.0, 60.0)
+        """REQ-D02's arithmetic: 20 / (28.3 L/min x 60 s), about 707 per m^3.
+
+        The count is the batch configuration's, ISO 14644-1's 20 (prompt 120,
+        AUD-24: no default in the code).
+        """
+        batch = (ROOT / "configs" / "decision" / "release_batch.yaml").read_text(
+            encoding="utf-8"
+        )
+        count = yaml.safe_load(batch)["batch"]["counter"]["count"]
+        assert count == 20
+        floor = dr.default_floor(28.3e-3 / 60.0, 60.0, count)
         assert floor == pytest.approx(20.0 / 0.0283, rel=1e-12)
         assert 706.0 < floor < 708.0
+        with pytest.raises(TypeError):
+            dr.default_floor(28.3e-3 / 60.0, 60.0)  # type: ignore[call-arg]
 
     def test_every_ladder_level_is_the_scan(self, synthetic: Synthetic) -> None:
         """On the ladder the records are the scan, exactly."""
