@@ -105,10 +105,12 @@ import numpy as np
 import yaml
 
 from src.solver_staggered import (
+    STOP_REASONS,
     ConvergenceRecord,
     FlowState,
     SteadyCheckpoint,
     TransientResume,
+    rule_version_for,
 )
 from src.solver_transport import DEPOSIT_SURFACES, MassBudget
 
@@ -284,6 +286,24 @@ class FlowStop:
 
     stop_reason: str
     rule_version: int | None
+
+
+def required_stop(stopping_rule: str, turbulent: bool) -> FlowStop:
+    """The stop a march requires of a flow state it reads (prompt 120, AUD-14).
+
+    The rule's own stop (``solver_staggered.STOP_REASONS``) at the version a
+    solver of that rule applies now (``solver_staggered.rule_version_for``).
+
+    Parameters
+    ----------
+    stopping_rule : str
+        ``solver.stopping_rule``.
+    turbulent : bool
+        Whether the turbulence model is on.
+    """
+    return FlowStop(
+        STOP_REASONS[stopping_rule], rule_version_for(stopping_rule, turbulent)
+    )
 
 
 class FlowStateRefusedError(ValueError):

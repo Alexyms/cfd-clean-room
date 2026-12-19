@@ -183,9 +183,18 @@ def rule_version(config: SimConfig) -> int | None:
         None under velocity_step, 5 under error_estimate with the turbulence
         section (condition (e) on, ADR-012 E), 3 without it.
     """
-    if config.stopping_rule != ERROR_ESTIMATE:
+    return rule_version_for(config.stopping_rule, config.turbulence is not None)
+
+
+def rule_version_for(stopping_rule: str, turbulent: bool) -> int | None:
+    """``rule_version`` from the rule's name and whether the turbulence model is on.
+
+    For a reader that holds no configuration (prompt 120: the run file's
+    reader and the release batch's record).
+    """
+    if stopping_rule != ERROR_ESTIMATE:
         return None
-    if config.turbulence is not None:
+    if turbulent:
         return RULE_VERSION_WITH_E
     return RULE_VERSION_WITHOUT_E
 

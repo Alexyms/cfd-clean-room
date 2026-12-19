@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             done, args.flows_from, space, after_record=progress, only=args.only
         )
         if args.only is None:
-            rb.write_batch(done, space, args.out, commit())
+            rb.write_batch(done, space, args.out, commit(), args.flows_from)
             print(f"wrote {args.out}")
     except rb.BatchError as error:
         print(f"run_release_batch: {error}", file=sys.stderr)

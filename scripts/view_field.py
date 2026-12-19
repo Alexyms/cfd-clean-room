@@ -40,6 +40,7 @@ from src.boundary_staggered import (  # noqa: E402 -- follows sys.path.insert
 from src.mesh import Mesh  # noqa: E402 -- follows sys.path.insert
 from src.pressure import STAGGERED_METHOD  # noqa: E402 -- follows sys.path.insert
 from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
+    STOP_REASONS,
     StaggeredSolver,
 )
 from validation.cases import (  # noqa: E402 -- follows sys.path.insert
@@ -101,9 +102,25 @@ def solve_and_save(case_id: str, out_dir: Path, method: str = DEFAULT_METHOD) ->
         nx=np.array(nx),
         ny=np.array(ny),
         outer_iterations=np.array(len(solver.residual_history)),
+        stop_reason=np.array(str(solver.stop_reason)),
     )
     print(f"solved {case_id} in {len(solver.residual_history)} iterations -> {path}")
     return path
+
+
+def convergence_label(stop_reason: str | None) -> str:
+    """The figure's word on its solve's stop (prompt 120, AUD-14): empty when converged.
+
+    A field this viewer draws may come from a solve its rule did not stop,
+    since studying such a field is what the viewer is for; the figure then
+    says so, with the stop. A file saved before the stop was recorded says
+    that it is not recorded.
+    """
+    if stop_reason is None:
+        return "not converged or not known: the stop was not recorded"
+    if stop_reason in STOP_REASONS.values():
+        return ""
+    return f"not converged: stopped by {stop_reason}"
 
 
 def render(npz_path: Path, out_dir: Path) -> Path:
@@ -168,9 +185,12 @@ def render(npz_path: Path, out_dir: Path) -> Path:
 
     # Files saved before the method was recorded all came from the collocated solver.
     method = str(data["method"]) if "method" in data.files else COLLOCATED_METHOD
+    stop = str(data["stop_reason"]) if "stop_reason" in data.files else None
+    label = convergence_label(stop)
     fig.suptitle(
         f"{case_id}  ({method}, {nx}x{ny}, "
         f"{int(data['outer_iterations'])} outer iterations)"
+        + (f"\n{label.upper()}" if label else "")
     )
     fig.tight_layout()
     out_dir.mkdir(parents=True, exist_ok=True)

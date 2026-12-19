@@ -118,6 +118,7 @@ from src.io_manager import (
     RunFile,
     StepSeries,
 )
+from src.io_manager import required_stop as io_required_stop
 from src.march_records import (
     DEFINED_RTOL,
     HUNDRED_TO_ONE,
@@ -140,14 +141,12 @@ from src.monitor import SENSOR_FACE_RTOL as SENSOR_FACE_RTOL
 from src.particles import ParticlePhysics
 from src.scenarios import Interval, ScenarioManager
 from src.solver_staggered import (
-    STOP_REASONS,
     FlowState,
     StaggeredSolver,
     SteadyCheckpoint,
     TransientResume,
     TransientStep,
     TransientStepError,
-    rule_version,
 )
 from src.solver_transport import MassBudget, TransportSolver
 from src.staggered import FaceVelocities, allocate_fields
@@ -1362,7 +1361,7 @@ def required_stop(config: SimConfig) -> FlowStop:
     The configured rule's stop, at the version a solver built from the
     configuration applies (``solver_staggered.rule_version``).
     """
-    return FlowStop(STOP_REASONS[config.stopping_rule], rule_version(config))
+    return io_required_stop(config.stopping_rule, config.turbulence is not None)
 
 
 def _run_state(

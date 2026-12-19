@@ -143,7 +143,7 @@ def trial(tmp_path_factory: pytest.TempPathFactory) -> dict:
     space = rb.Workspace(folder / "batch")
     rb.run_batch(done, flow, space)
     records = folder / "records.h5"
-    rb.write_batch(done, space, records, "test")
+    rb.write_batch(done, space, records, "test", flow)
     return {
         "folder": folder,
         "records": records,
@@ -213,9 +213,17 @@ def low_stands(records_path: Path, batch_path: Path, page_path: Path) -> np.ndar
     return out
 
 
-def converted(records: Path, spec: page_data.PageSpec, out: Path) -> Path:
+# The product's records were made before prompt 120 and carry no record of the
+# flow state's stop, so the command refuses them (TestTheFlowOnRecord); the
+# page's arithmetic is still checked on them, converted without the check.
+PRODUCT_FLOW = {"require_flow": False}
+
+
+def converted(
+    records: Path, spec: page_data.PageSpec, out: Path, *, require_flow: bool = True
+) -> Path:
     """Run the converter into ``out``; the data file."""
-    meta, blob = page_data.build(records, spec)
+    meta, blob = page_data.build(records, spec, require_flow=require_flow)
     page_data.write(out, page_data.render(meta, blob))
     return out / page_data.DATA_FILE
 
@@ -435,7 +443,7 @@ class TestTheFlowOnRecord:
 def test_the_product_data_fits_the_page(tmp_path: Path) -> None:
     """The product record whole, within the page's 20 MB (prompt 113, section 1)."""
     spec = page_data.load_page_spec(CONFIGS / "decision" / "page.yaml")
-    path = converted(PRODUCT, spec, tmp_path)
+    path = converted(PRODUCT, spec, tmp_path, **PRODUCT_FLOW)
     assert path.stat().st_size <= 20.0e6
     meta, _ = page_data.read(path)
     low = low_stands(
@@ -1059,7 +1067,7 @@ class TestParity:
 def test_the_product_data_is_the_references(tmp_path: Path) -> None:
     """The product records whole (prompt 113, section 3): every answer of the same states."""
     spec = page_data.load_page_spec(CONFIGS / "decision" / "page.yaml")
-    data = converted(PRODUCT, spec, tmp_path / "data")
+    data = converted(PRODUCT, spec, tmp_path / "data", **PRODUCT_FLOW)
     summary = run_parity(data, PRODUCT, tmp_path / "run")
     assert summary["differences"] == 0, summary["first"]
 
@@ -1451,7 +1459,10 @@ def shown(
         pytest.skip("the product records are local")
     page_path = CONFIGS / "decision" / "page.yaml"
     data = converted(
-        PRODUCT, page_data.load_page_spec(page_path), tmp_path_factory.mktemp("shown")
+        PRODUCT,
+        page_data.load_page_spec(page_path),
+        tmp_path_factory.mktemp("shown"),
+        **PRODUCT_FLOW,
     )
     return read_shown(
         "product", data, PRODUCT, CONFIGS / "decision" / "release_batch.yaml", page_path

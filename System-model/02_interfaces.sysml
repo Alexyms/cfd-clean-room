@@ -1775,7 +1775,10 @@ package CFD_Interfaces {
          * start, read from the run's stored frames. Never reached is +inf
          * for a point's time, and no air cell ever at or above is -inf for
          * the room's. The page of prompt 113 reads this item and nothing
-         * else of the batch.
+         * else of the batch. The flow state the runs read is named by its
+         * stop, outer count, rule version (0 for a rule without versions)
+         * and its file's SHA-256 (prompt 120, AUD-14): the page's data is
+         * made only from records whose flow stopped by the room's rule.
          */
         attribute format : String;
         attribute channel : Natural;
@@ -1803,6 +1806,10 @@ package CFD_Interfaces {
         attribute base_sha256 : String;
         attribute scenario_sha256 : String;
         attribute flow_fingerprint : String;
+        attribute flow_stop_reason : String;
+        attribute flow_outer : Natural;
+        attribute flow_rule_version : Natural;
+        attribute flow_sha256 : String;
         attribute commit : String;
 
         item levels : LadderLevels;

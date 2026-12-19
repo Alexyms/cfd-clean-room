@@ -67,6 +67,7 @@ import numpy as np
 import yaml
 
 from src.config import MOUNT_FREE, MOUNT_STAND, SimConfig
+from src.io_manager import RunFile, required_stop
 from src.mesh import SOLID, Mesh
 from src.monitor import channel_sum, sensor_cells
 from src.placement import candidates
@@ -1175,17 +1176,106 @@ def run_batch(
     return ran
 
 
-def write_batch(done: BatchSetup, space: Workspace, out: Path, commit: str) -> None:
+@dataclass(frozen=True)
+class FlowProvenance:
+    """The flow state the batch's runs read, as the batch file records it (prompt 120).
+
+    Parameters
+    ----------
+    stop_reason : str
+        What stopped its solve.
+    outer : int
+        Its outer iterations.
+    rule_version : int
+        The stopping rule's version its convergence record holds; 0 for a
+        rule without versions or a state with no record.
+    sha256 : str
+        The flow file's bytes' SHA-256.
+    """
+
+    stop_reason: str
+    outer: int
+    rule_version: int
+    sha256: str
+
+
+def flow_provenance(flows_from: Path, fingerprint: str) -> FlowProvenance:
+    """Read the flow state the batch's runs read from ``flows_from`` (AUD-14).
+
+    Raises
+    ------
+    KeyError
+        If the file holds no flow state of that fingerprint.
+    """
+    record = RunFile(flows_from).read_flow_state(fingerprint)
+    version = None if record.convergence is None else record.convergence.rule_version
+    digest = hashlib.sha256()
+    with flows_from.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return FlowProvenance(
+        stop_reason=str(record.state.stop_reason),
+        outer=int(record.state.outer),
+        rule_version=0 if version is None else int(version),
+        sha256=digest.hexdigest(),
+    )
+
+
+# The batch file's record of the flow state its runs read (prompt 120, AUD-14).
+FLOW_PROVENANCE = ("flow_stop_reason", "flow_outer", "flow_rule_version", "flow_sha256")
+
+
+def check_flow_provenance(attrs: Mapping[str, object], config: SimConfig) -> None:
+    """Refuse a batch file whose flow state is not shown stopped by the room's rule.
+
+    The file names the flow state its runs read by its stop, outer count,
+    rule version (0 for a rule without versions) and file hash
+    (``write_batch``); the stop must be the configured rule's, at the version
+    its solver applies now (``io_manager.required_stop``).
+
+    Raises
+    ------
+    ValueError
+        Naming the attributes missing, or the stop and version found and
+        required.
+    """
+    missing = [key for key in FLOW_PROVENANCE if key not in attrs]
+    if missing:
+        raise ValueError(
+            f"the records carry no {', '.join(missing)}: they do not show that the "
+            "flow state their runs read was converged (prompt 120); make them again"
+        )
+    required = required_stop(config.stopping_rule, config.turbulence is not None)
+    version = required.rule_version or 0
+    if (
+        attrs["flow_stop_reason"] != required.stop_reason
+        or attrs["flow_rule_version"] != version
+    ):
+        raise ValueError(
+            f"the records' flow state stopped by {attrs['flow_stop_reason']} under rule "
+            f"version {attrs['flow_rule_version']}, and the room's rule stops by "
+            f"{required.stop_reason} under version {version}"
+        )
+
+
+def write_batch(
+    done: BatchSetup, space: Workspace, out: Path, commit: str, flows_from: Path
+) -> None:
     """Assemble every spot's record into the batch file, written whole, and copy it out.
 
-    The batch file is ``CFD_Interfaces::ReleaseRecord`` (``RECORDS.json``).
+    The batch file is ``CFD_Interfaces::ReleaseRecord`` (``RECORDS.json``),
+    with the flow state its runs read named by its stop, its outer count,
+    its rule's version and its file's SHA-256 (prompt 120, AUD-14).
 
     Raises
     ------
     BatchError
         If a spot has no record yet.
+    KeyError
+        If ``flows_from`` holds no flow state of the batch's fingerprint.
     """
     spots, points, spec = done.spots, done.points, done.spec
+    flow = flow_provenance(flows_from, done.fingerprint)
     missing = [n for n in spots.names if not space.record(n).exists()]
     if missing:
         raise BatchError(f"{len(missing)} spots have no record yet, first {missing[0]}")
@@ -1222,6 +1312,10 @@ def write_batch(done: BatchSetup, space: Workspace, out: Path, commit: str) -> N
         attrs["base_sha256"] = file_sha256(spec.base)
         attrs["scenario_sha256"] = file_sha256(spec.scenario)
         attrs["flow_fingerprint"] = done.fingerprint
+        attrs["flow_stop_reason"] = flow.stop_reason
+        attrs["flow_outer"] = flow.outer
+        attrs["flow_rule_version"] = flow.rule_version
+        attrs["flow_sha256"] = flow.sha256
         attrs["commit"] = commit
         handle["levels"] = done.levels
         handle["spot_box"] = spots.boxes

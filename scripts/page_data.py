@@ -353,21 +353,40 @@ def _sections(arrays: Sequence[tuple[str, np.ndarray]]) -> tuple[bytes, list[dic
     return b"".join(parts), table
 
 
-def build(records_path: Path, spec: PageSpec) -> tuple[dict, bytes]:
+def build(
+    records_path: Path, spec: PageSpec, *, require_flow: bool = True
+) -> tuple[dict, bytes]:
     """The page's description and its arrays, from the batch file.
+
+    Parameters
+    ----------
+    records_path : Path
+        The batch file.
+    spec : PageSpec
+        The page's configuration.
+    require_flow : bool
+        Refuse records that do not show their flow state converged
+        (``release_batch.check_flow_provenance``). The command always requires it; only a test of the
+        page's arithmetic on records made before prompt 120 passes False.
 
     Raises
     ------
     PageDataError
         If the records were not made under the configuration's batch, base and
-        scenario (their SHA-256 differ from the records' attributes), or a
-        point reaches a level above its peak.
+        scenario (their SHA-256 differ from the records' attributes), their
+        flow state is not shown converged, or a point reaches a level above
+        its peak.
     """
     batch = rb.load_spec(spec.batch)
     config = rb.room_config(batch)
     mesh = Mesh(config)
     with h5py.File(records_path, "r") as handle:
         attrs = {key: _attribute(handle.attrs[key]) for key in sorted(handle.attrs)}
+        if require_flow:
+            try:
+                rb.check_flow_provenance(attrs, config)
+            except ValueError as error:
+                raise PageDataError(str(error)) from error
         expected = {
             "batch_sha256": batch.sha256,
             "base_sha256": rb.file_sha256(batch.base),

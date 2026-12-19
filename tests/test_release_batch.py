@@ -108,7 +108,7 @@ def coarse(tmp_path_factory: pytest.TempPathFactory) -> dict:
     assert rb.script_runner([str(flow_yaml), "--out", str(flow), "--quiet"], log) == 0
     space = rb.Workspace(folder / "unbroken")
     rb.run_batch(done, flow, space)
-    rb.write_batch(done, space, folder / "unbroken.h5", COMMIT)
+    rb.write_batch(done, space, folder / "unbroken.h5", COMMIT, flow)
     return {
         "folder": folder,
         "spec": spec,
@@ -353,7 +353,7 @@ class TestTheRuns:
             rb.run_batch(done, coarse["flow"], space, after_record=kill)
         assert len(list(space.records.glob("*.h5"))) == 1
         rb.run_batch(done, coarse["flow"], space)
-        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT)
+        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT, coarse["flow"])
         same_files(tmp_path / "resumed.h5", coarse["batch"])
 
     def test_a_batch_killed_during_a_spot_resumes_to_the_unbroken_records(
@@ -375,7 +375,7 @@ class TestTheRuns:
         assert list(space.runs.glob("*.h5"))  # the part-made run is there
         (space.records / f"stale.h5{rb.PARTIAL_SUFFIX}").write_bytes(b"half")
         rb.run_batch(done, coarse["flow"], space)
-        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT)
+        rb.write_batch(done, space, tmp_path / "resumed.h5", COMMIT, coarse["flow"])
         same_files(tmp_path / "resumed.h5", coarse["batch"])
 
     def test_the_resume_comparison_can_fail(self, coarse: dict, tmp_path: Path) -> None:
