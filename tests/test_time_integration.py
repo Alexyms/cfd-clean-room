@@ -964,6 +964,74 @@ class TestRunGuardsOnAKeptFile:
         assert not (tmp_path / "run.h5").exists()
 
 
+def _mark_flow_states(
+    path: Path, stop_reason: str | None, rule_version: int | None
+) -> None:
+    """Rewrite every flow state's stop reason or rule version in a run file, in place.
+
+    A state that the configured rule did not stop: a capped solve's stop
+    reason, or a version of the rule before the current one.
+    """
+    with h5py.File(path, "a") as handle:
+        for key in handle["flow"]:
+            group = handle["flow"][key]
+            if stop_reason is not None:
+                group.attrs["stop_reason"] = stop_reason
+            if rule_version is not None:
+                group["convergence"].attrs["rule_version"] = rule_version
+
+
+@pytest.mark.integration
+class TestAStateTheRuleDidNotStopIsRefused:
+    """Prompt 120, AUD-14 (1): every read of a flow state for a march checks its stop.
+
+    A state read from a kept file (``flows_from``) or from the run file a
+    restart continues must have stopped by the configured rule's stop, under
+    the rule's current version. Here the clean-out's converged state is
+    marked as capped, or as stopped by an older version of the rule, and
+    the march must refuse it, naming what it found and what it expected.
+    """
+
+    MARKS = (("max_simple_iter", None), (None, 4))
+
+    @pytest.mark.parametrize(("stop_reason", "rule_version"), MARKS)
+    def test_a_kept_state_is_refused(
+        self,
+        tmp_path: Path,
+        clean_out: SimpleNamespace,
+        stop_reason: str | None,
+        rule_version: int | None,
+    ) -> None:
+        kept = tmp_path / "kept.h5"
+        _copy_run(clean_out.record.path, kept)
+        _mark_flow_states(kept, stop_reason, rule_version)
+        raw = rescheduled(coarse_raw("scenario_clean_out.yaml"), 6.0, {})
+        found = stop_reason if stop_reason is not None else f"version {rule_version}"
+        with pytest.raises(ValueError, match=found):
+            run(
+                SimConfig.from_dict(raw),
+                tmp_path / "run.h5",
+                flows_from=kept,
+                provenance=PROVENANCE,
+            )
+
+    @pytest.mark.parametrize(("stop_reason", "rule_version"), MARKS)
+    def test_a_restarted_state_is_refused(
+        self,
+        tmp_path: Path,
+        door: SimpleNamespace,
+        stop_reason: str | None,
+        rule_version: int | None,
+    ) -> None:
+        config = _door_clean_out(10)
+        path = tmp_path / "whole.h5"
+        run(config, path, flows_from=door.record.path, provenance=PROVENANCE)
+        _mark_flow_states(path, stop_reason, rule_version)
+        found = stop_reason if stop_reason is not None else f"version {rule_version}"
+        with pytest.raises(ValueError, match=found):
+            run(_with_t_end(config, 4.5), restart=path)
+
+
 # ---------------------------------------------------------------------------
 # The clean-out
 # ---------------------------------------------------------------------------
