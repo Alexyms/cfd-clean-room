@@ -313,10 +313,10 @@ def test_condition_a_fails_alone() -> None:
 
 @pytest.mark.parametrize("fails", ["none", "e", "a"])
 def test_condition_e_is_read_with_its_own_scale(fails: str) -> None:
-    """(e) on: its estimate over the scale handed with each step, and the version 5."""
+    """(e) on: its estimate over the scale handed with each step, and the version 6."""
     rules = _pair(viscosity_condition=True)
     ref, core = rules
-    assert ref.version == core.version == 5
+    assert ref.version == core.version == 6
     n = RATE_WINDOW + 3
     steps = _below_tolerance_history() if fails != "a" else _geometric(0.99, n)
     viscosity = _geometric(0.5 if fails != "e" else 0.999, n, first=1e-9)
@@ -336,10 +336,10 @@ def test_condition_e_is_read_with_its_own_scale(fails: str) -> None:
     assert core.window() == ref.window()
 
 
-def test_condition_e_off_is_version_3_with_no_viscosity_readings() -> None:
-    """(e) off: the version 3, and the viscosity's histories and window empty."""
+def test_condition_e_off_is_version_6_with_no_viscosity_readings() -> None:
+    """(e) off: the version 6, and the viscosity's histories and window empty."""
     ref, core = _pair()
-    assert ref.version == core.version == 3
+    assert ref.version == core.version == 6
     _feed((ref, core), _below_tolerance_history())
     assert core.viscosity_estimate_history == core.viscosity_scale_history == []
     assert core.window()[1] == ()
@@ -1365,10 +1365,12 @@ def test_flow2s_state_and_chunks_are_refused_when_they_do_not_fit() -> None:
     with pytest.raises(ValueError, match="at least one outer iteration"):
         core.solve_steady(0, 0)
     with pytest.raises(ValueError, match="not one the rule restores"):
-        core.restore((1e-3,), (1e-6,))
+        core.restore((1e-3,), (1e-6,), 0)
+    with pytest.raises(ValueError, match="not one the rule restores"):
+        core.restore((1e-3,), (), 5)
     chunk = core.solve_steady(2, 0)
     assert chunk["outer"] == 2 and chunk["failure"] is None
-    assert core.rule_version == 3
+    assert core.rule_version == 6
     fields = core.flow_fields()
     assert set(fields) == {"u", "v", "p"}
 
@@ -1473,17 +1475,18 @@ def test_the_stop_waits_for_continuity_as_the_reference_waits(
     caplog: pytest.LogCaptureFixture,
     name: str,
     mode: str,
-    cap: int,
+    rtol: float,
     tolerance: float,
     stop: str,
 ) -> None:
     """(a) and (e) hold long before the stop, and (b), (c) and (d) put it off.
 
-    The correction is capped at a few conjugate-gradient iterations and
+    The correction stops at a loose relative residual (``pressure_rtol``), short
+    of its cap, which from rule version 6 would itself refuse every iteration, and
     ``iteration_error_tol`` is 1, so that the estimates hold about a hundred outer
     iterations in while the imbalance is still above ``mass_imbalance_tol``. With the
-    tolerance at 1e-5 it falls below it later and the solve stops there, on both
-    sides at the same outer iteration; at 1e-8 or 1e-12 it never does and both run to
+    tolerance at 1e-6 it falls below it later and the solve stops there, on both
+    sides at the same outer iteration; at 1e-12 it never does and both run to
     their cap. A stop that dropped one of the conditions, or read the imbalance of
     another iterate, would stop where the estimates first hold. The log lines are
     compared too, the last two at a stop among them.

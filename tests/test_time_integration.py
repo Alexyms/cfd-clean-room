@@ -35,7 +35,8 @@ planted defect it was shown to catch:
 The coarse fixtures extend the reference scenario files with the grid
 overridden to 80x30 and the error_estimate per-cell tolerance set by
 ADR-011 G's formula at the base's t_end, the product row of record on that
-grid (1021 outer iterations). A face hash of record belongs to one machine's
+grid (1062 outer iterations since prompt 121's rule version 6 and wall cells
+at the virtual distance; 1021 before). A face hash of record belongs to one machine's
 arithmetic, so no test here asserts one: the faces are compared with a solve
 made in the same process, and the hashes of record are the harness's.
 The event times of the transport-only and door fixtures are scaled down so
@@ -116,10 +117,12 @@ COARSE_GRID = {"nx": 80, "ny": 30}
 COARSE_MASS_IMBALANCE_TOL = (
     conservation_keys()["conservation_limit"] * 1.2 * (0.1 * 0.1) / 60.0
 )
-COARSE_OUTER = 1021
+# Prompt 121 (rule version 6, the wall cells at the virtual distance): 1062 and 942,
+# where they were 1021 and 928.
+COARSE_OUTER = 1062
 # The open door's state warm-started from the closed one on 80x30, as prompt
 # 64 first solved it.
-OPEN_OUTER = 928
+OPEN_OUTER = 942
 # One air change of the slice, 1/N = 17.52 / 3.15 s (T6), and the t_end the
 # held clean-out ran to under prompt 64.
 ONE_AIR_CHANGE = 5.562
@@ -233,7 +236,7 @@ def check_the_record_is_the_solvers(flow: SimpleNamespace) -> None:
     )
     assert len(found.velocity_steps) == len(found.viscosity_steps) == 100
     assert found.stopping_rule == config.stopping_rule == "error_estimate"
-    assert found.rule_version == solver.rule_version == 5
+    assert found.rule_version == solver.rule_version == 6
     assert record.state.stop_reason == solver.stop_reason
     assert record.state.stop_reason == "error_estimate_and_continuity"
     # The continuity the rule read, from the stored faces by the test's own sum.
@@ -1036,7 +1039,7 @@ class TestAStateTheRuleDidNotStopIsRefused:
         assert "1 flow state(s) marched on though their rule did not stop them" in err
         (accepted,) = RunFile(out).accepted_flows()
         assert accepted["stop_reason"] == "max_simple_iter"
-        assert accepted["rule_version"] == 5
+        assert accepted["rule_version"] == 6
         assert accepted["fingerprint"] in RunFile(out).flow_fingerprints()
         # The control: without the flag the same run is refused.
         again = [str(scenario), "--out", str(tmp_path / "b.h5"), "--quiet"]
@@ -2830,7 +2833,7 @@ def _strip_leftover(path: Path) -> None:
                 )
             else:
                 stored = handle[group].create_dataset("budgets", data=rows)
-            stored.attrs["terms"] = terms[:-1]
+            stored.attrs["terms"] = terms[:-2]
 
 
 TRANSPORT_GROUP = "transport"

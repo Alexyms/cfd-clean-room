@@ -104,14 +104,15 @@ def viscosity_scale(nu: float, nu_t: np.ndarray, live: np.ndarray) -> float:
     nu_t : np.ndarray
         Kinematic eddy viscosity of the iterate just computed, m^2/s, shape
         [ny, nx].
-    fluid : np.ndarray
-        Boolean mask of the FLUID cells, the shape of ``nu_t``; at least one
-        True.
+    live : np.ndarray
+        Boolean mask of the live air cells (``cell_type != SOLID``), the shape
+        of ``nu_t``; at least one True. Until rule version 6 it was the FLUID
+        cells, which leave out the outer ring of air cells (AUD-05).
 
     Returns
     -------
     float
-        ``nu + median(nu_t[fluid])``, m^2/s.
+        ``nu + median(nu_t[live])``, m^2/s.
 
     Notes
     -----

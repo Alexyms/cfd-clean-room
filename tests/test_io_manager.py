@@ -249,7 +249,7 @@ class TestTheStopRequired:
                 FlowStop("velocity_step_below_tol", None),
                 "error_estimate_and_continuity",
             ),
-            (FlowStop("error_estimate_and_continuity", 6), "rule version 5"),
+            (FlowStop("error_estimate_and_continuity", 5), "rule version 6"),
         ],
     )
     def test_another_stop_or_version_is_refused(

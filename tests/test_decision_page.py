@@ -448,7 +448,7 @@ class TestTheFlowOnRecord:
             version = int(group["convergence"].attrs["rule_version"])
         assert attrs["flow_stop_reason"] == stop == "error_estimate_and_continuity"
         assert attrs["flow_outer"] == outer
-        assert attrs["flow_rule_version"] == version == 5
+        assert attrs["flow_rule_version"] == version == 6
         assert attrs["flow_sha256"] == hashlib.sha256(flow.read_bytes()).hexdigest()
 
     @pytest.mark.parametrize(

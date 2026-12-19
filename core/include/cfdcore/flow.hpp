@@ -88,10 +88,10 @@ enum class viscosity_mode { laminar, fixed, coupled };
 // Which rule stops the solve (`solver.stopping_rule`).
 enum class stop_rule { velocity_step, error_estimate };
 
-// What a solver is built from besides its grid and its modules.
+// What a solver is built from besides its grid and its modules. The residual and
+// condition (e)'s median read every live air cell, the grid's non-SOLID cells (rule
+// version 6, AUD-05); until then they read the FLUID cells, whose type was an input.
 //
-// fluid:            the type of a FLUID cell (`mesh.FLUID`), whose cells the residual
-//                   and condition (e)'s median read
 // mu, rho, nu:      air's viscosity, Pa s, density, kg/m^3, and kinematic viscosity,
 //                   m^2/s, as the reference forms it (`mu / rho`)
 // alpha_turbulence: the eddy viscosity's relaxation, read when coupled

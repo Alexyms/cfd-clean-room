@@ -557,9 +557,9 @@ class TestStoppingRule:
         stepped = _case("cavity", 6)
         ruled = _ruled("cavity", (6, 6), stopping_rule="error_estimate")
         assert rule_version(stepped) is None
-        assert rule_version(ruled) == 3
+        assert rule_version(ruled) == 6
         assert _build(stepped)[2].rule_version is None
-        assert _build(ruled)[2].rule_version == 3
+        assert _build(ruled)[2].rule_version == 6
 
     def test_error_estimate_stops_later_with_continuity_met(
         self, monkeypatch: pytest.MonkeyPatch

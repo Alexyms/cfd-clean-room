@@ -492,11 +492,26 @@ def test_the_corrector_refuses_another_shape_once_a_flow_solve_is_built_on_it() 
 # ---- The rule, the median and the imbalance on planted inputs ------------------
 
 
+# The shelf room with a shelf one row taller: every other room here has an even count
+# of live cells, so this one gives the median its odd form (rule version 6 reads the
+# live cells, and SOLID is the only type it leaves out).
+ODD_SHELF = "80x30-vents-shelf-odd"
+
+
+def _case_raw(name: str, mode: str) -> dict:
+    """A room's configuration, the odd shelf room among them."""
+    if name != ODD_SHELF:
+        return _solve_raw(name, mode)
+    raw = _solve_raw("80x30-vents-shelf", mode)
+    raw["obstacles"][-1] = {**raw["obstacles"][-1], "y_end": 1.9}
+    return raw
+
+
 def _device_flow(
     name: str, mode: str, rule: tuple
 ) -> tuple["_cfdcore.DeviceFlow2", CoreSolver]:
     """A DeviceFlow2 on a room's device modules with the rule given."""
-    solver = _core_solver(_with(_solve_raw(name, mode), "cuda"))
+    solver = _core_solver(_with(_case_raw(name, mode), "cuda"))
     modules = solver._modules
     device = modules.device
     assert device is not None
@@ -643,14 +658,20 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
 
 
 def _fluid_and_solid(solver: CoreSolver) -> tuple[np.ndarray, np.ndarray]:
+    """The cells (e)'s median reads, the live ones from rule version 6, and the SOLID ones."""
     types = solver._mesh.cell_type
-    return types == FLUID, types == SOLID
+    return types != SOLID, types == SOLID
 
 
-@pytest.mark.parametrize(
-    ("name", "mode"),
-    [("cavity", "laminar"), (ROOM, "coupled"), ("80x30-vents-shelf", "coupled")],
-)
+MEDIAN_ROOMS = [
+    ("cavity", "laminar"),
+    (ROOM, "coupled"),
+    ("80x30-vents-shelf", "coupled"),
+    (ODD_SHELF, "coupled"),
+]
+
+
+@pytest.mark.parametrize(("name", "mode"), MEDIAN_ROOMS)
 def test_the_median_equals_the_cpu_cores(name: str, mode: str) -> None:
     """Condition (e)'s scale on planted fields: decades, ties, zeros and NaNs."""
     flow, solver = _device_flow(name, mode, ("velocity_step", 1e-6))

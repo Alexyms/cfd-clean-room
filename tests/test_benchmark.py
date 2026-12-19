@@ -333,7 +333,7 @@ def test_the_annex20_row_is_scored_by_the_allowance(
         None,
         accuracy["value"],
     ]
-    assert row["params"]["rule_version"] == rule_version(config) == 5
+    assert row["params"]["rule_version"] == rule_version(config) == 6
     assert row["params"]["turbulence"]["tol"] == config.turbulence.tol
 
 
@@ -452,7 +452,7 @@ def test_the_backstep_row_is_reported_not_scored(
     errors = [entry["error"] for entry in row["trajectory"]]
     assert errors[:2] == [None, None] and len(errors) == 3
     assert errors[2] is accuracy["value"] or errors[2] == accuracy["value"]
-    assert row["params"]["rule_version"] == rule_version(config) == 5
+    assert row["params"]["rule_version"] == rule_version(config) == 6
     assert row["grid"]["y"]["stretch_ratio"] > 1.0
 
 
@@ -583,7 +583,7 @@ def test_the_impinging_jet_row_is_reported_not_scored(
     errors = [entry["error"] for entry in row["trajectory"]]
     assert errors[:2] == [None, None] and len(errors) == 3
     assert errors[2] is accuracy["value"] or errors[2] == accuracy["value"]
-    assert row["params"]["rule_version"] == rule_version(config) == 5
+    assert row["params"]["rule_version"] == rule_version(config) == 6
     assert row["grid"]["y"]["stretch_ratio"] > 1.0
     assert row["grid"]["x"]["stretch_ratio"] == 1.0
 
@@ -615,8 +615,8 @@ def test_harness_row_takes_the_cap_from_the_solver(
     assert row["work"]["outer_iterations"] == 20
     assert row["trajectory"][-1]["residual"] < 10.0
     assert row["params"]["stopping_rule"] == "error_estimate"
-    # Read from the solver since ECR-002 step 6: 3 for a laminar solve.
-    assert row["params"]["rule_version"] == rule_version(config) == 3
+    # Read from the solver since ECR-002 step 6: 6 for every solve since prompt 121.
+    assert row["params"]["rule_version"] == rule_version(config) == 6
 
 
 @pytest.mark.unit
@@ -932,6 +932,12 @@ def test_the_product_preset_is_the_file_on_its_own_grid() -> None:
     expected = config.transport.conservation_limit * config.rho * v_min / config.t_end
     assert config.mass_imbalance_tol == pytest.approx(expected, rel=1e-12)
     assert config.mass_imbalance_tol == 1.25e-9
+    # Prompt 121's grid study: the file on 160x60 and 640x240, its tolerance
+    # the file's own as on every product grid the scenarios run.
+    for name, grid in (("val018_160x60", (160, 60)), ("val018_640x240", (640, 240))):
+        other = load_preset(name)
+        assert (other.nx, other.ny) == grid
+        assert other.mass_imbalance_tol == config.mass_imbalance_tol
 
 
 def _product_config(max_simple_iter: int) -> SimConfig:
@@ -1036,7 +1042,7 @@ def test_the_product_row_reports_the_stop_from_the_solver(
     errors = [entry["error"] for entry in row["trajectory"]]
     assert errors[:2] == [None, None] and len(errors) == 3
     assert errors[2] == accuracy["value"]
-    assert row["params"]["rule_version"] == rule_version(config) == 5
+    assert row["params"]["rule_version"] == rule_version(config) == 6
     assert row["params"]["turbulence"]["variant"] == "standard"
     assert row["params"]["turbulence"]["advection_scheme"] == "upwind"
 

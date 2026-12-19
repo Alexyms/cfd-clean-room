@@ -209,7 +209,7 @@ def test_saved_solve_is_not_reused_under_another_rule_version(
     config = val001_order.load_case("poiseuille", grid=(12, 6))
     params = val001_order.reuse_key(config)
     np.savez(tmp_path / "poiseuille_12x6.npz", params=params, u=np.ones((6, 12)))
-    assert val001_order.rule_version(config) == 3
+    assert val001_order.rule_version(config) == 6
     monkeypatch.setattr(val001_order, "rule_version", lambda _config: 4)
     with pytest.raises(SolverBuiltError):
         val001_order.solve(12, 6)

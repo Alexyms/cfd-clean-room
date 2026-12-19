@@ -97,7 +97,7 @@ def test_couette_converges_under_rule_version_5_val016(couette_2d: dict) -> None
     """VAL-016: the coupled solve stops by its rule, condition (e) included."""
     solver = couette_2d["solver"]
     assert solver.stop_reason == "error_estimate_and_continuity"
-    assert solver.rule_version == 5
+    assert solver.rule_version == 6
     assert couette_2d["k_min"] > 0.0
 
 

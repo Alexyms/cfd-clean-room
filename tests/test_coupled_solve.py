@@ -10,6 +10,7 @@ tests/test_turbulent_channel.py. Each planted defect of prompt 45's list for
 commit B fails a test here (docs/reports/probe45/plant45.py).
 """
 
+import math
 from collections.abc import Callable
 from itertools import pairwise
 
@@ -227,8 +228,8 @@ class TestWhatTheSolverExposes:
         config, laminar_config = _channel(), _channel(turbulence=False)
         _, _, coupled = _solver(config)
         _, _, laminar = _solver(laminar_config)
-        assert laminar.rule_version == rule_version(laminar_config) == 3
-        assert coupled.rule_version == rule_version(config) == 5
+        assert laminar.rule_version == rule_version(laminar_config) == 6
+        assert coupled.rule_version == rule_version(config) == 6
 
     def test_condition_e_receives_the_largest_change_of_nu_t(
         self, monkeypatch: pytest.MonkeyPatch
@@ -259,28 +260,27 @@ class TestWhatTheSolverExposes:
     def test_condition_e_scales_by_the_median_of_the_iterate(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Each outer iteration's scale is nu plus the median nu_t of its FLUID cells.
+        """Each outer iteration's scale is nu plus the median nu_t of its live air cells.
 
-        ADR-012 E, amended 2026-10-11 (rule version 5). The scale is formed
-        here from the solves capped at 1 to 4 iterations, over the FLUID
-        cells (the channel's obstacle and its ring are not FLUID), and it
-        changes from one iteration to the next, so a scale formed once at
-        the first iteration fails. Defects caught: the first iteration's
-        median kept; the median over every non-SOLID cell; the inlet scale.
+        ADR-012 E, amended 2026-10-11 (rule version 5), and prompt 121 (rule
+        version 6, AUD-05): the median is over every non-SOLID cell, the ring
+        of air along the domain's edges with them. The scale is formed here
+        from the solves capped at 1 to 4 iterations, and it changes from one
+        iteration to the next, so a scale formed once at the first iteration
+        fails. Defects caught: the first iteration's median kept; the median
+        over the FLUID cells alone (version 5's); the inlet scale.
         """
         _, scales, mesh, history = _four_outer_iterations(monkeypatch)
         config = _channel()
+        live = mesh.cell_type != SOLID
         fluid = mesh.cell_type == FLUID
-        assert not np.array_equal(fluid, mesh.cell_type != SOLID)
+        assert not np.array_equal(fluid, live)
         nu = config.mu / config.rho
-        expected = [nu + float(np.median(after[fluid])) for after in history[1:]]
+        expected = [nu + float(np.median(after[live])) for after in history[1:]]
         assert scales == expected
         assert len(set(scales)) == len(scales)
-        every_live = [
-            nu + float(np.median(after[mesh.cell_type != SOLID]))
-            for after in history[1:]
-        ]
-        assert scales != every_live
+        fluid_only = [nu + float(np.median(after[fluid])) for after in history[1:]]
+        assert scales != fluid_only
         # The scale until 2026-10-11: the inlet's C_mu k^2 / eps, from its keys
         # (ADR-012 C's inlet rule, k = 1.5 (I U)^2 and eps = k^1.5 / l_e).
         k_in = 1.5 * (0.05 * 2.0) ** 2

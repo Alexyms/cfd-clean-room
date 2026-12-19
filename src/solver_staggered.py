@@ -102,7 +102,8 @@ while the velocity barely moves, which is how the committed cap of 200 sweeps
 froze the 80x30 probe room with 47% of the supply unaccounted and the
 velocity-step rule called it converged (docs/reports/pressure_solver_ecr003.md,
 section 8.2; ADR-013 B). Under error_estimate the continuity conditions refuse
-that state on their own.
+that state on their own, and from rule version 6 the rule refuses a capped
+iteration as well (AUD-20).
 
 The time-accurate solve (ADR-014 tier 2, decisions 3 to 5; step 6a).
 ``solve_transient`` marches a FlowState through time steps of ``dt``. Each
