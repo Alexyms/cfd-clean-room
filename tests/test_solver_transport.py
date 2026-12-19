@@ -2071,8 +2071,13 @@ def test_the_budget_books_every_vent_orientation_in_and_out() -> None:
     flux = 0.2 * 0.125
     into = flux * (300.0 + 400.0 + 500.0)
     vents_out = flux * (c[2, 13] + c[6, 12] + c[6, 13])
+    # The returns are floor openings: the settling crosses them with the air
+    # (prompt 121), so the class leaves at the air's speed plus its own.
+    settling = ParticlePhysics(config).settling_velocity(0)
     returning = faces.v[0, :] < 0.0
-    returns_out = float(np.sum(-faces.v[0, returning] * 0.125 * c[0, returning]))
+    returns_out = float(
+        np.sum(-(faces.v[0, returning] - settling) * 0.125 * c[0, returning])
+    )
     assert budget.inflow == pytest.approx(into * dt, rel=1e-12)
     assert budget.outflow == pytest.approx((vents_out + returns_out) * dt, rel=1e-12)
 

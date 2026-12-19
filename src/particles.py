@@ -41,10 +41,11 @@ class ParticlePhysics:
     def __init__(self, config: SimConfig) -> None:
         self._particle_sizes = list(config.particle_sizes)
         self._rho_p = config.particle_density
+        self._rho_f = config.rho
         self._temperature = config.temperature
         self._mu = config.mu
         self._lambda = config.mean_free_path
-        self._boundary_layer_thickness = config.boundary_layer_thickness
+        self._nu = config.mu / config.rho
         self._n_classes = len(self._particle_sizes)
         self._hepa_ref_diameters = list(config.hepa_reference.diameters)
         self._hepa_ref_efficiencies = list(config.hepa_reference.efficiencies)
@@ -138,11 +139,17 @@ class ParticlePhysics:
 
         Notes
         -----
-        v_s = (rho_p * d_p^2 * g * C_c) / (18 * mu)
+        v_s = ((rho_p - rho_f) * d_p^2 * g * C_c) / (18 * mu)
+
+        with rho_f the air's density: the particle's weight less the air it
+        displaces (prompt 121, audit AUD-30; 0.12% at 1000 kg/m^3 in air,
+        where rho_p alone stood until then).
         """
         d_p = self._diameter(size_class)
         c_c = self.cunningham_correction(size_class)
-        return (self._rho_p * d_p**2 * GRAVITY * c_c) / (18.0 * self._mu)
+        return ((self._rho_p - self._rho_f) * d_p**2 * GRAVITY * c_c) / (
+            18.0 * self._mu
+        )
 
     def diffusion_coeff(self, size_class: int) -> float:
         """Compute Brownian diffusion coefficient via Stokes-Einstein relation.

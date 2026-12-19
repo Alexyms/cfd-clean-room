@@ -69,9 +69,12 @@ when the two flows are equal and nothing is filtered.
 
 Settling (ADR-011 D). The class's settling velocity is subtracted from the
 vertical face velocity on the faces ``settling_v`` marks, horizontal faces
-between two non-SOLID cells, and nowhere else; every other horizontal face
-removes through ``deposition_v`` once, the floor value including settling
-(REQ-T09). ``v_ext`` is a per-class drift velocity in FaceVelocities shape,
+between two non-SOLID cells and, from prompt 121 (AUD-30), the horizontal
+openings (a domain top or bottom face of an inlet that admits air or of an
+outlet), so particles fall through a floor return with the air and the
+budget books them as outflow; every other
+horizontal face, a wall's, removes through ``deposition_v`` once, the floor
+value including settling (REQ-T09). ``v_ext`` is a per-class drift velocity in FaceVelocities shape,
 added on the interior faces between two non-SOLID cells, both components;
 None reads as zero (REQ-T06, ADR-007).
 
@@ -1143,8 +1146,8 @@ class TransportSolver:
         u_adv = np.where(self._live_u, faces.u, 0.0)
         v_adv = np.where(self._live_v, faces.v, 0.0)
         # Settling acts in -y on the faces the boundary layer marks, between
-        # two non-SOLID cells; every other horizontal face removes through
-        # deposition_v once (ADR-011 D).
+        # two non-SOLID cells and at the horizontal openings; every wall's
+        # horizontal face removes through deposition_v once (ADR-011 D).
         v_adv = v_adv - np.where(self._faces[k].settling_v, self._settling[k], 0.0)
         if v_ext is not None:
             self._check_pair(v_ext.u, v_ext.v, "v_ext")
