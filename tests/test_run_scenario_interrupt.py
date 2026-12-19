@@ -44,8 +44,10 @@ from tests.test_device_safeguards import (  # noqa: E402 -- follows sys.path.ins
 )
 
 LINUX = sys.platform.startswith("linux")
+# The reason names the platform, so the model tool reads the skip as not run
+# here rather than as a failure of VC-S06-7 (prompt 119).
 on_linux = pytest.mark.skipif(
-    not LINUX, reason="signals and prctl(PR_SET_PDEATHSIG) are Linux's"
+    not LINUX, reason="platform: signals and prctl(PR_SET_PDEATHSIG) are Linux's"
 )
 # How long a test waits for a line or for a process to end before it fails, s.
 WAIT_SECONDS = 30.0

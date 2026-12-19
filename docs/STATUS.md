@@ -6,8 +6,8 @@ on this file gives the sequence and the tree state at each revision.
 
 It states conclusions and points at evidence. It does not reproduce measured values. Numbers
 live in `benchmarks/results.jsonl`, which the harness writes, and in the reports under
-`docs/reports/`. Structure lives in `docs/SYSTEM.md` section 3, which regenerates from the
-source tree. Prose that restates either creates a second copy that can drift, and this
+`docs/reports/`. Structure lives in the system model (`System-model/`), whose views
+(`System-model/generated/`) regenerate from it and the source tree. Prose that restates either creates a second copy that can drift, and this
 project has already lost five months to exactly that.
 
 ---
@@ -19,7 +19,7 @@ the engineering change request that rebuilt it on a staggered grid, closed on 20
 the phase gate is recorded in `docs/reports/phase2_navier_stokes_report.md`. VAL-001 and
 VAL-002 pass on the staggered solver at their amended criteria. The collocated solver it
 replaced was retired on 2026-10-02 in the first Phase 3 pull request: deleted from the tree,
-kept at the annotated tag `collocated-final`, its stored harness rows kept (`docs/SYSTEM.md`,
+kept at the annotated tag `collocated-final`, its stored harness rows kept (`docs/archive/SYSTEM_2026-12-18.md`,
 section 4, Retired modules). Phase 3 is most of the way through: the face-velocity interface
 the transport solver reads (REQ-S13), the transport configuration and the concentration
 boundary module were built in PR 31, and the transport solver itself in PR 32, with all seven
@@ -80,7 +80,7 @@ showing where a sensor would have read it. Alex set VAL-024's threshold on 2026-
 width within 20% at 20 and 50 M, 80 M reported and carried as a limit) and accepted the ADR
 the same day: A in the rounds of prompt 70, B to H as recommended, the counter's sample time
 OPEN until a counter is specified. REQ-A01, A03 and A05 are reworded to testable forms and
-REQ-T14 added for the width clause (`docs/SYSTEM.md` section 2). The Phase 5 build is under way
+REQ-T14 added for the width clause (`docs/archive/SYSTEM_2026-12-18.md` section 2). The Phase 5 build is under way
 in the order of the ADR's section H. Step 0 (prompt 71) is built on branch
 phase5/step0-val024: the Phase 4 coverage debt is paid by tests for each refusal and
 fallback the gate report listed, and VAL-024, the line source in decaying grid turbulence,
@@ -182,7 +182,7 @@ Phase 7 opened on 2026-12-10 with its first step, the animated visualizations (p
 
 Step 2 (prompt 110, 2026-12-11, `docs/reports/phase7_dust_positions.md`) asked whether the searched layout catches a release it was not chosen on. It does not: run at the nine release positions Alex approved, it detects only the two on the litho tool's left half, and the configured layout only the two on the server rack, since each release's plume is narrow and reaches only the sensors in its own gap or on its own sweep. The search places sensors well for the events it is given, and a layout is only as good as its list of events; the mean rule's greedy search needs seven sensors to detect all twelve events scored, an upper bound on the fewest. The orchestrator's backward maps, the basis of the decision tools in 2D, predicted every sensor's reading on the new releases within their stated factor. Every prediction held; one plume (the release at 5.1 m) also comes down the far side of its tool, which the mean flow alone does not show. No layout is adopted: the layout and the count are Alex's.
 
-The system model's pilot (prompt 111, 2026-12-11, `docs/reports/sysml_pilot.md`) is built and waits for Alex's acceptance. ADR-019 moves the system's structure, interfaces, requirements and their verification out of `docs/SYSTEM.md` into a SysML v2 model that a program checks against the code, and `docs/CHARTER.md` now says what the project is for and who decides what. The pilot slice is the transport march: its model under `System-model/` compiles in the OMG Pilot kernel, locally and offline, with no error and no warning; its sixteen requirements are SYSTEM.md's rows word for word; and `scripts/sysml_tool.py` fails on an import the model does not connect, a requirement no part satisfies or no case verifies, a named test that does not exist or did not pass in the test run, and a drawing of something the model no longer holds. `docs/model_migration/ledger_transport.md` shows where every covered paragraph of SYSTEM.md went. The slice's text is still in SYSTEM.md, which stays the reference for everything else until its slice lands (ADR-019 G).
+The system model's pilot (prompt 111, 2026-12-11, `docs/reports/sysml_pilot.md`) is built and waits for Alex's acceptance. ADR-019 moves the system's structure, interfaces, requirements and their verification out of `docs/archive/SYSTEM_2026-12-18.md` into a SysML v2 model that a program checks against the code, and `docs/CHARTER.md` now says what the project is for and who decides what. The pilot slice is the transport march: its model under `System-model/` compiles in the OMG Pilot kernel, locally and offline, with no error and no warning; its sixteen requirements are SYSTEM.md's rows word for word; and `scripts/sysml_tool.py` fails on an import the model does not connect, a requirement no part satisfies or no case verifies, a named test that does not exist or did not pass in the test run, and a drawing of something the model no longer holds. `docs/model_migration/ledger_transport.md` shows where every covered paragraph of SYSTEM.md went. The slice's text is still in SYSTEM.md, which stays the reference for everything else until its slice lands (ADR-019 G).
 
 The decision tools in 2D began with their first step (prompt 112, 2026-12-11, `docs/reports/phase7_decision_batch.md`). The four questions (where sensors go, where a release came from, how long until the room is clean, what share of likely releases a layout detects) rest on one batch of forward runs: the equipment dust release moved to each spot of a lattice over the room's air, each run read into a record per unit release. The batch (`scripts/run_release_batch.py`), the Python reference that answers the four questions from its records, and the record's contract in the system model are built and tested on 80x30; two spots timed on the product grid reproduce prompt 110's runs bit for bit, and the gate chose the lattice's spacing from their times. The product batch is Alex's to run overnight; prompt 113 builds the page against the record. The same step carried Alex's preamble for the model: its diagrams drawn as five views that the renderer draws whole, the kernel's address pinned in its environment and the kernel run offline, and the pilot's eleven obligations raised to requirements.
 
@@ -208,7 +208,7 @@ It also made the decision tools' Python reference choose sensor places under the
 0.5 m rule by default, as the page does: the best four sensors' share falls from prompt 113's
 figure to the page's own, the configured four's is unchanged (its tables, T1).
 
-The first of four migration slices that move what `docs/SYSTEM.md` alone still holds into the
+The first of four migration slices that move what `docs/archive/SYSTEM_2026-12-18.md` alone still holds into the
 model (prompt 116, 2026-12-17, `docs/reports/model_slice_foundation.md`) carried the foundation,
 the modules every other part reads before any field exists: the configuration, the physical
 constants, the boundary registry, the mesh and the staggered layout. They are parts of the model
@@ -243,6 +243,20 @@ modelled; the compiled core's backend is the one module left for the last slice.
 convergence record is now checked under both stopping rules on both CPU backends, and CI runs the
 core's checks of it; the run comparison says that it leaves the record out, and why. Its ledger is
 `docs/model_migration/ledger_operate.md`.
+
+The fourth and last slice (prompt 119, 2026-12-18, `docs/reports/model_slice_core_retire.md`)
+carried the compiled core, its CUDA port and their backend, and the scripts that run a scenario,
+run and convert the release batch and draw the frames, with REQ-S06, REQ-N02, REQ-N03 and REQ-V01
+to REQ-V03; no obligation waits on a parent any more, and the model holds every requirement the
+register held. With it `docs/SYSTEM.md` is retired: it is archived unchanged as
+`docs/archive/SYSTEM_2026-12-18.md`, and nothing reads it. Its system description and scope are
+the model's `CFD_Context`; its requirements, cascade and contracts are the model's
+(`System-model/generated/`: REQUIREMENTS.md, RTM.md, DSM.md, ICD.md); its dependency graph,
+components, runtime edges and fingerprint are the generated `COMPONENTS.md`, which `views
+--check` compares with the source; its decision table is `docs/ADR/INDEX.md`, generated from the
+ADR and ECR files, ADR-001 to ADR-007 among them as files transcribed from its rows; the scope
+change process is the charter's section 5; and its history stays with the archive. Where each
+sentence went is `docs/model_migration/ledger_core_retire.md`.
 
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
@@ -398,10 +412,10 @@ domain faces. See `docs/reports/inlet_flux_comparison.md`.
 
 Separately, a validation figure carried in the earlier session handoffs was checked against
 the code and found never to have been true of any committed state. The requirement history in
-`docs/SYSTEM.md` and the rationale in `docs/ADR/ADR-008-collocated-ghost-cell-walls.md` have
+`docs/archive/SYSTEM_2026-12-18.md` and the rationale in `docs/ADR/ADR-008-collocated-ghost-cell-walls.md` have
 been corrected. That correction left REQ-S02's threshold at 2.5% and moved only its recorded
 justification; ECR-001 step 9 then amended the threshold to 1% for the staggered solver
-(`docs/SYSTEM.md`, section 2.1).
+(`docs/archive/SYSTEM_2026-12-18.md`, section 2.1).
 
 ## Tooling
 
@@ -423,9 +437,10 @@ it solves the same cases under the `error_estimate` rule and reads each stop aga
 solver, with no reference, after a control on synthetic fields of known order, and reports the
 orders against the parabola beside it.
 
-`scripts/gen_system_map.py` regenerates sections of `docs/SYSTEM.md` from the source tree by
-AST parsing, never by importing. CI runs it with `--check`, so a change under `src/` that
-leaves the document stale fails the build. Ported from the Agora project; the fork point is
+`scripts/gen_system_map.py` reads the source tree's modules and imports by AST parsing, never
+by importing, for the system model's tool, which renders the components view from it; since
+prompt 119 it writes nothing, and its `--check` is the model tool's `views --check`, which CI
+runs, so a change under `src/` that leaves the views stale fails the build. Ported from the Agora project; the fork point is
 recorded in its docstring.
 
 `scripts/benchmark.py` appends one record per solver run to `benchmarks/results.jsonl`,
@@ -531,7 +546,7 @@ The premise review of ECR-002 and ADR-012 and `/cfd-test 33` ran, the fix pass o
 answered them, and `/cfd-test 33b`'s findings, all in the text, were applied directly. Alex took
 the design's decisions and accepted the request on 2026-10-04. Step 0, the risk-retirement
 probe, ran the same day, and its pull request carries ECR-002's requirement and scope text into
-`docs/SYSTEM.md`. Section 7 of its report (prompt 34b) found ten momentum sweeps converge the
+`docs/archive/SYSTEM_2026-12-18.md`. Section 7 of its report (prompt 34b) found ten momentum sweeps converge the
 room across k-epsilon's range. Step 1, k and eps on a prescribed face field, is built on
 `feature/ecr002-k-epsilon-scalar` (prompt 35): the transport scheme shared through
 `src/scalar_scheme.py` with the transport gate unchanged to the bit, the `turbulence`
@@ -576,7 +591,7 @@ it: the CG solve runs under a BLAS limit of one thread (`PRESSURE_BLAS_THREADS` 
 `src/pressure.py`), the measurement is `docs/reports/blas_threads.md`, and the cost criterion now
 holds under the default environment. ECR-002 step 2, the turbulent diffusivity in the transport
 solver (REQ-T13), is built on `feature/ecr002-transport-coupling` and waits for review and test;
-the tests are named in `docs/SYSTEM.md`. ECR-002 step 3, the outlets, is built on
+the tests are named in `docs/archive/SYSTEM_2026-12-18.md`. ECR-002 step 3, the outlets, is built on
 `feature/ecr002-fixed-flow-outlets` and waits for review and test: the returns and the hood are
 fixed-flow outlets, the product room has no pressure outlet, and its pressure no longer drifts
 (issue 61). ECR-002 step 4, momentum with a viscosity field, is built on
@@ -721,7 +736,7 @@ k-epsilon's range, where one sweep does not. The configurable momentum sweep cou
 (`solver.momentum_sweeps`, default 1, so the laminar results stay bitwise) is built with step 4's
 viscosity field and used from step 5 on. Step 1 settled RNG's C_mu at 0.0845 (Alex, 2026-10-05) and found that a
 wall cell's held eps must follow k, so step 6 rebuilds the wall conditions every outer
-iteration (`docs/SYSTEM.md`, the turbulence.py contract). ECR-002's requirement and scope text entered `docs/SYSTEM.md` in step 0's pull
+iteration (`docs/archive/SYSTEM_2026-12-18.md`, the turbulence.py contract). ECR-002's requirement and scope text entered `docs/archive/SYSTEM_2026-12-18.md` in step 0's pull
 request, since that edit moves the requirement register `tests/test_system_map.py` pins. The
 Annex 20 and backward-facing step thresholds stay OPEN by decision until the first coupled
 results exist.
@@ -771,7 +786,7 @@ records the envelope it leaves.
 Closed 2026-09-22: how REQ-S08 should be amended. It was clarified, not amended. Weighted
 Jacobi with w = 2/3 keeps the data-parallel per-cell update and maps the closed-domain
 system's exact -1 eigenvalue to -1/3, and the closed cavity now converges. The rationale
-is recorded in the requirement in `docs/SYSTEM.md`; the evidence is in
+is recorded in the requirement in `docs/archive/SYSTEM_2026-12-18.md`; the evidence is in
 `docs/reports/pressure_correction_step5.md`, sections 3 and 5. Superseded 2026-10-06: REQ-S08
 is amended to conjugate gradients (ECR-003, ADR-013), and the weight is history.
 

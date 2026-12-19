@@ -1939,10 +1939,12 @@ package CFD_Interfaces {
 
     port def IntervalPlanPort {
         doc /*
-         * A scenario's timeline and the intervals derived from it, each with
-         * its sources (prompt 118: the timeline beside the intervals).
+         * The intervals the march receives from the scenario manager, each
+         * with its sources (src/scenarios.py, ScenarioManager.intervals and
+         * sources_at). The timeline they are derived from is the manager's
+         * own and does not cross to the march (prompt 119; it was carried
+         * here beside the intervals by prompt 118).
          */
-        out constant item timeline : ScenarioTimeline;
         out constant item plan : IntervalPlan[1..*];
     }
 

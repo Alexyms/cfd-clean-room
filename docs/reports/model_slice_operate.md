@@ -157,7 +157,11 @@ regions, the slice 2 report and these records.
    of this design flows across it.
 7. **The timeline's port.** ScenarioTimeline flows on IntervalPlanPort beside the intervals
    derived from it, so `planToMarch` carries both; the march is the one modelled reader of the
-   scenario manager's intervals.
+   scenario manager's intervals. Changed by prompt 119 (review 118's S4): the march
+   receives the intervals (`ScenarioManager.intervals`) and reads no timeline, so
+   ScenarioTimeline came off IntervalPlanPort, which carries the intervals alone (IntervalPlan,
+   the item the model already held for what the manager gives the march for one interval), and
+   `planToMarch` carries them alone.
 8. **No new view.** `VIEWS` is a list in `scripts/sysml_tool.py`, which the prompt keeps to
    docstrings and item c, so the new connections are drawn in two existing views, both still whole.
 9. **The obligations' parents.** The scenario manager's under REQ-T16 (the hand-over: which

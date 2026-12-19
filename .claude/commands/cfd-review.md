@@ -20,7 +20,7 @@ the builder's (`/model`), so the review is not the builder's blind spots read ba
 3. `docs/prompts/cc-prompt-$ARGUMENTS-*.md`, the prompt the builder worked from: its decisions,
    prohibitions, definition of done and stop conditions. A branch that does something the
    prompt did not ask for, or skips something it did, is a finding.
-4. `docs/SYSTEM.md` sections the diff touches.
+4. The system model's generated views for the parts the diff touches (`System-model/generated/`).
 
 ## The diff
 

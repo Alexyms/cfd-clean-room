@@ -55,7 +55,7 @@ the decision and its outcome come first, the technical work second, as the reaso
 | What | Where |
 |---|---|
 | Intent, standards, decision rights | this charter |
-| Structure, interfaces, requirements and their verification | the SysML v2 model (ADR-019). It is the design the code is built to. `docs/SYSTEM.md` is retired: it is archived once the parts it alone describes are in the model (prompt 114), and nothing new is written to it |
+| Structure, interfaces, requirements and their verification | the SysML v2 model (ADR-019). It is the design the code is built to. `docs/SYSTEM.md` is retired: the parts it alone described are in the model, and it is archived, unchanged, as `docs/archive/SYSTEM_2026-12-18.md` (prompt 119); nothing new is written to it |
 | Decisions, with the alternatives and why | the ADRs and ECRs |
 | Evidence | the reports and their generated tables, `benchmarks/results.jsonl` |
 | Where the project stands | `docs/STATUS.md`, `docs/PROJECT_PLAN.md` |
@@ -147,3 +147,4 @@ here wrong says so in its report and keeps following it until Alex changes it.
 |---|---|
 | 2026-12-11 | Drafted by the strategy chat; accepted by Alex the same day. |
 | 2026-12-14 | Alex: the model is the design and SYSTEM.md is retired; the strategy chat authors the model's design elements in its own worktree; threads build to the model and report model feedback; threads' models as found on 2026-12-12; Alex never starts threads. |
+| 2026-12-18 | Prompt 119, which Alex ran: SYSTEM.md archived as `docs/archive/SYSTEM_2026-12-18.md` once the last migration slice landed; the row of section 3 points there. |

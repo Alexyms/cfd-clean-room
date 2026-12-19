@@ -2210,8 +2210,10 @@ package CFD_Verification {
          * The demonstration on the device (prompt 117): the dust scenario's flow state on 80x30
          * solved on the device, alone and under the device's lock, on the machine of record, its
          * record read back from the run file and compared with the solve's own, the three series
-         * bitwise. Its report is docs/reports/model_slice_flow.md, which states the commit the run
-         * ran on as its run file records it. A demonstration is settled at review: the reviewer
+         * bitwise. Its report is docs/reports/model_slice_flow.md. The run file records the commit
+         * as unknown: the run started at 10:07:56 local time on 2026-12-17, from a scratch tree
+         * outside git, and commit 11685aa is dated 10:16:38; compared afterwards (prompt 118), the
+         * tree's sources equal that commit's. A demonstration is settled at review: the reviewer
          * reads the run's record against its report.
          */
         @VerifyMeta {
@@ -3612,9 +3614,10 @@ package CFD_Verification {
 
     verification def <'VC-S06-1'> VC_S06_1 {
         doc /*
-          * The tests that pin OBL-S06-1. Two tests of the lock run on Linux alone (the child's
-         * inherited file, the file held by another process) and skip elsewhere; the case names
-         * the tests that run on every platform the suite runs on.
+         * The tests that pin OBL-S06-1. Two of them run on Linux alone (the child's inherited
+         * file, the file held by another process), as CI's test job does; elsewhere they skip
+         * with a reason that names the platform, which the tool reads as not run here, neither a
+         * pass nor a failure (prompt 119).
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -3625,16 +3628,490 @@ package CFD_Verification {
                 "tests/test_device_safeguards.py::TestTheLock::test_an_unheld_lock_has_no_file_to_hand_on",
                 "tests/test_device_safeguards.py::TestTheLock::test_a_held_lock_is_not_taken_twice_nor_an_unheld_one_released",
                 "tests/test_device_safeguards.py::TestTheLock::test_a_holder_whose_file_cannot_be_read_is_unknown",
+                "tests/test_device_safeguards.py::TestTheLock::test_a_lock_handed_to_a_child_is_held_through_its_file",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_of_another_file_is_refused",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_where_the_lock_file_is_gone_is_refused",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_a_descriptor_that_is_not_open_is_refused",
                 "tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_files_descriptor_is_taken_where_nobody_else_holds_it",
+                "tests/test_device_safeguards.py::TestTheInheritedFile::test_the_lock_file_held_by_another_process_is_refused",
                 "tests/test_device_safeguards.py::TestTheOrder"
             );
         }
         subject system : CleanRoomSimulation;
         objective {
             verify oblS06_1;
+        }
+    }
+
+    /* --- The compiled core and the product scripts (prompt 119) --- */
+
+    verification def <'VC-S06'> VC_S06_ReferenceAndCompiled {
+        doc /*
+          * The register's Verified By: tests/test_core_parity.py, the building blocks against the
+          * reference, and the Phase 6 end-to-end benchmark, whole runs of the five product
+          * scenarios on the core against the reference's; with the backend's run of a scenario on
+          * both backends. The core is not built in CI's test job, so its tests are collected there
+          * and run in the core job and on the machine of record.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_parity.py",
+                "tests/test_core_backend.py"
+            );
+            records = (
+                "docs/reports/phase6_end_to_end.md",
+                "docs/reports/phase6_gate_report.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify s06;
+        }
+    }
+
+    verification def <'VC-N03'> VC_N03_ParityAtTwoLevels {
+        doc /*
+          * Level 1: the parity modules of the CPU core and the device, each block against the
+          * reference given the same inputs; level 2: the run comparison of the five product
+          * scenarios on 80x30 and of the probe's runs on 320x120 within ADR-017 H's band
+          * (docs/reports/phase6_end_to_end.md). Run on the machine of record and, for the CPU core,
+          * in CI's core job.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_parity.py",
+                "tests/test_core_march.py",
+                "tests/test_core_momentum.py",
+                "tests/test_core_pressure.py",
+                "tests/test_core_turbulence.py",
+                "tests/test_core_flow.py",
+                "tests/test_core_cuda_transport.py",
+                "tests/test_core_cuda_march.py",
+                "tests/test_core_cuda_momentum.py",
+                "tests/test_core_cuda_pressure.py",
+                "tests/test_core_cuda_turbulence.py",
+                "tests/test_core_cuda_flow.py"
+            );
+            records = (
+                "docs/reports/phase6_end_to_end.md",
+                "docs/reports/phase6_gate_report.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify n03;
+        }
+    }
+
+    verification def <'VC-V01'> VC_V01_Videos {
+        doc /*
+          * Manual review: the reviewer watches each scenario's video and checks that it shows the
+          * contamination's evolution over the run (docs/reports/phase7_visualize.md, prompt 109).
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = "docs/reports/phase7_visualize.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v01;
+        }
+    }
+
+    verification def <'VC-V02'> VC_V02_ChannelAndDeposition {
+        doc /*
+          * Manual review: the videos show the 0.5 um channel in the air, and the deposition figure
+          * compares the smallest and largest classes by the share each deposits, from the run
+          * files' last budgets.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "docs/reports/phase7_visualize.md",
+                "docs/reports/phase7_deposition.png"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v02;
+        }
+    }
+
+    verification def <'VC-V03'> VC_V03_LayoutsOverlaid {
+        doc /*
+          * Manual review: the configured and the searched layouts are drawn over the room, each
+          * sensor's state changing when the channel shown reaches its threshold.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = "docs/reports/phase7_visualize.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v03;
+        }
+    }
+
+    verification def <'VC-V03-T'> VC_V03_SensorStates {
+        doc /*
+          * The register's test: a sensor on at or above the channel's limit, read as the channel's
+          * sum, each layout reading its own cells.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_visualize.py::TestChannel";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify v03;
+        }
+    }
+
+    verification def <'VAL-008'> VAL008_GridConvergence {
+        doc /*
+          * The observed order of the limited transport scheme on a smooth monotone front, the
+          * Courant number halved per refinement, within 0.2 of 2 between the grid pairs whose
+          * coarser grid holds at least ten cells across the front; the upwind control, the
+          * instrument's own tests and the plants that must fail the criterion.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_grid_convergence.py::TestInstrument",
+                "tests/test_grid_convergence.py::test_front_converges_at_second_order_val008",
+                "tests/test_grid_convergence.py::test_upwind_control_reads_first_order_on_the_front_val008",
+                "tests/test_grid_convergence.py::test_limiter_forced_to_upwind_fails_the_criterion_and_not_the_control_val008",
+                "tests/test_grid_convergence.py::test_courant_number_held_fixed_fails_the_criterion_val008",
+                "tests/test_grid_convergence.py::test_exact_front_shifted_by_one_cell_fails_the_criterion_val008"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify n02;
+        }
+    }
+
+    verification def <'VC-N03-1'> VC_N03_1 {
+        doc /*
+          * The tests that pin OBL-N03-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_core_parity.py";
+            records = "docs/reports/phase6_gate_report.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_1;
+        }
+    }
+
+    verification def <'VC-N03-2'> VC_N03_2 {
+        doc /*
+          * The tests that pin OBL-N03-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_parity.py",
+                "tests/test_core_march.py",
+                "tests/test_core_momentum.py",
+                "tests/test_core_pressure.py",
+                "tests/test_core_turbulence.py",
+                "tests/test_core_flow.py"
+            );
+            records = "docs/reports/phase6_gate_report.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_2;
+        }
+    }
+
+    verification def <'VC-N03-3'> VC_N03_3 {
+        doc /*
+          * The tests that pin OBL-N03-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_parity.py",
+                "tests/test_core_march.py",
+                "tests/test_core_pressure.py",
+                "tests/test_core_turbulence.py",
+                "tests/test_core_backend.py"
+            );
+            records = "docs/reports/phase6_gate_report.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_3;
+        }
+    }
+
+    verification def <'VC-N03-4'> VC_N03_4 {
+        doc /*
+          * The tests that pin OBL-N03-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_momentum.py",
+                "tests/test_core_pressure.py",
+                "tests/test_core_turbulence.py",
+                "tests/test_core_flow.py"
+            );
+            records = "docs/reports/phase6_gate_report.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_4;
+        }
+    }
+
+    verification def <'VC-N03-5'> VC_N03_5 {
+        doc /*
+          * The tests that pin OBL-N03-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_turbulence.py",
+                "tests/test_core_cuda_turbulence.py"
+            );
+            records = (
+                "docs/reports/phase6_gate_report.md",
+                "docs/reports/phase6_device_elementary.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_5;
+        }
+    }
+
+    verification def <'VC-N03-6'> VC_N03_6 {
+        doc /*
+          * The tests that pin OBL-N03-6.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_cuda_transport.py",
+                "tests/test_core_cuda_march.py",
+                "tests/test_core_cuda_momentum.py",
+                "tests/test_core_cuda_pressure.py",
+                "tests/test_core_cuda_turbulence.py",
+                "tests/test_core_cuda_flow.py"
+            );
+            records = (
+                "docs/reports/phase6_gate_report.md",
+                "docs/reports/phase6_device_flow.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_6;
+        }
+    }
+
+    verification def <'VC-N03-7'> VC_N03_7 {
+        doc /*
+          * The tests that pin OBL-N03-7.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_compare_runs.py";
+            records = (
+                "docs/reports/phase6_end_to_end.md",
+                "docs/reports/phase6_gate_report.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblN03_7;
+        }
+    }
+
+    verification def <'VC-S06-2'> VC_S06_2 {
+        doc /*
+          * The tests that pin OBL-S06-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_core_backend.py",
+                "tests/test_config.py"
+            );
+            records = "docs/reports/phase6_backend.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS06_2;
+        }
+    }
+
+    verification def <'VC-S06-3'> VC_S06_3 {
+        doc /*
+          * The tests that pin OBL-S06-3.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_core_backend.py";
+            records = (
+                "docs/reports/phase6_backend.md",
+                "docs/reports/phase6_gate_report.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS06_3;
+        }
+    }
+
+    verification def <'VC-S06-4'> VC_S06_4 {
+        doc /*
+          * The tests that pin OBL-S06-4.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_core_march.py";
+            records = "docs/reports/phase6_march.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS06_4;
+        }
+    }
+
+    verification def <'VC-S06-5'> VC_S06_5 {
+        doc /*
+          * The tests that pin OBL-S06-5.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_core_backend.py";
+            records = "docs/reports/phase6_gate_report.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS06_5;
+        }
+    }
+
+    verification def <'VC-S06-6'> VC_S06_6 {
+        doc /*
+          * The tests that pin OBL-S06-6.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_device_safeguards.py::TestTheResume",
+                "tests/test_device_safeguards.py::test_an_error_that_is_not_the_devices_has_no_number_and_no_place",
+                "tests/test_device_safeguards.py::test_the_resume_record_round_trips_and_is_refused_where_not_json"
+            );
+            records = "docs/reports/phase6_host_work.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS06_6;
+        }
+    }
+
+    verification def <'VC-S06-7'> VC_S06_7 {
+        doc /*
+          * The tests that pin OBL-S06-7.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_run_scenario_interrupt.py::TestTheInterrupt",
+                "tests/test_run_scenario_interrupt.py::TestTheChildEndsWithItsParent",
+                "tests/test_run_scenario_interrupt.py::test_a_child_not_started_by_the_runner_makes_no_request",
+                "tests/test_run_scenario_interrupt.py::test_a_parent_that_is_not_a_process_id_is_refused",
+                "tests/test_run_scenario_interrupt.py::test_a_grace_period_that_is_not_a_time_is_refused",
+                "tests/test_run_scenario_interrupt.py::test_the_grace_period_is_thirty_seconds_unless_switched"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblS06_7;
+        }
+    }
+
+    verification def <'VC-V01-2'> VC_V01_2 {
+        doc /*
+          * The tests that pin OBL-V01-2.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_visualize.py::TestClock",
+                "tests/test_visualize.py::TestFlow"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblV01_2;
+        }
+    }
+
+    verification def <'VC-V02-1'> VC_V02_1 {
+        doc /*
+          * The tests that pin OBL-V02-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_visualize.py::TestTable",
+                "tests/test_visualize.py::TestDeposition"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblV02_1;
+        }
+    }
+
+    verification def <'VC-V03-1'> VC_V03_1 {
+        doc /*
+          * The tests that pin OBL-V03-1.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_visualize.py::TestChannel",
+                "tests/test_visualize.py::TestLatency"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify oblV03_1;
         }
     }
 }

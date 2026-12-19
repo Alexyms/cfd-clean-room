@@ -31,7 +31,7 @@ cfd_clean_room/
 ├── scripts/                # Simulation runners, visualization
 ├── results/                # Simulation output (gitignored)
 ├── benchmarks/             # Harness records (results.jsonl), committed: the baselines the rebuild is measured against
-├── docs/                   # Architecture docs, ADRs, system doc, review policy
+├── docs/                   # Architecture docs, ADRs, the archived system doc, review policy
 ├── .github/workflows/      # CI/CD and code review automation
 ├── CLAUDE.md               # This file
 ├── pyproject.toml          # Ruff config, project metadata
@@ -567,7 +567,7 @@ it here.
 
 List any changes to module interfaces, data flow, or configuration
 schema that differ from the development plan. For each deviation:
-what changed, why, and whether SYSTEM.md was updated to reflect it.
+what changed, why, and the model feedback it raised.
 
 ## Lessons Learned
 
@@ -591,7 +591,8 @@ A phase passes its gate when:
 2. All unit and integration tests pass (not just the new ones)
 3. No ruff errors
 4. Coverage does not decrease from the previous phase
-5. SYSTEM.md is current with any interface or architecture changes
+5. The system model validates with no error or warning, its generated views are current
+   (`views --check`), and its reconciliation with the code and the test run is green
 6. The completion report is filled out and committed
 
 ---
@@ -706,8 +707,9 @@ No simulation parameter may be defined in more than one location. All parameters
 ### Interface Contracts
 
 Module boundaries are defined by the interface contracts in the development plan. Changes to a module's public interface (adding/removing/changing function signatures) require:
-1. Updating the interface contract in `docs/SYSTEM.md`
-2. Updating all calling modules
+1. Asking for the change in the report's "Model feedback": the strategy chat changes the
+   model's items and interfaces (charter, section 4)
+2. Updating all calling modules once the model holds the change
 3. Noting the change in the PR description
 
 ### Extension Point Preservation

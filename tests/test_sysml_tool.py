@@ -8,7 +8,7 @@ that passes on its small model is always paired with the plant that must make
 it fail, since a check that reads nothing passes too.
 
 The tests of the repository's own model read what is committed: the generated
-register against docs/SYSTEM.md's rows, the views' and diagrams' model hash
+register against the archived docs/SYSTEM.md's rows, the views' and diagrams' model hash
 against the model files, and every test the verification cases name against
 the test files.
 
@@ -43,13 +43,14 @@ import sysml_tool as st  # noqa: E402 -- scripts/ is not a package; path set abo
 
 MODEL_DIR = ROOT / "System-model"
 # The migration ledgers, one per slice (ADR-019 G): the pilot's, the
-# foundation's (prompt 116), the flow solve's (prompt 117) and operating the
-# room's (prompt 118).
+# foundation's (prompt 116), the flow solve's (prompt 117), operating the
+# room's (prompt 118) and the compiled core's with SYSTEM.md retired (prompt 119).
 LEDGERS = (
     ROOT / "docs" / "model_migration" / "ledger_transport.md",
     ROOT / "docs" / "model_migration" / "ledger_foundation.md",
     ROOT / "docs" / "model_migration" / "ledger_flow.md",
     ROOT / "docs" / "model_migration" / "ledger_operate.md",
+    ROOT / "docs" / "model_migration" / "ledger_core_retire.md",
 )
 PILOT_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(1, 15)] + ["REQ-A06", "REQ-N01"]
 # Migration slice 1, the foundation (prompt 116): carried from SYSTEM.md's rows.
@@ -69,12 +70,18 @@ FLOW_REQUIREMENTS = [
 ]
 # Migration slice 3, operating the room (prompt 118): carried from SYSTEM.md's rows.
 OPERATE_REQUIREMENTS = [f"REQ-A{n:02d}" for n in (1, 2, 3, 4, 5, 7)]
-# The requirements the model holds that SYSTEM.md's register still has a row for.
+# Migration slice 4, the compiled core and the scripts (prompt 119): the design's
+# five and REQ-N02, which the design's table leaves out and the register holds.
+CORE_REQUIREMENTS = ["REQ-S06", "REQ-N03", "REQ-V01", "REQ-V02", "REQ-V03"]
+GRID_CONVERGENCE_REQUIREMENTS = ["REQ-N02"]
+# The requirements the model holds that SYSTEM.md's register had a row for.
 SLICE_REQUIREMENTS = (
     PILOT_REQUIREMENTS
     + FOUNDATION_REQUIREMENTS
     + FLOW_REQUIREMENTS
     + OPERATE_REQUIREMENTS
+    + CORE_REQUIREMENTS
+    + GRID_CONVERGENCE_REQUIREMENTS
 )
 # Raised from the pilot's obligations by Alex, 2026-12-11 (prompt 112): the model
 # is their only copy, and SYSTEM.md's register has no row for them.
@@ -100,6 +107,9 @@ SLICE_FOUNDATION = ROOT / "docs" / "model_migration" / "slice_foundation.md"
 SLICE_FLOW = ROOT / "docs" / "model_migration" / "slice_flow.md"
 # The design prompt 118 builds to: operating the room's parts, items and requirements.
 SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
+# The design prompt 119 builds to: the compiled core's and the scripts' parts and
+# requirements, and SYSTEM.md retired.
+SLICE_CORE = ROOT / "docs" / "model_migration" / "slice_core_retire.md"
 
 
 def ledger_text() -> str:
@@ -122,7 +132,7 @@ def part(
         qualified_name=f"{st.SYSTEM_DEFINITION}::{usage}",
         module=f"src/{usage}.py" if module is None else module,
         role=role,
-        doc="",
+        doc=f"Does {usage}.",
         ports=(),
     )
 
@@ -301,7 +311,6 @@ def graph(
 
 
 KNOWN = st.KnownIdentifiers(
-    register=frozenset({"REQ-T05", "REQ-S04"}),
     validation=frozenset({"VAL-007"}),
     decisions=frozenset({"ADR-014"}),
 )
@@ -968,8 +977,9 @@ class TestStructure:
             st.check_structure(model(), graph(modules=("solver",))), st.CHECK_STRUCTURE
         )
         assert gone == [
-            "part scheme names the module src/scheme.py, which is not under src/ "
-            "or a script of the pages under site/"
+            "part scheme names the module src/scheme.py, which is not under src/, "
+            "a script of scripts/, a directory of core/ or a script of the pages "
+            "under site/"
         ]
 
     def test_a_part_may_name_a_page_script(self) -> None:
@@ -985,8 +995,98 @@ class TestStructure:
         )
         assert found == [
             "part page names the module site/tools/decision.js, which is not under "
-            "src/ or a script of the pages under site/"
+            "src/, a script of scripts/, a directory of core/ or a script of the "
+            "pages under site/"
         ]
+
+    def test_a_part_with_no_documentation_fails(self) -> None:
+        """Prompt 119: the documentation is the components view's responsibility.
+
+        In place of the annotations file's refusal of an empty responsibility.
+        """
+        bare = model(parts=(part("solver"), replace(part("scheme"), doc=" \n")))
+        assert messages(st.check_structure(bare, graph()), st.CHECK_STRUCTURE) == [
+            "part scheme has no documentation: its responsibility in the components "
+            "view would be empty"
+        ]
+        assert st.check_structure(model(), graph()) == []
+
+    def test_a_part_may_name_a_script_or_a_core_directory(self) -> None:
+        """Prompt 119: the scenario runner is a script, the compiled core a directory."""
+        runner = part("runner", module="scripts/run.py")
+        core = part("core", module="core/")
+        facts = model(parts=(part("solver"), part("scheme"), runner, core))
+        known = replace(
+            graph(("solver", "scheme")),
+            scripts=("scripts/run.py",),
+            directories=("core/", "core/cuda/"),
+        )
+        assert st.check_structure(facts, known) == []
+        found = messages(
+            st.check_structure(facts, graph(("solver", "scheme"))), st.CHECK_STRUCTURE
+        )
+        assert found == [
+            f"part {usage} names the module {module}, which is not under src/, a "
+            "script of scripts/, a directory of core/ or a script of the pages under "
+            "site/"
+            for usage, module in (("runner", "scripts/run.py"), ("core", "core/"))
+        ]
+
+    def test_a_script_needs_no_part_and_its_imports_of_parts_are_checked(self) -> None:
+        """A tooling script has no part; a script part's import of a part is a connection."""
+        tooling = replace(
+            graph(("solver", "scheme")),
+            scripts=("scripts/bench.py", "scripts/run.py"),
+            edges=frozenset(
+                {
+                    ("src/solver.py", "src/scheme.py"),
+                    ("scripts/bench.py", "src/solver.py"),
+                    ("scripts/run.py", "src/solver.py"),
+                }
+            ),
+        )
+        runner = part("runner", module="scripts/run.py")
+        facts = model(parts=(part("solver"), part("scheme"), runner))
+        assert messages(st.check_structure(facts, tooling), st.CHECK_STRUCTURE) == [
+            "scripts/run.py imports src/solver.py, and the model connects runner and "
+            "solver by no interface or dependency"
+        ]
+        assert st.unconnected_imports(facts, tooling) == []
+        connected = replace(
+            facts, connections=(*facts.connections, dependency("runner", "solver"))
+        )
+        assert st.check_structure(connected, tooling) == []
+
+    def test_the_graph_reads_the_scripts_imports_and_the_core(
+        self, tmp_path: Path
+    ) -> None:
+        """A script's import of src/ and of another script, dotted or bare (prompt 119)."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "solver.py").write_text('"""Solver."""\n', encoding="utf-8")
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts" / "frames.py").write_text(
+            "from src.solver import x\n", encoding="utf-8"
+        )
+        (tmp_path / "scripts" / "draw.py").write_text(
+            "import frames\nraise RuntimeError('never imported')\n", encoding="utf-8"
+        )
+        (tmp_path / "scripts" / "other.py").write_text(
+            "from scripts.frames import y\n", encoding="utf-8"
+        )
+        (tmp_path / "core" / "cuda").mkdir(parents=True)
+        source = st.SourceGraph.read(tmp_path / "src", tmp_path)
+        assert source.scripts == (
+            "scripts/draw.py",
+            "scripts/frames.py",
+            "scripts/other.py",
+        )
+        assert source.edges == {
+            ("scripts/frames.py", "src/solver.py"),
+            ("scripts/draw.py", "scripts/frames.py"),
+            ("scripts/other.py", "scripts/frames.py"),
+        }
+        assert source.directories == ("core/", "core/cuda/")
+        assert source.modules == ("src/solver.py",)
 
     def test_the_graph_reads_the_pages_scripts(self, tmp_path: Path) -> None:
         """Every .js file under site/, as a path from the repository's root."""
@@ -1095,21 +1195,28 @@ class TestTraceability:
                 "See REQ-T99, OBL-T05-9, VAL-999, ADR-099 and ECR-099; and REQ-S04.",
             )
         )
+        # REQ-S04 is not the small model's: since prompt 119 no register beside
+        # the model defines a requirement.
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
             "ADR-099 is cited and nothing defines it",
             "ECR-099 is cited and nothing defines it",
             "OBL-T05-9 is cited and nothing defines it",
+            "REQ-S04 is cited and nothing defines it",
             "REQ-T99 is cited and nothing defines it",
             "VAL-999 is cited and nothing defines it",
         ]
 
     def test_identifiers_the_records_define_may_be_cited(self) -> None:
-        """The control: the register's, the plan's and the decisions' identifiers pass."""
-        facts = model(texts=("REQ-S04 bounds it (ADR-014; VAL-007).",))
+        """The control: the model's, the plan's and the decisions' identifiers pass."""
+        facts = model(texts=("REQ-T05 bounds it (ADR-014; VAL-007).",))
         assert st.check_traceability(facts, KNOWN) == []
 
     def test_an_obligation_needs_a_parent(self) -> None:
-        """Derived from a requirement of the model, a pending one, or a decision."""
+        """Derived from a requirement of the model, or resting on a decision.
+
+        A pending parent no longer places one: the model is the register since
+        prompt 119 (``test_a_parent_that_nothing_defines_fails``).
+        """
         orphan = requirement("OBL-T05-1", status="")
         facts = model(requirements=(requirement("REQ-T05"), orphan))
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
@@ -1117,7 +1224,6 @@ class TestTraceability:
         ]
         for parent in (
             {"derived_from": ("REQ-T05",)},
-            {"pending_parents": ("REQ-S04",)},
             {"decisions": ("ADR-014",)},
         ):
             placed = model(
@@ -1126,7 +1232,7 @@ class TestTraceability:
             assert st.check_traceability(placed, KNOWN) == []
 
     def test_a_parent_that_nothing_defines_fails(self) -> None:
-        """A pending parent outside the register, and a decision with no record."""
+        """A pending parent the model does not hold, and a decision with no record."""
         pending = requirement("OBL-S99-1", status="", pending_parents=("REQ-S99",))
         facts = model(requirements=(requirement("REQ-T05"), pending))
         assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
@@ -1258,7 +1364,9 @@ class TestLogicalLayer:
             satisfied_by=("solver", "transport"),
         )
         facts = model(requirements=(requirement("REQ-T05"), waiting))
-        assert messages(st.check_traceability(facts, KNOWN), st.CHECK_TRACEABILITY) == [
+        # Read through check_kinds: the pending parent itself is a finding of
+        # check 2 since prompt 119.
+        assert messages(st.check_kinds(facts), st.CHECK_TRACEABILITY) == [
             "OBL-S04-1 has no kind the model holds and is satisfied by both functions "
             "and parts"
         ]
@@ -1269,7 +1377,7 @@ class TestLogicalLayer:
                     replace(waiting, satisfied_by=layer),
                 )
             )
-            assert st.check_traceability(one, KNOWN) == []
+            assert st.check_kinds(one) == []
 
     def test_a_part_allocated_to_nothing_fails(self) -> None:
         """The plant: the scheme's allocation removed."""
@@ -1608,6 +1716,64 @@ class TestVerification:
         )
         assert st.check_verification(recorded, tmp_path, results) == []
 
+    def test_a_platform_skip_is_not_run_here_and_fails_no_case(
+        self, tmp_path: Path
+    ) -> None:
+        """A skip whose reason names the platform is neither a pass nor a failure.
+
+        The control of the plant below: the two lock tests that run on Linux
+        alone skip on Windows with such a reason (prompt 119), and a CI case
+        naming them reads them as not run here.
+        """
+        path = tmp_path / "junit.xml"
+        path.write_text(
+            "<testsuites><testsuite><testcase classname='tests.test_solver.TestBudget' "
+            "name='test_it_closes'><skipped type='pytest.skip' "
+            f"message='{st.PLATFORM_SKIP_PREFIX}on Linux only'/></testcase>"
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        results = st.read_junit(path)
+        assert results == [
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes", st.NOT_RUN_HERE
+            )
+        ]
+        facts = model()
+        assert st.check_verification(facts, repo(tmp_path), results) == []
+        assert st.not_run_here(facts, results) == [
+            ("VC-1", "tests/test_solver.py::TestBudget::test_it_closes")
+        ]
+        record = st.render_verification(facts, results, "junit.xml")
+        assert (
+            "| VC-1 | ci | `tests/test_solver.py::TestBudget::test_it_closes` | 0 | 0 | 0 | 1 |"
+            in record
+        )
+
+    @pytest.mark.parametrize(
+        "message",
+        ["the core is not built", "on Linux only; platform: later", "Platform: Linux"],
+    )
+    def test_a_skip_for_another_reason_still_fails_a_ci_case(
+        self, tmp_path: Path, message: str
+    ) -> None:
+        """The plant: a skip whose reason does not open with the platform's prefix."""
+        path = tmp_path / "junit.xml"
+        path.write_text(
+            "<testsuites><testsuite><testcase classname='tests.test_solver.TestBudget' "
+            f"name='test_it_closes'><skipped type='pytest.skip' message='{message}'/>"
+            "</testcase></testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        results = st.read_junit(path)
+        assert [r.outcome for r in results] == [st.SKIPPED]
+        found = messages(
+            st.check_verification(model(), repo(tmp_path), results),
+            st.CHECK_VERIFICATION,
+        )
+        assert len(found) == 1 and "did not run in this test run" in found[0]
+        assert st.not_run_here(model(), results) == []
+
     def test_a_module_skipped_whole_counts_as_its_tests_skipped(
         self, tmp_path: Path
     ) -> None:
@@ -1796,52 +1962,15 @@ class TestDrawings:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
-class TestRegisterText:
-    """A requirement's words in the model are its words in SYSTEM.md."""
-
-    DOCUMENT = (
-        "## 2. Requirements\n\n| ID | Requirement | Rationale | Verified By |\n|--|--|--|--|\n"
-        "| REQ-T05 | The solver shall   conserve mass. | Conservation is the method's "
-        "point. Amended 2026-01-02: reworded. | tests/test_solver.py |\n"
-        "| REQ-S04 | Another. | Because. | Unit test |\n\n## 3. Map\n"
-    )
-
-    def test_equal_text_passes_whatever_its_whitespace(self) -> None:
-        """Wrapping and runs of spaces are not differences."""
-        assert st.check_register_text(model(), self.DOCUMENT) == []
-
-    @pytest.mark.parametrize(
-        "change",
-        [
-            {"statement": "The solver shall conserve particles."},
-            {
-                "rationale": "Conservation is the method's point. Amended 2026-01-03: reworded."
-            },
-            {"verified_by_text": "tests/test_other.py"},
-        ],
-    )
-    def test_a_requirements_text_changed_in_the_model_only_fails(
-        self, change: dict[str, str]
-    ) -> None:
-        """The plant, in each of the three cells: a word, a date, a test's name."""
-        facts = model(requirements=(requirement("REQ-T05", **change),))
-        assert messages(
-            st.check_register_text(facts, self.DOCUMENT), st.CHECK_REGISTER
-        ) == [
-            "REQ-T05: the model's text differs from its row in docs/SYSTEM.md section 2"
-        ]
-
-    def test_a_requirement_the_document_no_longer_holds_is_not_compared(self) -> None:
-        """Once a slice's text has left SYSTEM.md the model is the only copy."""
-        facts = model(requirements=(requirement("REQ-T77", statement="Anything."),))
-        assert st.check_register_text(facts, self.DOCUMENT) == []
-        assert st.check_register_text(facts, None) == []
-
-    def test_an_obligation_is_not_a_row_of_the_register(self) -> None:
-        """Obligations are the model's own and have no row to equal."""
-        facts = model(requirements=(requirement("OBL-T05-1", statement="Anything."),))
-        assert st.check_register_text(facts, self.DOCUMENT) == []
+# One register row in the register's form, as docs/SYSTEM.md section 2 held
+# them: the small model's REQ-T05 with its whitespace run (prompt 119 dropped the
+# register-text check with the document; the view keeps the form).
+REGISTER_DOCUMENT = (
+    "## 2. Requirements\n\n| ID | Requirement | Rationale | Verified By |\n|--|--|--|--|\n"
+    "| REQ-T05 | The solver shall   conserve mass. | Conservation is the method's "
+    "point. Amended 2026-01-02: reworded. | tests/test_solver.py |\n"
+    "| REQ-S04 | Another. | Because. | Unit test |\n\n## 3. Map\n"
+)
 
 
 def array_item(name: str, **changes: object) -> st.ItemFact:
@@ -2264,8 +2393,10 @@ def workspace(tmp_path: Path) -> st.Paths:
     (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "src" / "solver.py").write_text("import src.scheme\n", encoding="utf-8")
     (tmp_path / "src" / "scheme.py").write_text("STEP = 1\n", encoding="utf-8")
-    (tmp_path / "docs" / "SYSTEM.md").write_text(
-        TestRegisterText.DOCUMENT, encoding="utf-8"
+    (tmp_path / "docs" / "ADR").mkdir()
+    (tmp_path / "docs" / "ADR" / "ADR-014-scenarios.md").write_text(
+        "# ADR-014: Scenarios and Time Integration\n\n## Status\nAccepted.\n",
+        encoding="utf-8",
     )
     paths = st.Paths(repo_root=tmp_path, model_dir=tmp_path / "System-model")
     paths.diag_dir.mkdir(parents=True)
@@ -2287,7 +2418,86 @@ class TestViews:
         assert sorted(p.name for p in paths.gen_dir.glob("*.*")) == sorted(
             st.VIEW_NAMES
         )
+        assert (tmp_path / st.DECISION_INDEX).is_file()
         assert st.write_views(model(), paths, check_only=True) is True
+
+    def test_a_stale_components_table_fails_the_check(self, tmp_path: Path) -> None:
+        """The plant (prompt 119): a module gains a line after the views were written."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        before = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
+        assert "| `solver` | `src/solver.py` | 1 | Does solver. |" in before
+        solver = tmp_path / "src" / "solver.py"
+        solver.write_text(solver.read_text(encoding="utf-8") + "STEP = 2\n", "utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+        st.write_views(model(), paths)
+        after = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
+        assert "| `solver` | `src/solver.py` | 2 | Does solver. |" in after
+
+    def test_a_stale_fingerprint_fails_the_check(self, tmp_path: Path) -> None:
+        """The plant (prompt 119): a change that keeps every line count moves the digest alone."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        before = (paths.gen_dir / "COMPONENTS.md").read_text(encoding="utf-8")
+        (tmp_path / "src" / "scheme.py").write_text("STEP = 2\n", encoding="utf-8")
+        assert st.write_views(model(), paths, check_only=True) is False
+        after = st.render_components(model(), paths)
+        changed = [
+            (old, new)
+            for old, new in zip(before.splitlines(), after.splitlines(), strict=True)
+            if old != new
+        ]
+        assert len(changed) == 1 and changed[0][0].startswith("| Digest | `sha256:")
+
+    def test_a_stale_decision_index_fails_the_check(self, tmp_path: Path) -> None:
+        """The plant (prompt 119): a record added after the index was written."""
+        paths = workspace(tmp_path)
+        st.write_views(model(), paths)
+        (tmp_path / "docs" / "ECR").mkdir()
+        (tmp_path / "docs" / "ECR" / "ECR-004-a-change.md").write_text(
+            "# ECR-004: A Change\n", encoding="utf-8"
+        )
+        assert st.write_views(model(), paths, check_only=True) is False
+        st.write_views(model(), paths)
+        index = (tmp_path / st.DECISION_INDEX).read_text(encoding="utf-8")
+        assert "| ECR-004 | A Change | `ECR/ECR-004-a-change.md` |" in index
+
+    def test_the_decision_index_reads_each_records_file(self, tmp_path: Path) -> None:
+        """Identifier from the name, title from the first heading; other files left out."""
+        adr = tmp_path / "docs" / "ADR"
+        adr.mkdir(parents=True)
+        (adr / "ADR-010-grid.md").write_text(
+            "Preamble\n# ADR-010: Staggered | Grid\n## Status\n", encoding="utf-8"
+        )
+        (adr / "ADR-002-two-d.md").write_text("# ADR-002: 2D\n", encoding="utf-8")
+        (adr / "INDEX.md").write_text("# Decision records\n", encoding="utf-8")
+        (adr / "ADR-020-untitled.md").write_text("no heading\n", encoding="utf-8")
+        rows = [
+            line
+            for line in st.render_decision_index(tmp_path).splitlines()
+            if line.startswith("| ADR")
+        ]
+        assert rows == [
+            "| ADR-002 | 2D | `ADR/ADR-002-two-d.md` |",
+            "| ADR-010 | Staggered \\| Grid | `ADR/ADR-010-grid.md` |",
+            "| ADR-020 | **no title** | `ADR/ADR-020-untitled.md` |",
+        ]
+
+    def test_a_core_directorys_lines_leave_out_another_parts_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """The CPU core's ``core/`` counts its sources less ``core/cuda/``, the device's."""
+        (tmp_path / "core" / "src").mkdir(parents=True)
+        (tmp_path / "core" / "cuda").mkdir()
+        (tmp_path / "core" / "src" / "a.cpp").write_text("1\r\n2\r\n", "utf-8")
+        (tmp_path / "core" / "CMakeLists.txt").write_text("x\n", "utf-8")
+        (tmp_path / "core" / "cuda" / "b.cu").write_text("1\n2\n3\n", "utf-8")
+        cpu = part("cpu", module="core/")
+        device = part("device", module="core/cuda/")
+        facts = model(parts=(cpu, device))
+        assert [p.name for p in st.part_files(cpu, facts, tmp_path)] == ["a.cpp"]
+        assert [p.name for p in st.part_files(device, facts, tmp_path)] == ["b.cu"]
+        assert st.count_lines((tmp_path / "core" / "src" / "a.cpp").read_bytes()) == 2
 
     def test_the_check_writes_nothing(self, tmp_path: Path) -> None:
         """``views --check`` is read-only, also when it fails."""
@@ -2364,13 +2574,13 @@ class TestViews:
     def test_the_register_view_reproduces_the_documents_row(
         self, tmp_path: Path
     ) -> None:
-        """The generated row equals SYSTEM.md's, whitespace aside."""
+        """The generated row is the register's form, whitespace aside."""
         paths = workspace(tmp_path)
         st.write_views(model(), paths)
         generated = st.document_rows(
             (paths.gen_dir / "REQUIREMENTS.md").read_text("utf-8")
         )
-        document = st.document_rows(TestRegisterText.DOCUMENT)
+        document = st.document_rows(REGISTER_DOCUMENT)
         assert st.squeeze(generated["REQ-T05"]) == st.squeeze(document["REQ-T05"])
 
     def test_the_cascade_follows_each_items_direction(self) -> None:
@@ -2557,18 +2767,44 @@ def _view(name: str) -> str:
     return (MODEL_DIR / "generated" / name).read_text(encoding="utf-8")
 
 
+def render_components_from(view: str) -> str:
+    """COMPONENTS.md rendered again from the parts a committed copy of it lists."""
+    model_hash = re.search(r"model hash ([0-9a-f]+)\)", view)
+    files = re.search(r"^- Model: `System-model/` \((.*)\)$", view, re.MULTILINE)
+    assert model_hash is not None and files is not None
+    table = view.split("## Components")[1].split("\n## ")[0]
+    parts = tuple(
+        replace(
+            part(cells[0].strip("`"), module=cells[1].strip("`")),
+            doc=cells[3].replace("\\|", "|"),
+        )
+        for line in table.splitlines()
+        if line.startswith("| `") and (cells := _cells(line))
+    )
+    facts = replace(
+        model(parts=parts),
+        model_hash=model_hash.group(1),
+        files=tuple(files.group(1).split(", ")),
+    )
+    return st.render_components(facts, st.Paths(repo_root=ROOT, model_dir=MODEL_DIR))
+
+
 @pytest.mark.unit
 class TestTheCommittedModel:
     """Read from what is committed: no kernel, so it runs in every test job."""
 
     def test_the_generated_register_equals_system_mds_rows(self) -> None:
-        """ADR-019 F.2: the slice's sixteen rows, exactly, whitespace aside.
+        """ADR-019 F.2: every row SYSTEM.md's register held, exactly, whitespace aside.
 
-        The requirements the model alone holds have no row in SYSTEM.md.
+        Read from the archived copy (prompt 119); the requirements the model
+        alone holds have no row there. A requirement Alex amends after the
+        archive leaves its row behind, and is listed here when that happens.
         """
         generated = st.document_rows(_view("REQUIREMENTS.md"))
         document = st.document_rows(
-            (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+            (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+                encoding="utf-8"
+            )
         )
         assert sorted(generated) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         assert [i for i in MODEL_ONLY_REQUIREMENTS if i in document] == []
@@ -2581,7 +2817,9 @@ class TestTheCommittedModel:
         """The control: one word of one generated row changed."""
         generated = st.document_rows(_view("REQUIREMENTS.md"))
         document = st.document_rows(
-            (ROOT / "docs" / "SYSTEM.md").read_text(encoding="utf-8")
+            (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+                encoding="utf-8"
+            )
         )
         planted = generated["REQ-T05"].replace("0.01%", "0.1%", 1)
         assert planted != generated["REQ-T05"]
@@ -2600,6 +2838,30 @@ class TestTheCommittedModel:
                 st.svg_model_hash(MODEL_DIR / "generated" / "diagrams" / filename)
                 == current
             )
+
+    def test_the_components_view_matches_the_source(self) -> None:
+        """COMPONENTS.md against the source tree, with no kernel (prompt 119).
+
+        In place of the system map's check in this job: the parts' modules and
+        documentation are read back from the committed view, and the view is
+        rendered again from the source tree; the line counts, the import map,
+        the runtime edges and the fingerprint must be the committed ones.
+        """
+        committed = _view("COMPONENTS.md")
+        assert render_components_from(committed) == committed
+
+    def test_the_components_comparison_can_fail(self) -> None:
+        """The control: one part's line count changed in the committed view."""
+        committed = _view("COMPONENTS.md")
+        planted = re.sub(
+            r"^(\| `constants` \| `src/constants\.py` \| )(\d+)",
+            lambda m: f"{m.group(1)}{int(m.group(2)) + 1}",
+            committed,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert planted != committed
+        assert render_components_from(planted) != planted
 
     def test_the_model_passes_the_local_only_scan(self) -> None:
         """No repository magic and no URL in any model file."""
@@ -2666,8 +2928,8 @@ class TestTheCommittedModel:
         obligations = set(st.OBLIGATION_RE.findall(model_text))
         # 44 in the pilot, 11 raised on 2026-12-11, 31 of the foundation (prompt
         # 116), 33 of the flow solve (prompt 117), 16 of operating the room
-        # (prompt 118)
-        assert len(obligations) > 110
+        # (prompt 118), 16 of the compiled core and the scripts (prompt 119)
+        assert len(obligations) > 125
         ledger = ledger_text()
         assert sorted(o for o in obligations if f"{o} `" not in ledger) == []
         for identifier in SLICE_REQUIREMENTS + RAISED_REQUIREMENTS:
@@ -2809,6 +3071,24 @@ def classification_differences(
     return found
 
 
+# The table's "the core" (prompt 115), as slice 4's design names its parts:
+# REQ-S06 by the two solvers and the core's two parts, REQ-N03 by the core's two.
+THE_CORE = frozenset({"cpu_core", "device_core"})
+
+
+def the_core_as_its_parts(
+    rows: dict[str, tuple[str, frozenset[str]]],
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """The classification with "the core" read as the compiled core's two parts."""
+    return {
+        identifier: (
+            kind,
+            by - {"the core"} | THE_CORE if "the core" in by else by,
+        )
+        for identifier, (kind, by) in rows.items()
+    }
+
+
 def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
 
@@ -2897,13 +3177,19 @@ class TestTheClassification:
         }
 
     def test_the_committed_model_is_the_table(self) -> None:
-        """REQUIREMENTS.md, generated from the committed model, against the table."""
+        """REQUIREMENTS.md, generated from the committed model, against the table.
+
+        The table's "the core" is the compiled core's two parts, as slice 4's
+        design names them (prompt 119).
+        """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
-        # 117), 16 of operating the room (prompt 118)
-        assert len(obligations) == 113
+        # 117), 16 of operating the room (prompt 118), 16 of the compiled core
+        # and the scripts (prompt 119)
+        assert len(obligations) == 129
         assert classification_differences(rows, functions, register, obligations) == []
 
     @pytest.mark.parametrize(
@@ -2944,6 +3230,7 @@ class TestTheClassification:
     ) -> None:
         """The controls: one kind or one satisfy link of the committed model changed."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         target = obligations if identifier.startswith("OBL-") else register
         first, by = target[identifier]
@@ -3033,9 +3320,11 @@ class TestTheFoundationSlice:
 
         With the foundation's deferral still applied, REQ-S07 is one
         satisfier past what the table would then expect: the control that
-        the deferral was read and is no longer needed (prompt 117).
+        the deferral was read and is no longer needed (prompt 117). The
+        table's "the core" is read as its two parts (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
@@ -3285,6 +3574,104 @@ OPERATE_ITEMS = (
     "ClearScore",
     "DeviceClaim",
 )
+# Every import touching the four modules whose other end had a part at prompt
+# 118, as (importer, imported): the scenario manager's six imports and its three
+# importers, placement's six further imports and its one importer, the march's
+# records' two imports and the march's import of them (prompt 119, review 118's
+# S7: each edge checked, not a count).
+OPERATE_EDGES = (
+    *(
+        ("src/scenarios.py", f"src/{m}.py")
+        for m in (
+            "boundary_concentration",
+            "boundary_registry",
+            "boundary_vents",
+            "config",
+            "mesh",
+            "particles",
+        )
+    ),
+    ("src/placement.py", "src/scenarios.py"),
+    ("src/release_batch.py", "src/scenarios.py"),
+    ("src/time_integration.py", "src/scenarios.py"),
+    *(
+        ("src/placement.py", f"src/{m}.py")
+        for m in (
+            "boundary_registry",
+            "config",
+            "io_manager",
+            "mesh",
+            "monitor",
+            "staggered",
+        )
+    ),
+    ("src/release_batch.py", "src/placement.py"),
+    ("src/march_records.py", "src/monitor.py"),
+    ("src/march_records.py", "src/solver_transport.py"),
+    ("src/time_integration.py", "src/march_records.py"),
+)
+# The pilot's obligations that waited on REQ-A01 to REQ-A04 (prompt 118).
+OPERATE_WAITING = {
+    "OBL-A01-1": "REQ-A01",
+    "OBL-A01-2": "REQ-A01",
+    "OBL-A02-1": "REQ-A02",
+    "OBL-A03-1": "REQ-A03",
+    "OBL-A03-2": "REQ-A03",
+    "OBL-A04-1": "REQ-A04",
+    "OBL-A04-2": "REQ-A04",
+    "OBL-A04-3": "REQ-A04",
+}
+
+
+def import_rows(dsm: str) -> dict[tuple[str, str], str]:
+    """DSM.md's import table: each (importer, imported) and what connects it."""
+    table = dsm.split("## The source's import graph beside the model")[1]
+    return {
+        (cells[0].strip("`"), cells[1].strip("`")): cells[2]
+        for line in table.split("\n## ")[0].splitlines()
+        if line.startswith("| `") and (cells := _cells(line))
+    }
+
+
+def unconnected_edges(
+    dsm: str, edges: Sequence[tuple[str, str]], source: st.SourceGraph
+) -> list[str]:
+    """Each listed import that the source lacks, the table lacks, or the model leaves open."""
+    rows = import_rows(dsm)
+    problems: list[str] = []
+    for edge in edges:
+        if edge not in source.edges:
+            problems.append(f"{edge}: not an import of the source")
+        elif edge not in rows:
+            problems.append(f"{edge}: not in DSM.md's import table")
+        elif not rows[edge].startswith("`"):
+            problems.append(f"{edge}: {rows[edge]}")
+    return problems
+
+
+def obligation_parents(requirements: str) -> dict[str, str]:
+    """Each obligation's parent cell in REQUIREMENTS.md."""
+    tail = requirements.split("## Obligations")[1]
+    return {
+        cells[0]: cells[2]
+        for line in tail.splitlines()
+        if line.startswith("| OBL-") and (cells := _cells(line))
+    }
+
+
+def item_problems(icd: str) -> list[str]:
+    """The design's items the interface view does not describe, and the interval port's faults."""
+    described = icd.split("## What each item is")[1].split("\n## ")[0]
+    problems = [item for item in OPERATE_ITEMS if f"- `{item}`: " not in described]
+    port = next(
+        line for line in icd.splitlines() if line.startswith("| `IntervalPlanPort` |")
+    )
+    if "out `plan: IntervalPlan[1..*]`" not in port:
+        problems.append("IntervalPlanPort carries no intervals")
+    # Prompt 119 (review 118's S4): the march reads no timeline.
+    if "ScenarioTimeline" in port:
+        problems.append("IntervalPlanPort carries the timeline")
+    return problems
 
 
 def operate_parts(
@@ -3383,63 +3770,329 @@ class TestTheOperateSlice:
 
     def test_the_pilots_waiting_obligations_are_derived(self) -> None:
         """OBL-A01-1 to OBL-A04-3 derive from REQ-A01 to REQ-A04; none waits on one."""
-        tail = _view("REQUIREMENTS.md").split("## Obligations")[1]
-        parents = {
-            cells[0]: cells[2]
-            for line in tail.splitlines()
-            if line.startswith("| OBL-") and (cells := _cells(line))
-        }
-        waiting = {
-            "OBL-A01-1": "REQ-A01",
-            "OBL-A01-2": "REQ-A01",
-            "OBL-A02-1": "REQ-A02",
-            "OBL-A03-1": "REQ-A03",
-            "OBL-A03-2": "REQ-A03",
-            "OBL-A04-1": "REQ-A04",
-            "OBL-A04-2": "REQ-A04",
-            "OBL-A04-3": "REQ-A04",
-        }
-        assert {o: parents[o] for o in waiting} == waiting
+        parents = obligation_parents(_view("REQUIREMENTS.md"))
+        assert {o: parents[o] for o in OPERATE_WAITING} == OPERATE_WAITING
         model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
         pending = set(re.findall(r'pendingParent = "(REQ-[^"]+)";', model_text))
         held = set(re.findall(r"requirement def <'(REQ-[^']+)'>", model_text))
-        assert pending and pending & held == set()
+        # Since prompt 119 no obligation waits on a parent at all.
+        assert pending & held == set()
+
+    def test_the_waiting_comparison_can_fail(self) -> None:
+        """The control: one obligation still waiting on its parent (prompt 119)."""
+        view = _view("REQUIREMENTS.md")
+        planted = re.sub(
+            r"^(\| OBL-A02-1 \|.*?\| )REQ-A02( \|)",
+            r"\1REQ-A02 (pending)\2",
+            view,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert planted != view
+        parents = obligation_parents(planted)
+        assert {o: parents[o] for o in OPERATE_WAITING} != OPERATE_WAITING
 
     def test_the_items_are_the_designs(self) -> None:
         """The design's five items described in the interface view."""
+        assert item_problems(_view("ICD.md")) == []
+
+    def test_the_items_comparison_can_fail(self) -> None:
+        """The controls: an item's description gone, the timeline back on the port."""
         icd = _view("ICD.md")
-        described = icd.split("## What each item is")[1].split("\n## ")[0]
-        for item in OPERATE_ITEMS:
-            assert f"- `{item}`: " in described, item
+        gone = icd.replace("- `ClearScore`: ", "- `ClearScores`: ", 1)
+        assert item_problems(gone) == ["ClearScore"]
         port = next(
             line
             for line in icd.splitlines()
             if line.startswith("| `IntervalPlanPort` |")
         )
-        assert "out `timeline: ScenarioTimeline`" in port
+        back = icd.replace(
+            port,
+            port.replace(
+                "out `plan:",
+                "out `timeline: ScenarioTimeline` (read-only)<br>out `plan:",
+            ),
+        )
+        assert item_problems(back) == ["IntervalPlanPort carries the timeline"]
 
     def test_every_import_of_the_operate_slice_is_connected(self) -> None:
-        """Every import touching the four modules, where both ends have parts, is connected.
+        """Each of the nineteen imports listed is the source's and connected in DSM.md.
 
-        Read from DSM.md's import table beside the source graph: each such
-        import is in the table, and none is NOT CONNECTED or unchecked.
+        Read from DSM.md's import table beside the source graph: each listed
+        import is in the table with the connection that answers it, and none
+        is NOT CONNECTED or unchecked.
         """
         source = st.SourceGraph.read(ROOT / "src", ROOT)
-        table = _view("DSM.md").split("## The source's import graph beside the model")[
-            1
+        assert len(set(OPERATE_EDGES)) == 19
+        assert unconnected_edges(_view("DSM.md"), OPERATE_EDGES, source) == []
+
+    def test_the_imports_comparison_can_fail(self) -> None:
+        """The controls: a listed import's row dropped, one left unconnected (prompt 119)."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        dsm = _view("DSM.md")
+        row = next(
+            line
+            for line in dsm.splitlines()
+            if line.startswith("| `src/march_records.py` | `src/monitor.py` |")
+        )
+        dropped = dsm.replace(row + "\n", "")
+        assert unconnected_edges(dropped, OPERATE_EDGES, source) == [
+            "('src/march_records.py', 'src/monitor.py'): not in DSM.md's import table"
         ]
-        rows = {
-            (cells[0].strip("`"), cells[1].strip("`")): cells[2]
-            for line in table.split("\n## ")[0].splitlines()
-            if line.startswith("| `") and (cells := _cells(line))
-        }
-        touching = sorted(
+        loose = dsm.replace(
+            row, "| `src/march_records.py` | `src/monitor.py` | **NOT CONNECTED** |"
+        )
+        assert unconnected_edges(loose, OPERATE_EDGES, source) == [
+            "('src/march_records.py', 'src/monitor.py'): **NOT CONNECTED**"
+        ]
+        assert unconnected_edges(
+            dsm, (("src/monitor.py", "src/march_records.py"),), source
+        ) == ["('src/monitor.py', 'src/march_records.py'): not an import of the source"]
+
+
+CORE_PYTHON_MODULES = (
+    "src/core_backend.py",
+    "scripts/run_scenario.py",
+    "scripts/run_release_batch.py",
+    "scripts/page_data.py",
+    "scripts/visual_frames.py",
+    "scripts/visualize.py",
+)
+# Every import of the slice's Python parts, and the march's import of the
+# backend, as (importer, imported): each is a connection of the model (prompt
+# 119). The binding has no import and is not here.
+CORE_EDGES = (
+    *(
+        ("src/core_backend.py", f"src/{m}.py")
+        for m in (
+            "boundary_concentration",
+            "boundary_registry",
+            "boundary_staggered",
+            "config",
+            "io_manager",
+            "march_records",
+            "mesh",
+            "monitor",
+            "multigrid",
+            "particles",
+            "pressure",
+            "scenarios",
+            "solver_staggered",
+            "solver_transport",
+            "staggered",
+            "stopping",
+            "turbulence",
+        )
+    ),
+    ("src/time_integration.py", "src/core_backend.py"),
+    *(
+        ("scripts/run_scenario.py", f"src/{m}.py")
+        for m in (
+            "config",
+            "core_backend",
+            "device_lock",
+            "io_manager",
+            "monitor",
+            "solver_staggered",
+            "solver_transport",
+            "time_integration",
+        )
+    ),
+    ("scripts/run_release_batch.py", "src/release_batch.py"),
+    *(
+        ("scripts/page_data.py", f"src/{m}.py")
+        for m in ("config", "decision_reference", "mesh", "placement", "release_batch")
+    ),
+    *(
+        ("scripts/visual_frames.py", f"src/{m}.py")
+        for m in (
+            "config",
+            "io_manager",
+            "mesh",
+            "monitor",
+            "placement",
+            "scenarios",
+            "solver_transport",
+        )
+    ),
+    ("scripts/visualize.py", "scripts/visual_frames.py"),
+)
+
+
+def core_parts(
+    text: str | None = None,
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """Slice 4's two parts tables (prompt 119): each usage's module and functions.
+
+    The core's table gives a usage, its definition, its module (the first
+    word of the cell), its role and its functions; the scripts' table a usage,
+    its module and its functions.
+    """
+    if text is None:
+        text = SLICE_CORE.read_text(encoding="utf-8")
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    for heading in ("## 1. The compiled core", "## 2. The system boundary"):
+        section = text.split(heading)[1].split("\n## ")[0]
+        for line in section.splitlines():
+            if not line.startswith("| ") or line.startswith(("| Usage", "|---")):
+                continue
+            cells = _cells(line)
+            usage, functions = cells[0], cells[-1]
+            module = (cells[2] if len(cells) == 5 else cells[1]).split()[0]
+            rows[usage] = (module, frozenset(re.findall(r"\w+", functions)))
+    return rows
+
+
+def core_design(text: str | None = None) -> dict[str, tuple[str, frozenset[str]]]:
+    """Slice 4's requirements table (prompt 119): each requirement's kind and satisfiers."""
+    if text is None:
+        text = SLICE_CORE.read_text(encoding="utf-8")
+    section = text.split("## 3. Requirements carried")[1].split("\n## ")[0]
+    rows: dict[str, tuple[str, frozenset[str]]] = {}
+    for line in section.splitlines():
+        if not line.startswith("| REQ-"):
+            continue
+        ids, kind, by = _cells(line)
+        first, *rest = [i.strip() for i in ids.split(",")]
+        satisfiers = frozenset(s.strip() for s in by.split(","))
+        for identifier in [first, *(f"REQ-{r}" for r in rest)]:
+            rows[identifier] = (kind, satisfiers)
+    return rows
+
+
+def register_ids(document: str) -> list[str]:
+    """The requirement rows of a SYSTEM.md text's section 2, in order."""
+    return list(st.document_rows(document.split("\n## 3.")[0]))
+
+
+@pytest.mark.unit
+class TestTheCoreSlice:
+    """Prompt 119's design against the committed model's generated views.
+
+    The eight parts and their allocations, the requirements' kinds and
+    satisfiers, no obligation left waiting on a parent, every requirement
+    of SYSTEM.md's register held by the model, and every import of the
+    slice's Python parts connected, each with a control that one changed
+    entry is found.
+    """
+
+    def test_the_parts_are_the_designs_and_allocated_as_it_says(self) -> None:
+        """Each part of the design's two tables modelled on its module, under its functions."""
+        rows = core_parts()
+        assert len(rows) == 8
+        icd = _view("ICD.md")
+        allocated = TestTheOperateSlice._allocated()
+        for usage, (module, functions) in rows.items():
+            assert f"| `{usage}` | `{module}` | modelled |" in icd, usage
+            assert allocated(usage) == functions, usage
+
+    def test_the_parts_comparison_can_fail(self) -> None:
+        """The control: one function of the design's table changed."""
+        rows = core_parts(
+            SLICE_CORE.read_text(encoding="utf-8").replace(
+                "| visualize | scripts/visualize.py | recordAndPresent |",
+                "| visualize | scripts/visualize.py | supportDecisions |",
+            )
+        )
+        allocated = TestTheOperateSlice._allocated()
+        assert allocated("visualize") != rows["visualize"][1]
+
+    def test_the_requirements_are_the_designs_table(self) -> None:
+        """Their kinds and satisfiers as the design's table says; REQ-N02 as prompt 115's."""
+        rows = core_design()
+        assert sorted(rows) == sorted(CORE_REQUIREMENTS)
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} == rows
+        assert register["REQ-N02"] == (
+            st.KIND_CAPABILITY,
+            frozenset({"carryTheParticles"}),
+        )
+
+    def test_the_requirements_comparison_can_fail(self) -> None:
+        """The control: one satisfier of the design's table changed."""
+        rows = core_design(
+            SLICE_CORE.read_text(encoding="utf-8").replace(
+                "| REQ-N03 | designConstraint | cpu_core, device_core |",
+                "| REQ-N03 | designConstraint | cpu_core |",
+            )
+        )
+        register, _ = view_links(_view("REQUIREMENTS.md"))
+        assert {i: register[i] for i in rows} != rows
+
+    def test_no_obligation_waits_on_a_parent(self) -> None:
+        """Every obligation derives from a requirement the model holds, or a decision."""
+        parents = obligation_parents(_view("REQUIREMENTS.md"))
+        assert len(parents) == 129
+        assert [o for o, cell in parents.items() if "(pending)" in cell] == []
+        assert parents["OBL-S06-1"] == "REQ-S06"
+        assert parents["OBL-V01-1"] == "REQ-V01"
+        model_text = (MODEL_DIR / "05_requirements.sysml").read_text(encoding="utf-8")
+        assert "pendingParent" not in model_text
+
+    def test_the_waiting_check_can_fail(self) -> None:
+        """The control: one obligation's parent marked pending again."""
+        view = _view("REQUIREMENTS.md")
+        planted = re.sub(
+            r"^(\| OBL-S06-1 \|.*?\| )REQ-S06( \|)",
+            r"\1REQ-S06 (pending)\2",
+            view,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert planted != view
+        parents = obligation_parents(planted)
+        assert [o for o, cell in parents.items() if "(pending)" in cell] == [
+            "OBL-S06-1"
+        ]
+
+    def test_the_model_holds_every_requirement_of_the_register(self) -> None:
+        """The archived SYSTEM.md's register, every row, against the model's."""
+        document = (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+            encoding="utf-8"
+        )
+        held = set(st.document_rows(_view("REQUIREMENTS.md")))
+        ids = register_ids(document)
+        assert len(ids) == 51
+        assert [i for i in ids if i not in held] == []
+
+    def test_the_holding_check_can_fail(self) -> None:
+        """The control: a requirement of the register the model does not hold."""
+        document = (ROOT / "docs" / "archive" / "SYSTEM_2026-12-18.md").read_text(
+            encoding="utf-8"
+        )
+        held = set(st.document_rows(_view("REQUIREMENTS.md"))) - {"REQ-N02"}
+        assert [i for i in register_ids(document) if i not in held] == ["REQ-N02"]
+
+    def test_every_import_of_the_slice_is_connected(self) -> None:
+        """Each of the forty listed imports is the source's and connected in DSM.md."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        assert len(set(CORE_EDGES)) == 40
+        # The tooling outside the boundary (benchmark.py, say) imports the
+        # backend too; it has no part, so its imports are not connections.
+        tooling = set(source.scripts) - set(CORE_PYTHON_MODULES)
+        touching = {
             edge
             for edge in source.edges
-            if set(edge) & set(OPERATE_MODULES) and edge in rows
+            if set(edge) & set(CORE_PYTHON_MODULES) and edge[0] not in tooling
+        }
+        assert touching == set(CORE_EDGES)
+        assert unconnected_edges(_view("DSM.md"), CORE_EDGES, source) == []
+
+    def test_the_imports_comparison_can_fail(self) -> None:
+        """The control: a listed import's row dropped from DSM.md's import table."""
+        source = st.SourceGraph.read(ROOT / "src", ROOT)
+        dsm = _view("DSM.md")
+        row = next(
+            line
+            for line in dsm.splitlines()
+            if line.startswith(
+                "| `scripts/visualize.py` | `scripts/visual_frames.py` |"
+            )
         )
-        assert len(touching) >= 19  # 19 at prompt 118
-        assert [edge for edge in touching if not rows[edge].startswith("`")] == []
+        assert unconnected_edges(dsm.replace(row + "\n", ""), CORE_EDGES, source) == [
+            "('scripts/visualize.py', 'scripts/visual_frames.py'): not in DSM.md's "
+            "import table"
+        ]
 
 
 @pytest.mark.unit
@@ -3695,8 +4348,11 @@ class TestThroughTheKernel:
             "boundary_vents",
             "config",
             "constants",
+            "core_backend",
+            "cpu_core",
             "decision_page",
             "decision_reference",
+            "device_core",
             "device_lock",
             "forces",
             "io_manager",
@@ -3705,10 +4361,13 @@ class TestThroughTheKernel:
             "momentum",
             "monitor",
             "multigrid",
+            "page_data",
             "particles",
             "placement",
             "pressure",
             "release_batch",
+            "release_batch_runner",
+            "run_scenario",
             "scalar_scheme",
             "scenarios",
             "solver_staggered",
@@ -3717,8 +4376,11 @@ class TestThroughTheKernel:
             "stopping",
             "time_integration",
             "turbulence",
+            "visual_frames",
+            "visualize",
         ]
-        # Every part the architecture names is modelled since prompt 118.
+        # Every part the architecture names is modelled since prompt 118, the
+        # compiled core, its backend and the scripts since prompt 119.
         assert [p.usage for p in facts.parts if p.role == st.ROLE_EXTERNAL] == []
         # The page was planned in prompt 112 and built in prompt 113: no part
         # is planned. One case is pending: REQ-D08's, on a second room (Alex,
@@ -3731,13 +4393,15 @@ class TestThroughTheKernel:
         ]
         # The logical layer (prompt 115): eight functions, every part allocated
         # once, scalar_scheme twice since the flow slice (prompt 117: the
-        # turbulence model shares it) and scenarios twice since prompt 118 (its
-        # events and its intervals), and the kinds and satisfy links the
-        # export carries are the table's.
+        # turbulence model shares it), scenarios twice since prompt 118 (its
+        # events and its intervals) and the core's three parts three times
+        # since prompt 119, and the kinds and satisfy links the export carries
+        # are the table's, "the core" read as its two parts.
         assert len(facts.functions) == 8
         assert sorted(a.allocated for a in facts.allocations) == sorted(
             [f"sim.{p.usage}" for p in facts.parts]
             + ["sim.scalar_scheme", "sim.scenarios"]
+            + [f"sim.{u}" for u in ("cpu_core", "device_core", "core_backend") * 2]
         )
         # The links are directed since prompt 116: sixteen dependencies, the
         # design's, and no undirected connection left.
@@ -3747,6 +4411,7 @@ class TestThroughTheKernel:
             for link in facts.function_links
         ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
+        rows = the_core_as_its_parts(rows)
         assert {f.usage for f in facts.functions} == functions
         register = {
             r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))
@@ -3863,12 +4528,16 @@ class TestThroughTheKernel:
             shutil.rmtree(drawings)
 
     def test_three_plants_in_the_model_are_each_found(self, tmp_path: Path) -> None:
-        """Checks 1 and 3 and the register's text, each on a defect planted in the model.
+        """Checks 1, 2 and 3, each on a defect planted in the model.
 
         One validation of one planted copy: an interface between two slice
-        modules removed, a named test renamed in a case, and one word of a
-        requirement's statement changed. The copy still validates in the
-        kernel, which is the point: only the reconciliation can see them.
+        modules removed, a named test renamed in a case, and an obligation
+        given a pending parent the model holds (prompt 119; until then the
+        third plant was one word of a requirement's statement, which the
+        register-text check against docs/SYSTEM.md found and which the
+        archive's comparison in ``TestTheCommittedModel`` finds now). The copy
+        still validates in the kernel, which is the point: only the
+        reconciliation can see them.
         """
         model_dir = _copy_model(tmp_path / "System-model")
         for name in ("03_architecture.sysml", "07_views.sysml"):
@@ -3886,8 +4555,11 @@ class TestThroughTheKernel:
         )
         _edit(
             model_dir / "05_requirements.sysml",
-            "The simulation shall enforce the CFL condition",
-            "The simulation should enforce the CFL condition",
+            '            source = "SYSTEM.md 4 time_integration.py (run; plan_interval; '
+            'IntervalPlan); 3.2 time_integration.py";\n',
+            '            source = "SYSTEM.md 4 time_integration.py (run; plan_interval; '
+            'IntervalPlan); 3.2 time_integration.py";\n'
+            '            pendingParent = "REQ-N01";\n',
         )
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 0, result.stderr[-2000:]
@@ -3903,12 +4575,13 @@ class TestThroughTheKernel:
             "TestArgumentChecks::test_a_step_above_stable_dt_is_fine" in report
         )
         assert (
-            "REQ-N01: the model's text differs from its row in docs/SYSTEM.md" in report
+            "OBL-N01-1 lists REQ-N01 as a pending parent, and the model defines it: "
+            "derive from it instead" in report
         )
         assert "| 1 structure | **FAIL** | 1 |" in report
         assert "| 3 verification | **FAIL** | 1 |" in report
-        assert "| register text | **FAIL** | 1 |" in report
-        assert "| 2 traceability | PASS | 0 |" in report
+        assert "| 2 traceability | **FAIL** | 1 |" in report
+        assert "register text" not in report
 
     def test_the_logical_layers_plants_are_each_found(self, tmp_path: Path) -> None:
         """Prompt 115's five rules, each on a defect planted in the real model.
@@ -4032,8 +4705,8 @@ class TestThroughTheKernel:
         result = _tool(ROOT, model_dir, "validate")
         assert result.returncode == 3, result.stdout[-2000:]
         assert "the model breaks its own rules" in result.stderr
-        # The foundation's four, since prompt 117 the flow slice's five, and
-        # since prompt 118 placement's.
+        # The foundation's four, since prompt 117 the flow slice's five, since
+        # prompt 118 placement's and since prompt 119 the core's backend's.
         layout_interfaces = (
             "layoutToBoundary",
             "layoutToTransport",
@@ -4045,6 +4718,7 @@ class TestThroughTheKernel:
             "layoutToPressure",
             "layoutToTurbulence",
             "layoutToPlacement",
+            "layoutToCoreBackend",
         )
         for interface_name in layout_interfaces:
             assert (

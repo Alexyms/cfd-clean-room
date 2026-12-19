@@ -1,0 +1,15 @@
+tests/test_sysml_tool.py::TestTheCommittedModel::test_the_generated_register_equals_system_mds_rows PASSED [ 11%]
+tests/test_sysml_tool.py::TestTheCommittedModel::test_the_comparison_can_fail PASSED [ 22%]
+tests/test_sysml_tool.py::TestTheClassification::test_the_comparison_can_fail[kind] PASSED [ 33%]
+tests/test_sysml_tool.py::TestTheClassification::test_the_comparison_can_fail[function] PASSED [ 44%]
+tests/test_sysml_tool.py::TestTheClassification::test_the_comparison_can_fail[part] PASSED [ 55%]
+tests/test_sysml_tool.py::TestTheClassification::test_the_comparison_can_fail[obligation_on_a_part] PASSED [ 66%]
+tests/test_sysml_tool.py::TestTheClassification::test_the_comparison_can_fail[obligation_on_a_function] PASSED [ 77%]
+tests/test_sysml_tool.py::TestTheCoreSlice::test_the_model_holds_every_requirement_of_the_register PASSED [ 88%]
+tests/test_sysml_tool.py::TestTheCoreSlice::test_the_holding_check_can_fail PASSED [100%]
+REQ-S06 True
+REQ-N02 True
+REQ-N03 True
+REQ-V01 True
+REQ-V02 True
+REQ-V03 True

@@ -204,7 +204,11 @@ class TestTheLock:
         parent's for good.
         """
         if sys.platform == "win32":
-            pytest.skip("the runner's child inherits the lock's file on Linux only")
+            # The reason names the platform, so the model tool reads the skip as
+            # not run here rather than as a failure of VC-S06-1 (prompt 119).
+            pytest.skip(
+                "platform: the runner's child inherits the lock's file on Linux only"
+            )
         lock = device_lock.DeviceLock(say=lambda _: None)
         lock.acquire()
         script = (
@@ -358,7 +362,10 @@ class TestTheInheritedFile:
         holds when it does not (the ``flock`` of ``inherited_fd`` left out).
         """
         if sys.platform == "win32":
-            pytest.skip("the inherited file is checked by flock, on Linux only")
+            # A platform skip, as above (prompt 119).
+            pytest.skip(
+                "platform: the inherited file is checked by flock, on Linux only"
+            )
         spawn(HOLDER).line("held")
         descriptor = os.open(lock_file, os.O_RDWR)
         try:

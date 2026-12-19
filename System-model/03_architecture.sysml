@@ -49,6 +49,11 @@ package CFD_Architecture {
          * the configured boundary segments and the particle properties, as
          * read-only data for the transport solver. It reads no concentration
          * field and writes none.
+         *
+         * Each face's condition is the concentration an inlet carries, the
+         * deposition velocity and surface code at every wall and obstacle face,
+         * and whether the face carries the settling increment, derived from the
+         * registry's shared coverage and the particle physics.
          */
         @ModuleAllocation {
             module = "src/boundary_concentration.py";
@@ -69,6 +74,13 @@ package CFD_Architecture {
          * turbulence model share: QUICK's face value bounded by the UMIST
          * limiter, the advective flux along one axis, and the backward Euler
          * solve of diffusion with a non-negative sink.
+         *
+         * The flux takes the inflow value or the upwind cell at a domain face;
+         * the diffusion solve is Jacobi or, for k and eps,
+         * diagonal-preconditioned conjugate gradients that fall back to Jacobi
+         * on the cap or a non-positive value, on per-face conductances with one
+         * step or a step per cell, with an optional mask of cells held at their
+         * value.
          */
         @ModuleAllocation {
             module = "src/scalar_scheme.py";
@@ -84,6 +96,13 @@ package CFD_Architecture {
          * velocities: bounded advection under forward Euler, implicit
          * diffusion and deposition, settling on the faces marked for it,
          * sources added and booked, and one budget per class.
+         *
+         * Advection is QUICK's face value bounded by the UMIST limiter at a
+         * Courant number the configuration sets; diffusion and deposition are
+         * solved by Jacobi on per-face conductances, the Brownian coefficient
+         * plus nu_t / Sc_t on interior faces when it is handed an eddy
+         * viscosity field; SOLID cells stay zero; and it defines FieldHistory,
+         * the output contract for the animation.
          */
         @ModuleAllocation {
             module = "src/solver_transport.py";
@@ -111,6 +130,17 @@ package CFD_Architecture {
          * runs the flow itself through the flow solver's time-accurate solve
          * and writes its frames, per-step counts and forces through the run
          * file (operating the room, prompt 118).
+         *
+         * Each interval is divided into equal steps under the stable step; the
+         * run writes each step's sweep counts and the alert monitor's table,
+         * continues from its checkpoint, keeps the arrival maps of every run
+         * every step and a clean-out's recovery outputs, and gives each
+         * sensor's latency per contaminating event from the monitor and from
+         * the maps. Under solver.backend core or cuda it composes the core's
+         * backend's march into its own run and builds each steady solver
+         * through the backend's factory; under tier 2 it writes the lift and
+         * drag and two-level checkpoints, restarts bitwise and reads the
+         * Strouhal number and the drag coefficient at the end.
          */
         @ModuleAllocation {
             module = "src/time_integration.py";
@@ -134,6 +164,16 @@ package CFD_Architecture {
          * keeps the alerts and the arrival maps. It reads the fields and never
          * writes them (REQ-A06). Its alert and latency rules are REQ-A01 to
          * REQ-A04's (operating the room, prompt 118).
+         *
+         * It reads a sensor's cell by ADR-014 C's cell rule and sums the
+         * counter's channels, each class and every larger one (ISO 14644-1's
+         * cumulative counts); opens an alert at the first channel reading at or
+         * above its threshold and closes it at the first below, keeping each
+         * alert's times, opening reading and peak; gives each sensor's latency
+         * from each event onset; keeps the arrival maps, per contaminating
+         * event, channel and non-SOLID cell the first step time at or after the
+         * onset at or above the threshold, by the same rule; and carries both
+         * states for the checkpoint.
          */
         @ModuleAllocation {
             module = "src/monitor.py";
@@ -153,6 +193,14 @@ package CFD_Architecture {
          * its transport datasets; the flow slice (prompt 117) its flow states,
          * each with its convergence record; operating the room (prompt 118)
          * the transient group, tier 2's frames, per-step series and checkpoint.
+         *
+         * The run file holds the merged configuration with its restart hash,
+         * the flow states, the transport frames, budgets, sensor readings, the
+         * implicit solve's sweep counts per step and class, the alert table, a
+         * clean-out's recovery outputs and the arrival maps; the checkpoint
+         * file holds the march's checkpoint and the steady solve's. It refuses
+         * a restart under a changed configuration, so a killed or capped run
+         * continues to what the uninterrupted run reaches.
          */
         @ModuleAllocation {
             module = "src/io_manager.py";
@@ -201,6 +249,8 @@ package CFD_Architecture {
          * face, its type, and the velocity it prescribes there (REQ-S12.1). It
          * reads the configuration and the edge-cell inputs it is handed, and
          * never a mesh or a field.
+         *
+         * SOLID cells read as walls.
          */
         @ModuleAllocation {
             module = "src/boundary_registry.py";
@@ -216,6 +266,10 @@ package CFD_Architecture {
          * stretched per axis (REQ-S11), and classifies each cell as FLUID,
          * SOLID or BOUNDARY by the one obstacle rule. It holds no field value
          * and imposes no boundary condition.
+         *
+         * A stretched axis is geometrically clustered at the walls or between
+         * interior breakpoints the loader derives, and the grid gives the face,
+         * centre, width and centre-to-centre arrays a face-based stencil needs.
          */
         @ModuleAllocation {
             module = "src/mesh.py";
@@ -254,6 +308,10 @@ package CFD_Architecture {
          * to the parts that read them. Which segment covers each face is the
          * registry's coverage; it writes nothing outside the domain and
          * nothing to the pressure.
+         *
+         * What it hands on is the tangential wall values and wall distances,
+         * the pressure outlets and the wall faces, for the momentum and
+         * pressure steps and the wall functions.
          */
         @ModuleAllocation {
             module = "src/boundary_staggered.py";
@@ -275,6 +333,10 @@ package CFD_Architecture {
          * layers alike. It reads the mesh and the registry and no field, and
          * refuses a vent that covers no face or a recirculating pair whose
          * flows differ on the faces.
+         *
+         * The faces come from the staggered layout's obstacle-face inputs and
+         * the registry's first-match coverage, with the face masks the three
+         * layers read.
          */
         @ModuleAllocation {
             module = "src/boundary_vents.py";
@@ -295,6 +357,11 @@ package CFD_Architecture {
          * wall functions' wall viscosity and, for a time-accurate step, the
          * time derivative. It reads the boundary entries as given and never
          * writes them, and corrects no pressure.
+         *
+         * With an effective viscosity it adds the face rule's stress source;
+         * obstacle faces take the domain edge's wall stencil; the time
+         * derivative is implicit Euler or BDF2 at the unknown faces; and it
+         * returns the diagonal coefficients the pressure correction needs.
          */
         @ModuleAllocation {
             module = "src/momentum.py";
@@ -314,6 +381,10 @@ package CFD_Architecture {
          * V-cycle, or its diagonal on request, from p' = 0 to a relative
          * residual, a rounding floor or a reported cap. Walls contribute no
          * coefficient; it predicts no momentum.
+         *
+         * It assembles the equation from the momentum diagonals, chooses the
+         * preconditioner by the pressure_preconditioner key, and corrects the
+         * face velocities and updates the pressure.
          */
         @ModuleAllocation {
             module = "src/pressure.py";
@@ -332,6 +403,10 @@ package CFD_Architecture {
          * preconditioner: symmetric, positive on the range and zero at cells
          * with no equation. It knows the system it is handed and nothing else
          * of the solver.
+         *
+         * Its hierarchy is built by 2x2 aggregation, its coarse operators the
+         * exact Galerkin sums with no probing; the V-cycle smooths by weighted
+         * Jacobi and solves the coarsest level by a dense pseudo-inverse.
          */
         @ModuleAllocation {
             module = "src/multigrid.py";
@@ -348,6 +423,12 @@ package CFD_Architecture {
          * on a state with its convergence record and its faces on their
          * staggered storage locations (REQ-S13), and never a state its rule
          * did not stop. It discretises nothing itself.
+         *
+         * It returns cell-centred fields in the harness's callback shape; stops
+         * by the velocity-step rule or, when configured, the error-estimate
+         * rule; and marches a laminar flow state through implicit time steps,
+         * BDF2 after an implicit Euler first step, each to a velocity-step
+         * criterion with a cap that fails the run.
          */
         @ModuleAllocation {
             module = "src/solver_staggered.py";
@@ -369,6 +450,16 @@ package CFD_Architecture {
          * with the turbulence model, the eddy viscosity's estimate; and the
          * snapshot each outer iteration reports. It has no solver dependency,
          * so it is tested on synthetic histories.
+         *
+         * Its conditions: (a) the iteration error estimated from the step and
+         * its fitted geometric rate, over a physical velocity scale; (b) the
+         * worst per-cell mass imbalance against its own tolerance; (c) the
+         * summed imbalance over the through-flow, which shares (a)'s tolerance;
+         * (d) the signed imbalance summed over the domain, which shares (b)'s;
+         * and with the turbulence model (e), the same estimate on the eddy
+         * viscosity over the molecular viscosity plus the median eddy viscosity
+         * of the FLUID cells, which the solver passes each outer iteration. The
+         * snapshot is IterationState.
          */
         @ModuleAllocation {
             module = "src/stopping.py";
@@ -383,6 +474,13 @@ package CFD_Architecture {
          * quantity, nothing clipped, and the wall functions at walls and
          * obstacle faces (REQ-S17). It keeps k and eps positive or raises
          * (REQ-S15), and never moves the faces it is given.
+         *
+         * The model is standard or RNG, each variant's constants module data;
+         * its boundary values come from a conditions object the caller builds
+         * each step, and it gives the kinematic eddy viscosity; the scalable
+         * wall functions build those conditions, the wall viscosity of the
+         * momentum wall faces and the inlet values the coupled solve starts
+         * from.
          */
         @ModuleAllocation {
             module = "src/turbulence.py";
@@ -404,6 +502,11 @@ package CFD_Architecture {
          * pressure and shear, by the momentum predictor's own stencils, and
          * the Strouhal number of the lift (ADR-014 F). It reads the fields it
          * is given and writes none.
+         *
+         * It gives the drag and lift coefficients beside the forces, and reads
+         * the Strouhal number from the lift's last ten periods' interpolated
+         * zero crossings, with the spectrum's peak as the cross-check, refusing
+         * fewer than ten.
          */
         @ModuleAllocation {
             module = "src/forces.py";
@@ -449,6 +552,13 @@ package CFD_Architecture {
          * searches and ranks; and reads each all-clear unit's clear times from
          * the stored frames (REQ-A07). It writes no run file and never
          * compares two countings.
+         *
+         * The search is exact for one and two sensors, and for the worst case
+         * at any count by a set cover; for the all-clear role it gives a
+         * layout's and the room's clear times and the premature interval
+         * between them and adds all-clear sensors to a detection layout one at
+         * a time; and it marks a latency that falls after an event's end has
+         * changed the scenario's flow state.
          */
         @ModuleAllocation {
             module = "src/placement.py";
@@ -485,6 +595,9 @@ package CFD_Architecture {
          * waits for it and says so, and a child handed its parent's lock holds
          * it through the inherited file. It serves nothing and listens on
          * nothing, and the test suites take no lock.
+         *
+         * The scenario runner, which holds it across its child's resumes after
+         * the device's error 719, and the validation harness take it.
          */
         @ModuleAllocation {
             module = "src/device_lock.py";
@@ -504,6 +617,9 @@ package CFD_Architecture {
          * the first time each candidate point reaches each level of a ladder,
          * and the last time the room was at or above each. It writes one
          * record per spot whole, so a killed batch resumes.
+         *
+         * Each run goes in segments until the room holds clean or a cap, and
+         * the batch file is assembled from the spots' records (REQ-D01).
          */
         @ModuleAllocation {
             module = "src/release_batch.py";
@@ -523,6 +639,9 @@ package CFD_Architecture {
          * and the whole room's clean time. Between ladder levels it
          * interpolates in the logarithm of the level. The page must give its
          * answers.
+         *
+         * Detection is read over a release size, and greedy placement breaks
+         * ties to the lowest index (REQ-D02 to REQ-D06).
          */
         @ModuleAllocation {
             module = "src/decision_reference.py";
@@ -549,14 +668,197 @@ package CFD_Architecture {
         port recordIn : ~ReleaseRecordPort;
     }
 
+    /* --- The compiled core and the product scripts (migration slice 4, prompt 119) --- */
+
+    part def CompiledCore {
+        doc /*
+         * The compiled core on the CPU (ADR-017): the C++20 library cfdcore
+         * and its nanobind module _cfdcore, built by CMake from core/ out of
+         * the source tree, with core/cuda/ added only when CFD_CORE_CUDA is on.
+         * Its modules mirror the reference's (reduce, layout, grid, scalar,
+         * transport, channels, arrival, recovery, march, momentum, multigrid,
+         * dense, pressure, elementary, positions, turbulence, walls, stopping,
+         * flow) and are verified module by module by the parity tests, not
+         * modelled one by one (REQ-N03). It holds a run's fields resident: the
+         * class step and the march, and the steady flow solve's outer
+         * iteration, in double precision, allocating nothing inside a step.
+         * It receives arrays and scalars and returns plain data: it knows
+         * nothing of the configuration, the boundary segments' names or types,
+         * file I/O or logging, and reports a condition a run can meet as a
+         * status, which the binding raises as an exception of the core's own
+         * carrying its numbers; a caller's programming error is a
+         * std::invalid_argument. The binding imports nothing from src.
+         */
+        @ModuleAllocation {
+            module = "core/";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def DeviceCore {
+        doc /*
+         * The CUDA port of the compiled core (ADR-018): the library
+         * cfdcore_cuda under core/cuda/, built for sm_89 when CFD_CORE_CUDA is
+         * on and linked into _cfdcore, which then answers cuda_device(). Every
+         * stage of a cuda run is on the device: the march (the class step, the
+         * observation and the recovery) and the flow solve (the momentum
+         * predictor, the pressure correction, the turbulence model and its
+         * walls, the outer iteration), each the CPU core's bit for bit, its
+         * per-element expressions shared with the CPU core or transcribed from
+         * it, under --fmad=false, IEEE division and square root and no flush
+         * of subnormals; a chunk of steps or outer iterations is one CUDA
+         * graph, and the multigrid's coarsest level is formed on the host by
+         * the CPU core's eigensolver. A CUDA error is a status carrying the
+         * runtime's number, which the binding raises as _cfdcore.DeviceError.
+         * Like the CPU core it knows nothing of the configuration, the
+         * segments, files or logging. CI has no device: its tests run on the
+         * machine of record.
+         */
+        @ModuleAllocation {
+            module = "core/cuda/";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def CoreBackend {
+        doc /*
+         * Runs a scenario and its steady solves on the compiled core under
+         * solver.backend core, and under cuda with the whole run on the device
+         * (the march, prompt 102, and the flow solve, prompt 105, whose
+         * resident flow state the device's march copies on the device),
+         * recorded in the run file and refused where the module was built
+         * without CUDA or finds no device. It builds each of the core's
+         * modules from the reference's own arguments, hands the core plain
+         * data and maps what it returns to the reference's types and
+         * exceptions; gives the reference's run its march in the core (the
+         * CoreMarch mixin that time_integration composes into its CoreRun:
+         * batches between output steps, each batch's rows taken on their
+         * arrays and, under cuda, written on a thread of their own while the
+         * device runs the next batch, the alert monitor on the readings the
+         * core returns; a device error marked with where the run stood, and
+         * the scenario runner's test-only fault); solves each steady flow
+         * state's outer iterations in the core with the reference's set-up,
+         * checkpoints and log lines; and gives time_integration and the
+         * benchmark harness the one factory of a steady solver on either
+         * backend. It imports _cfdcore inside the functions that call it, so
+         * it loads where the core is not built; it imports nothing of the
+         * run's module and computes nothing itself.
+         */
+        @ModuleAllocation {
+            module = "src/core_backend.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port layoutIn : ~LayoutPort;
+        port coverageIn : ~CoveragePort;
+    }
+
+    part def ScenarioRunner {
+        doc /*
+         * Runs a scenario file under tier 1, or a transient file under tier 2,
+         * from the command line and summarises it: the intervals, the flow
+         * states solved and reused, the steps, each class's budget closure,
+         * the recovery outputs, the alerts and each sensor's latency per
+         * contaminating event; it continues a run from its checkpoint
+         * (--restart) and may reuse another run file's flow states
+         * (--flows-from). A cuda run takes the device's lock first and runs
+         * the scenario in a child of its own that inherits the lock, resumed
+         * from the run file's last checkpoint after the device's error 719, at
+         * most twice; an interrupt reaches the runner alone, which passes it
+         * on. The run itself is time_integration's: it solves, marches and
+         * writes nothing of its own.
+         */
+        @ModuleAllocation {
+            module = "scripts/run_scenario.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+    }
+
+    part def ReleaseBatchRunner {
+        doc /*
+         * Runs the release batch (REQ-D01) from the command line: each spot
+         * without a record in its work folder through scripts/run_scenario.py,
+         * which takes the device's lock for a cuda run, its record written
+         * whole, so a killed batch is resumed by the same command; then it
+         * assembles the batch file and copies it out. The batch, its spots
+         * and its records are src/release_batch.py's: it computes nothing of
+         * its own.
+         */
+        @ModuleAllocation {
+            module = "scripts/run_release_batch.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
+    part def PageDataConverter {
+        doc /*
+         * Converts the release batch's file into the decision page's data
+         * (REQ-D07): one script file the page loads from its own folder, its
+         * arrays the record's own values bit for bit, only the candidate
+         * points thinned to a stated spacing and the configured sensors always
+         * kept, "never" and "above at the run's end" kept as +inf and -inf.
+         * Its output is deterministic, and its SHA-256 is written beside it.
+         * It computes no answer: the page and the decision reference do.
+         */
+        @ModuleAllocation {
+            module = "scripts/page_data.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port recordIn : ~ReleaseRecordPort;
+    }
+
+    part def VisualFrames {
+        doc /*
+         * The data side of the Phase 7 renderer: reads a scenario's run file
+         * and derives what each frame shows, apart from any drawing: one
+         * counter channel over its limit, each sensor's state on each stored
+         * frame for the configured layout and the searched one, the layouts'
+         * first alarms from the step-resolved arrival maps, the playback
+         * clock, the flow state in force at a time, the tracers the stored
+         * face velocities carry, where each event enters the room and the
+         * share of each class deposited. The channel's classes and limit come
+         * from the run's own configuration. It draws nothing and writes no
+         * run file.
+         */
+        @ModuleAllocation {
+            module = "scripts/visual_frames.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+    }
+
+    part def Visualizer {
+        doc /*
+         * Draws the Phase 7 scenario frames as stills and videos, and the
+         * deposition figure (REQ-V01 to REQ-V03): the room at its true
+         * proportion with one channel over its ISO 14644-1 limit on one
+         * logarithmic scale, the moving air as tracers, the two sensor
+         * layouts with their states, and under the room a strip per layout
+         * with its first alarm. What a frame shows comes from
+         * scripts/visual_frames.py: it derives nothing itself.
+         */
+        @ModuleAllocation {
+            module = "scripts/visualize.py";
+            role = ModuleRole::modelled;
+        }
+    }
+
     part def CleanRoomSimulation {
         doc /*
          * The system, as far as the model holds it: the transport march's
          * seven parts, the foundation's five (prompt 116), the flow solve's
          * nine (prompt 117), the decision tools' batch, reference and page
-         * (prompt 112), and operating the room's four (prompt 118): the
+         * (prompt 112), operating the room's four (prompt 118): the
          * scenario manager, sensor placement, the march's records and the
-         * device's lock.
+         * device's lock, and migration slice 4's eight (prompt 119): the
+         * compiled core, its CUDA port and their backend, and the scripts that
+         * run a scenario, run and convert the release batch and draw the
+         * frames.
          */
 
         part particles : ParticlePhysics;
@@ -591,6 +893,15 @@ package CFD_Architecture {
         part placement : SensorPlacement;
         part march_records : MarchRecords;
         part device_lock : DeviceLock;
+
+        part cpu_core : CompiledCore;
+        part device_core : DeviceCore;
+        part core_backend : CoreBackend;
+        part run_scenario : ScenarioRunner;
+        part release_batch_runner : ReleaseBatchRunner;
+        part page_data : PageDataConverter;
+        part visual_frames : VisualFrames;
+        part visualize : Visualizer;
 
         /* The configuration (REQ-C01) */
         interface configToParticles : ConfigurationContract
@@ -943,6 +1254,267 @@ package CFD_Architecture {
             doc /*
              * A MarchStep holds copies of the transport solver's budgets after
              * the step, MassBudget records copied by copies_of. A type, no item.
+             */
+        }
+
+        /* Migration slice 4 (prompt 119): what the configuration, the mesh, the
+         * layout, the registry and the release batch hand the core's backend and
+         * the scripts */
+        interface configToCoreBackend : ConfigurationContract
+            connect config.configOut to core_backend.configIn;
+        interface gridToCoreBackend : GridContract
+            connect mesh.gridOut to core_backend.gridIn;
+        interface layoutToCoreBackend : LayoutContract
+            connect staggered.layoutOut to core_backend.layoutIn;
+        interface coverageToCoreBackend : CoverageContract
+            connect boundary_registry.coverageOut to core_backend.coverageIn;
+        interface configToRunner : ConfigurationContract
+            connect config.configOut to run_scenario.configIn;
+        interface configToPageData : ConfigurationContract
+            connect config.configOut to page_data.configIn;
+        interface gridToPageData : GridContract
+            connect mesh.gridOut to page_data.gridIn;
+        interface recordToPageData : ReleaseRecordContract
+            connect release_batch.recordOut to page_data.recordIn;
+        interface configToFrames : ConfigurationContract
+            connect config.configOut to visual_frames.configIn;
+        interface gridToFrames : GridContract
+            connect mesh.gridOut to visual_frames.gridIn;
+
+        /* Migration slice 4: the binding, which no import shows */
+        dependency backendCallsTheCpuCore from core_backend to cpu_core {
+            doc /*
+             * The backend imports _cfdcore inside the functions that call it and
+             * builds the CPU core's modules from the reference's arguments (Grid2,
+             * ScalarScheme2, TransportSolver2, March2, MomentumPredictor2,
+             * PressureCorrector2, KEpsilon2, TurbulenceBoundary2, StoppingRule2,
+             * Flow2), handing them arrays and scalars and mapping the plain data and
+             * the statuses they return to the reference's types and exceptions. The
+             * binding is a compiled module, not a file under src/, so no import of the
+             * source graph shows this connection.
+             */
+        }
+        dependency backendCallsTheDevice from core_backend to device_core {
+            doc /*
+             * Under solver.backend cuda the backend builds the device's march
+             * (DeviceMarch2) and flow solve (DeviceFlow2 on the device's predictor,
+             * corrector, turbulence model and walls) through the same _cfdcore module,
+             * built with CFD_CORE_CUDA, and maps a _cfdcore.DeviceError to the place
+             * the run stood. No import of the source graph shows it, as for the CPU
+             * core.
+             */
+        }
+
+        /* Migration slice 4: the core's backend's uses with no item between the two parts */
+        dependency marchRunsOnTheCore from time_integration to core_backend {
+            doc /*
+             * The march composes the backend's CoreMarch into its CoreRun under a
+             * compiled backend, builds each steady solver through steady_solver and
+             * reads device_stages for the run file; each import is made inside the
+             * call that needs it, so the backend's import of the march's records and
+             * the march's of the backend form no cycle of a module's load.
+             */
+        }
+        dependency backendReadsConcentrationFaces from core_backend to boundary_concentration {
+            doc /*
+             * The backend hands the core a class's ConcentrationFaces and
+             * Recirculation fields by name (set_interval) and the surface codes the
+             * budget books deposition to. No item of the design flows: the fields are
+             * read as the transport solver reads them.
+             */
+        }
+        dependency backendReadsVelocityBoundary from core_backend to boundary_staggered {
+            doc /*
+             * The backend reads a StaggeredBoundary's tangential conditions, outlet
+             * faces, wall faces and vents for the core's predictor, corrector and
+             * walls, in the edges' orders the core holds. A type and its methods, no
+             * item.
+             */
+        }
+        dependency backendWritesRunFiles from core_backend to io_manager {
+            doc /*
+             * The backend's march writes each batch's rows through the run's RunFile,
+             * as the reference's march writes them one by one. It reads no file of its
+             * own.
+             */
+        }
+        dependency backendSharesMarchRecords from core_backend to march_records {
+            doc /*
+             * The backend steps the march's IntervalPlan, hands on_step a MarchStep,
+             * copies the budgets with copies_of and reads the recovery tracker through
+             * RecoveryTrackerView, the records both runs share so that neither imports
+             * the other. Types and constants.
+             */
+        }
+        dependency backendFeedsTheMonitor from core_backend to monitor {
+            doc /*
+             * The backend hands the alert monitor the readings and channels the core's
+             * march returns (update_from_readings, update_from_chunk) and sets the
+             * arrival tracker from the core's state. The monitor still never writes a
+             * field.
+             */
+        }
+        dependency backendReadsMultigridConstants from core_backend to multigrid {
+            doc /*
+             * The backend reads the multigrid's four constants and hands them to the
+             * core's corrector. Constants, no item.
+             */
+        }
+        dependency backendBuildsParticlePhysics from core_backend to particles {
+            doc /*
+             * The backend builds ParticlePhysics from the configuration for the core's
+             * class step, as the march does. A type, no item.
+             */
+        }
+        dependency backendReadsPressureCorrector from core_backend to pressure {
+            doc /*
+             * The backend builds the core's corrector from a PressureCorrector's
+             * arguments, reads its two constants and returns a correction as
+             * PressureCorrection and a breakdown as the reference's error.
+             */
+        }
+        dependency backendRunsTheScenario from core_backend to scenarios {
+            doc /*
+             * The backend's march reads the scenario manager's intervals (Interval)
+             * and the manager itself where the reference's march does.
+             */
+        }
+        dependency backendSolvesTheFlow from core_backend to solver_staggered {
+            doc /*
+             * The backend's CoreSolver subclasses StaggeredSolver, replaces
+             * solve_steady with the core's outer iteration and keeps the reference's
+             * set-up, checkpoints, log lines and FlowState; it refuses
+             * solve_transient.
+             */
+        }
+        dependency backendMapsTheBudget from core_backend to solver_transport {
+            doc /*
+             * The backend makes a MassBudget of a budget's ten terms by name, in
+             * DEPOSIT_SURFACES' order, and a ConservationBreachError of the core's
+             * breach.
+             */
+        }
+        dependency backendReadsTheStoppingRule from core_backend to stopping {
+            doc /*
+             * The backend builds the core's StoppingRule2 from the rule's arguments,
+             * hands it RATE_WINDOW, which the core does not hold, and records the
+             * rule's version.
+             */
+        }
+        dependency backendReadsTheTurbulenceModel from core_backend to turbulence {
+            doc /*
+             * The backend builds the core's KEpsilon2 and TurbulenceBoundary2 from the
+             * reference's arguments and constants, returns their results as
+             * TurbulenceState and TurbulenceConditions and a positivity failure as
+             * PositivityError.
+             */
+        }
+
+        /* Migration slice 4: the scripts' uses with no item between the two parts */
+        dependency runnerRunsOnTheCore from run_scenario to core_backend {
+            doc /*
+             * The runner reads the device's error 719 from a child's failure
+             * (DEVICE_LOST_ERROR, device_error_number, PLACE_ATTR) to resume it, and
+             * sets the test-only fault (inject_device_fault).
+             */
+        }
+        dependency runnerHoldsTheDevice from run_scenario to device_lock {
+            doc /*
+             * A cuda run takes the device's lock before its child starts and hands the
+             * child the lock's file (DeviceLock, hold_for_device, INHERITED_FD_ENV):
+             * the DeviceClaim item. No contract of the model carries the claim, so
+             * this is a dependency.
+             */
+        }
+        dependency runnerReadsRunFiles from run_scenario to io_manager {
+            doc /*
+             * The runner reads the run file it summarises and its recovery record
+             * (RunFile, RecoveryRecord).
+             */
+        }
+        dependency runnerReadsAlerts from run_scenario to monitor {
+            doc /*
+             * The runner prints the alerts the run opened, as the monitor's Alert
+             * records. A type.
+             */
+        }
+        dependency runnerReadsTransientFailures from run_scenario to solver_staggered {
+            doc /*
+             * The runner reports a tier-2 step at its cap (TransientStepError). A
+             * type.
+             */
+        }
+        dependency runnerReadsConservationBreaches from run_scenario to solver_transport {
+            doc /*
+             * The runner reports a class's leftover at REQ-T05's limit
+             * (ConservationBreachError). A type.
+             */
+        }
+        dependency runnerRunsTheMarch from run_scenario to time_integration {
+            doc /*
+             * The runner calls the march's run and reads its records (run, RunRecord,
+             * TransientRunRecord, Provenance, FlowNotConvergedError): the run is the
+             * march's.
+             */
+        }
+        dependency batchRunnerRunsTheBatch from release_batch_runner to release_batch {
+            doc /*
+             * The runner loads the batch's specification, sets up its work folder,
+             * runs each spot and writes the batch file through the release batch's
+             * functions (load_spec, setup, run_batch, write_batch).
+             */
+        }
+        dependency pageDataReadsTheReference from page_data to decision_reference {
+            doc /*
+             * The converter reads the lowest stand height the decision reference reads
+             * (lowest_stand), so the page and the reference agree on it. A function,
+             * no item.
+             */
+        }
+        dependency pageDataReadsTheCandidates from page_data to placement {
+            doc /*
+             * The converter reads placement's candidate cells (candidates) to thin the
+             * record's points along each mounting surface. A function, no item.
+             */
+        }
+        dependency framesReadRunFiles from visual_frames to io_manager {
+            doc /*
+             * The renderer's data side reads a run file's frames, maps, budgets and
+             * configuration (RunFile) and refuses maps of another counting
+             * (CUMULATIVE). It writes nothing to it.
+             */
+        }
+        dependency framesReadTheChannels from visual_frames to monitor {
+            doc /*
+             * The renderer's data side reads the channels by the monitor's rule
+             * (channel_sum), the sensors' cells (sensor_cells) and the contaminating
+             * events (carries_contamination, contaminating_events), so what it draws
+             * is what the sensors read. Functions, no item.
+             */
+        }
+        dependency framesReadTheLatency from visual_frames to placement {
+            doc /*
+             * The renderer's data side reads each layout's first alarm by placement's
+             * latency rule (latency). A function, no item.
+             */
+        }
+        dependency framesReadTheTimeline from visual_frames to scenarios {
+            doc /*
+             * The renderer's data side reads the scenario manager's intervals for the
+             * flow state in force at a time and where each event enters the room
+             * (ScenarioManager).
+             */
+        }
+        dependency framesReadTheBudgets from visual_frames to solver_transport {
+            doc /*
+             * The renderer's data side reads the run file's last budgets as MassBudget
+             * records for each class's deposited share. A type.
+             */
+        }
+        dependency visualizeDrawsTheFrames from visualize to visual_frames {
+            doc /*
+             * The drawing side draws what the data side derives; it derives nothing
+             * itself.
              */
         }
     }

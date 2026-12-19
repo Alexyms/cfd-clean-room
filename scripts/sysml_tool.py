@@ -33,7 +33,10 @@ as a read-only gate. What differs from the origin:
   by the scan, not ``%publish`` alone.
 - The guideline and exception registers, the behaviour allocations and the
   stakeholder needs have no counterpart here and are dropped; the register
-  view reproduces docs/SYSTEM.md's rows so the two can be compared.
+  view keeps the form of docs/SYSTEM.md section 2's rows. Since prompt 119
+  that document is archived (docs/archive/SYSTEM_2026-12-18.md) and the tool
+  reads it nowhere: the model is the register, and the decision records are
+  the files of docs/ADR/ and docs/ECR/.
 - The logical layer (prompt 115, ``CFD_Logical``): a capability is satisfied
   by functions of ``tool`` and a design constraint by parts of ``sim``, every
   requirement carries its kind, and every part is allocated to a function
@@ -64,7 +67,9 @@ Invariants:
   the run before a kernel is started.
 - Every generated view is a function of the exported model, the source tree
   and the tests' source, never of a test run, so a view is the same on every
-  machine and ``views --check`` can compare it byte for byte.
+  machine and ``views --check`` can compare it byte for byte. The decision
+  index (``docs/ADR/INDEX.md``, prompt 119) is a function of the ADR and ECR
+  files alone, and is compared the same way.
 - ``views --check`` never starts the kernel and never writes.
 """
 
@@ -159,6 +164,12 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_flow_loop.svg", f"{VIEWS_PACKAGE}::FlowLoopView"),
     ("view_flow_state.svg", f"{VIEWS_PACKAGE}::FlowStateView"),
     ("view_flow_records.svg", f"{VIEWS_PACKAGE}::FlowRecordsView"),
+    # Migration slice 4 (prompt 119): the compiled core and the product scripts.
+    ("view_core.svg", f"{VIEWS_PACKAGE}::CoreView"),
+    ("view_core_inputs.svg", f"{VIEWS_PACKAGE}::CoreInputsView"),
+    ("view_scripts.svg", f"{VIEWS_PACKAGE}::ScriptsView"),
+    ("view_script_inputs.svg", f"{VIEWS_PACKAGE}::ScriptInputsView"),
+    ("view_page_data.svg", f"{VIEWS_PACKAGE}::PageDataView"),
 )
 # The functions and their links (prompt 115; directed since prompt 116): the
 # logical layer's own definition, drawn whole. It holds eight parts with no
@@ -184,6 +195,13 @@ ROLE_MODELLED = "modelled"
 # The browser pages' folder: a part's module may be one of its scripts
 # (prompt 113: the decision page's arithmetic, site/decision_tools/decision.js).
 PAGES_DIR = "site"
+# Migration slice 4 (prompt 119): a part's module may also be a script of
+# scripts/ (the scenario runner, the batch's runner, the page's data and the
+# renderer) or a directory of core/ (the compiled core and its CUDA port, whose
+# sources are verified module by module by the parity tests and not modelled
+# one by one). The scripts' imports are read as src/'s are.
+SCRIPTS_DIR = "scripts"
+CORE_DIR = "core"
 ROLE_EXTERNAL = "external"
 # A part named before it is built (prompt 112: the decision page of prompt 113):
 # it has no module yet, and names the prompt that builds it.
@@ -248,11 +266,6 @@ class Paths:
     def source_root(self) -> Path:
         """The package the structure check reads."""
         return self.repo_root / "src"
-
-    @property
-    def system_document(self) -> Path:
-        """The legacy document whose register the model is compared with."""
-        return self.repo_root / "docs" / "SYSTEM.md"
 
     def relative(self, path: Path) -> str:
         """``path`` relative to the checkout, with forward slashes."""
@@ -1874,23 +1887,21 @@ CHECK_STRUCTURE = "1 structure"
 CHECK_TRACEABILITY = "2 traceability"
 CHECK_VERIFICATION = "3 verification"
 CHECK_DRAWINGS = "4 drawings"
-CHECK_REGISTER = "register text"
 ALL_CHECKS = (
     CHECK_RULES,
     CHECK_STRUCTURE,
     CHECK_TRACEABILITY,
     CHECK_VERIFICATION,
     CHECK_DRAWINGS,
-    CHECK_REGISTER,
 )
 
 
 def check_model_rules(facts: ModelFacts) -> list[Finding]:
     """The cross-cutting rules the kernel does not enforce by itself.
 
-    SYSTEM.md 3.3's layout rule is a bound value on the base array item, which
-    the kernel refuses to see overridden, and a dtype or unit of the wrong type
-    is a kernel warning. What is left for the tool: every array item states its
+    The layout rule (FieldArray, from SYSTEM.md 3.3) is a bound value on the
+    base array item, which the kernel refuses to see overridden, and a dtype
+    or unit of the wrong type is a kernel warning. What is left for the tool: every array item states its
     shape, dtype and unit, and its unit is built from the SI library alone.
     """
     findings: list[Finding] = []
@@ -1912,7 +1923,7 @@ def check_model_rules(facts: ModelFacts) -> list[Finding]:
                 Finding(
                     CHECK_RULES,
                     f"array item {item.name} has the unit {item.unit}, built from "
-                    f"{', '.join(sorted(packages))}: SI throughout (SYSTEM.md 3.3)",
+                    f"{', '.join(sorted(packages))}: SI throughout (FieldArray::siUnits)",
                 )
             )
     return findings + check_interfaces_carry_items(facts) + check_views(facts)
@@ -2050,12 +2061,20 @@ class SourceGraph:
 
     ``pages`` are the browser scripts under ``site/`` (prompt 113: the
     decision page), which a part may name as its module; they import nothing
-    of ``src/``, so they have no edges.
+    of ``src/``, so they have no edges. ``scripts`` are the Python files of
+    ``scripts/`` and ``directories`` the directories of ``core/``, each as a
+    path from the repository's root with a closing slash (prompt 119): a part
+    may name either as its module, and neither must have a part. ``edges``
+    include each script's imports of ``src/`` and of another script, whether
+    by its dotted name or, as a script that puts its own folder on the path
+    does, by its bare name.
     """
 
     modules: tuple[str, ...]
     edges: frozenset[tuple[str, str]]
     pages: tuple[str, ...] = ()
+    scripts: tuple[str, ...] = ()
+    directories: tuple[str, ...] = ()
 
     @classmethod
     def read(cls, source_root: Path, repo_root: Path) -> SourceGraph:
@@ -2074,6 +2093,17 @@ class SourceGraph:
             for importer, targets in gen_system_map.internal_edges(described).items()
             for imported in targets
         }
+        scripts = gen_system_map.analyse_files(
+            sorted((repo_root / SCRIPTS_DIR).glob("*.py")), repo_root
+        )
+        script_names = {m.short: m.rel_path for m in scripts} | {
+            m.dotted: m.rel_path for m in scripts
+        }
+        for script in scripts:
+            for imported in script.imports:
+                target = by_dotted.get(imported) or script_names.get(imported)
+                if target is not None and target != script.rel_path:
+                    edges.add((script.rel_path, target))
         pages = tuple(
             sorted(
                 path.relative_to(repo_root).as_posix()
@@ -2081,10 +2111,20 @@ class SourceGraph:
                 if path.is_file()
             )
         )
+        core = repo_root / CORE_DIR
+        directories = tuple(
+            sorted(
+                path.relative_to(repo_root).as_posix() + "/"
+                for path in [core, *core.rglob("*")]
+                if path.is_dir()
+            )
+        )
         return cls(
             modules=tuple(sorted(by_dotted.values())),
             edges=frozenset(edges),
             pages=pages,
+            scripts=tuple(sorted(m.rel_path for m in scripts)),
+            directories=directories,
         )
 
 
@@ -2125,18 +2165,31 @@ def check_structure(facts: ModelFacts, source: SourceGraph) -> list[Finding]:
                 Finding(CHECK_STRUCTURE, f"part {part.usage} is allocated to no module")
             )
             continue
+        if not part.doc.strip():
+            # The components view renders the documentation as the part's
+            # responsibility, which the annotations file held until prompt 119.
+            findings.append(
+                Finding(
+                    CHECK_STRUCTURE,
+                    f"part {part.usage} has no documentation: its responsibility "
+                    "in the components view would be empty",
+                )
+            )
         if part.role not in (ROLE_MODELLED, ROLE_EXTERNAL):
             findings.append(
                 Finding(
                     CHECK_STRUCTURE, f"part {part.usage} has the role {part.role!r}"
                 )
             )
-        if part.module not in modules and part.module not in source.pages:
+        if part.module not in (
+            modules | set(source.pages) | set(source.scripts) | set(source.directories)
+        ):
             findings.append(
                 Finding(
                     CHECK_STRUCTURE,
                     f"part {part.usage} names the module {part.module}, which is not "
-                    f"under src/ or a script of the pages under {PAGES_DIR}/",
+                    f"under src/, a script of {SCRIPTS_DIR}/, a directory of {CORE_DIR}/ "
+                    f"or a script of the pages under {PAGES_DIR}/",
                 )
             )
         if part.module in by_module:
@@ -2276,7 +2329,10 @@ def unconnected_imports(
     """Imports with a modelled part at one end and a pending module at the other.
 
     Not a failure: the pending module's slice has not landed. Listed in the
-    dependency view so the boundary of the model is visible.
+    dependency view so the boundary of the model is visible. A script with no
+    part that imports a part's module is tooling outside the system's
+    boundary (prompt 119), not a module waiting for a slice, and is not
+    listed; a part's module that imports a script with no part is.
     """
     modelled = {p.module for p in facts.parts if p.role == ROLE_MODELLED}
     with_part = {p.module for p in facts.parts}
@@ -2284,28 +2340,30 @@ def unconnected_imports(
         (importer, imported)
         for importer, imported in source.edges
         if (importer in modelled and imported not in with_part)
-        or (imported in modelled and importer not in with_part)
+        or (
+            imported in modelled
+            and importer not in with_part
+            and importer not in source.scripts
+        )
     )
 
 
 @dataclass(frozen=True)
 class KnownIdentifiers:
-    """The identifiers a model text may cite, read from the repository's records."""
+    """The identifiers a model text may cite, read from the repository's records.
 
-    register: frozenset[str]
+    A requirement is defined by the model alone since prompt 119, so none is
+    read here.
+    """
+
     validation: frozenset[str]
     decisions: frozenset[str]
 
     @classmethod
     def read(cls, paths: Paths) -> KnownIdentifiers:
-        """Read SYSTEM.md's register and ADR table, the plan and the record folders."""
-        register: set[str] = set()
+        """Read the ADR and ECR files and the plan's validation tables."""
         decisions: set[str] = set()
         validation: set[str] = set()
-        if paths.system_document.exists():
-            text = paths.system_document.read_text(encoding="utf-8")
-            register |= set(gen_system_map.parse_requirement_ids(text))
-            decisions |= set(re.findall(r"^\|\s*(ADR-\d{3})\s*\|", text, re.MULTILINE))
         for folder, pattern in (("ADR", ADR_RE), ("ECR", ECR_RE)):
             directory = paths.repo_root / "docs" / folder
             if directory.is_dir():
@@ -2322,18 +2380,18 @@ class KnownIdentifiers:
                     re.MULTILINE,
                 )
             )
-        return cls(frozenset(register), frozenset(validation), frozenset(decisions))
+        return cls(frozenset(validation), frozenset(decisions))
 
 
 def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Finding]:
     """Check 2: every requirement satisfied and verified, every cited identifier defined.
 
-    A requirement identifier is defined by the model or, while the migration
-    is under way, by SYSTEM.md's register; a VAL identifier by a case of the
-    model or a row of the plan's validation tables; an ADR or ECR by its file
-    or its row in SYSTEM.md section 6. An obligation needs a parent: a
-    derivation from a requirement of the model, a pending parent the register
-    defines, or the decision record it rests on where no requirement states it. A test file the register's own "Verified By" text names
+    A requirement identifier is defined by the model; a VAL identifier by a
+    case of the model or a row of the plan's validation tables; an ADR or ECR
+    by its file. An obligation needs a parent: a derivation from a
+    requirement of the model, or the decision record it rests on where no
+    requirement states it; a pending parent, which the migration allowed, is
+    a finding since it landed (prompt 119). A test file the register's own "Verified By" text names
     must be named by one of the requirement's cases.
     """
     findings: list[Finding] = []
@@ -2391,7 +2449,7 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
                             "model defines it: derive from it instead",
                         )
                     )
-                elif parent not in known.register:
+                else:
                     findings.append(
                         Finding(
                             CHECK_TRACEABILITY,
@@ -2441,7 +2499,7 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
             for match in pattern.finditer(text):
                 cited[kind].add(match.group(0))
     defined = {
-        "REQ": model_ids | known.register,
+        "REQ": model_ids,
         "OBL": model_ids,
         "VAL": case_ids | known.validation,
         "ADR": known.decisions,
@@ -2617,6 +2675,12 @@ class TestResult:
 PASSED = "passed"
 FAILED = "failed"
 SKIPPED = "skipped"
+# A skip whose reason is the platform (prompt 119): the test runs on another
+# platform the suite runs on, as a Linux-only test does in CI's Linux job and
+# not in a Windows run. Its reason opens with PLATFORM_SKIP_PREFIX. Read as not
+# run here: not a pass, and not a failure of the case that names it.
+NOT_RUN_HERE = "not run here"
+PLATFORM_SKIP_PREFIX = "platform: "
 
 
 def read_junit(path: Path) -> list[TestResult]:
@@ -2627,8 +2691,10 @@ def read_junit(path: Path) -> list[TestResult]:
     list[TestResult]
         ``node`` is ``tests/file.py::Class::name`` with a parametrised name
         kept whole. A module skipped whole is one result whose node is the
-        file. ``outcome`` is ``failed`` for a failure or an error, ``skipped``
-        for a skip, else ``passed``.
+        file. ``outcome`` is ``failed`` for a failure or an error,
+        ``not run here`` for a skip whose reason (the ``message`` pytest
+        writes) opens with ``PLATFORM_SKIP_PREFIX``, ``skipped`` for any
+        other skip, else ``passed``.
     """
     results: list[TestResult] = []
     for case in ElementTree.parse(path).getroot().iter("testcase"):
@@ -2647,9 +2713,14 @@ def read_junit(path: Path) -> list[TestResult]:
                 node += f"::{owner}"
             node += f"::{name}"
         tags = {child.tag for child in case}
+        skip = case.find("skipped")
         if tags & {"failure", "error"}:
             outcome = FAILED
-        elif "skipped" in tags:
+        elif skip is not None and (skip.get("message") or "").startswith(
+            PLATFORM_SKIP_PREFIX
+        ):
+            outcome = NOT_RUN_HERE
+        elif skip is not None:
             outcome = SKIPPED
         else:
             outcome = PASSED
@@ -2680,8 +2751,11 @@ def check_verification(
     whatever their outcome short of a failure. A case settled at review is
     not a test and names the rule the reviewer applies. A case pending on the
     prompt that builds its part names no test and no record until that prompt
-    gives them (prompt 113: the page's usability cases). Without a JUnit file
-    only existence is checked, which is all a generated view may depend on.
+    gives them (prompt 113: the page's usability cases). A test skipped because
+    of the platform is not run here (prompt 119): neither a pass nor a
+    failure, so it settles nothing either way and ``not_run_here`` lists it;
+    a skip for any other reason fails a CI case. Without a JUnit file only
+    existence is checked, which is all a generated view may depend on.
     """
     findings: list[Finding] = []
     harness_rows: set[str] | None = None
@@ -2784,6 +2858,23 @@ def check_verification(
     return findings
 
 
+def not_run_here(
+    facts: ModelFacts, results: Sequence[TestResult]
+) -> list[tuple[str, str]]:
+    """The (case, test) pairs a run skipped because of its platform, in case order.
+
+    Not a finding: the test runs on another platform the suite runs on. Listed
+    so a run on one platform says what it did not settle.
+    """
+    found: list[tuple[str, str]] = []
+    for case in facts.cases:
+        for node in case.tests:
+            for result in results_for(node, results):
+                if result.outcome == NOT_RUN_HERE:
+                    found.append((case.id, result.node))
+    return found
+
+
 def read_harness_rows(repo_root: Path) -> set[str]:
     """The case names of the rows ``benchmarks/results.jsonl`` holds."""
     path = repo_root / "benchmarks" / "results.jsonl"
@@ -2863,7 +2954,7 @@ def squeeze(text: str) -> str:
 
 
 def register_row(requirement: RequirementFact) -> str:
-    """A requirement as a row of SYSTEM.md's register: id, text, rationale, verified by."""
+    """A requirement as a row of the register: id, text, rationale, verified by."""
     return (
         f"| {requirement.id} | {requirement.statement} | {requirement.rationale} | "
         f"{requirement.verified_by_text} |"
@@ -2871,7 +2962,7 @@ def register_row(requirement: RequirementFact) -> str:
 
 
 def document_rows(document_text: str) -> dict[str, str]:
-    """The register's rows of a SYSTEM.md text, by requirement identifier.
+    """The register's rows of a text in the register's form, by requirement identifier.
 
     A requirement's row is the first line that opens with its identifier as a
     table cell: a later table that lists the identifier again does not
@@ -2885,40 +2976,10 @@ def document_rows(document_text: str) -> dict[str, str]:
     return rows
 
 
-def check_register_text(facts: ModelFacts, document_text: str | None) -> list[Finding]:
-    """A requirement's text in the model equals its row in SYSTEM.md, whitespace aside.
-
-    Applies to a requirement the document still holds: once a slice's text
-    has left SYSTEM.md the model is the only copy and there is nothing to
-    compare. With no document, nothing is compared.
-    """
-    findings: list[Finding] = []
-    if document_text is None:
-        return findings
-    rows = document_rows(document_text)
-    for requirement in facts.requirements:
-        if requirement.is_obligation or requirement.id not in rows:
-            continue
-        if squeeze(register_row(requirement)) != squeeze(rows[requirement.id]):
-            findings.append(
-                Finding(
-                    CHECK_REGISTER,
-                    f"{requirement.id}: the model's text differs from its row in "
-                    "docs/SYSTEM.md section 2",
-                )
-            )
-    return findings
-
-
 def reconcile(
     facts: ModelFacts, paths: Paths, results: Sequence[TestResult] | None = None
 ) -> list[Finding]:
     """Run every check against the repository and, when given, a test run."""
-    document = (
-        paths.system_document.read_text(encoding="utf-8")
-        if paths.system_document.exists()
-        else None
-    )
     source = SourceGraph.read(paths.source_root, paths.repo_root)
     return (
         check_model_rules(facts)
@@ -2926,7 +2987,6 @@ def reconcile(
         + check_traceability(facts, KnownIdentifiers.read(paths))
         + check_verification(facts, paths.repo_root, results)
         + check_drawings(facts, paths.drawings_dir)
-        + check_register_text(facts, document)
     )
 
 
@@ -2953,15 +3013,15 @@ def generated_header(title: str, facts: ModelFacts) -> str:
 
 
 def render_requirements(facts: ModelFacts) -> str:
-    """The requirements register: SYSTEM.md's rows, then status and the obligations."""
+    """The requirements register: the rows, then status and the obligations."""
     lines = [generated_header("Requirements register", facts)]
     register = [r for r in facts.requirements if not r.is_obligation]
     obligations = [r for r in facts.requirements if r.is_obligation]
     lines.append(
         "The rows below are the model's requirements in the form of docs/SYSTEM.md "
-        "section 2: the statement, the rationale with its dated history, and the "
-        "register's own account of what verifies it. `tests/test_sysml_tool.py` "
-        "compares them with SYSTEM.md's rows.\n\n"
+        "section 2, which the model replaced (archived as "
+        "docs/archive/SYSTEM_2026-12-18.md): the statement, the rationale with its "
+        "dated history, and the register's own account of what verifies it.\n\n"
     )
     lines.append("| ID | Requirement | Rationale | Verified By |\n")
     lines.append("|----|-------------|-----------|-------------|\n")
@@ -2982,10 +3042,10 @@ def render_requirements(facts: ModelFacts) -> str:
     lines.append("\n## Obligations\n\n")
     lines.append(
         "What a part takes on at a boundary, each derived from its parent requirement "
-        "and each with a verification case. A parent marked pending is a requirement "
-        "docs/SYSTEM.md still holds and the model does not yet; one marked decision "
-        "is a decision record, where no requirement of the register states the "
-        "obligation.\n\n"
+        "and each with a verification case. A parent marked decision is a decision "
+        "record, where no requirement of the register states the obligation; one "
+        "marked pending, a requirement the model did not yet hold, is a finding "
+        "since the migration ended.\n\n"
     )
     lines.append(
         "| ID | Obligation | Parent | From | Satisfied by | Verification cases |\n"
@@ -3196,7 +3256,7 @@ def render_dependencies(facts: ModelFacts, source: SourceGraph) -> str:
 
     lines.append("\n## Cascade: if you change a part, check what it hands to\n\n")
     lines.append(
-        "Generated from the connections above, in place of SYSTEM.md 3.2's "
+        "Generated from the connections above, in place of the archived SYSTEM.md 3.2's "
         "hand-kept rows: for each part, the parts that receive an item from it, "
         "whichever end of the interface provides. What to check is each item's "
         "constraints and the obligations on the part that hands it over (the "
@@ -3316,17 +3376,19 @@ def render_verification(
     """
     lines = [f"# Verification against {junit_name} (model hash {facts.model_hash})\n\n"]
     lines.append(
-        "| Case | Runs on | Test | Passed | Failed | Skipped |\n|---|---|---|---|---|---|\n"
+        "| Case | Runs on | Test | Passed | Failed | Skipped | Not run here |\n"
+        "|---|---|---|---|---|---|---|\n"
     )
     for case in facts.cases:
         for node in case.tests:
             found = results_for(node, results)
             counts = {
-                o: sum(r.outcome == o for r in found) for o in (PASSED, FAILED, SKIPPED)
+                o: sum(r.outcome == o for r in found)
+                for o in (PASSED, FAILED, SKIPPED, NOT_RUN_HERE)
             }
             lines.append(
                 f"| {case.id} | {case.runs_on} | `{node}` | {counts[PASSED]} | "
-                f"{counts[FAILED]} | {counts[SKIPPED]} |\n"
+                f"{counts[FAILED]} | {counts[SKIPPED]} | {counts[NOT_RUN_HERE]} |\n"
             )
     return "".join(lines)
 
@@ -3339,7 +3401,15 @@ VIEW_NAMES = (
     "RECONCILIATION.md",
     "RECORDS.json",
     "ALLOCATION.md",
+    "COMPONENTS.md",
 )
+# The decision index (prompt 119, from docs/SYSTEM.md section 6): generated
+# from the ADR and ECR files, written beside them, compared by views --check.
+DECISION_INDEX = Path("docs") / "ADR" / "INDEX.md"
+DECISION_FOLDERS = (("ADR", ADR_RE), ("ECR", ECR_RE))
+# The files of a part whose module is a directory of core/ that its line count
+# and the source fingerprint read: the C and C++ and CUDA sources and headers.
+CORE_SOURCE_SUFFIXES = (".c", ".h", ".hpp", ".cpp", ".cu", ".cuh")
 # The items that are files other programs read (prompt 112): each is written to
 # RECORDS.json as its datasets, attributes and constraints, so a reader (the
 # batch's tests, prompt 113's page) is checked against the model and not prose.
@@ -3474,6 +3544,141 @@ def render_allocation(facts: ModelFacts) -> str:
     return "".join(lines)
 
 
+def count_lines(raw: bytes) -> int:
+    """A file's lines, line endings normalised, so every checkout counts the same."""
+    return len(raw.replace(b"\r\n", b"\n").splitlines())
+
+
+def part_files(part: PartFact, facts: ModelFacts, repo_root: Path) -> list[Path]:
+    """The files a part's module is: its one file, or a core directory's sources.
+
+    A directory's sources are its files whose suffix is one of
+    ``CORE_SOURCE_SUFFIXES``, less those under a directory another part names
+    (the CPU core's ``core/`` leaves ``core/cuda/`` to the device's part).
+    """
+    if not part.module.endswith("/"):
+        path = repo_root / part.module
+        return [path] if path.is_file() else []
+    others = [
+        p.module
+        for p in facts.parts
+        if p.module != part.module
+        and p.module.endswith("/")
+        and p.module.startswith(part.module)
+    ]
+    found = []
+    for path in sorted((repo_root / part.module).rglob("*")):
+        relative = path.relative_to(repo_root).as_posix()
+        if (
+            path.is_file()
+            and path.suffix in CORE_SOURCE_SUFFIXES
+            and not any(relative.startswith(other) for other in others)
+        ):
+            found.append(path)
+    return found
+
+
+def render_components(facts: ModelFacts, paths: Paths) -> str:
+    """The components view: each part, its module, its lines and its responsibility.
+
+    In place of docs/SYSTEM.md sections 3.1, 3.4, 3.5 and 3.6 (prompt 119):
+    the responsibility is the part's documentation, the import map and the
+    runtime edges are the package's, read by ``scripts/gen_system_map.py``'s
+    functions, and the fingerprint hashes every file the table counts, the
+    package's empty files included, so ``views --check`` finds a view the
+    source has moved past.
+    """
+    lines = [generated_header("Components and the source tree", facts)]
+    lines.append(
+        "## Components\n\nEach part of the system, the module it is allocated to, "
+        "its lines (a directory's C, C++ and CUDA sources, less a directory "
+        "another part names) and its responsibility, which is the part's "
+        "documentation in the model. Which requirements a part satisfies is in "
+        "REQUIREMENTS.md and RTM.md.\n\n"
+    )
+    lines.append("| Part | Module | Lines | Responsibility |\n|---|---|---|---|\n")
+    hashed: dict[str, bytes] = {}
+    total = 0
+    for part in facts.parts:
+        files = part_files(part, facts, paths.repo_root)
+        count = 0
+        for path in files:
+            raw = path.read_bytes()
+            hashed[path.relative_to(paths.repo_root).as_posix()] = raw
+            count += count_lines(raw)
+        total += count
+        lines.append(
+            f"| `{part.usage}` | `{part.module}` | {count} | "
+            f"{_cell(_one_line(part.doc)) or '**none**'} |\n"
+        )
+    described, empty = gen_system_map.discover_modules(
+        paths.source_root, paths.repo_root
+    )
+    for module in described + empty:
+        hashed.setdefault(module.rel_path, module.source)
+    lines.append(f"\nTotal {len(facts.parts)} parts, {total} lines in their modules.\n")
+    edges = gen_system_map.internal_edges(described)
+    lines.append("\n## The package's import map\n\n")
+    lines.append("\n".join(gen_system_map.render_dsm(described, edges)) + "\n")
+    lines.append("\n## Runtime edges\n\n")
+    lines.append(
+        "Static import analysis cannot see a function bound into a registry by a "
+        "decorator, so this table lists every non-inert decorator application in "
+        "`src/`.\n\n"
+    )
+    lines.append("\n".join(gen_system_map.render_runtime_edges(described)) + "\n")
+    lines.append("\n## Source fingerprint\n\n")
+    lines.append(
+        "| Property | Value |\n|---|---|\n"
+        "| Scope | the parts' modules and `src/**/*.py` |\n"
+        f"| Files hashed | {len(hashed)} |\n"
+        "| Digest | "
+        f"`sha256:{gen_system_map.content_fingerprint(sorted(hashed.items()))}` |\n\n"
+        "A content hash of every file above, path and length included, line endings "
+        "normalised: `views --check` compares this view byte for byte, so a change "
+        "to any of them fails it until the view is written again.\n"
+    )
+    return "".join(lines)
+
+
+def render_decision_index(repo_root: Path) -> str:
+    """The decision index: every ADR and ECR file, its identifier and its title.
+
+    In place of docs/SYSTEM.md section 6 (prompt 119). Read from the files
+    alone: an identifier at the start of the name, the title from the first
+    heading, which reads ``# ADR-NNN: Title``.
+    """
+    lines = [
+        "<!-- GENERATED from docs/ADR/ and docs/ECR/ by scripts/sysml_tool.py views. "
+        "Do not edit by hand. -->\n",
+        "# Decision records\n\n",
+        "Every architecture decision record (`docs/ADR/`) and engineering change "
+        "request (`docs/ECR/`), from its file. `sysml_tool.py views --check` "
+        "compares this index with the files.\n\n",
+        "| Record | Title | File |\n|---|---|---|\n",
+    ]
+    for folder, pattern in DECISION_FOLDERS:
+        directory = repo_root / "docs" / folder
+        for path in sorted(directory.glob("*.md")) if directory.is_dir() else []:
+            match = pattern.match(path.name)
+            if match is None:
+                continue
+            identifier = match.group(0)
+            heading = next(
+                (
+                    line[2:].strip()
+                    for line in path.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("# ")
+                ),
+                "",
+            )
+            title = heading.removeprefix(f"{identifier}:").strip() or "**no title**"
+            lines.append(
+                f"| {identifier} | {_cell(title)} | `{folder}/{path.name}` |\n"
+            )
+    return "".join(lines)
+
+
 def render_views(
     facts: ModelFacts, paths: Paths
 ) -> tuple[dict[str, str], list[Finding]]:
@@ -3489,6 +3694,7 @@ def render_views(
             "RECONCILIATION.md": render_reconciliation(facts, findings),
             "RECORDS.json": render_records(facts),
             "ALLOCATION.md": render_allocation(facts),
+            "COMPONENTS.md": render_components(facts, paths),
         },
         findings,
     )
@@ -3511,15 +3717,21 @@ def write_views(
     views, findings = render_views(facts, paths)
     if results is not None:
         findings = reconcile(facts, paths, results=results)
+        for case_id, node in not_run_here(facts, results):
+            print(f"NOT RUN HERE: case {case_id}: {node}", file=sys.stderr)
     for finding in findings:
         print(f"RECONCILIATION {finding.check}: {finding.message}", file=sys.stderr)
 
+    index = render_decision_index(paths.repo_root)
+    index_path = paths.repo_root / DECISION_INDEX
     if check_only:
         stale = []
         for name, content in views.items():
             path = paths.gen_dir / name
             if not path.exists() or path.read_text(encoding="utf-8") != content:
                 stale.append(paths.relative(path))
+        if not index_path.exists() or index_path.read_text(encoding="utf-8") != index:
+            stale.append(paths.relative(index_path))
         bad_diagrams = []
         for filename, _ in VIZ_SPECS:
             path = paths.diag_dir / filename
@@ -3547,6 +3759,9 @@ def write_views(
     for name, content in views.items():
         (paths.gen_dir / name).write_text(content, encoding="utf-8", newline="\n")
         print(f"Wrote {paths.relative(paths.gen_dir / name)}")
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text(index, encoding="utf-8", newline="\n")
+    print(f"Wrote {paths.relative(index_path)}")
     return not findings
 
 
@@ -3704,6 +3919,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             findings = reconcile(facts, paths, results=results)
             print(render_reconciliation(facts, findings))
             if results is not None:
+                for case_id, node in not_run_here(facts, results):
+                    print(f"NOT RUN HERE: case {case_id}: {node}")
                 record = paths.cache_ast.parent / "VERIFICATION.md"
                 record.write_text(
                     render_verification(facts, results, junit.name),

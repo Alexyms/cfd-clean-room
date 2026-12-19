@@ -31,7 +31,10 @@ Run this in a fresh Claude Code session, never in the builder's or the reviewer'
   guard anything.
 - **One headline number re-measured** by a route independent of the builder's script, where
   that costs minutes, not hours.
-- `ruff format --check .`, `ruff check .`, `python scripts/gen_system_map.py --check`.
+- `ruff format --check .`, `ruff check .`, and the system model's views
+  (`python scripts/sysml_tool.py views --check`, after the model was validated under WSL2),
+  which hold what `docs/SYSTEM.md` held until prompt 119 (archived as
+  `docs/archive/SYSTEM_2026-12-18.md`).
 
 ## Running processes
 
