@@ -266,7 +266,8 @@ package CFD_Verification {
     verification def <'VC-T05'> VC_T05_LeftoverBookedSharedRefused {
         doc /*
          * The leftover's booking, each step's share and the refusal, on the scheme, the solver and a
-         * run's window spanning a release.
+         * run's window spanning a release; and (prompt 120, AUD-06) the leftover's account, signed
+         * and as the running sum of its absolute value, stated apart from the booking's closure.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2069,12 +2070,24 @@ package CFD_Verification {
 
     verification def <'VC-D04'> VC_D04_Placement {
         doc /*
-         * The greedy against every addition scored by brute force, and its tie to the lowest index.
+         * The greedy against every addition scored by brute force, and its tie to the lowest index;
+         * the candidate rules of configs/decision/page.yaml (prompt 120, AUD-09: below a height on
+         * any surface, stands over a floor return, a door's leaf, a gap too narrow to reach), each
+         * read from the one configuration, each geometric rule against a computation of its own on
+         * the product room with its plant, and the page and the reference leaving out the same
+         * points.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            tests = "tests/test_decision_reference.py::TestPlacement";
+            tests = (
+                "tests/test_decision_reference.py::TestPlacement",
+                "tests/test_decision_reference.py::TestTheCandidateRule",
+                "tests/test_decision_reference.py::TestTheRulesConfiguration",
+                "tests/test_release_batch.py::TestTheCandidateRules",
+                "tests/test_release_batch.py::TestTheCandidateRulesPlants",
+                "tests/test_decision_page.py::TestTheCandidateRules"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -2085,12 +2098,19 @@ package CFD_Verification {
     verification def <'VC-D05'> VC_D05_Backtracking {
         doc /*
          * A known release recovered in the consistent set, the set against a search over release
-         * times, and the plant that ignores the silent sensors.
+         * times, and the plant that ignores the silent sensors; no release time after the first
+         * detection, the silent sensors judged over the window watched, the best time clamped into
+         * the interval reported with it, and releases of sizes off the ladder against the same
+         * search (prompt 120, AUD-01), each with its plant.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            tests = "tests/test_decision_reference.py::TestBacktracking";
+            tests = (
+                "tests/test_decision_reference.py::TestBacktracking",
+                "tests/test_decision_reference.py::TestCausality",
+                "tests/test_decision_reference.py::TestTheWindow"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -2100,12 +2120,19 @@ package CFD_Verification {
 
     verification def <'VC-D06'> VC_D06_CleanTime {
         doc /*
-         * The clean time against an independent scan of a stored room maximum series, with the hold.
+         * The clean time against an independent scan of a stored room maximum series, with the hold:
+         * clean from the first frame after the last one dirty, the batch's stop and the reference
+         * agreeing on it on the 80x30 batch; and the median the page states, the two middle values
+         * meaned on an even count (prompt 120, AUD-02).
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
-            tests = "tests/test_decision_reference.py::TestCleanTime";
+            tests = (
+                "tests/test_decision_reference.py::TestCleanTime",
+                "tests/test_decision_reference.py::TestTheMedian",
+                "tests/test_release_batch.py::TestTheReferenceOnTheBatch::test_the_batch_and_the_reference_hold_one_clean_boundary"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -2117,10 +2144,12 @@ package CFD_Verification {
         doc /*
          * The page's parity with the reference in Node: every answer of a fixed set of states equal
          * within 1e-9 absolute and 1e-12 relative on the 80x30 trial's data, time budgets taken
-         * from the records among them, each of six plants in the page (a weight dropped, the
+         * from the records among them, each of the plants in the page (a weight dropped, the
          * silent sensors ignored, the hold ignored, a level one rung off, the budget ignored in
-         * coverage and in greedy) and one in the converter failing; and no network address in the
-         * page's files. The product's data, the same states, is recorded in docs/reports/probe113.
+         * coverage and in greedy; prompt 120: causality dropped, the window ignored, the release
+         * time not clamped, the clean time from the last frame dirty, the lower middle value as
+         * the median) and one in the converter failing; and no network address in the page's
+         * files. The product's data, the same states, is recorded in docs/reports/probe113.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2163,15 +2192,25 @@ package CFD_Verification {
          * iteration short refused writing and reading; on 80x30 the reference's record read back
          * equal to the solver's own series, its stopping rule's readings the values the rule
          * stopped on; and (prompt 118) the cavity's laminar solve under velocity_step, its residual
-         * series and the residual it stopped on read back. The reference backend's test evidence,
-         * run in CI's test job.
+         * series and the residual it stopped on read back. Prompt 120 (AUD-14): a state read for a
+         * march, from a kept file or the run file a restart continues, refused unless its rule
+         * stopped it at the rule's current version, an explicit flag the only way past, recorded in
+         * the run file; the batch file naming its flow's stop, count, version and hash and the
+         * page's data refused without them; the plots of a field its rule did not stop labelled
+         * so. The reference backend's test evidence, run in CI's test job.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
             tests = (
                 "tests/test_io_manager.py::TestConvergenceRecord",
-                "tests/test_time_integration.py::TestConvergenceOnRecord"
+                "tests/test_time_integration.py::TestConvergenceOnRecord",
+                "tests/test_io_manager.py::TestTheStopRequired",
+                "tests/test_time_integration.py::TestAStateTheRuleDidNotStopIsRefused",
+                "tests/test_decision_page.py::TestTheFlowOnRecord::test_the_batch_names_the_flow_its_runs_read",
+                "tests/test_decision_page.py::TestTheFlowOnRecord::test_records_without_a_converged_flow_are_refused",
+                "tests/test_view_field.py::test_a_field_its_rule_did_not_stop_is_labelled",
+                "tests/test_self_convergence.py::test_the_map_of_an_unconverged_solve_says_so"
             );
         }
         subject system : CleanRoomSimulation;
@@ -2267,31 +2306,56 @@ package CFD_Verification {
         }
     }
 
-    verification def <'VC-U03'> VC_U03_Limits {
+    verification def <'VC-U03-T'> VC_U03_LimitsTrial {
         doc /*
          * The words the page shows, read from the page running in a stand-in for the browser's
          * document (tests/js/page.mjs) and compared with text made from the batch file and the
          * configuration files: a capped spot not shown clean within the run and only the bound its
          * run confirms, its end less the hold (prompt 114, "longer than" before it); a release
-         * size outside the records' range, a traced range reaching outside it, and a level below
-         * the ladder each refused in words with no number from the records; and an input no
-         * answer can use shown as no answer, with a visible message naming it. Each test of these
-         * classes runs on the 80x30 trial in CI ([trial]) and on the product's records on the
-         * machine of record ([product]); the product runs skip in CI, so
-         * the case is marked as run on the machine of record, where the reconciliation reads a
-         * failure of any run and the report holds the product's results.
+         * size outside the records' range, a traced range reaching outside it, a level below the
+         * ladder, and (prompt 120) a time watched shorter than the detections' span each refused
+         * in words with no number from the records; and an input no answer can use shown as no
+         * answer, with a visible message naming it. The 80x30 trial's runs of these classes
+         * ([trial]), run in CI; the product's are VC-U03-P (prompt 120, AUD-22: the case was one,
+         * on the machine of record, which read no pass of the trial's runs in CI).
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_decision_page.py::TestWhatThePageShows[trial]",
+                "tests/test_decision_page.py::TestSizesOutsideTheRecords[trial]",
+                "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[trial]",
+                "tests/test_decision_page.py::TestTracingBelowTheRecords[trial]",
+                "tests/test_decision_page.py::TestFiredSensorsNeedTimes[trial]",
+                "tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]",
+                "tests/test_decision_page.py::TestTheWindow[trial]",
+                "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u03;
+        }
+    }
+
+    verification def <'VC-U03-P'> VC_U03_LimitsProduct {
+        doc /*
+         * The same classes on the product's records ([product]), which are local: they skip in
+         * CI and run on the machine of record, where the reconciliation reads a failure of any
+         * run and the report holds the product's results.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::machineOfRecord;
             tests = (
-                "tests/test_decision_page.py::TestWhatThePageShows",
-                "tests/test_decision_page.py::TestSizesOutsideTheRecords",
-                "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse",
-                "tests/test_decision_page.py::TestTracingBelowTheRecords",
-                "tests/test_decision_page.py::TestFiredSensorsNeedTimes",
-                "tests/test_decision_page.py::TestTheEdgesOfTheRules",
-                "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
+                "tests/test_decision_page.py::TestWhatThePageShows[product]",
+                "tests/test_decision_page.py::TestSizesOutsideTheRecords[product]",
+                "tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[product]",
+                "tests/test_decision_page.py::TestTracingBelowTheRecords[product]",
+                "tests/test_decision_page.py::TestFiredSensorsNeedTimes[product]",
+                "tests/test_decision_page.py::TestTheEdgesOfTheRules[product]",
+                "tests/test_decision_page.py::TestTheWindow[product]"
             );
             records = "docs/reports/phase7_decision_page.md";
         }

@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash d4c9f498b792fcc9). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 96ee10ca3b3d7d43). Do not edit by hand. -->
 # Dependency matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `d4c9f498b792fcc9`
+- Model hash: `96ee10ca3b3d7d43`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.
@@ -97,7 +97,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `marchRunsOnTheCore` | dependency | `core_backend` | `time_integration` | The march composes the backend's CoreMarch into its CoreRun under a compiled backend, builds each steady solver through steady_solver and reads device_stages for the run file; each import is made inside the call that needs it, so the backend's import of the march's records and the march's of the backend form no cycle of a module's load. |
 | `backendCallsTheCpuCore` | dependency | `cpu_core` | `core_backend` | The backend imports _cfdcore inside the functions that call it and builds the CPU core's modules from the reference's arguments (Grid2, ScalarScheme2, TransportSolver2, March2, MomentumPredictor2, PressureCorrector2, KEpsilon2, TurbulenceBoundary2, StoppingRule2, Flow2), handing them arrays and scalars and mapping the plain data and the statuses they return to the reference's types and exceptions. The binding is a compiled module, not a file under src/, so no import of the source graph shows this connection. |
 | `pageFollowsReference` | dependency | `decision_reference` | `decision_page` | The page's answers equal the reference's on the same records, within a stated float tolerance (REQ-D07). |
-| `pageDataReadsTheReference` | dependency | `decision_reference` | `page_data` | The converter reads the lowest stand height the decision reference reads (lowest_stand), so the page and the reference agree on it. A function, no item. |
+| `pageDataReadsTheReference` | dependency | `decision_reference` | `page_data` | The converter reads the candidate rules the decision reference reads (candidate_rules, left_out; prompt 120), so the page and the reference leave out the same points. A function, no item. |
 | `backendCallsTheDevice` | dependency | `device_core` | `core_backend` | Under solver.backend cuda the backend builds the device's march (DeviceMarch2) and flow solve (DeviceFlow2 on the device's predictor, corrector, turbulence model and walls) through the same _cfdcore module, built with CFD_CORE_CUDA, and maps a _cfdcore.DeviceError to the place the run stood. No import of the source graph shows it, as for the CPU core. |
 | `runnerHoldsTheDevice` | dependency | `device_lock` | `run_scenario` | A cuda run takes the device's lock before its child starts and hands the child the lock's file (DeviceLock, hold_for_device, INHERITED_FD_ENV): the DeviceClaim item. No contract of the model carries the claim, so this is a dependency. |
 | `forcesToMarch` | interface | `forces.forcesOut` | `time_integration.forcesIn` | `ObstacleForceContract` |
@@ -320,6 +320,8 @@ Derived from the import statements under `src/` by `scripts/gen_system_map.py`'s
 | `src/pressure.py` | `src/multigrid.py` | `pressurePreconditionedByMultigrid` (dependency) |
 | `src/pressure.py` | `src/staggered.py` | `layoutToPressure` (interface) |
 | `src/release_batch.py` | `src/config.py` | `configToBatch` (interface) |
+| `src/release_batch.py` | `src/decision_reference.py` | `recordToReference` (interface) |
+| `src/release_batch.py` | `src/io_manager.py` | `batchReadsRunFiles` (dependency) |
 | `src/release_batch.py` | `src/mesh.py` | `gridToBatch` (interface) |
 | `src/release_batch.py` | `src/monitor.py` | `batchReadsSensorCells` (dependency) |
 | `src/release_batch.py` | `src/placement.py` | `batchReadsTheCandidates` (dependency) |
