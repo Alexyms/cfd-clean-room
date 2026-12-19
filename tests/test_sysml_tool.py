@@ -113,6 +113,29 @@ SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
 SLICE_CORE = ROOT / "docs" / "model_migration" / "slice_core_retire.md"
 
 
+# Prompt 120 (AUD-24, its item 4e): satisfy links added after the designs' tables
+# were written, each design constraint satisfied by the part the archived
+# register linked it to. The tables are the strategy chat's and are not edited;
+# the model's departure from them is stated here, and only here.
+AUDIT_SATISFY: dict[str, frozenset[str]] = {
+    "REQ-S10": frozenset({"config"}),
+    "REQ-S06": frozenset({"march_records"}),
+    "REQ-N03": frozenset({"march_records"}),
+    "REQ-S07": frozenset({"momentum"}),
+    "REQ-S15": frozenset({"solver_staggered"}),
+}
+
+
+def with_audit_links(
+    rows: dict[str, tuple[str, frozenset[str]]],
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """A design table's rows with prompt 120's satisfy links joined (``AUDIT_SATISFY``)."""
+    return {
+        i: (kind, by | AUDIT_SATISFY.get(i, frozenset()))
+        for i, (kind, by) in rows.items()
+    }
+
+
 def ledger_text() -> str:
     """Every migration ledger's text, one after another."""
     return "\n".join(path.read_text(encoding="utf-8") for path in LEDGERS)
@@ -3428,7 +3451,7 @@ class TestTheClassification:
         design names them (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
@@ -3475,7 +3498,7 @@ class TestTheClassification:
     ) -> None:
         """The controls: one kind or one satisfy link of the committed model changed."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         target = obligations if identifier.startswith("OBL-") else register
         first, by = target[identifier]
@@ -3543,10 +3566,12 @@ class TestTheFoundationSlice:
         assert sorted(rows) == sorted(FOUNDATION_REQUIREMENTS)
         assert deferred == {"REQ-S07": frozenset({"solver_staggered"})}
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        joined = {
-            i: (kind, by | deferred.get(i, frozenset()))
-            for i, (kind, by) in rows.items()
-        }
+        joined = with_audit_links(
+            {
+                i: (kind, by | deferred.get(i, frozenset()))
+                for i, (kind, by) in rows.items()
+            }
+        )
         assert {i: register[i] for i in rows} == joined
 
     def test_the_seven_comparison_can_fail(self) -> None:
@@ -3569,14 +3594,14 @@ class TestTheFoundationSlice:
         table's "the core" is read as its two parts (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
             rows, functions, register, obligations, deferred=foundation_design()[1]
         ) == [
-            "REQ-S07 is satisfied by ['solver_staggered', 'staggered'], the table "
-            "says ['staggered']"
+            "REQ-S07 is satisfied by ['momentum', 'solver_staggered', 'staggered'], the "
+            "table says ['momentum', 'staggered']"
         ]
 
     def test_the_links_are_the_designs_table(self) -> None:
@@ -3738,8 +3763,10 @@ class TestTheFlowSlice:
         rows = flow_design()
         assert sorted(rows) == sorted(FLOW_REQUIREMENTS)
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        assert {i: register[i] for i in rows} == rows
-        assert register["REQ-S07"][1] == frozenset({"staggered", "solver_staggered"})
+        assert {i: register[i] for i in rows} == with_audit_links(rows)
+        assert register["REQ-S07"][1] == frozenset(
+            {"staggered", "solver_staggered", "momentum"}
+        )
 
     def test_the_sixteen_comparison_can_fail(self) -> None:
         """The control: one satisfier of the design's table changed."""
@@ -4247,7 +4274,7 @@ class TestTheCoreSlice:
         rows = core_design()
         assert sorted(rows) == sorted(CORE_REQUIREMENTS)
         register, _ = view_links(_view("REQUIREMENTS.md"))
-        assert {i: register[i] for i in rows} == rows
+        assert {i: register[i] for i in rows} == with_audit_links(rows)
         assert register["REQ-N02"] == (
             st.KIND_CAPABILITY,
             frozenset({"carryTheParticles"}),
@@ -4656,7 +4683,7 @@ class TestThroughTheKernel:
             for link in facts.function_links
         ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = the_core_as_its_parts(rows)
+        rows = with_audit_links(the_core_as_its_parts(rows))
         assert {f.usage for f in facts.functions} == functions
         register = {
             r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))
