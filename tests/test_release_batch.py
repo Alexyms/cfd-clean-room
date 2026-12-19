@@ -252,12 +252,15 @@ class TestTheCandidateRules:
     """
 
     WIDTH = 0.5
+    CLEARANCE = 1.0
 
     def room(self) -> tuple[SimConfig, Mesh, np.ndarray, dict]:
         config = SimConfig(CONFIGS / "clean_room_default.yaml")
         mesh = Mesh(config)
         cells = rb.record_points(config, mesh).cells
-        found = rb.candidate_exclusions(config, mesh, cells, ["door"], self.WIDTH)
+        found = rb.candidate_exclusions(
+            config, mesh, cells, ["door"], self.WIDTH, self.CLEARANCE
+        )
         return config, mesh, cells, found
 
     def test_stands_over_a_floor_return(self) -> None:
@@ -331,10 +334,68 @@ class TestTheCandidateRules:
         assert want[(x > 7.6) & (y < 0.9)].all() and want.any()
         assert not want[(x > 4.5) & (x < 5.0) & (y < 2.0)].any()
 
+    def test_stands_near_the_door(self) -> None:
+        """Prompt 121 (Alex, 2026-12-19): no stand within 1.0 m of the door.
+
+        The want is a brute-force distance of its own: the stand sampled every
+        centimetre from the floor to the point, the door's leaf every
+        centimetre along its span, the least of the distances between them.
+        """
+        config, mesh, cells, found = self.room()
+        raw = yaml.safe_load((CONFIGS / "clean_room_default.yaml").read_text("utf-8"))
+        door = raw["boundaries"]["door"]
+        assert door["location"] == "left"
+        leaf = np.arange(door["y_start"], door["y_end"] + 1e-9, 0.01)
+        stands = rb.stand_only(config, mesh, cells)
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        want = np.zeros(len(cells), dtype=bool)
+        for n in np.nonzero(stands)[0]:
+            stand = np.append(np.arange(0.0, y[n], 0.01), y[n])
+            gap = np.hypot(x[n], stand[:, None] - leaf[None, :]).min()
+            want[n] = gap <= self.CLEARANCE + 1e-9
+        assert np.array_equal(found[dr.STANDS_NEAR_DOORS], want)
+        # What makes it bite: stands just inside and just beyond the clearance,
+        # and points on the left wall, within it, that are no stands.
+        assert want.any() and (stands & ~want & (x < self.CLEARANCE + 0.2)).any()
+        assert (~stands & (x < self.CLEARANCE) & ~want).any()
+
+    def test_the_stand_reaches_from_the_floor_to_the_point(self) -> None:
+        """The distance is the stand's, not its top's, and each edge's own, by hand."""
+        # The function reads a segment's location and span alone.
+        raised = SimpleNamespace(location="left", y_start=1.5, y_end=2.1)
+        x, y = np.array([0.6, 0.6, 0.6]), np.array([1.0, 1.8, 2.5])
+        got = rb._stand_to_door(x, y, raised, 8.0, 3.0, 0.0)
+        # Below the leaf: 0.6 across and 0.5 up; beside it: 0.6; above it: the
+        # stand passes the leaf, 0.6 (the point alone would be 0.72 away).
+        assert np.allclose(got, [math.hypot(0.6, 0.5), 0.6, 0.6])
+        for location, width, expected in (("right", 8.0, 7.4), ("left", 8.0, 0.6)):
+            raised.location = location
+            assert math.isclose(
+                rb._stand_to_door(x[:1], y[1:2], raised, width, 3.0, 0.0)[0],
+                expected,
+            )
+        floor_door = SimpleNamespace(location="bottom", x_start=1.0, x_end=2.0)
+        got = rb._stand_to_door(
+            np.array([0.5, 1.5, 2.8]),
+            np.array([1.0, 1.0, 1.0]),
+            floor_door,
+            8.0,
+            3.0,
+            0.0,
+        )
+        assert np.allclose(got, [0.5, 0.0, 0.8])
+        floor_door.location = "top"
+        got = rb._stand_to_door(
+            np.array([1.5, 2.8]), np.array([1.0, 2.0]), floor_door, 8.0, 3.0, 0.0
+        )
+        assert np.allclose(got, [2.0, math.hypot(0.8, 1.0)])
+
     def test_a_door_that_is_not_a_boundary_is_refused(self) -> None:
         config, mesh, cells, _ = self.room()
         with pytest.raises(ValueError, match="'gate' is not a boundary"):
-            rb.candidate_exclusions(config, mesh, cells, ["gate"], self.WIDTH)
+            rb.candidate_exclusions(
+                config, mesh, cells, ["gate"], self.WIDTH, self.CLEARANCE
+            )
 
 
 @pytest.mark.unit
@@ -362,6 +423,26 @@ class TestTheCandidateRulesPlants:
             "        IN_NARROW_GAPS: gaps[j, i],",
             "test_points_in_a_narrow_gap",
         ),
+        (
+            "        near_doors |= stands & (reach <= door_clearance)",
+            "        near_doors |= reach <= door_clearance",
+            "test_stands_near_the_door",
+        ),
+        (
+            "        near_doors |= stands & (reach <= door_clearance)",
+            "        near_doors |= stands & (reach < door_clearance - 0.03)",
+            "test_stands_near_the_door",
+        ),
+        (
+            "        along = np.maximum(0.0, np.maximum(door.y_start - y, floor - door.y_end))",
+            "        along = np.maximum(0.0, np.maximum(door.y_start - y, y - door.y_end))",
+            "test_the_stand_reaches_from_the_floor_to_the_point",
+        ),
+        (
+            '        across = x if door.location == "left" else width - x',
+            "        across = x",
+            "test_the_stand_reaches_from_the_floor_to_the_point",
+        ),
     )
 
     @pytest.mark.parametrize(("old", "new", "test"), PLANTS)
@@ -375,6 +456,7 @@ class TestTheCandidateRulesPlants:
         monkeypatch.setattr(
             rb, "candidate_exclusions", namespace["candidate_exclusions"]
         )
+        monkeypatch.setattr(rb, "_stand_to_door", namespace["_stand_to_door"])
         with pytest.raises(AssertionError):
             getattr(TestTheCandidateRules(), test)()
 

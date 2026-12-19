@@ -413,7 +413,12 @@ def build(
             centres,
             configured,
             rb.candidate_exclusions(
-                config, mesh, cells, spec.rules.door_segments, spec.rules.narrowest
+                config,
+                mesh,
+                cells,
+                spec.rules.door_segments,
+                spec.rules.narrowest,
+                spec.rules.door_clearance,
             ),
             spec.rules.lowest,
         )
@@ -505,6 +510,7 @@ def build(
             ],
             "lowest": spec.rules.lowest,
             "narrowest": spec.rules.narrowest,
+            "door_clearance": spec.rules.door_clearance,
         },
         "counts": {
             "spots": int(spots),

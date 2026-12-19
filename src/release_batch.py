@@ -66,8 +66,13 @@ import h5py
 import numpy as np
 import yaml
 
-from src.config import MOUNT_FREE, MOUNT_STAND, SimConfig
-from src.decision_reference import IN_NARROW_GAPS, ON_DOOR_LEAVES, ON_FLOOR_RETURNS
+from src.config import MOUNT_FREE, MOUNT_STAND, BoundarySpec, SimConfig
+from src.decision_reference import (
+    IN_NARROW_GAPS,
+    ON_DOOR_LEAVES,
+    ON_FLOOR_RETURNS,
+    STANDS_NEAR_DOORS,
+)
 from src.io_manager import RunFile, required_stop
 from src.mesh import SOLID, Mesh
 from src.monitor import channel_sum, sensor_cells
@@ -624,12 +629,43 @@ def _gap_cells(solid: np.ndarray, faces: np.ndarray, narrowest: float) -> np.nda
     return out
 
 
+def _stand_to_door(
+    x: np.ndarray,
+    y: np.ndarray,
+    door: BoundarySpec,
+    width: float,
+    height: float,
+    floor: float,
+) -> np.ndarray:
+    """[points] metres: how close a stand from the floor to (x, y) comes to a door's leaf.
+
+    The stand is the vertical segment from the floor, ``floor``, up to the
+    point; the leaf is the segment of the door's span on its edge. Both are
+    straight lines along the axes, so the nearest distance is the gap across
+    and the gap along, each zero where the two overlap, put together by
+    Pythagoras.
+    """
+    if door.location in ("left", "right"):
+        across = x if door.location == "left" else width - x
+        # The stand spans [floor, y] in height; the leaf [y_start, y_end].
+        along = np.maximum(0.0, np.maximum(door.y_start - y, floor - door.y_end))
+    else:
+        along = np.maximum(0.0, np.maximum(door.x_start - x, x - door.x_end))
+        across = (
+            np.zeros_like(y)
+            if door.location == "bottom"
+            else np.maximum(0.0, height - y)
+        )
+    return np.hypot(across, along)
+
+
 def candidate_exclusions(
     config: SimConfig,
     mesh: Mesh,
     cells: np.ndarray,
     door_segments: Sequence[str],
     narrowest: float,
+    door_clearance: float,
 ) -> dict[str, np.ndarray]:
     """The candidate rules that read the room's geometry, a [points] bool mask each (AUD-09).
 
@@ -642,8 +678,12 @@ def candidate_exclusions(
     run of air cells, along a row or a column, bounded at both ends by a
     SOLID cell or the domain's edge and narrower than that, or a point only
     a stand holds whose stand stands in such a gap: some cell below it in
-    its column is in one). The names are
-    ``decision_reference``'s rules; the height rule is the reference's own.
+    its column is in one). Prompt 121 (Alex, 2026-12-19): no stand within
+    ``door_clearance`` of a door, for the door's swing and a clear exit path
+    (a point only a stand holds whose stand, from the floor to the point,
+    comes within that distance of a named door segment's leaf,
+    ``_stand_to_door``). The names are ``decision_reference``'s rules; the
+    height rule is the reference's own.
 
     Parameters
     ----------
@@ -655,6 +695,8 @@ def candidate_exclusions(
     door_segments : Sequence[str]
         Boundary segments that are doors.
     narrowest : float
+        Metres.
+    door_clearance : float
         Metres.
 
     Raises
@@ -669,6 +711,7 @@ def candidate_exclusions(
     stands = stand_only(config, mesh, cells)
     returns = np.zeros(len(cells), dtype=bool)
     doors = np.zeros(len(cells), dtype=bool)
+    near_doors = np.zeros(len(cells), dtype=bool)
     width, height = float(mesh.x[-1]), float(mesh.y[-1])
     for segment in config.boundaries.values():
         if segment.location == "bottom" and segment.type != "wall":
@@ -684,6 +727,8 @@ def candidate_exclusions(
             "top": (height - y, x, segment.x_start, segment.x_end),
         }[segment.location]
         doors |= (across <= placement.standoff) & (low <= along) & (along <= high)
+        reach = _stand_to_door(x, y, segment, width, height, float(mesh.y[0]))
+        near_doors |= stands & (reach <= door_clearance)
     solid = mesh.cell_type == SOLID
     gaps = (
         _gap_cells(solid, mesh.x, narrowest) | _gap_cells(solid.T, mesh.y, narrowest).T
@@ -694,6 +739,7 @@ def candidate_exclusions(
         ON_FLOOR_RETURNS: returns,
         ON_DOOR_LEAVES: doors,
         IN_NARROW_GAPS: gaps[j, i] | (stands & footed[j, i]),
+        STANDS_NEAR_DOORS: near_doors,
     }
 
 

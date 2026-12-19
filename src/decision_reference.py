@@ -400,7 +400,15 @@ BELOW_HEIGHT = "below_height"
 ON_FLOOR_RETURNS = "on_floor_returns"
 ON_DOOR_LEAVES = "on_door_leaves"
 IN_NARROW_GAPS = "in_narrow_gaps"
-CANDIDATE_RULES = (BELOW_HEIGHT, ON_FLOOR_RETURNS, ON_DOOR_LEAVES, IN_NARROW_GAPS)
+# Prompt 121 (Alex, 2026-12-19): the door's swing and a clear exit path.
+STANDS_NEAR_DOORS = "stands_near_doors"
+CANDIDATE_RULES = (
+    BELOW_HEIGHT,
+    ON_FLOOR_RETURNS,
+    ON_DOOR_LEAVES,
+    IN_NARROW_GAPS,
+    STANDS_NEAR_DOORS,
+)
 
 
 @dataclass(frozen=True)
@@ -421,10 +429,14 @@ class CandidateRules:
         Metres: a point in a gap narrower than this is left out.
     reasons : dict[str, str]
         Each rule's reason, by its name in ``CANDIDATE_RULES``.
+    door_clearance : float
+        Metres: a point only a stand holds, whose stand comes within this
+        distance of a door's leaf (``door_segments``), is left out (prompt
+        121, Alex 2026-12-19).
 
     Notes
     -----
-    The fourth rule, a stand over a floor return, takes no value: the
+    The second rule, a stand over a floor return, takes no value: the
     returns are the configuration's floor openings.
     """
 
@@ -432,6 +444,7 @@ class CandidateRules:
     door_segments: tuple[str, ...]
     narrowest: float
     reasons: dict[str, str]
+    door_clearance: float
 
 
 def _positive_number(value: object, where: str) -> float:
@@ -480,6 +493,10 @@ def candidate_rules(path: str | Path) -> CandidateRules:
             section[IN_NARROW_GAPS].get("width"), f"{where}.{IN_NARROW_GAPS}.width"
         ),
         reasons=reasons,
+        door_clearance=_positive_number(
+            section[STANDS_NEAR_DOORS].get("distance"),
+            f"{where}.{STANDS_NEAR_DOORS}.distance",
+        ),
     )
 
 
@@ -495,7 +512,7 @@ def left_out(
     2026-12-15, for stands; prompt 120 for every surface), so a point below
     ``lowest`` metres is left out wherever it is. The rules that read the
     room's geometry (a stand over a floor return, a door's leaf, a narrow
-    gap) are worked out from the configuration by
+    gap, a stand near a door) are worked out from the configuration by
     ``release_batch.candidate_exclusions`` and handed in.
 
     Parameters

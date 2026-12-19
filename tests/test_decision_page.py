@@ -176,20 +176,30 @@ def dense(meta: dict, arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {"first_reach": first, "peak": peak, "peak_time": peak_time}
 
 
-RULE_ORDER = ("below_height", "on_floor_returns", "on_door_leaves", "in_narrow_gaps")
+RULE_ORDER = (
+    "below_height",
+    "on_floor_returns",
+    "on_door_leaves",
+    "in_narrow_gaps",
+    "stands_near_doors",
+)
 
 
 def rule_masks(
     records_path: Path, batch_path: Path, page_path: Path
 ) -> dict[str, np.ndarray]:
-    """[points] bool per candidate rule (prompts 114 and 120), found here, in the page's order.
+    """[points] bool per candidate rule (prompts 114, 120, 121), found here, in the page's order.
 
     From the configuration files' numbers and the placement's own surfaces,
     with loops of this test's own: a point below page.yaml's height; a point
     only a stand holds whose centre lies over a floor opening's span; a
     point within the standoff of a door segment's leaf; a point in a run of
-    air cells, along its row or column, narrower than page.yaml's width. No
-    configured sensor is in any.
+    air cells, along its row or column, narrower than page.yaml's width; a
+    point only a stand holds whose stand, from the floor up to it, comes
+    within page.yaml's distance of a door's leaf (the product's door is on
+    the left wall, so the gap across is x and the gap along is the leaf's
+    distance from the stand's span of heights). No configured sensor is in
+    any.
     """
     config = rb.room_config(rb.load_spec(batch_path))
     mesh = Mesh(config)
@@ -234,6 +244,8 @@ def rule_masks(
         if b.location == "bottom" and b.type != "wall"
     ]
     doors = [config.boundaries[name] for name in rules["on_door_leaves"]["segments"]]
+    clearance = float(rules["stands_near_doors"]["distance"])
+    floor = float(mesh.y[0])
     out = {name: np.zeros(len(cells), dtype=bool) for name in RULE_ORDER}
     for n, (j, i) in enumerate(cells):
         if configured[n]:
@@ -249,6 +261,9 @@ def rule_masks(
             out["on_door_leaves"][n] |= (
                 x <= placement.standoff and door.y_start <= y <= door.y_end
             )
+            if on == {"stand"}:
+                along = max(0.0, door.y_start - y, floor - door.y_end)
+                out["stands_near_doors"][n] |= math.hypot(x, along) <= clearance
         out["in_narrow_gaps"][n] = narrow[j, i] or (
             on == {"stand"} and bool(narrow[: j + 1, i].any())
         )
@@ -530,7 +545,12 @@ class TestTheCandidateRules:
         with h5py.File(trial["records"], "r") as handle:
             cells = handle["point_cell"][()]
         excluded = rb.candidate_exclusions(
-            config, Mesh(config), cells, rules.door_segments, rules.narrowest
+            config,
+            Mesh(config),
+            cells,
+            rules.door_segments,
+            rules.narrowest,
+            rules.door_clearance,
         )
         usable = dr.usable_candidates(records, excluded, rules.lowest)
         assert (
@@ -547,9 +567,10 @@ class TestTheCandidateRules:
         assert [(r["name"], r["count"]) for r in meta["thinning"]["rules"]] == [
             (name, int(masks[name].sum())) for name in RULE_ORDER
         ]
-        # What makes it bite on the trial: the height and the door leave points
-        # out, and points above the height stay.
+        # What makes it bite on the trial: the height, the door and the door's
+        # clearance leave points out, and points above the height stay.
         assert masks["below_height"].any() and masks["on_door_leaves"].any()
+        assert (masks["stands_near_doors"] & ~masks["on_door_leaves"]).any()
         heights = records.point_centre[:, 1]
         assert ((heights >= 0.5) & np.isin(np.arange(len(out)), usable)).any()
 
@@ -1340,6 +1361,7 @@ class Shown:
     max_count: int
     lowest: float
     narrowest: float
+    clearance: float
     rules: list[tuple[str, int, str]]
     left_out: int
 
@@ -1493,6 +1515,7 @@ def read_shown(
         max_count=int(page_section["max_count"]),
         lowest=float(page_section["candidates"]["below_height"]["height"]),
         narrowest=float(page_section["candidates"]["in_narrow_gaps"]["width"]),
+        clearance=float(page_section["candidates"]["stands_near_doors"]["distance"]),
         rules=[
             (
                 name,
@@ -1880,6 +1903,7 @@ RULE_WORDS = {
     "on_floor_returns": "on stands over a floor return",
     "on_door_leaves": "on a door's leaf",
     "in_narrow_gaps": "in a gap narrower than {narrowest} m",
+    "stands_near_doors": "on stands within {clearance} m of a door",
 }
 
 
@@ -1914,7 +1938,7 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
             "every point the runs read on a wall, the ceiling, furniture or a stand, but "
             f"the {shown.left_out} a rule leaves out: "
             + "; ".join(
-                f"{count} {RULE_WORDS[name].format(lowest=js_number(shown.lowest), narrowest=js_number(shown.narrowest))} ({reason})"
+                f"{count} {RULE_WORDS[name].format(lowest=js_number(shown.lowest), narrowest=js_number(shown.narrowest), clearance=js_number(shown.clearance))} ({reason})"
                 for name, count, reason in shown.rules
             ),
             "configs/decision/page.yaml (Alex, 2026-12-15; prompt 120)",
