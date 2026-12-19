@@ -57,6 +57,7 @@ from compare_runs import (  # noqa: E402 -- follows sys.path.insert
 
 from src.config import SimConfig  # noqa: E402 -- follows sys.path.insert
 from src.io_manager import (  # noqa: E402 -- follows sys.path.insert
+    BUDGET_TERMS,
     ArrivalRecord,
     RunFile,
     SweepCounts,
@@ -73,6 +74,10 @@ from src.time_integration import Provenance, run  # noqa: E402
 from validation.transport_cases import conservation_keys  # noqa: E402
 
 CONFIGS = ROOT / "configs"
+# A stored budget's terms by name: the leftover's running absolute sum follows the
+# leftover since prompt 121, so neither the content nor the leftover is the last.
+CURRENT = BUDGET_TERMS.index("current")
+LEFTOVER_TERM = BUDGET_TERMS.index("leftover")
 PROVENANCE = Provenance("test", "2026-11-26T00:00:00", "test-machine", 0)
 
 
@@ -579,8 +584,8 @@ def _moved_leftover(handle: h5py.File, factor: float) -> None:
     budgets = handle["transport/budgets"]
     values = budgets[...]
     supplied = values[-1, 0, 0] + values[-1, 0, 1] + values[-1, 0, 3]
-    values[-1, 0, -1] += factor * supplied
-    values[-1, 0, -2] -= factor * supplied
+    values[-1, 0, LEFTOVER_TERM] += factor * supplied
+    values[-1, 0, CURRENT] -= factor * supplied
     budgets[...] = values
 
 
@@ -630,10 +635,11 @@ def test_a_class_field_in_the_middle_tier_is_not_explained_by_the_outer_count(
     if plant is _scaled_sensor_channels:
         assert item.detail["note"] == compare_runs.MIDDLE_TIER_NOTE
     else:
-        # A class field says why the counts do not explain it: 80x30 has no
-        # measured effect of one flipped stop (prompt 99).
+        # A class field says why the counts do not explain it: the product room
+        # has no measured effect of one flipped stop since prompt 121 (and 80x30
+        # had none before it, prompt 99).
         assert item.detail["note"].startswith(compare_runs.MIDDLE_TIER_NOTE)
-        assert compare_runs.GRID_UNMEASURED in item.detail["note"]
+        assert compare_runs.ROOM_UNMEASURED in item.detail["note"]
     assert FIELD in comparison.failures
     # The stop is within one: it is the field that fails, not the stop.
     assert STOP not in comparison.failures
@@ -741,7 +747,7 @@ def test_a_leftover_beyond_req_t05_fails_the_budget_verdict(
         budgets = handle["transport/budgets"]
         values = budgets[...]
         supplied = values[-1, 0, 0] + values[-1, 0, 1] + values[-1, 0, 3]
-        values[-1, 0, -1] = 1.0e-3 * supplied
+        values[-1, 0, LEFTOVER_TERM] = 1.0e-3 * supplied
         budgets[...] = values
     comparison = compare(dust, other)
     assert BUDGET in comparison.failures
@@ -764,7 +770,7 @@ def test_a_budget_that_does_not_close_fails_the_closure(
         budgets = handle["transport/budgets"]
         values = budgets[...]
         supplied = values[-1, 0, 0] + values[-1, 0, 1] + values[-1, 0, 3]
-        values[-1, 0, -2] += 1.0e-9 * supplied
+        values[-1, 0, CURRENT] += 1.0e-9 * supplied
         budgets[...] = values
     comparison = compare(dust, other)
     assert comparison.failures == [CLOSED]
@@ -1265,7 +1271,7 @@ def test_a_content_lowered_by_a_billionth_fails_the_closure(
     def change(handle: h5py.File) -> None:
         budgets = handle["transport/budgets"]
         values = budgets[...]
-        values[-1, 0, -2] -= 1.0e-9 * _supplied(values, -1)
+        values[-1, 0, CURRENT] -= 1.0e-9 * _supplied(values, -1)
         budgets[...] = values
 
     comparison = compare(dust, _planted(dust, tmp_path, "lowered_content", change))
@@ -1291,7 +1297,7 @@ def test_the_budgets_residual_and_its_leftover_are_each_read_against_req_t05(
     def residual_only(handle: h5py.File) -> None:
         budgets = handle["transport/budgets"]
         values = budgets[...]
-        values[-1, 0, -2] -= 1.0e-3 * _supplied(values, -1)
+        values[-1, 0, CURRENT] -= 1.0e-3 * _supplied(values, -1)
         budgets[...] = values
 
     for name, change in (
@@ -1322,7 +1328,7 @@ def test_the_closure_is_read_on_every_stored_frame_of_both_runs(
     def change(handle: h5py.File) -> None:
         budgets = handle["transport/budgets"]
         values = budgets[...]
-        values[3, 0, -2] += 1.0e-9 * _supplied(values, 3)
+        values[3, 0, CURRENT] += 1.0e-9 * _supplied(values, 3)
         budgets[...] = values
 
     planted = _planted(dust, tmp_path, "frame", change)
@@ -2228,11 +2234,10 @@ def test_the_base_file_at_its_own_cfl_number_reads_unmeasured(
     assert compare_runs.room_fingerprint(at_scenarios.merged_mapping()) == (
         compare_runs.PRODUCT_ROOM
     )
+    # Since prompt 121 the product room has no measured effect (MEASURED_ROOM's
+    # are the room before it), so the product setting reads unmeasured too.
     effect, why = compare_runs.one_flip_effect(at_scenarios, scenario)
-    assert (
-        why == ""
-        and effect == compare_runs.ONE_FLIP[(compare_runs.PRODUCT_ROOM, *grid)]
-    )
+    assert effect is None and why.startswith(compare_runs.ROOM_UNMEASURED)
 
 
 @pytest.mark.unit
@@ -2246,8 +2251,8 @@ def test_another_room_is_not_the_product_room() -> None:
     ``diffusion_tol``, ``max_diffusion_iter``, ``leftover_share``,
     ``conservation_limit``, the advection scheme and the turbulent Schmidt
     number, a particle class's size, a class more, and each of the particles'
-    other keys (density, mean free path, boundary layer thickness, the HEPA
-    reference). The fluid's keys do too (prompt 100b: the particle physics
+    other keys (density, mean free path, the HEPA reference; prompt 121 retired
+    the film thickness). The fluid's keys do too (prompt 100b: the particle physics
     reads the viscosity and the temperature, and the key errs strict). The
     grid, the solver and the scenario do not, and a width of 8 is the one of
     8.0.
@@ -2331,7 +2336,6 @@ def test_another_room_is_not_the_product_room() -> None:
         another_class,
         particles("density", 1100.0),
         particles("mean_free_path", 70.0e-9),
-        particles("boundary_layer_thickness", 1.1e-3),
         other_efficiency,
         other_diameters,
         fluid("viscosity", 2.0e-5),
@@ -2348,22 +2352,40 @@ def test_another_room_is_not_the_product_room() -> None:
 
 
 @pytest.mark.unit
-def test_one_flip_is_the_effect_of_the_product_room_at_a_measured_grid_only() -> None:
-    """The effect for a pair: the product room's at 320x120 and 160x60, else why none.
+def test_one_flip_is_the_effect_of_the_product_room_at_a_measured_grid_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The effect for a pair: its room's at a grid it was measured on, else why none.
 
-    Another room at 320x120, the measured grid, has no effect, and neither has
-    a pair of which one run is in another room; the product room at 80x30 has
-    none for its grid. Each reads as it says.
+    Since prompt 121 the product room has no measured effect: ONE_FLIP holds
+    the room before it (MEASURED_ROOM), so every grid of the product room reads
+    unmeasured. With the measured effects keyed to the product room (planted),
+    320x120 and 160x60 read theirs; another room at 320x120 has none, and
+    neither has a pair of which one run is in another room; the product room
+    at 80x30 has none for its grid. Each reads as it says.
 
     Defects caught: the effect keyed by the grid alone, applied to a room it
-    was not measured in; a pair read by its reference's room alone.
+    was not measured in; a pair read by its reference's room alone; the
+    effects of the room before prompt 121 applied to the room after it.
     """
     product = _scenario("scenario_equipment_dust.yaml", (320, 120))
+    assert compare_runs.PRODUCT_ROOM != compare_runs.MEASURED_ROOM
+    assert {key[0] for key in compare_runs.ONE_FLIP} == {compare_runs.MEASURED_ROOM}
+    for grid in ((320, 120), (160, 60)):
+        config = _scenario("scenario_equipment_dust.yaml", grid)
+        effect, why = compare_runs.one_flip_effect(config, config)
+        assert effect is None and why.startswith(compare_runs.ROOM_UNMEASURED)
+    for grid in ((320, 120), (160, 60)):
+        monkeypatch.setitem(
+            compare_runs.ONE_FLIP,
+            (compare_runs.PRODUCT_ROOM, *grid),
+            compare_runs.ONE_FLIP[(compare_runs.MEASURED_ROOM, *grid)],
+        )
     for grid in ((320, 120), (160, 60)):
         config = _scenario("scenario_equipment_dust.yaml", grid)
         effect, why = compare_runs.one_flip_effect(config, config)
         assert why == ""
-        assert effect == compare_runs.ONE_FLIP[(compare_runs.PRODUCT_ROOM, *grid)]
+        assert effect == compare_runs.ONE_FLIP[(compare_runs.MEASURED_ROOM, *grid)]
     effect, why = compare_runs.one_flip_effect(product, product)
     assert effect is not None and effect[CONCENTRATION] == 2.58e-8
     small = _scenario("scenario_equipment_dust.yaml", (80, 30))
@@ -2379,15 +2401,24 @@ def test_one_flip_is_the_effect_of_the_product_room_at_a_measured_grid_only() ->
 
 
 @pytest.mark.unit
-def test_a_class_field_at_320x120_in_another_room_is_not_explained() -> None:
-    """The flips explain the product room's middle tier at 320x120, not another room's.
+def test_a_class_field_at_320x120_in_another_room_is_not_explained(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The flips explain a measured room's middle tier at 320x120, not another room's.
 
     Four flips in class 0 and a difference of 1e-7 (above the spread, below
-    four times 2.58e-8 = 1.03e-7): explained in the product room, and unexplained,
-    saying the room, in a room with one obstacle wider by a millimetre.
+    four times 2.58e-8 = 1.03e-7): explained in the product room with 320x120's
+    measured effects keyed to it (planted: since prompt 121 they are the room
+    before it, MEASURED_ROOM's), and unexplained, saying the room, in a room
+    with one obstacle wider by a millimetre.
 
     Defect caught: the constants of 320x120 applied to every room of that grid.
     """
+    monkeypatch.setitem(
+        compare_runs.ONE_FLIP,
+        (compare_runs.PRODUCT_ROOM, 320, 120),
+        compare_runs.ONE_FLIP[(compare_runs.MEASURED_ROOM, 320, 120)],
+    )
     product = _scenario("scenario_equipment_dust.yaml", (320, 120))
     ref = _counts([[3, 3, 3, 3, 3]] * 6)
     shifted = [[4, 3, 3, 3, 3]] * 4 + [[3, 3, 3, 3, 3]] * 2
@@ -2562,19 +2593,20 @@ def test_steps_with_fewer_sweeps_count_as_flips() -> None:
 @pytest.mark.unit
 def test_the_effects_of_record_are_the_measured_ones_rounded_up() -> None:
     """ONE_FLIP holds T17a's largest of one sweep more and one fewer, on two grids.
-    Both are the product room's.
+    Both are the room's they were measured in: the product room before prompt
+    121 (MEASURED_ROOM).
 
     The measured values (prompt 97b's flips files at fd24efb) are pinned here
     with the constants; each constant is at or above its measurement and within
     a part in a hundred of it.
     """
     measured = {
-        (compare_runs.PRODUCT_ROOM, 320, 120): (
+        (compare_runs.MEASURED_ROOM, 320, 120): (
             2.5724882461954447e-08,
             6.807436652025977e-08,
             7.153511273953051e-10,
         ),
-        (compare_runs.PRODUCT_ROOM, 160, 60): (
+        (compare_runs.MEASURED_ROOM, 160, 60): (
             4.9143255072270086e-08,
             1.100569366465953e-07,
             2.267061899798156e-09,
