@@ -1723,13 +1723,16 @@ class TestVerification:
 
         The control of the plant below: the two lock tests that run on Linux
         alone skip on Windows with such a reason (prompt 119), and a CI case
-        naming them reads them as not run here.
+        naming them reads them as not run here. The case names a second test
+        that ran: a case none of whose tests ran fails (prompt 120,
+        ``TestNoneRan``).
         """
         path = tmp_path / "junit.xml"
         path.write_text(
             "<testsuites><testsuite><testcase classname='tests.test_solver.TestBudget' "
             "name='test_it_closes'><skipped type='pytest.skip' "
             f"message='{st.PLATFORM_SKIP_PREFIX}on Linux only'/></testcase>"
+            "<testcase classname='tests.test_solver.TestBudget' name='test_it_refuses'/>"
             "</testsuite></testsuites>",
             encoding="utf-8",
         )
@@ -1737,9 +1740,21 @@ class TestVerification:
         assert results == [
             st.TestResult(
                 "tests/test_solver.py::TestBudget::test_it_closes", st.NOT_RUN_HERE
-            )
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_refuses", st.PASSED
+            ),
         ]
-        facts = model()
+        facts = model(
+            cases=(
+                case(
+                    tests=(
+                        "tests/test_solver.py::TestBudget::test_it_closes",
+                        "tests/test_solver.py::TestBudget::test_it_refuses",
+                    )
+                ),
+            )
+        )
         assert st.check_verification(facts, repo(tmp_path), results) == []
         assert st.not_run_here(facts, results) == [
             ("VC-1", "tests/test_solver.py::TestBudget::test_it_closes")
@@ -1941,6 +1956,87 @@ class TestNoneRan:
             st.CHECK_VERIFICATION,
         )
         assert len(found) == 1 and "none of its tests ran" in found[0], found
+
+
+@pytest.mark.unit
+class TestRunsReadTogether:
+    """Prompt 120, AUD-22 (3): CI's test and core jobs' runs read as one."""
+
+    NODE = "tests/test_solver.py::TestBudget::test_it_closes"
+
+    def test_a_test_skipped_in_one_run_and_passed_in_another_ran(
+        self, tmp_path: Path
+    ) -> None:
+        skipped = st.read_junit(
+            junit(
+                tmp_path / "a.xml",
+                [("tests.test_solver.TestBudget", "test_it_closes", "skipped")],
+            )
+        )
+        passed = st.read_junit(
+            junit(
+                tmp_path / "b.xml",
+                [("tests.test_solver.TestBudget", "test_it_closes", "passed")],
+            )
+        )
+        merged = st.merge_results([skipped, passed])
+        assert merged == [st.TestResult(self.NODE, st.PASSED)]
+        root = repo(tmp_path)
+        assert st.check_verification(model(), root, merged) == []
+        # Read alone, the first run fails the case.
+        assert st.check_verification(model(), root, skipped)
+
+    def test_a_failure_in_any_run_is_a_failure(self, tmp_path: Path) -> None:
+        runs = [
+            [st.TestResult(self.NODE, st.PASSED)],
+            [st.TestResult(self.NODE, st.FAILED)],
+        ]
+        assert st.merge_results(runs) == [st.TestResult(self.NODE, st.FAILED)]
+
+    def test_the_plant_the_last_run_wins_fails(self) -> None:
+        """The plant: a merge that keeps the last run's outcome reads a pass as a skip."""
+        runs = [
+            [st.TestResult(self.NODE, st.PASSED)],
+            [st.TestResult(self.NODE, st.SKIPPED)],
+        ]
+        last = {r.node: r for results in runs for r in results}
+        assert list(last.values()) != st.merge_results(runs)
+
+
+@pytest.mark.unit
+class TestAParameterNamed:
+    """Prompt 120 (VC-U03 split): a test named with a parameter's id covers that id alone."""
+
+    def test_a_class_named_with_an_id_covers_its_tests_of_that_id(self) -> None:
+        results = [
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes[trial]", st.PASSED
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_closes[product]", st.SKIPPED
+            ),
+            st.TestResult(
+                "tests/test_solver.py::TestBudget::test_it_refuses[trial]", st.PASSED
+            ),
+        ]
+        found = st.results_for("tests/test_solver.py::TestBudget[trial]", results)
+        assert [r.node for r in found] == [
+            "tests/test_solver.py::TestBudget::test_it_closes[trial]",
+            "tests/test_solver.py::TestBudget::test_it_refuses[trial]",
+        ]
+        assert [
+            r.outcome
+            for r in st.results_for(
+                "tests/test_solver.py::TestBudget[product]", results
+            )
+        ] == [st.SKIPPED]
+
+    def test_a_name_with_an_id_exists_when_its_test_does(self, tmp_path: Path) -> None:
+        root = repo(tmp_path)
+        assert st.missing_test("tests/test_solver.py::TestBudget[trial]", root) is None
+        assert (
+            st.missing_test("tests/test_solver.py::TestNone[trial]", root) is not None
+        )
 
 
 @pytest.mark.unit
