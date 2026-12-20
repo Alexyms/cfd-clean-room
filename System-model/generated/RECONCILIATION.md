@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash a3e608bb5040144a). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash b271cc9a805c073e). Do not edit by hand. -->
 # Reconciliation of the model with the code
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `a3e608bb5040144a`
+- Model hash: `b271cc9a805c073e`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The four checks of ADR-019 D, with the model's own rules and the comparison of the register's text. This view is generated without a test run, so check 3 here is that every named test and record exists; whether the tests passed is read from a JUnit XML file by `reconcile --junit`.

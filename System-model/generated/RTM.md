@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash a3e608bb5040144a). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash b271cc9a805c073e). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `a3e608bb5040144a`
+- Model hash: `b271cc9a805c073e`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -283,7 +283,7 @@ An accepted requirement every case of which is pending on later work names no te
 | VAL-023 | The cavity at Re 100 spun up from rest on a fixed 20x20 grid at four steps: the observed order in time of BDF2 and of its implicit Euler control. | REQ-N04 |
 | VAL-024 | A line source in decaying grid turbulence: the plume's width within 20% of the measured one at 20 and 50 mesh lengths on 280x50, with the readers, the allowances, the digitised data and the planted defects. | REQ-S14, REQ-T14 |
 | VAL-024-R | The same comparison on the harness rows of 280x50 and 560x100, run on the machine of record and stored with the benchmarks. | REQ-T14 |
-| VAL-025 | Deposition against Lai and Nazaroff's published curves: for upward, downward and vertical surfaces at three friction velocities across the product range, the computed deposition velocity within 10% of the paper's model curve over 0.1 to 5 um. This checks the implementation of the model, not deposition in a room; it is a verification case. | REQ-T09 |
+| VAL-025 | Deposition against Lai and Nazaroff's model. Inside the paper's range, friction velocities of 0.3 to 3 cm/s at a particle density of 1.0 g/cm^3: the computed deposition velocity for upward, downward and vertical surfaces within 10% of the curves of the paper's figure 4. Above it, to the product's largest friction velocity of 0.28 m/s: the closed forms within 10% of a numerical integration of the paper's equation 11 only, which is beyond the range the paper checks (amended 2026-12-20, prompt 122). This checks the implementation of the model, not deposition in a room; it is a verification case. | REQ-T09 |
 | VC-A01-1 | The tests that pin OBL-A01-1. | OBL-A01-1 |
 | VC-A01-2 | The tests that pin OBL-A01-2. | OBL-A01-2 |
 | VC-A02 | The register's Verified By says Unit test: the loader's tests of the sensors section (read from the YAML, refused outside the domain or named twice) and the monitor's reading of each sensor at the cell of its position. | REQ-A02 |
