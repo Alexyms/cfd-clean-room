@@ -330,6 +330,26 @@ advance, with `every` from the existing `output_interval` key, and Phase 7's ani
 `frames` or the saved file. `tests/test_advection.py` records the rotating puff of VAL-004 row 2
 through it, so the format has a Phase 3 consumer and Phase 7 its first animation input.
 
+**Finding, 2026-12-20 (prompt 121b; recorded for Phase 8 by Alex's decision of that day).** A
+march of a steady problem can settle into a cycle instead of a fixed point. VAL-024's line source
+on 280x50, marched from zero on its converged flow, reaches an exact fixed point on the laptop's
+arithmetic. On the CI runner's (no AVX-512 loops, OpenBLAS's Haswell kernel, four threads) the
+same march at the same step keeps a step change of about 1e-5 of the peak from about 1.5 s on,
+repeating about every 17 steps, on the source row in the columns next to the outlet (272 to 277 of
+280), where the plume holds about a fifth of its peak. The step is a fixed map there: three Jacobi
+sweeps every step, the leftover far inside its bound. With upwind face values the march reaches a
+fixed point; with `diffusion_tol` at 1e-12 (five sweeps) it reaches one on the runner's arithmetic
+and keeps a smaller cycle on the laptop's. The cycle is the UMIST limiter switching branches in a
+map that is otherwise fixed: a change of k of 2.5e-11 of its sum (the held cell's linearised sink
+of ADR-012, `099f393`) tipped it on, and it moves the scored widths of VAL-024 by less than 1e-11.
+It is not physical. VAL-024 now reads steadiness in the scored widths across 3 s to 6 s and bounds
+the cycle's amplitude (`validation/line_source.py`, `WINDOW_RTOL` and `CYCLE_BOUND`), and the
+product's transport keys are unchanged. The product's marches use the same face value and solve
+but stop on no relative change (`docs/reports/audit_round2.md`, the 121b section). What would let
+the limited march reach a fixed point (a smooth limiter, a limiter frozen once the march is
+steady, or the implicit solve run to a residual far below the cycle) is Phase 8's to decide. The
+amplitudes, cells and runs are T9 of `docs/reports/probe121/tables121.md`.
+
 ## D. Settling
 Per class the Stokes settling velocity `v_s` from `ParticlePhysics.settling_velocity` is a
 downward velocity (REQ-T03). The solver forms the class's advecting vertical face velocity

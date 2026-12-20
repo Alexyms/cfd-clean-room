@@ -7,7 +7,7 @@ Reads only committed records: the harness rows in benchmarks/results.jsonl
 (prompt 108's of d1d6b39, VAL-022's of 6fe887b, this round's of a88d47a and
 3c039f6), records/state_v5.json and state_v121.json (state121.py), cfl.json
 (cfl121.py), fig4_digitized.json (digitize_fig4.py), isolate.json (the 320x120
-stall's scratch isolations), plants.json and counts.json. Each prediction's
+stall's scratch isolations), plants.json, counts.json and cycle.json (cycle121.py). Each prediction's
 range is the one committed in docs/reports/audit_round2_predictions.md
 (9419142); the verdict is computed here from the range and the record.
 """
@@ -689,6 +689,62 @@ def checks() -> list[str]:
     return _table(["Check", "Result"], out)
 
 
+def cycle() -> list[str]:
+    """T9: VAL-024's march held open to 6 s, from records/cycle.json (cycle121.py)."""
+    runs = _json("cycle.json")["runs"]
+    out = []
+    for r in runs:
+        cells = r.get("cells_after_cap", [])
+        moving = r["amplitude_after_cap"] > 1e-12 and cells
+        where = (
+            f"row {sorted({c[0] for c in cells})}, columns {min(c[1] for c in cells)}"
+            f" to {max(c[1] for c in cells)}"
+            if moving
+            else ""
+        )
+        widths = r["width_change_across_window"]
+        out.append(
+            [
+                f"{r['what']} ({r['commit']}, {r['form']})",
+                str(r["outer_iterations"]),
+                _g(r["steady_at_s"]) if r["steady_at_s"] is not None else "never",
+                f"{r['change_at_cap']:.3g}",
+                f"{r['amplitude_after_cap']:.3g}",
+                where,
+                f"{widths['20.0']:.2g}",
+                f"{widths['50.0']:.2g}",
+                f"{widths['100.0']:.2g}",
+            ]
+        )
+    lines = _table(
+        [
+            "Run (commit, arithmetic)",
+            "Flow outer",
+            "Steady at (s)",
+            "Change at 3.0 s",
+            "Largest change, 3 to 6 s",
+            "Its cells",
+            "20 M width, 3 to 6 s",
+            "50 M width",
+            "100 M width",
+        ],
+        out,
+    )
+    head = next(r for r in runs if r["stem"] == "in_77e3ff0_base")
+    lines += [
+        f"Head on the runner's arithmetic: the change repeats every "
+        f"{head['near_period_steps']} steps to {head['near_period_miss']:.2g} of itself; "
+        f"the moving cell holds {head['value_over_peak_at_cell'][0]:.3f} to "
+        f"{head['value_over_peak_at_cell'][1]:.3f} of the peak; the Jacobi solve takes "
+        f"{head['sweeps_after_cap']} sweeps every step, its leftover at most "
+        f"{head['leftover_over_bound_max']:.2g} of its bound; the field at 3 s and at 6 s "
+        f"differ by {head['field_cap_vs_end']:.2g} of the peak. The suite's bound on the "
+        "largest change after 3 s is 2.5e-5 (validation/line_source.py CYCLE_BOUND).",
+        "",
+    ]
+    return lines
+
+
 def render() -> str:
     rows = _rows()
     v5, v6, cfl = _json("state_v5.json"), _json("state_v121.json"), _json("cfl.json")
@@ -719,6 +775,10 @@ def render() -> str:
             isolations(),
         ),
         ("T8. Plants and counts", checks()),
+        (
+            "T9. VAL-024's march held open to 6 s: the UMIST outlet cycle (prompt 121b)",
+            cycle(),
+        ),
     ):
         parts += [f"## {title}", "", *body]
     return "\n".join(parts).rstrip() + "\n"

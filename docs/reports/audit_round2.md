@@ -202,6 +202,48 @@ the model (model feedback 3).
 - **The configured sensors detect none of the four releases** at the counter's floor, as before.
 - **VAL-022 Re 40** stays FAIL by its measure, as recorded before this round.
 
+## After CI: VAL-024's march and the outlet cycle (prompt 121b)
+
+CI on the pull request (run 50647541051, `77e3ff0`) failed one test: VAL-024's march stopped at
+its 3 s cap, not by its relative change of 1e-6. The test had passed in the builder's, the
+pre-flight's and the tester's CI-like runs, all on the laptop. The difference is the runner's
+arithmetic, reproduced under WSL2 with NumPy's AVX-512 loops off, OpenBLAS's Haswell kernel and
+four threads (`docs/reports/probe121/cycle121.py`). NumPy 2.4.6, which CI installed under the
+`~=2.4.4` pin, gives the laptop's result bit for bit.
+
+T9 holds the runs, one commit at a time on the runner's arithmetic. Main, rule version 6, the
+wall terms and the deposition each reach a fixed point (the wall terms leave a cycle of 5e-11);
+the held cell's linearised k sink (`099f393`) tips the march into a cycle of about 1e-5 of the
+peak on the source row next to the outlet, repeating about every 17 steps, which never reaches
+1e-6. It is the UMIST limiter's switching in a fixed step (three Jacobi sweeps every step; upwind
+has no cycle), not a physical change, and VAL-024's scores are the same to six figures with it:
+the decay exponent and both scored widths pass as before (T2). Recorded as a scheme finding for
+Phase 8 in ADR-011 C.
+
+Alex's decision (2026-12-20): the steadiness test reads the scored widths and the decay exponent
+at 3 s and at 6 s of one march, to `WINDOW_RTOL` 1e-9, and bounds the cycle's largest step change
+after 3 s at `CYCLE_BOUND` 2.5e-5, twice the largest measured; `diffusion_tol` stays the
+product's. Built as `march_window` and `window_check` in `validation/line_source.py`; two planted
+defects (a plume still spreading by a millionth of a blend, a cycle just above its bound) fail the
+new checks, and a harness-row test ties the window's 3 s field to the suite's march bit for bit.
+`STEADY_RTOL` and `TIME_CAP` are unchanged, and `march_scalar` (the harness row's march) still
+stops by them.
+
+**The product's marches.** None stops on a relative change this cycle could tip:
+
+| March | Its stop | What it reads |
+|---|---|---|
+| A scenario (`time_integration`) | `t_end`, or a clean-out's hold | every sensor's channel below its absolute threshold for `scenario.hold_time` |
+| The release batch (`release_batch.run_spot`) | segment ends 120 s apart to a 600 s cap | the room's highest reading per unit release, times the largest size, below the class limit for the 60 s hold (`held_clean`) |
+| The detection, clean and backtracking times (`decision_reference`, `march_records`) | none: read from stored frames | the first or last frame at or above an absolute level |
+| The flow (`solve_steady`, rule version 6) | the error estimate and continuity | the flow's own iterate; momentum is QUICK by deferred correction and k and eps upwind in the product's files, so no limiter switches in it |
+| VAL-024's harness row (`march_scalar`, machine of record only) | relative change 1e-6, or the 3 s cap | the plume's step change; on the runner's arithmetic it would stop at the cap with the same scores |
+
+The product's transport uses the same UMIST face value and Jacobi solve (`clean_room_default.yaml`:
+`diffusion_tol` 1e-8, CFL 0.1), so a cycle of its own is possible there, unmeasured. It could move
+a level-crossing time only where a reading lies within the cycle's amplitude of the level, by a
+frame (500 steps in the batch); it cannot hold a run open, since no stop reads the change.
+
 ## Model feedback
 
 1. **WallFriction** is represented as the staggered pair `(u, v)` of face arrays, finite and

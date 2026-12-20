@@ -146,3 +146,24 @@ Cell (33, 304) over 40 iterations of the cycle: y* 5.62 to 10.68 (y*_0 11.53), k
 | CI-like reconcile | green, 0 not run here |
 | WSL2 tests collected, before 815f171 | 10268 |
 | WSL2 tests collected, after | 10338 |
+
+## T9. VAL-024's march held open to 6 s: the UMIST outlet cycle (prompt 121b)
+
+| Run (commit, arithmetic) | Flow outer | Steady at (s) | Change at 3.0 s | Largest change, 3 to 6 s | Its cells | 20 M width, 3 to 6 s | 50 M width | 100 M width |
+|---|---|---|---|---|---|---|---|---|
+| main (815f171, runner) | 1381 | 1.511 | 3.85e-17 | 3.85e-17 |  | 0 | 0 | 0 |
+| rule v6 complete (864622c, runner) | 1390 | 1.511 | 3.85e-17 | 3.85e-17 |  | 0 | 0 | 0 |
+| + wall cells at the virtual distance (c5fd5bf, runner) | 1389 | 1.524 | 3.87e-11 | 4.82e-11 | row [25], columns 273 to 277 | 0 | 0 | 4.1e-12 |
+| + Lai and Nazaroff deposition (856c651, runner) | 1389 | 1.524 | 7.71e-17 | 7.71e-17 |  | 0 | 0 | 0 |
+| the commit before the linearised sink (8879dae, runner) | 1389 | 1.524 | 7.71e-17 | 7.71e-17 |  | 0 | 0 | 0 |
+| + the held cell's linearised k sink (099f393, runner) | 1389 | never | 1.02e-05 | 1.24e-05 | row [25], columns 272 to 277 | 8.9e-16 | 3.8e-12 | 1.3e-05 |
+| head (77e3ff0, runner) | 1389 | never | 1.02e-05 | 1.24e-05 | row [25], columns 272 to 277 | 8.9e-16 | 3.8e-12 | 1.3e-05 |
+| head, inner solve recorded (77e3ff0, runner) | 1389 | never | 1.02e-05 | 1.24e-05 | row [25], columns 272 to 277 | 8.9e-16 | 3.8e-12 | 1.3e-05 |
+| head (77e3ff0, windows) | 1389 | 1.524 | 7.71e-17 | 7.71e-17 |  | 0 | 0 | 0 |
+| head (77e3ff0, wsl) | 1389 | 1.524 | 1.54e-16 | 3.08e-16 |  | 0 | 0 | 0 |
+| head, NumPy 2.4.6 (77e3ff0, windows) | 1389 | 1.524 | 7.71e-17 | 7.71e-17 |  | 0 | 0 | 0 |
+| head, probe: diffusion_tol 1e-12 (77e3ff0, runner) | 1389 | 1.524 | 3.85e-17 | 3.85e-17 |  | 0 | 0 | 0 |
+| head, probe: diffusion_tol 1e-12 (77e3ff0, windows) | 1389 | 1.524 | 4.63e-09 | 4.75e-09 | row [26], columns 273 to 278 | 0 | 1.1e-16 | 1.1e-09 |
+| head, probe: upwind for UMIST (77e3ff0, runner) | 1389 | 0.4717 | 3.85e-17 | 3.85e-17 |  | 0 | 0 | 0 |
+
+Head on the runner's arithmetic: the change repeats every 17 steps to 0.0011 of itself; the moving cell holds 0.208 to 0.211 of the peak; the Jacobi solve takes [3] sweeps every step, its leftover at most 0.002 of its bound; the field at 3 s and at 6 s differ by 4.1e-05 of the peak. The suite's bound on the largest change after 3 s is 2.5e-5 (validation/line_source.py CYCLE_BOUND).
