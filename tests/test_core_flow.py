@@ -919,8 +919,14 @@ def test_outer_iterations_are_within_level_one_as_the_reference_runs(
     with the conjugate gradients' counts equal. From prompt 121 the wall cells'
     production is quadratic in the slip, which doubles a relative difference the
     faces carry into it, so k, eps and nu_t are held to twice level one (the
-    stretched coupled room's corner cell read 1.45 times level one); the blocks
-    themselves stay bit for bit (``..._block_by_block``).
+    stretched coupled room's corner cell read 1.45 times level one while that
+    round was built); the blocks themselves stay bit for bit
+    (``..._block_by_block``). Measured on main's code (prompt 122, preamble c),
+    the largest of the three is 0.017 of level one under the core job's
+    arithmetic, 0.040 under the GitHub runner's and 0.056 with NumPy's AVX-512
+    loops on, the same to every digit before the linearised sink (3c039f6): the
+    bound is not approached, and the 1.45 is not reproduced
+    (``docs/reports/audit_round3.md``).
     """
     ref, core = _pair_of_solves(name, mode, 3, dots=False)
     assert core.last_pressure_iterations == ref.last_pressure_iterations
