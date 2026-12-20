@@ -23,10 +23,14 @@ The conditions, per face, for particle class k:
   from the upwind cell, and the budget books it as outflow. A fixed-flow
   outlet never reverses, since its face holds an outward velocity, and
   neither kind deposits.
-- Wall: a deposition flux at ``deposition_velocity(k, surface)`` where the
-  surface is the edge's own (bottom is floor, top is ceiling, left and right
-  are walls) unless the covering wall segment names a ``deposition_surface``;
-  ``none`` switches the flux off. ``deposition_u``, ``deposition_v``.
+- Wall: a deposition flux at ``deposition_velocity(k, surface, u*)`` where
+  the surface is the edge's own (bottom is floor, top is ceiling, left and
+  right are walls) unless the covering wall segment names a
+  ``deposition_surface``; ``none`` switches the flux off. ``u*`` is the face's
+  friction velocity in the flow state's ``WallFriction`` (prompt 121: Lai and
+  Nazaroff's model, by the surface's orientation, a floor upward-facing, a
+  ceiling downward-facing, a wall vertical). ``deposition_u``,
+  ``deposition_v``.
 - Faces between a non-SOLID cell and a SOLID cell: walls of the
   orientation the face normal gives, the top of an obstacle a floor, its
   underside a ceiling, its sides walls, each with the deposition velocity
@@ -39,8 +43,14 @@ The conditions, per face, for particle class k:
   solver books obstacle deposition apart.
 - ``settling_v`` marks the horizontal faces that carry the class's settling
   increment: both neighbouring cells non-SOLID (the BOUNDARY ring counts),
-  so never the domain's top or bottom faces and never a face that meets a
-  SOLID cell. There is no ``settling_u``: settling acts in -y.
+  and, from prompt 121 (audit AUD-30), the domain's horizontal openings,
+  where particles fall through as the air carries them: a top or bottom
+  face of an inlet that admits air or of an outlet. Never a wall's face,
+  where the deposition carries the settling, never a face of a SOLID edge
+  cell, and never a vent's: a vent's flux is a duct's, and a recirculating
+  pair returns what its intake draws as the air carries it, which a
+  settling velocity on one end and not the duct would unbalance. There is
+  no ``settling_u``: settling acts in -y.
 
 Equipment vents (ADR-014 J, step 0b), from the faces
 ``boundary_vents.vent_runs`` gives each, the derivation the velocity
@@ -88,7 +98,7 @@ from src.config import (
 )
 from src.mesh import SOLID, Mesh
 from src.particles import ParticlePhysics
-from src.staggered import edge_cell_inputs, u_shape, v_shape
+from src.staggered import WallFriction, edge_cell_inputs, u_shape, v_shape
 
 # The small integers surface_u and surface_v carry (ADR-011 E).
 SURFACE_NONE: int = 0
@@ -160,7 +170,8 @@ class ConcentrationFaces:
         elsewhere.
     settling_v : np.ndarray
         bool. True on the horizontal faces that carry the class's settling
-        increment.
+        increment: between two non-SOLID cells, and the domain's horizontal
+        openings (prompt 121).
     vent_u, vent_v : np.ndarray or None
         bool, keyword-only. The vent faces (ADR-014 J): faces of a SOLID
         cell that carry a flux, inward from a discharge, outward to an
@@ -213,12 +224,16 @@ class ConcentrationBoundary:
     registry : BoundaryRegistry
         The one interpretation of the configured segments, shared with the
         velocity layer.
+    friction : WallFriction
+        The friction velocity at every wall face of the flow state the
+        transport runs on (``solver_staggered.wall_friction``), which the
+        deposition velocity of each face reads (prompt 121).
 
     Raises
     ------
     ValueError
         If ``physics`` was built for a different number of classes than
-        ``config`` names.
+        ``config`` names, or ``friction`` is of another grid.
     """
 
     def __init__(
@@ -227,6 +242,7 @@ class ConcentrationBoundary:
         config: SimConfig,
         physics: ParticlePhysics,
         registry: BoundaryRegistry,
+        friction: WallFriction,
     ) -> None:
         self._physics = physics
         self._n_classes = len(config.particle_sizes)
@@ -238,13 +254,28 @@ class ConcentrationBoundary:
         self._u_shape = u_shape(mesh)
         self._v_shape = v_shape(mesh)
         ny, nx = mesh.cell_type.shape
+        if not isinstance(friction, WallFriction):
+            raise TypeError(
+                f"friction must be a WallFriction, got {type(friction).__name__}"
+            )
+        if (friction.u.shape, friction.v.shape) != (self._u_shape, self._v_shape):
+            raise ValueError(
+                f"friction is of a grid of faces {friction.u.shape} and "
+                f"{friction.v.shape}, this mesh's are {self._u_shape} and "
+                f"{self._v_shape}"
+            )
+        self._friction = friction
 
         surface_u = np.zeros(self._u_shape, dtype=np.int32)
         surface_v = np.zeros(self._v_shape, dtype=np.int32)
+        # The top and bottom faces that are openings, which settling crosses.
+        openings_v = np.zeros(self._v_shape, dtype=bool)
         self._inlets: list[_InletRun] = []
         for edge in EDGES:
             coverage = registry.coverage_along(edge, *edge_cell_inputs(mesh, edge))
-            self._classify_edge(edge, coverage, surface_u, surface_v, ny, nx)
+            self._classify_edge(
+                edge, coverage, surface_u, surface_v, openings_v, ny, nx
+            )
 
         # Faces between a non-SOLID and a SOLID cell: walls of the orientation
         # the normal gives. The slices are views, so the assignments land in
@@ -258,6 +289,7 @@ class ConcentrationBoundary:
 
         settling_v = np.zeros(self._v_shape, dtype=bool)
         settling_v[1:-1, :] = ~south & ~north
+        settling_v |= openings_v
 
         # The vents (ADR-014 J): no deposition on their faces; a discharge's
         # faces are an inlet run, an exhaust's an outflow the solver books.
@@ -285,6 +317,7 @@ class ConcentrationBoundary:
         coverage: list[EdgeCoverage],
         surface_u: np.ndarray,
         surface_v: np.ndarray,
+        openings_v: np.ndarray,
         ny: int,
         nx: int,
     ) -> None:
@@ -293,7 +326,9 @@ class ConcentrationBoundary:
         A SOLID edge cell has no scalar face. An outlet face carries
         nothing in. A wall face takes the segment's ``deposition_surface``
         when one is named, else the edge's default. An inlet whose normal
-        velocity is zero is a wall here, with the edge's default surface.
+        velocity is zero is a wall here, with the edge's default surface. On
+        the top and bottom edges an inlet that admits air and an outlet are
+        marked in ``openings_v``, the faces settling crosses (prompt 121).
         """
         inlet_positions: dict[str, list[int]] = {}
         inlet_specs: dict[str, BoundarySpec] = {}
@@ -301,6 +336,12 @@ class ConcentrationBoundary:
             if point.solid:
                 continue
             bc_type = point.condition.bc_type
+            opening = (
+                bc_type == VELOCITY_INLET and self._normal(point, edge) != 0.0
+            ) or bc_type not in (WALL, VELOCITY_INLET)
+            if opening and edge in ("bottom", "top"):
+                _, rows, cols = self._edge_face_index(edge, np.array([k]), ny, nx)
+                openings_v[rows, cols] = True
             if bc_type == VELOCITY_INLET and self._normal(point, edge) != 0.0:
                 assert point.name is not None and point.spec is not None
                 inlet_positions.setdefault(point.name, []).append(k)
@@ -380,10 +421,19 @@ class ConcentrationBoundary:
             raise IndexError(
                 f"size_class {size_class} out of range [0, {self._n_classes - 1}]"
             )
-        velocity = np.zeros(len(SURFACE_CODES), dtype=np.float64)
+        deposition_u = np.zeros(self._u_shape, dtype=np.float64)
+        deposition_v = np.zeros(self._v_shape, dtype=np.float64)
         for name, code in SURFACE_CODES.items():
-            if name != DEPOSITION_NONE:
-                velocity[code] = self._physics.deposition_velocity(size_class, name)
+            if name == DEPOSITION_NONE:
+                continue
+            for target, surface, friction in (
+                (deposition_u, self._surface_u, self._friction.u),
+                (deposition_v, self._surface_v, self._friction.v),
+            ):
+                at = surface == code
+                target[at] = self._physics.deposition_velocity(
+                    size_class, name, friction[at]
+                )
         inflow_u = np.zeros(self._u_shape, dtype=np.float64)
         inflow_v = np.zeros(self._v_shape, dtype=np.float64)
         for run in self._inlets:
@@ -392,8 +442,8 @@ class ConcentrationBoundary:
         return ConcentrationFaces(
             inflow_u=_freeze(inflow_u),
             inflow_v=_freeze(inflow_v),
-            deposition_u=_freeze(np.ascontiguousarray(velocity[self._surface_u])),
-            deposition_v=_freeze(np.ascontiguousarray(velocity[self._surface_v])),
+            deposition_u=_freeze(deposition_u),
+            deposition_v=_freeze(deposition_v),
             surface_u=self._surface_u,
             surface_v=self._surface_v,
             settling_v=self._settling_v,

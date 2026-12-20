@@ -2,7 +2,7 @@
 // ADR-012 E).
 //
 // A port of `src/stopping.py`: `ErrorEstimateRule` (conditions (a) to (e), the
-// window of the rate fit, `restore`, the version), `viscosity_scale` and the
+// window of the rate fit, the hold, `restore`, the version), `viscosity_scale` and the
 // solver's imbalance summary (`StaggeredSolver._imbalance_summary`). Every value is
 // the reference's bit for bit (ADR-017 G, the first kind) but one: the rate fit's
 // `x @ log(steps)`, which NumPy hands to OpenBLAS, whose order depends on the kernel
@@ -36,6 +36,8 @@ namespace cfdcore::stopping {
 // version_with_e:      the numbers `version` returns with (e) off and on, at least one:
 //                      the reference's `RULE_VERSION_WITHOUT_E` and `RULE_VERSION_WITH_E`,
 //                      handed in as the window is, so that the core holds no copy
+// hold:                the consecutive outer iterations every condition must hold for
+//                      before a stop (`solver.hold`, rule version 6), at least one
 struct rule_keys {
     double velocity_scale = 0.0;
     double flux_scale = 0.0;
@@ -45,6 +47,7 @@ struct rule_keys {
     std::size_t window = 0;
     int version_without_e = 0;
     int version_with_e = 0;
+    std::size_t hold = 0;
 };
 
 // One field's per-cell mass imbalance read three ways (`ImbalanceSummary`), kg/s
@@ -67,21 +70,31 @@ struct imbalance_summary {
 imbalance_summary summarise(std::span<const double> imbalance, std::span<double> magnitude);
 
 // Condition (e)'s scale (`viscosity_scale`): nu plus the median of nu_t over the
-// FLUID cells, the median as NumPy's (a selection; for an even count the mean of the
-// two middle values, their sum over two; NaN where a value is NaN).
+// live air cells (not SOLID; the FLUID cells before rule version 6), the median as
+// NumPy's (a selection; for an even count the mean of the two middle values, their
+// sum over two; NaN where a value is NaN).
 //
 // nu:      air's kinematic viscosity, m^2/s
 // nu_t:    the eddy viscosity of the iterate, m^2/s, a cell field
-// fluid:   the FLUID cells' indices into it, ascending, at least one
-// scratch: as long as `fluid`; overlaps no input
+// cells:   the live cells' indices into it, ascending, at least one
+// scratch: as long as `cells`; overlaps no input
 //
-// Throws std::invalid_argument for an empty `fluid` or a scratch of another length.
+// Throws std::invalid_argument for an empty `cells` or a scratch of another length.
 double viscosity_scale(double nu, std::span<const double> nu_t,
-                       std::span<const std::size_t> fluid, std::span<double> scratch);
+                       std::span<const std::size_t> cells, std::span<double> scratch);
 
 // Why `restore` refuses a window, in the reference's order. `no_rule` is a window
-// handed to a solve that has no rule (the velocity step's), which seeds nothing.
-enum class restore_status { ok, already_stepped, too_long, not_finite, viscosity_count, no_rule };
+// handed to a solve that has no rule (the velocity step's), which seeds nothing;
+// `held_range` a hold's count not below `hold` or above the steps restored.
+enum class restore_status {
+    ok,
+    already_stepped,
+    too_long,
+    not_finite,
+    viscosity_count,
+    held_range,
+    no_rule
+};
 
 // The rule's readings of one outer iteration: (a)'s estimate, (e)'s and its scale.
 // The two of (e) are NaN with it off; an estimate is +inf where it has none.
@@ -96,8 +109,8 @@ struct reading {
 class rule {
 public:
     // Why `keys` cannot make a rule, or an empty view when they can: a scale or a
-    // tolerance that is not finite and positive, a window below two, or a version
-    // below one.
+    // tolerance that is not finite and positive, a window below two, a version
+    // below one, or a hold below one.
     static std::string_view check(const rule_keys& keys);
 
     // Builds the rule from keys `check` accepts. Throws std::invalid_argument for
@@ -115,10 +128,11 @@ public:
 
     // Seeds a rule that has taken no step with a window another kept (`restore`):
     // the steps, oldest first, at most `window` of them, each finite and not
-    // negative; the viscosity steps as many with (e) on and none with it off.
-    // Nothing is seeded where the status is not ok.
+    // negative; the viscosity steps as many with (e) on and none with it off; the
+    // other rule's `held`, below `hold` and at most the steps' count. Nothing is
+    // seeded where the status is not ok.
     restore_status restore(std::span<const double> steps,
-                           std::span<const double> viscosity_steps);
+                           std::span<const double> viscosity_steps, std::size_t held);
 
     // Records one outer iteration (`update` up to its call of `imbalance`): the
     // velocity step, and with (e) on the viscosity step and its scale, which the
@@ -130,6 +144,13 @@ public:
     // Conditions (b), (c) and (d) on the imbalance of the iterate just recorded.
     bool accept(const imbalance_summary& found) const;
 
+    // The hold (`update`'s end): `all` is whether every condition held on the
+    // iteration just recorded, its solves' stops among them. Counts it, or starts
+    // the count again, and returns whether the count has reached `hold`.
+    bool conclude(bool all);
+
+    // The consecutive outer iterations, up to the last, on which every condition held.
+    std::size_t held() const { return held_; }
     // The readings of the last `record`.
     const reading& last() const { return last_; }
 
@@ -139,9 +160,10 @@ public:
     // Whether the rule holds a step, recorded or seeded: `restore` refuses it then.
     bool stepped() const { return recorded_ || !steps_.empty(); }
 
-    // The estimate of one window over its scale (`_estimate_of`): +inf with fewer
-    // than `window` steps, a step that is zero or not finite, or a rate fit whose
-    // factor is not strictly between 0 and 1.
+    // The estimate of one window over its scale (`_estimate_of`): zero where the last
+    // step is exactly zero (an exact fixed point, rule version 6); else +inf with
+    // fewer than `window` steps, a step that is zero or not finite, or a rate fit
+    // whose factor is not strictly between 0 and 1.
     double estimate_of(std::span<const double> steps, double scale);
 
     const rule_keys& keys() const { return keys_; }
@@ -157,6 +179,7 @@ private:
     double abscissa_square_ = 0.0;  // x @ x
     reading last_{};
     bool recorded_ = false;
+    std::size_t held_ = 0;
 };
 
 }  // namespace cfdcore::stopping

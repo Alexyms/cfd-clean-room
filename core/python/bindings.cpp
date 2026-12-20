@@ -899,7 +899,7 @@ nb::object optional_float(const std::optional<double>& value) {
     return value.has_value() ? nb::object(nb::float_(*value)) : nb::none();
 }
 
-// A class's budget as plain data: a new dict of its ten terms by name,
+// A class's budget as plain data: a new dict of its eleven terms by name,
 // `initial` and `current` None before the first step, the deposition by the
 // slots' names (floor, ceiling, wall, obstacle).
 nb::dict budget_terms(const cfdcore::transport::budget& b) {
@@ -914,6 +914,7 @@ nb::dict budget_terms(const cfdcore::transport::budget& b) {
     }
     terms["current"] = optional_float(b.current);
     terms["leftover"] = nb::float_(b.leftover);
+    terms["leftover_absolute"] = nb::float_(b.leftover_absolute);
     return terms;
 }
 
@@ -926,17 +927,17 @@ nb::list transport_budgets(const TransportSolver2& t) {
     return out;
 }
 
-// The names of a budget's ten terms, in the order `budgets` returns them.
+// The names of a budget's eleven terms, in the order `budgets` returns them.
 std::vector<std::string> budget_term_names() {
     std::vector<std::string> names = {"initial", "inflow", "outflow", "source"};
     for (const std::string_view name : cfdcore::transport::slot_names) {
         names.emplace_back(name);
     }
-    names.insert(names.end(), {"current", "leftover"});
+    names.insert(names.end(), {"current", "leftover", "leftover_absolute"});
     return names;
 }
 
-// Every class's budget read whole from its ten terms by name, as `budgets`
+// Every class's budget read whole from its eleven terms by name, as `budgets`
 // returns them (`restore_budgets`). What a budget is made of in Python (the reference's
 // MassBudget, a checkpoint's unknown leftover) is the caller's to check before
 // it hands the terms over.
@@ -953,7 +954,7 @@ std::vector<cfdcore::transport::budget> read_budgets(nb::handle budgets, std::si
     for (nb::handle each : budgets) {
         const std::string index = std::to_string(k);
         if (!nb::isinstance<nb::dict>(each)) {
-            throw nb::type_error(("budget " + index + " must be a dict of its ten terms, got " +
+            throw nb::type_error(("budget " + index + " must be a dict of its eleven terms, got " +
                                   python_type_name(each))
                                      .c_str());
         }
@@ -965,7 +966,8 @@ std::vector<cfdcore::transport::budget> read_budgets(nb::handle budgets, std::si
         if (!exact) {
             throw nb::value_error(("budget " + index +
                                    " must hold exactly the terms initial, inflow, outflow, "
-                                   "source, floor, ceiling, wall, obstacle, current and leftover")
+                                   "source, floor, ceiling, wall, obstacle, current, leftover "
+                                   "and leftover_absolute")
                                       .c_str());
         }
         // A term is a number (a Python bool is not one); initial and current may be None.
@@ -993,6 +995,7 @@ std::vector<cfdcore::transport::budget> read_budgets(nb::handle budgets, std::si
         }
         c.current = term("current", true);
         c.leftover = *term("leftover", false);
+        c.leftover_absolute = *term("leftover_absolute", false);
         out.push_back(c);
         ++k;
     }
@@ -3389,7 +3392,7 @@ cfdcore::stopping::rule_keys read_rule_keys(nb::handle window, nb::handle versio
                                             nb::handle flux_scale,
                                             nb::handle iteration_error_tol,
                                             nb::handle mass_imbalance_tol,
-                                            nb::handle viscosity_condition) {
+                                            nb::handle viscosity_condition, nb::handle hold) {
     cfdcore::stopping::rule_keys keys;
     keys.velocity_scale = read_positive(velocity_scale, "velocity_scale");
     keys.flux_scale = read_positive(flux_scale, "flux_scale");
@@ -3418,6 +3421,15 @@ cfdcore::stopping::rule_keys read_rule_keys(nb::handle window, nb::handle versio
         }
         *targets[i] = static_cast<int>(number);
     }
+    // `ErrorEstimateRule`'s refusals of its hold, in its order: the type, then the range.
+    if (nb::isinstance<bool>(hold) || !nb::isinstance<nb::int_>(hold)) {
+        refuse_type("hold must be an int, got " + python_type_name(hold));
+    }
+    const std::int64_t held_for = nb::cast<std::int64_t>(hold);
+    if (held_for < 1) {
+        refuse_value("hold must be at least 1, got " + std::to_string(held_for));
+    }
+    keys.hold = static_cast<std::size_t>(held_for);
     return keys;
 }
 
@@ -3433,10 +3445,10 @@ struct StoppingRule2 {
 void rule_init(StoppingRule2* self, nb::handle window, nb::handle version_without_e,
                nb::handle version_with_e, nb::handle velocity_scale, nb::handle flux_scale,
                nb::handle iteration_error_tol, nb::handle mass_imbalance_tol,
-               nb::handle viscosity_condition) {
+               nb::handle viscosity_condition, nb::handle hold) {
     new (self) StoppingRule2(read_rule_keys(window, version_without_e, version_with_e,
                                             velocity_scale, flux_scale, iteration_error_tol,
-                                            mass_imbalance_tol, viscosity_condition));
+                                            mass_imbalance_tol, viscosity_condition, hold));
 }
 
 nb::tuple window_of(const Rule& r) {
@@ -3476,9 +3488,21 @@ std::vector<double> read_window(nb::handle values, const char* name, std::size_t
 }
 
 // `restore`'s refusals in its order, then the core's seeding.
-void restore_rule(Rule& r, bool histories, nb::handle steps, nb::handle viscosity_steps) {
+void restore_rule(Rule& r, bool histories, nb::handle steps, nb::handle viscosity_steps,
+                  nb::handle held) {
     if (r.stepped() || histories) {
         refuse_value("restore seeds a new rule; this one has taken steps");
+    }
+    if (nb::isinstance<bool>(held) || !nb::isinstance<nb::int_>(held)) {
+        refuse_value("held must be an int, got " + nb::cast<std::string>(nb::repr(held)));
+    }
+    const std::int64_t count = nb::cast<std::int64_t>(held);
+    const std::int64_t steps_given = static_cast<std::int64_t>(nb::len(steps));
+    const std::int64_t hold = static_cast<std::int64_t>(r.keys().hold);
+    if (count < 0 || count >= hold || count > steps_given) {
+        refuse_value("held must be from 0 to " + std::to_string(hold - 1) +
+                     " and at most the " + std::to_string(steps_given) +
+                     " steps restored, got " + std::to_string(count));
     }
     const std::size_t window = r.keys().window;
     const std::vector<double> velocity = read_window(steps, "steps", window);
@@ -3490,17 +3514,27 @@ void restore_rule(Rule& r, bool histories, nb::handle steps, nb::handle viscosit
                      " steps with condition (e) " + (on ? "on" : "off") + ", got " +
                      std::to_string(viscosity.size()));
     }
-    if (r.restore(velocity, viscosity) != cfdcore::stopping::restore_status::ok) {
+    if (r.restore(velocity, viscosity, static_cast<std::size_t>(count)) !=
+        cfdcore::stopping::restore_status::ok) {
         refuse_value("restore: the core refused a window the checks accepted");
     }
 }
 
-void rule_restore(StoppingRule2& self, nb::handle steps, nb::handle viscosity_steps) {
-    restore_rule(self.rule, !self.estimates.empty(), steps, viscosity_steps);
+void rule_restore(StoppingRule2& self, nb::handle steps, nb::handle viscosity_steps,
+                  nb::handle held) {
+    restore_rule(self.rule, !self.estimates.empty(), steps, viscosity_steps, held);
 }
 
 bool rule_update(StoppingRule2& self, nb::handle step, nb::handle imbalance,
-                 nb::handle viscosity_step, nb::handle nu_scale) {
+                 nb::handle viscosity_step, nb::handle nu_scale, nb::handle pressure_capped,
+                 nb::handle solves_converged) {
+    const std::array<std::pair<const char*, nb::handle>, 2> flags{
+        {{"pressure_capped", pressure_capped}, {"solves_converged", solves_converged}}};
+    for (const auto& [name, flag] : flags) {
+        if (!nb::isinstance<bool>(flag)) {
+            refuse_type(std::string(name) + " must be a bool, got " + python_type_name(flag));
+        }
+    }
     const bool on = self.rule.keys().viscosity_condition;
     if (viscosity_step.is_none() == on || nu_scale.is_none() == on) {
         refuse_value(
@@ -3521,13 +3555,14 @@ bool rule_update(StoppingRule2& self, nb::handle step, nb::handle imbalance,
         self.viscosity_scales.push_back(last.nu_scale);
         self.viscosity_estimates.push_back(last.viscosity_estimate);
     }
-    if (!estimates) {
-        return false;
+    bool all = false;
+    if (estimates && !nb::cast<bool>(pressure_capped) && nb::cast<bool>(solves_converged)) {
+        const nb::object found = imbalance();
+        all = self.rule.accept({python_float(found.attr("worst")),
+                                python_float(found.attr("absolute_sum")),
+                                python_float(found.attr("signed_sum"))});
     }
-    const nb::object found = imbalance();
-    return self.rule.accept({python_float(found.attr("worst")),
-                             python_float(found.attr("absolute_sum")),
-                             python_float(found.attr("signed_sum"))});
+    return self.rule.conclude(all);
 }
 
 double rule_estimate_of(StoppingRule2& self, nb::handle values, nb::handle scale) {
@@ -3564,13 +3599,13 @@ std::vector<std::size_t> cells_of(const BoolMatrix& mask) {
     return cells;
 }
 
-double viscosity_scale_of(nb::handle nu, const Matrix& nu_t, const BoolMatrix& fluid) {
-    if (nu_t.shape(0) != fluid.shape(0) || nu_t.shape(1) != fluid.shape(1)) {
-        refuse_type("viscosity_scale: nu_t and fluid differ in shape");
+double viscosity_scale_of(nb::handle nu, const Matrix& nu_t, const BoolMatrix& live) {
+    if (nu_t.shape(0) != live.shape(0) || nu_t.shape(1) != live.shape(1)) {
+        refuse_type("viscosity_scale: nu_t and live differ in shape");
     }
-    const std::vector<std::size_t> cells = cells_of(fluid);
+    const std::vector<std::size_t> cells = cells_of(live);
     if (cells.empty()) {
-        refuse_value("viscosity_scale: no FLUID cell");
+        refuse_value("viscosity_scale: no live cell");
     }
     std::vector<double> scratch(cells.size());
     return cfdcore::stopping::viscosity_scale(read_number(nu, "nu"), span_of(nu_t), cells,
@@ -3659,16 +3694,16 @@ struct Flow2 {
 [[noreturn]] void raise_device_correction(const Flow2& self);
 
 cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g, bool coupled,
-                                          nb::handle fluid, nb::handle mu, nb::handle rho,
-                                          nb::handle nu, nb::handle alpha_turbulence,
+                                          nb::handle mu, nb::handle rho, nb::handle nu,
+                                          nb::handle alpha_turbulence,
                                           nb::handle residual_scale, nb::handle rule,
                                           const std::optional<Matrix>& mu_eff);
 
 void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& corrector,
                const OutletFaces2& outlets, KEpsilon2* model, Boundary2* walls,
-               nb::handle fluid, nb::handle mu, nb::handle rho, nb::handle nu,
-               nb::handle alpha_turbulence, nb::handle residual_scale, nb::handle rule,
-               const std::optional<Matrix>& mu_eff, nb::handle device) {
+               nb::handle mu, nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
+               nb::handle residual_scale, nb::handle rule, const std::optional<Matrix>& mu_eff,
+               nb::handle device) {
     constexpr std::string_view who = "Flow2";
     if (outlets.grid != &g) {
         refuse_value("Flow2: the outlets are on another grid");
@@ -3696,8 +3731,7 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
     m.model = model == nullptr ? nullptr : &model->model;
     m.walls = walls;
     const cfdcore::flow::flow_input<2> input = flow_input_of(
-        who, g, model != nullptr, fluid, mu, rho, nu, alpha_turbulence, residual_scale, rule,
-        mu_eff);
+        who, g, model != nullptr, mu, rho, nu, alpha_turbulence, residual_scale, rule, mu_eff);
     const std::string_view reason = FlowSolver2::check(g, m, input);
     if (!reason.empty()) {
         refuse_value(std::string(who) + ": " + std::string(reason));
@@ -3711,12 +3745,11 @@ void flow_init(Flow2* self, const Grid2& g, Predictor2& predictor, Corrector2& c
 // What Flow2 and DeviceFlow2 are built from besides their modules, read as
 // Flow2 reads them; `who` names the class in a refusal.
 cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g, bool coupled,
-                                          nb::handle fluid, nb::handle mu, nb::handle rho,
-                                          nb::handle nu, nb::handle alpha_turbulence,
+                                          nb::handle mu, nb::handle rho, nb::handle nu,
+                                          nb::handle alpha_turbulence,
                                           nb::handle residual_scale, nb::handle rule,
                                           const std::optional<Matrix>& mu_eff) {
     cfdcore::flow::flow_input<2> input;
-    input.fluid = static_cast<std::int32_t>(read_count(fluid, "fluid"));
     input.mu = read_number(mu, "mu");
     input.rho = read_number(rho, "rho");
     input.nu = read_number(nu, "nu");
@@ -3737,15 +3770,15 @@ cfdcore::flow::flow_input<2> flow_input_of(std::string_view who, const Grid2& g,
         input.rule = cfdcore::flow::stop_rule::velocity_step;
         input.convergence_tol = read_number(rule[1], "convergence_tol");
     } else if (kind == "error_estimate") {
-        if (nb::len(rule) != 8) {
+        if (nb::len(rule) != 9) {
             refuse_type(std::string(who) +
                         ": rule is ('error_estimate', window, version_without_e, "
                         "version_with_e, velocity_scale, flux_scale, iteration_error_tol, "
-                        "mass_imbalance_tol)");
+                        "mass_imbalance_tol, hold)");
         }
         input.rule = cfdcore::flow::stop_rule::error_estimate;
         input.keys = read_rule_keys(rule[1], rule[2], rule[3], rule[4], rule[5], rule[6],
-                                    rule[7], nb::bool_(coupled));
+                                    rule[7], nb::bool_(coupled), rule[8]);
     } else {
         refuse_value(std::string(who) + ": the rule is 'velocity_step' or 'error_estimate'");
     }
@@ -3775,7 +3808,7 @@ void flow_state(Flow2& self, const Matrix& u, const Matrix& v, const Matrix& p,
                       turbulence[2]);
 }
 
-void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps) {
+void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps, nb::handle held) {
     std::vector<double> velocity;
     std::vector<double> viscosity;
     for (nb::handle s : steps) {
@@ -3784,7 +3817,9 @@ void flow_restore(Flow2& self, nb::handle steps, nb::handle viscosity_steps) {
     for (nb::handle s : viscosity_steps) {
         viscosity.push_back(python_float(s));
     }
-    const cfdcore::stopping::restore_status status = self.solver.restore(velocity, viscosity);
+    const std::int64_t count = read_count(held, "held");
+    const cfdcore::stopping::restore_status status =
+        self.solver.restore(velocity, viscosity, static_cast<std::size_t>(count));
     if (status == cfdcore::stopping::restore_status::no_rule) {
         refuse_value("Flow2: a window restored under velocity_step");
     }
@@ -5179,8 +5214,8 @@ struct DeviceFlow2 {
 
 void device_flow_init(DeviceFlow2* self, const Grid2& g, DeviceMomentum2& predictor,
                       DeviceCorrector2& corrector, const OutletFaces2& outlets,
-                      DeviceKEpsilon2* model, DeviceBoundary2* walls, nb::handle fluid,
-                      nb::handle mu, nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
+                      DeviceKEpsilon2* model, DeviceBoundary2* walls, nb::handle mu,
+                      nb::handle rho, nb::handle nu, nb::handle alpha_turbulence,
                       nb::handle residual_scale, nb::handle rule,
                       const std::optional<Matrix>& mu_eff) {
     constexpr std::string_view who = "DeviceFlow2";
@@ -5194,8 +5229,8 @@ void device_flow_init(DeviceFlow2* self, const Grid2& g, DeviceMomentum2& predic
     m.model = model == nullptr ? nullptr : model->model.get();
     m.walls = walls == nullptr ? nullptr : walls->walls.get();
     const cfdcore::flow::flow_input<2> input =
-        flow_input_of(who, g, model != nullptr, fluid, mu, rho, nu, alpha_turbulence,
-                      residual_scale, rule, mu_eff);
+        flow_input_of(who, g, model != nullptr, mu, rho, nu, alpha_turbulence, residual_scale,
+                      rule, mu_eff);
     const std::string_view reason = device_flow::solver::check(g, m, input);
     if (!reason.empty()) {
         refuse_value(std::string(who) + ": " + std::string(reason));
@@ -5229,7 +5264,8 @@ void device_flow_state(DeviceFlow2& self, const Matrix& u, const Matrix& v, cons
                                     turbulence[1], turbulence[2]));
 }
 
-void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosity_steps) {
+void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosity_steps,
+                         nb::handle held) {
     std::vector<double> velocity;
     std::vector<double> viscosity;
     for (nb::handle s : steps) {
@@ -5238,8 +5274,10 @@ void device_flow_restore(DeviceFlow2& self, nb::handle steps, nb::handle viscosi
     for (nb::handle s : viscosity_steps) {
         viscosity.push_back(python_float(s));
     }
+    const std::int64_t count = read_count(held, "held");
     cfdcore::stopping::restore_status status{};
-    check_device(self.solver->restore(velocity, viscosity, status));
+    check_device(
+        self.solver->restore(velocity, viscosity, static_cast<std::size_t>(count), status));
     if (status == cfdcore::stopping::restore_status::no_rule) {
         refuse_value("DeviceFlow2: a window restored under velocity_step");
     }
@@ -5287,20 +5325,23 @@ nb::dict device_flow_fields(DeviceFlow2& self) {
 }
 
 // The device rule fed planted calls: each (step, viscosity_step, nu_scale, worst,
-// absolute_sum, signed_sum), each outcome (estimate, viscosity_estimate,
-// nu_scale, refused, estimates, accepted).
+// absolute_sum, signed_sum, capped, converged), each outcome (estimate,
+// viscosity_estimate, nu_scale, refused, estimates, accepted); `accepted` is the
+// stop, after the hold.
 nb::list device_flow_rule_calls(DeviceFlow2& self, nb::handle calls) {
     std::vector<device_flow::solver::rule_call> in;
     for (nb::handle call : calls) {
-        if (nb::len(call) != 6) {
+        if (nb::len(call) != 8) {
             refuse_type("DeviceFlow2: a rule call is (step, viscosity_step, nu_scale, worst, "
-                        "absolute_sum, signed_sum)");
+                        "absolute_sum, signed_sum, capped, converged)");
         }
         device_flow::solver::rule_call c;
         c.step = python_float(call[0]);
         c.viscosity_step = python_float(call[1]);
         c.nu_scale = python_float(call[2]);
         c.found = {python_float(call[3]), python_float(call[4]), python_float(call[5])};
+        c.capped = nb::cast<bool>(call[6]);
+        c.converged = nb::cast<bool>(call[7]);
         in.push_back(c);
     }
     std::vector<device_flow::solver::rule_outcome> out;
@@ -5337,6 +5378,12 @@ const cfdcore::cuda::flow::solver* device_flow_of(nb::handle flow) {
         refuse_type("flow is a DeviceFlow2 or None");
     }
     return f->solver.get();
+}
+
+std::int64_t device_flow_held(DeviceFlow2& self) {
+    std::size_t out = 0;
+    check_device(self.solver->held(out));
+    return static_cast<std::int64_t>(out);
 }
 
 nb::tuple device_flow_window(DeviceFlow2& self) {
@@ -5539,7 +5586,7 @@ NB_MODULE(_cfdcore, m) {
         "settling velocity and diffusion coefficient, and the floor, ceiling and wall\n"
         "surface codes. Keeps its scheme alive. set_interval and set_step fix what an\n"
         "interval and its step fix; step advances a class; budgets and restore_budgets\n"
-        "read and set every class's budget whole, as plain data: a dict of its ten terms\n"
+        "read and set every class's budget whole, as plain data: a dict of its eleven terms\n"
         "by name. The module imports nothing from the reference.")
         .def("__init__", &transport_init, nb::arg("scheme"), nb::arg("dx_cell").noconvert(),
              nb::arg("dy_cell").noconvert(), nb::arg("dx_face").noconvert(),
@@ -5574,11 +5621,11 @@ NB_MODULE(_cfdcore, m) {
              "holds it, out the field) _cfdcore.ConservationBreach, whose attributes are\n"
              "the class, the leftover, the particles supplied and the limit.")
         .def("budgets", &transport_budgets,
-             "Every class's budget as a new dict of its ten terms by name: initial, inflow,\n"
-             "outflow, source, floor, ceiling, wall, obstacle, current and leftover; initial\n"
-             "and current are None before the first step.")
+             "Every class's budget as a new dict of its eleven terms by name: initial, inflow,\n"
+             "outflow, source, floor, ceiling, wall, obstacle, current, leftover and\n"
+             "leftover_absolute; initial and current are None before the first step.")
         .def("restore_budgets", &transport_restore_budgets, nb::arg("budgets"),
-             "Set every class's budget whole from one dict of its ten terms per class, as\n"
+             "Set every class's budget whole from one dict of its eleven terms per class, as\n"
              "budgets returns them (initial and current may be None). A count other than\n"
              "the classes' is a ValueError, a budget that is not a dict or holds a term that\n"
              "is not a number a TypeError, and one that lacks a term or holds another a\n"
@@ -6101,7 +6148,7 @@ NB_MODULE(_cfdcore, m) {
         m, "DeviceFlow2",
         "The steady solve's outer iteration resident on the device (prompt 105), bit for bit\n"
         "the CPU core's Flow2, with Flow2's interface.\n\n"
-        "DeviceFlow2(grid, predictor, corrector, outlets, model, walls, fluid, mu, rho, nu,\n"
+        "DeviceFlow2(grid, predictor, corrector, outlets, model, walls, mu, rho, nu,\n"
         "alpha_turbulence, residual_scale, rule, mu_eff): Flow2's arguments, the predictor a\n"
         "DeviceMomentumPredictor2, the corrector a DevicePressureCorrector2, the model and its\n"
         "boundary a DeviceKEpsilon2 and a DeviceTurbulenceBoundary2 or None; Flow2's refusals.\n"
@@ -6109,9 +6156,9 @@ NB_MODULE(_cfdcore, m) {
         "_cfdcore.DeviceError.")
         .def("__init__", &device_flow_init, nb::arg("grid"), nb::arg("predictor"),
              nb::arg("corrector"), nb::arg("outlets"), nb::arg("model").none(),
-             nb::arg("walls").none(), nb::arg("fluid"), nb::arg("mu"), nb::arg("rho"),
-             nb::arg("nu"), nb::arg("alpha_turbulence"), nb::arg("residual_scale"),
-             nb::arg("rule"), nb::arg("mu_eff").none(), nb::keep_alive<1, 2>(),
+             nb::arg("walls").none(), nb::arg("mu"), nb::arg("rho"), nb::arg("nu"),
+             nb::arg("alpha_turbulence"), nb::arg("residual_scale"), nb::arg("rule"),
+             nb::arg("mu_eff").none(), nb::keep_alive<1, 2>(),
              nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(), nb::keep_alive<1, 5>(),
              nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>())
         .def("flow_state", &device_flow_state, nb::arg("u").noconvert(),
@@ -6121,7 +6168,9 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("nu_t").noconvert().none() = nb::none(),
              "Begins a solve from these fields, the rule fresh.")
         .def("restore", &device_flow_restore, nb::arg("steps"), nb::arg("viscosity_steps"),
-             "Seeds the fresh rule with a checkpoint's window.")
+             nb::arg("held"), "Seeds the fresh rule with a checkpoint's window and hold count.")
+        .def("held", &device_flow_held,
+             "The rule's hold count read back; 0 under velocity_step.")
         .def("solve_steady", &device_flow_solve, nb::arg("max_outer"), nb::arg("first"),
              "Flow2.solve_steady on the device; stage_seconds holds the chunk's wall time as\n"
              "\"device\" and zero for the stages.")
@@ -6129,7 +6178,8 @@ NB_MODULE(_cfdcore, m) {
         .def("window", &device_flow_window)
         .def("rule_calls", &device_flow_rule_calls, nb::arg("calls"),
              "For the parity tests: the device's rule fed planted calls, each (step,\n"
-             "viscosity_step, nu_scale, worst, absolute_sum, signed_sum); each outcome\n"
+             "viscosity_step, nu_scale, worst, absolute_sum, signed_sum, capped, converged);\n"
+             "each outcome\n"
              "(estimate, viscosity_estimate, nu_scale, refused, estimates, accepted). Begin a\n"
              "solve again (flow_state) after it.")
         .def("viscosity_scale", &device_flow_viscosity_scale, nb::arg("nu_t").noconvert(),
@@ -6283,7 +6333,7 @@ NB_MODULE(_cfdcore, m) {
         .def("march", &march_steps, nb::arg("n"),
              "At most n steps of the interval (fewer at its end, after the step that holds,\n"
              "or before a step that breaches). Returns a dict: step and t [m]; budgets\n"
-             "[m, classes, 10] in budget_terms' order (NaN for a term not set); readings and\n"
+             "[m, classes, 11] in budget_terms' order (NaN for a term not set); readings and\n"
              "channels [m, classes, sensors]; means [m, classes] (None without a recovery);\n"
              "sweeps and converged [m, classes]; stopped ('count', 'interval', 'held' or\n"
              "'breach'); breach (None, or a dict of size_class, leftover, supplied and limit).")
@@ -6630,19 +6680,29 @@ NB_MODULE(_cfdcore, m) {
         .def("__init__", &rule_init, nb::arg("window"), nb::arg("version_without_e"),
              nb::arg("version_with_e"), nb::arg("velocity_scale"), nb::arg("flux_scale"),
              nb::arg("iteration_error_tol"), nb::arg("mass_imbalance_tol"),
-             nb::arg("viscosity_condition") = false,
+             nb::arg("viscosity_condition") = false, nb::kw_only(), nb::arg("hold"),
              "Refused as ErrorEstimateRule refuses its arguments; the versions are\n"
              "RULE_VERSION_WITHOUT_E and RULE_VERSION_WITH_E, each at least one.")
         .def_prop_ro("version", [](const StoppingRule2& self) { return self.rule.version(); })
+        .def_prop_ro("hold",
+                     [](const StoppingRule2& self) {
+                         return static_cast<std::int64_t>(self.rule.keys().hold);
+                     })
+        .def_prop_ro("held",
+                     [](const StoppingRule2& self) {
+                         return static_cast<std::int64_t>(self.rule.held());
+                     })
         .def("window", [](const StoppingRule2& self) { return window_of(self.rule); },
              "The velocity and the viscosity steps, oldest first, as two tuples.")
         .def("restore", &rule_restore, nb::arg("steps"),
-             nb::arg("viscosity_steps") = nb::tuple(),
+             nb::arg("viscosity_steps") = nb::tuple(), nb::arg("held") = 0,
              "ErrorEstimateRule.restore, with its refusals.")
         .def("update", &rule_update, nb::arg("step"), nb::arg("imbalance"),
              nb::arg("viscosity_step") = nb::none(), nb::arg("nu_scale") = nb::none(),
+             nb::kw_only(), nb::arg("pressure_capped"), nb::arg("solves_converged"),
              "ErrorEstimateRule.update: imbalance a callable returning the three readings,\n"
-             "called only when (a) and, with it on, (e) hold.")
+             "called only when (a) and, with it on, (e) hold and the iteration's solves\n"
+             "met their stops; True once all has held for `hold` iterations.")
         .def("estimate_of", &rule_estimate_of, nb::arg("steps"), nb::arg("scale"),
              "_estimate_of on the steps given, oldest first.")
         .def_prop_ro("estimate_history",
@@ -6655,7 +6715,7 @@ NB_MODULE(_cfdcore, m) {
     m.def("imbalance_summary", &imbalance_summary, nb::arg("imbalance").noconvert(),
           "_imbalance_summary's (worst, absolute_sum, signed_sum) of a cell field, bit for bit.");
     m.def("viscosity_scale", &viscosity_scale_of, nb::arg("nu"), nb::arg("nu_t").noconvert(),
-          nb::arg("fluid").noconvert(), "nu plus the median of nu_t over the FLUID cells.");
+          nb::arg("live").noconvert(), "nu plus the median of nu_t over the live cells.");
     m.def("cell_centres", &cell_centres_of, nb::arg("grid"), nb::arg("u").noconvert(),
           nb::arg("v").noconvert(), "to_cell_centers' (u_c, v_c), bit for bit.");
     m.def("python_max", &python_max_of, nb::arg("values"),
@@ -6673,15 +6733,15 @@ NB_MODULE(_cfdcore, m) {
         "modules it calls, which it keeps alive, and the solver's numbers.")
         .def("__init__", &flow_init, nb::arg("grid"), nb::arg("predictor"),
              nb::arg("corrector"), nb::arg("outlets"), nb::arg("model").none(),
-             nb::arg("walls").none(), nb::arg("fluid"), nb::arg("mu"), nb::arg("rho"),
-             nb::arg("nu"), nb::arg("alpha_turbulence"), nb::arg("residual_scale"),
-             nb::arg("rule"), nb::arg("mu_eff").none(), nb::arg("device").none() = nb::none(),
+             nb::arg("walls").none(), nb::arg("mu"), nb::arg("rho"), nb::arg("nu"),
+             nb::arg("alpha_turbulence"), nb::arg("residual_scale"), nb::arg("rule"),
+             nb::arg("mu_eff").none(), nb::arg("device").none() = nb::none(),
              nb::keep_alive<1, 2>(), nb::keep_alive<1, 3>(), nb::keep_alive<1, 4>(),
              nb::keep_alive<1, 5>(), nb::keep_alive<1, 6>(), nb::keep_alive<1, 7>(),
-             nb::keep_alive<1, 16>(),
+             nb::keep_alive<1, 15>(),
              "rule: ('velocity_step', convergence_tol) or ('error_estimate', window,\n"
              "version_without_e, version_with_e, velocity_scale, flux_scale,\n"
-             "iteration_error_tol, mass_imbalance_tol). The model and its boundary make\n"
+             "iteration_error_tol, mass_imbalance_tol, hold). The model and its boundary make\n"
              "the solve coupled; mu_eff a fixed one, refused where it is not finite or\n"
              "not positive in a non-SOLID cell. device: a DevicePressureCorrector2 on the\n"
              "same grid, which makes each outer iteration's correction on the device in the\n"
@@ -6692,7 +6752,14 @@ NB_MODULE(_cfdcore, m) {
              nb::arg("nu_t").noconvert().none() = nb::none(),
              "Begins a solve from these fields, the rule fresh.")
         .def("restore", &flow_restore, nb::arg("steps"), nb::arg("viscosity_steps"),
-             "Seeds the fresh rule with a checkpoint's window.")
+             nb::arg("held"), "Seeds the fresh rule with a checkpoint's window and hold count.")
+        .def("held",
+             [](const Flow2& self) -> std::int64_t {
+                 const Rule* r = self.solver.rule();
+                 return r == nullptr ? 0 : static_cast<std::int64_t>(r->held());
+             },
+             "The rule's hold count, the consecutive iterations every condition held; 0\n"
+             "under velocity_step.")
         .def("solve_steady", &flow_solve, nb::arg("max_outer"), nb::arg("first"),
              "At most max_outer outer iterations, the first numbered first: the stop's\n"
              "state, the readings and the records by name.")

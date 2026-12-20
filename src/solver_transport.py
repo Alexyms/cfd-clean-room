@@ -69,9 +69,12 @@ when the two flows are equal and nothing is filtered.
 
 Settling (ADR-011 D). The class's settling velocity is subtracted from the
 vertical face velocity on the faces ``settling_v`` marks, horizontal faces
-between two non-SOLID cells, and nowhere else; every other horizontal face
-removes through ``deposition_v`` once, the floor value including settling
-(REQ-T09). ``v_ext`` is a per-class drift velocity in FaceVelocities shape,
+between two non-SOLID cells and, from prompt 121 (AUD-30), the horizontal
+openings (a domain top or bottom face of an inlet that admits air or of an
+outlet), so particles fall through a floor return with the air and the
+budget books them as outflow; every other
+horizontal face, a wall's, removes through ``deposition_v`` once, the floor
+value including settling (REQ-T09). ``v_ext`` is a per-class drift velocity in FaceVelocities shape,
 added on the interior faces between two non-SOLID cells, both components;
 None reads as zero (REQ-T06, ADR-007).
 
@@ -187,6 +190,11 @@ class MassBudget:
         solve took from the field beyond the deposition it books. None when
         unknown: a budget read from a run file written before the term was
         booked (prompt 78), whose residual then still holds it.
+    leftover_absolute : float or None
+        The running sum of the absolute value of each step's leftover
+        (prompt 121, AUD-06): a step's gain cannot cancel another step's loss
+        in it, as it can in ``leftover``. Not a term of the closure. None when
+        unknown: a budget read from a run file written before it was booked.
     """
 
     initial: float | None = None
@@ -198,6 +206,7 @@ class MassBudget:
     )
     current: float | None = None
     leftover: float | None = 0.0
+    leftover_absolute: float | None = 0.0
 
     @staticmethod
     def in_domain(C_k: np.ndarray, mesh: Mesh) -> float:  # noqa: N803 -- the contract's name for the class field (SYSTEM.md section 4)
@@ -313,14 +322,17 @@ class LeftoverAccount:
     signed : float
         The last frame's accumulated leftover over ``supplied``.
     absolute : float
-        The sum over the frames read of the absolute change of the
-        accumulated leftover from the frame before (from zero before the
-        first), over ``supplied``. Frames are read, not steps, so within an
-        interval between two frames whose steps' leftovers change sign the
-        sum is smaller than the steps' own; it is a lower bound on it, equal
-        where the sign holds across each interval.
+        The running sum of each step's absolute leftover to the last frame
+        (``MassBudget.leftover_absolute``, booked every step since prompt
+        121), over ``supplied``. For frames that do not hold it (a run file
+        written before), the sum over the frames read of the absolute change
+        of the accumulated leftover from the frame before, over ``supplied``:
+        a lower bound on the steps' own sum, equal where each interval's
+        steps keep one sign (``by_step`` False).
     frames : int
         The frames read.
+    by_step : bool
+        Whether ``absolute`` is the steps' own sum.
     """
 
     supplied: float
@@ -328,6 +340,7 @@ class LeftoverAccount:
     signed: float
     absolute: float
     frames: int
+    by_step: bool
 
 
 def leftover_account(budgets: Sequence[MassBudget]) -> LeftoverAccount:
@@ -366,12 +379,15 @@ def leftover_account(budgets: Sequence[MassBudget]) -> LeftoverAccount:
     supplied = last.supplied()
     if supplied == 0.0:
         raise ValueError("no particles were supplied; the ratio is undefined")
+    by_step = last.leftover_absolute is not None
+    absolute = last.leftover_absolute if last.leftover_absolute is not None else moved
     return LeftoverAccount(
         supplied=supplied,
         closure=last.residual() / supplied,
         signed=previous / supplied,
-        absolute=moved / supplied,
+        absolute=absolute / supplied,
         frames=len(budgets),
+        by_step=by_step,
     )
 
 
@@ -769,6 +785,12 @@ class TransportSolver:
                     "accumulated leftover before the restart is unknown and REQ-T05's "
                     "bound cannot be carried across it (ADR-016)"
                 )
+            if budget.leftover_absolute is None:
+                raise ValueError(
+                    f"budget {k}'s leftover_absolute is unknown: it was written "
+                    "before the leftover's running absolute sum was booked "
+                    "(prompt 121), so the sum before the restart is unknown"
+                )
         self.budget = [replace(b, deposited=dict(b.deposited)) for b in budgets]
 
     def stable_dt(
@@ -1021,6 +1043,7 @@ class TransportSolver:
         bound = self._share * self._limit * supplied * dt / self._horizon
         c_new, leftover = self._implicit_step(c_star, dt, g_u, g_v, k, bound)
         budget.leftover += leftover
+        budget.leftover_absolute += abs(leftover)
         self._book_deposition(c_new, dt, k, conditions)
         budget.current = MassBudget.in_domain(c_new, mesh)
         if budget.leftover != 0.0 and abs(budget.leftover) >= self._limit * supplied:
@@ -1143,8 +1166,8 @@ class TransportSolver:
         u_adv = np.where(self._live_u, faces.u, 0.0)
         v_adv = np.where(self._live_v, faces.v, 0.0)
         # Settling acts in -y on the faces the boundary layer marks, between
-        # two non-SOLID cells; every other horizontal face removes through
-        # deposition_v once (ADR-011 D).
+        # two non-SOLID cells and at the horizontal openings; every wall's
+        # horizontal face removes through deposition_v once (ADR-011 D).
         v_adv = v_adv - np.where(self._faces[k].settling_v, self._settling[k], 0.0)
         if v_ext is not None:
             self._check_pair(v_ext.u, v_ext.v, "v_ext")

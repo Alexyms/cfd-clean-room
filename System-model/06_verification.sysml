@@ -120,12 +120,32 @@ package CFD_Verification {
 
     verification def <'VAL-010'> VAL010_DepositionVelocity {
         doc /*
-         * The deposition velocity by surface within 0.1% of the analytical values.
+         * The deposition velocity by surface within 0.1% of the analytical values: Lai and
+         * Nazaroff's Table 2 forms, at three friction velocities and the three orientations
+         * (amended 2026-12-19, prompt 121; until then the film's D / delta and v_s + D / delta).
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
             tests = "tests/test_particles.py::TestDepositionVelocityValidation";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify t09;
+        }
+    }
+
+    verification def <'VAL-025'> VAL025_LaiNazaroffDeposition {
+        doc /*
+         * Deposition against Lai and Nazaroff's published curves: for upward, downward and vertical
+         * surfaces at three friction velocities across the product range, the computed deposition
+         * velocity within 10% of the paper's model curve over 0.1 to 5 um. This checks the
+         * implementation of the model, not deposition in a room; it is a verification case.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = "tests/test_particles.py::TestLaiNazaroffValidation";
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -691,8 +711,8 @@ package CFD_Verification {
             method = VerificationMethod::Test;
             runsOn = RunsOn::ci;
             tests = (
-                "tests/test_boundary_concentration.py::TestSynthetic::test_settling_mask_excludes_the_domain_top_and_bottom_and_the_obstacle",
-                "tests/test_boundary_concentration.py::TestProduct::test_floor_returns_carry_nothing_in_and_do_not_settle"
+                "tests/test_boundary_concentration.py::TestSynthetic::test_settling_mask_is_the_air_between_and_the_openings_but_not_the_walls",
+                "tests/test_boundary_concentration.py::TestProduct::test_floor_returns_carry_nothing_in_and_settle_out"
             );
         }
         subject system : CleanRoomSimulation;
@@ -862,8 +882,8 @@ package CFD_Verification {
             runsOn = RunsOn::ci;
             tests = (
                 "tests/test_particles.py::TestParticlePhysicsUnit::test_all_settling_positive",
-                "tests/test_particles.py::TestParticlePhysicsUnit::test_deposition_all_positive",
-                "tests/test_particles.py::TestParticlePhysicsUnit::test_deposition_floor_greater_than_wall",
+                "tests/test_particles.py::TestParticlePhysicsUnit::test_gravity_orders_the_three_orientations",
+                "tests/test_particles.py::TestParticlePhysicsUnit::test_the_still_air_limits",
                 "tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_floor_removes_once_and_the_floor_row_is_stationary"
             );
         }

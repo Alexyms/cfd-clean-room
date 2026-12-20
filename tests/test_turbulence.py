@@ -886,6 +886,33 @@ class TestTerms:
         assert np.allclose(t.decay_eps, 1.92 * ratio, rtol=1e-14)
         assert np.all(t.rng_r == 0.0)
 
+    def test_a_held_cells_k_sink_is_this_steps_held_eps_over_k(self) -> None:
+        """Prompt 121: in a cell whose eps is held, k's decay is eps_wall / k.
+
+        The held eps the step's conditions give, over the previous iterate's k,
+        not the previous iterate's eps (the held value of the step before): the
+        lag left the 320x120 product room's wall cell below y*_0 in a cycle.
+        eps's own terms keep eps / k, and every other cell keeps eps / k.
+
+        Defect caught: the held cell's sink read from the previous iterate's eps.
+        """
+        mesh, model = _model(_config(1.2, 0.8, 6, 5))
+        faces, conditions = _shear(mesh, 0.3)
+        held = np.zeros(mesh.cell_type.shape, dtype=bool)
+        held[0, :] = True
+        rng = np.random.default_rng(12)
+        wall = np.where(held, rng.uniform(1e-3, 1e-2, held.shape), 0.0)
+        conditions = dataclasses.replace(conditions, eps_held=held, eps_wall=wall)
+        state = model.state(
+            rng.uniform(1e-3, 1e-2, held.shape), rng.uniform(1e-4, 1e-3, held.shape)
+        )
+        t = model.terms(state, faces, conditions)
+        ratio = state.eps / state.k
+        assert np.array_equal(t.decay_k[held], wall[held] / state.k[held])
+        assert np.array_equal(t.decay_k[~held], ratio[~held])
+        assert not np.allclose(t.decay_k[held], ratio[held]), "the control: they differ"
+        assert np.allclose(t.decay_eps, 1.92 * ratio, rtol=1e-14)
+
     @pytest.mark.parametrize("variant", VARIANT_NAMES)
     def test_one_step_at_rest_with_a_given_production_is_the_linearised_formula(
         self, variant: str

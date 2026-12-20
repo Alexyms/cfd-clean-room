@@ -114,6 +114,7 @@ struct model_view {
     double* strain = nullptr;
     double* production = nullptr;
     double* ratio = nullptr;
+    double* decay_k = nullptr;  // eps / k, eps_wall / k where held (prompt 121)
     double* eta = nullptr;
     double* cube = nullptr;
     double* rng_r = nullptr;

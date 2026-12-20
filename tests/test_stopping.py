@@ -21,11 +21,13 @@ SCALE = 0.1
 # VAL-001's flux scale, rho 1 times 0.1 m/s through 0.5 m. Not 1, so a rule
 # that forgot to divide by it would be caught.
 FLUX = 0.05
+# An iteration whose own solves met their stops (rule version 6).
+INNER = {"pressure_capped": False, "solves_converged": True}
 
 
 def _rule() -> ErrorEstimateRule:
     """The rule at the default tolerances, 1e-6 and 1e-10."""
-    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10)
+    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, hold=1)
 
 
 def _summary(
@@ -39,7 +41,7 @@ def _summary(
 
 def _feed(rule: ErrorEstimateRule, steps: np.ndarray, worst: float = 0.0) -> list[bool]:
     """Feed a history one step at a time with a fixed worst and no summed imbalance."""
-    return [rule.update(float(s), lambda: _summary(worst)) for s in steps]
+    return [rule.update(float(s), lambda: _summary(worst), **INNER) for s in steps]
 
 
 def _geometric(rho: float, n: int, last: float) -> np.ndarray:
@@ -87,7 +89,9 @@ def test_a_stall_never_converges(kind: str) -> None:
     A zero or NaN sits in the only full window. Without the step guard the
     range check still refuses it, but only after log(0) warns, which this
     test makes an error. A flat history's slope is zero only to rounding, so
-    its estimate may be huge rather than inf.
+    its estimate may be huge rather than inf. From rule version 6 a zero is an
+    exact fixed point on the iteration it is the last step of (tested below);
+    the later steps, with the zero inside their window, have no estimate.
     """
     n = RATE_WINDOW + 10
     steps = {
@@ -97,7 +101,11 @@ def test_a_stall_never_converges(kind: str) -> None:
     if kind in ("zero", "nan"):
         steps[-40] = 0.0 if kind == "zero" else np.nan
     rule = _rule()
-    assert not any(_feed(rule, steps))
+    answers = _feed(rule, steps)
+    if kind == "zero":
+        assert answers[-40] is True
+        answers = answers[-39:]
+    assert not any(answers)
     assert kind == "flat" or rule.estimate_history[-1] == math.inf
 
 
@@ -115,7 +123,7 @@ def test_continuity_decides_once_the_estimate_is_met(
 
     rule = _rule()
     steps = _geometric(0.5, RATE_WINDOW + 5, 1e-30)
-    assert [rule.update(float(s), worst) for s in steps][-1] is expected
+    assert [rule.update(float(s), worst, **INNER) for s in steps][-1] is expected
     assert len(calls) == 6
 
 
@@ -131,9 +139,9 @@ def test_summed_imbalance_decides_once_the_estimate_and_worst_cell_are_met(
     """
     rule = _rule()
     steps = _geometric(0.5, RATE_WINDOW, 1e-30)
-    assert [rule.update(float(s), lambda: _summary(5e-11, total)) for s in steps][
-        -1
-    ] is expected
+    assert [
+        rule.update(float(s), lambda: _summary(5e-11, total), **INNER) for s in steps
+    ][-1] is expected
 
 
 @pytest.mark.unit
@@ -152,7 +160,9 @@ def test_signed_domain_sum_decides_once_the_other_three_are_met(
     rule = _rule()
     steps = _geometric(0.5, RATE_WINDOW, 1e-30)
     summary = _summary(5e-11, 2.5e-8, signed)
-    assert [rule.update(float(s), lambda: summary) for s in steps][-1] is expected
+    assert [rule.update(float(s), lambda: summary, **INNER) for s in steps][
+        -1
+    ] is expected
 
 
 @pytest.mark.unit
@@ -201,7 +211,7 @@ def test_a_scale_or_tolerance_not_positive_and_finite_is_rejected(
     args = [SCALE, FLUX, 1e-6, 1e-10]
     args[position] = bad
     with pytest.raises(ValueError, match="must be positive and finite"):
-        ErrorEstimateRule(*args)
+        ErrorEstimateRule(*args, hold=1)
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +229,7 @@ ROOM_SCALE = NU_AIR * (1.0 + 367.0)
 
 def _rule_e() -> ErrorEstimateRule:
     """The rule at the default tolerances with condition (e) on."""
-    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=True)
+    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=True, hold=1)
 
 
 def _feed_e(
@@ -232,7 +242,11 @@ def _feed_e(
     velocity = 1e-12 * 0.5 ** np.arange(nu_steps.size)
     return [
         rule.update(
-            float(s), lambda: _summary(), viscosity_step=float(e), nu_scale=float(n)
+            float(s),
+            lambda: _summary(),
+            viscosity_step=float(e),
+            nu_scale=float(n),
+            **INNER,
         )
         for s, e, n in zip(velocity, nu_steps, scales, strict=True)
     ]
@@ -245,9 +259,9 @@ def _first_stop(answers: list[bool]) -> int | None:
 
 @pytest.mark.unit
 def test_the_version_is_the_rules() -> None:
-    """3 without (e), 5 with it: a laminar solve records the conditions it applies."""
-    assert _rule().version == 3
-    assert _rule_e().version == 5
+    """6 with (e) and without it (prompt 121): the hold and the gates apply to both."""
+    assert _rule().version == 6
+    assert _rule_e().version == 6
 
 
 @pytest.mark.unit
@@ -258,7 +272,11 @@ def test_condition_e_is_the_estimate_on_the_eddy_viscosity(rho: float) -> None:
     nu_steps = _geometric(rho, RATE_WINDOW + 20, 1e-9)
     for nu_step in nu_steps:
         rule.update(
-            1e-12, lambda: _summary(), viscosity_step=float(nu_step), nu_scale=NU_SCALE
+            1e-12,
+            lambda: _summary(),
+            viscosity_step=float(nu_step),
+            nu_scale=NU_SCALE,
+            **INNER,
         )
     expected = 1e-9 * rho / (1.0 - rho) / NU_SCALE
     assert rule.viscosity_estimate_history[-1] == pytest.approx(expected, rel=1e-9)
@@ -286,7 +304,9 @@ def test_condition_e_holds_the_stop_until_the_viscosity_settles() -> None:
         return _summary()
 
     stops = [
-        rule.update(float(s), summary, viscosity_step=float(e), nu_scale=NU_SCALE)
+        rule.update(
+            float(s), summary, viscosity_step=float(e), nu_scale=NU_SCALE, **INNER
+        )
         for s, e in zip(velocity, viscosity, strict=True)
     ]
     first = stops.index(True)
@@ -402,7 +422,11 @@ def test_condition_e_needs_the_step_and_its_scale(
     """Defect caught: (e) silently skipped when the step or the scale is missing."""
     with pytest.raises(ValueError, match="given exactly when the rule applies"):
         _rule_e().update(
-            1e-3, lambda: _summary(), viscosity_step=viscosity_step, nu_scale=nu_scale
+            1e-3,
+            lambda: _summary(),
+            viscosity_step=viscosity_step,
+            nu_scale=nu_scale,
+            **INNER,
         )
 
 
@@ -416,7 +440,11 @@ def test_a_laminar_rule_refuses_a_viscosity_step_or_scale(
     """Defect caught: a step or a scale fed to a rule without (e), silently ignored."""
     with pytest.raises(ValueError, match="given exactly when the rule applies"):
         _rule().update(
-            1e-3, lambda: _summary(), viscosity_step=viscosity_step, nu_scale=nu_scale
+            1e-3,
+            lambda: _summary(),
+            viscosity_step=viscosity_step,
+            nu_scale=nu_scale,
+            **INNER,
         )
 
 
@@ -426,7 +454,9 @@ def test_a_nu_scale_not_positive_and_finite_is_rejected(bad: float) -> None:
     """Defect caught: per-step scale validation removed; the step recorded first."""
     rule = _rule_e()
     with pytest.raises(ValueError, match="nu_scale must be positive and finite"):
-        rule.update(1e-3, lambda: _summary(), viscosity_step=1e-6, nu_scale=bad)
+        rule.update(
+            1e-3, lambda: _summary(), viscosity_step=1e-6, nu_scale=bad, **INNER
+        )
     assert rule.estimate_history == []
     assert rule.viscosity_scale_history == []
 
@@ -436,7 +466,7 @@ def test_a_nu_scale_not_positive_and_finite_is_rejected(bad: float) -> None:
 def test_viscosity_condition_must_be_a_bool(bad: object) -> None:
     """Defect caught: a truthy value turning (e) on, or a scale passed as the flag."""
     with pytest.raises(TypeError, match="viscosity_condition must be a bool"):
-        ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=bad)  # type: ignore[arg-type]
+        ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=bad, hold=1)  # type: ignore[arg-type]
 
 
 def _feed_both(
@@ -445,7 +475,11 @@ def _feed_both(
     """Feed velocity and viscosity steps together at NU_SCALE, readings all zero."""
     return [
         rule.update(
-            float(s), lambda: _summary(), viscosity_step=float(e), nu_scale=NU_SCALE
+            float(s),
+            lambda: _summary(),
+            viscosity_step=float(e),
+            nu_scale=NU_SCALE,
+            **INNER,
         )
         for s, e in zip(velocity, nu, strict=True)
     ]
@@ -519,3 +553,188 @@ def test_restore_refuses_a_rule_that_has_taken_steps() -> None:
     _feed(rule, _geometric(0.9, 3, 1e-6))
     with pytest.raises(ValueError, match="restore seeds a new rule"):
         rule.restore((1e-6,))
+
+
+# ---------------------------------------------------------------------------
+# Rule version 6 (prompt 121; AUD-05, AUD-07, AUD-20)
+
+
+def _held_rule(hold: int, e: bool = False) -> ErrorEstimateRule:
+    """The rule at the default tolerances with a hold of ``hold``."""
+    return ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, viscosity_condition=e, hold=hold)
+
+
+def _answers(
+    rule: ErrorEstimateRule,
+    steps: np.ndarray,
+    worst: list[float] | None = None,
+    capped: list[bool] | None = None,
+    converged: list[bool] | None = None,
+) -> list[bool]:
+    """Feed steps with a worst cell, a cap and the solves' outcome per step."""
+    n = steps.size
+    worst = [0.0] * n if worst is None else worst
+    capped = [False] * n if capped is None else capped
+    converged = [True] * n if converged is None else converged
+    return [
+        rule.update(
+            float(s),
+            lambda w=w: _summary(w),
+            pressure_capped=c,
+            solves_converged=v,
+        )
+        for s, w, c, v in zip(steps, worst, capped, converged, strict=True)
+    ]
+
+
+@pytest.mark.unit
+def test_a_last_step_of_exactly_zero_is_an_exact_fixed_point() -> None:
+    """AUD-07: a step of exactly zero estimates zero error, at any window fill.
+
+    Defects caught: the zero read as no estimate (inf, version 5's), so a solve
+    that reached its fixed point could never stop; the zero test made on the
+    window's first step, not its last; a zero inside the window, before a
+    nonzero last step, read as convergence.
+    """
+    rule = _held_rule(1)
+    assert rule.update(0.0, lambda: _summary(), **INNER) is True
+    assert rule.estimate_history == [0.0]
+    falling = _geometric(0.5, RATE_WINDOW - 1, 1e-3)
+    late = _held_rule(1)
+    assert _answers(late, np.append(falling, 0.0))[-1] is True
+    assert late.estimate_history[-1] == 0.0
+    early_zero = np.append(np.append(falling, 0.0), falling[-1])
+    gap = _held_rule(1)
+    gap_answers = _answers(gap, early_zero)
+    assert gap_answers[-2] is True and gap_answers[-1] is False
+    assert gap.estimate_history[-1] == math.inf
+    first_zero = np.append(0.0, _geometric(0.5, RATE_WINDOW, 1e-3))
+    assert _answers(_held_rule(1), first_zero)[-1] is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("hold", [2, 5, 10])
+def test_the_stop_waits_for_hold_iterations_in_a_row(hold: int) -> None:
+    """AUD-20: with every condition met from iteration k on, the stop is at k + hold - 1.
+
+    Defects caught: the hold ignored (the stop at k); counted from one too many or
+    too few; the count kept across a failing iteration instead of started again.
+    """
+    steps = _geometric(0.5, RATE_WINDOW + 30, 1e-30)
+    once = _answers(_held_rule(1), steps)
+    k = once.index(True)
+    held = _answers(_held_rule(hold), steps)
+    assert held.index(True) == k + hold - 1
+    assert not any(held[: k + hold - 1])
+    # A worst cell over its bound on one iteration of the hold starts it again.
+    worst = [0.0] * steps.size
+    worst[k + 1] = 1.0
+    broken = _held_rule(hold)
+    answers = _answers(broken, steps, worst=worst)
+    assert answers.index(True) == k + 1 + hold
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("which", ["capped", "unconverged"])
+def test_an_iteration_whose_own_solves_failed_neither_stops_nor_counts(
+    which: str,
+) -> None:
+    """AUD-20: a capped correction, or k and eps solves that did not converge, block a stop.
+
+    Version 5 checked neither under this rule. The imbalance is not formed for such
+    an iteration, and the hold starts again after it.
+
+    Defects caught: either gate dropped; the gate applied only to the imbalance and
+    not to the hold's count; the imbalance formed for a capped iteration.
+    """
+    steps = _geometric(0.5, RATE_WINDOW + 30, 1e-30)
+    calls: list[int] = []
+
+    def counting() -> ImbalanceSummary:
+        calls.append(1)
+        return _summary()
+
+    rule = _held_rule(1)
+    for s in steps:
+        flag = {"pressure_capped": True, "solves_converged": True}
+        if which == "unconverged":
+            flag = {"pressure_capped": False, "solves_converged": False}
+        assert rule.update(float(s), counting, **flag) is False
+    assert calls == [] and rule.held == 0
+    # One such iteration inside a hold of three starts the count again.
+    once = _answers(_held_rule(1), steps).index(True)
+    flags = [False] * steps.size
+    flags[once + 1] = True
+    kwargs = (
+        {"capped": flags}
+        if which == "capped"
+        else {"converged": [not f for f in flags]}
+    )
+    answers = _answers(_held_rule(3), steps, **kwargs)
+    assert answers.index(True) == once + 1 + 3
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("hold", "error"),
+    [(0, ValueError), (-3, ValueError), (True, TypeError), (2.0, TypeError)],
+)
+def test_a_hold_that_is_not_a_positive_int_is_refused(
+    hold: object, error: type[Exception]
+) -> None:
+    """Defects caught: a hold of zero, a negative one, a bool or a float accepted."""
+    with pytest.raises(error, match="hold must be"):
+        ErrorEstimateRule(SCALE, FLUX, 1e-6, 1e-10, hold=hold)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("flag", ["pressure_capped", "solves_converged"])
+def test_the_inner_solves_flags_must_be_bools(flag: str) -> None:
+    """Defect caught: a 0 or 1 standing in for a bool (or a numpy bool) accepted silently."""
+    flags = dict(INNER)
+    flags[flag] = 1  # type: ignore[assignment]
+    with pytest.raises(TypeError, match=f"{flag} must be a bool"):
+        _rule().update(1e-3, lambda: _summary(), **flags)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cut", [3, 6])
+def test_a_restored_hold_continues_where_the_solve_stood(cut: int) -> None:
+    """ADR-014 D: a checkpoint taken during the hold resumes it, bit for bit.
+
+    Defects caught: the count not restored (the resumed solve stops late); the
+    count restored but the window not; a count at or past the hold accepted.
+    """
+    steps = _geometric(0.5, RATE_WINDOW + 30, 1e-30)
+    k = _answers(_held_rule(1), steps).index(True)
+    split = k + cut
+    whole = _answers(_held_rule(10), steps)
+    first = _held_rule(10)
+    head = _answers(first, steps[:split])
+    assert first.held == cut
+    window, _ = first.window()
+    second = _held_rule(10)
+    second.restore(window, (), first.held)
+    assert head + _answers(second, steps[split:]) == whole
+    for bad in (10, 11, -1):
+        with pytest.raises(ValueError, match="held must be from 0 to 9"):
+            _held_rule(10).restore(window, (), bad)
+    with pytest.raises(ValueError, match="at most the 2 steps"):
+        _held_rule(10).restore((1e-3, 1e-4), (), 3)
+    with pytest.raises(ValueError, match="held must be an int"):
+        _held_rule(10).restore(window, (), True)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+def test_the_scale_is_the_median_of_the_live_cells() -> None:
+    """AUD-05: (e)'s scale reads the mask it is given, the live cells from version 6.
+
+    Defect caught: the scale read over FLUID cells alone, leaving out the ring of
+    air cells along the domain's edges (the solver hands in ``cell_type != SOLID``).
+    """
+    nu_t = np.array([[9.0, 9.0, 9.0], [9.0, 1.0, 9.0], [9.0, 9.0, 9.0]])
+    live = np.ones_like(nu_t, dtype=bool)
+    fluid = np.zeros_like(live)
+    fluid[1, 1] = True
+    assert viscosity_scale(0.5, nu_t, live) == 0.5 + 9.0
+    assert viscosity_scale(0.5, nu_t, fluid) == 0.5 + 1.0

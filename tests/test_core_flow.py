@@ -125,10 +125,11 @@ def _pair(
     flux_scale: float = 1.3,
     error_tol: float = 1e-6,
     imbalance_tol: float = 1e-9,
+    hold: int = 1,
 ) -> tuple[ErrorEstimateRule, "_cfdcore.StoppingRule2"]:
     """The reference's rule and the core's, from the same arguments."""
     arguments = (velocity_scale, flux_scale, error_tol, imbalance_tol)
-    keys = {"viscosity_condition": viscosity_condition}
+    keys = {"viscosity_condition": viscosity_condition, "hold": hold}
     return (
         ErrorEstimateRule(*arguments, **keys),
         core_backend.error_estimate_rule(*arguments, **keys),
@@ -150,6 +151,8 @@ class Imbalance:
 
 
 PASSING = (1e-10, 1e-7, -5e-10)
+# An iteration whose own solves met their stops (rule version 6).
+INNER = {"pressure_capped": False, "solves_converged": True}
 
 
 def _feed(
@@ -158,15 +161,20 @@ def _feed(
     viscosity: list[float] | None = None,
     scales: list[float] | None = None,
     reading: tuple[float, float, float] = PASSING,
+    capped: list[bool] | None = None,
+    converged: list[bool] | None = None,
 ) -> tuple[list[bool], list[bool], list[int]]:
     """Both rules fed the same steps: each one's verdicts, and the calls each made."""
     ref, core = rules
     verdicts: tuple[list[bool], list[bool]] = ([], [])
     calls = []
     for n, step in enumerate(steps):
-        keys = {}
+        keys: dict[str, object] = {
+            "pressure_capped": False if capped is None else capped[n],
+            "solves_converged": True if converged is None else converged[n],
+        }
         if viscosity is not None and scales is not None:
-            keys = {"viscosity_step": viscosity[n], "nu_scale": scales[n]}
+            keys |= {"viscosity_step": viscosity[n], "nu_scale": scales[n]}
         counted = [Imbalance(*reading), Imbalance(*reading)]
         verdicts[0].append(ref.update(step, counted[0], **keys))
         verdicts[1].append(core.update(step, counted[1], **keys))
@@ -192,6 +200,10 @@ def _assert_estimates(
     for a, b, step, scale in zip(got, expected, steps, scales, strict=True):
         assert math.isinf(a) == math.isinf(b), (a, b)
         if math.isinf(b):
+            continue
+        if step == 0.0:
+            # An exact fixed point (rule version 6): zero on both, bit for bit.
+            assert a == b == 0.0, (a, b)
             continue
         factor = 1.0 + b * scale / step
         worst = max(worst, _relative(a, b) / factor)
@@ -238,7 +250,11 @@ def test_a_constant_history_has_its_rate_at_one() -> None:
 def test_a_step_that_is_zero_or_not_finite_leaves_no_estimate_while_in_the_window(
     planted: float,
 ) -> None:
-    """The plant reads inf until it leaves the window, then the estimates resume."""
+    """The plant reads inf until it leaves the window, then the estimates resume.
+
+    A zero is an exact fixed point on the step it is the last of (rule version
+    6): its estimate is zero there, and inf while it stays inside the window.
+    """
     rules = _pair()
     steps = _geometric(0.95, 3 * RATE_WINDOW)
     at = RATE_WINDOW + 20
@@ -250,6 +266,9 @@ def test_a_step_that_is_zero_or_not_finite_leaves_no_estimate_while_in_the_windo
         ref.estimate_history, core.estimate_history, steps, [0.45] * len(steps)
     )
     for n, estimate in enumerate(core.estimate_history):
+        if planted == 0.0 and n == at:
+            assert estimate == ref.estimate_history[n] == 0.0
+            continue
         held = at <= n < at + RATE_WINDOW
         assert math.isinf(estimate) == (held or n < RATE_WINDOW - 1), n
 
@@ -294,10 +313,10 @@ def test_condition_a_fails_alone() -> None:
 
 @pytest.mark.parametrize("fails", ["none", "e", "a"])
 def test_condition_e_is_read_with_its_own_scale(fails: str) -> None:
-    """(e) on: its estimate over the scale handed with each step, and the version 5."""
+    """(e) on: its estimate over the scale handed with each step, and the version 6."""
     rules = _pair(viscosity_condition=True)
     ref, core = rules
-    assert ref.version == core.version == 5
+    assert ref.version == core.version == 6
     n = RATE_WINDOW + 3
     steps = _below_tolerance_history() if fails != "a" else _geometric(0.99, n)
     viscosity = _geometric(0.5 if fails != "e" else 0.999, n, first=1e-9)
@@ -317,10 +336,10 @@ def test_condition_e_is_read_with_its_own_scale(fails: str) -> None:
     assert core.window() == ref.window()
 
 
-def test_condition_e_off_is_version_3_with_no_viscosity_readings() -> None:
-    """(e) off: the version 3, and the viscosity's histories and window empty."""
+def test_condition_e_off_is_version_6_with_no_viscosity_readings() -> None:
+    """(e) off: the version 6, and the viscosity's histories and window empty."""
     ref, core = _pair()
-    assert ref.version == core.version == 3
+    assert ref.version == core.version == 6
     _feed((ref, core), _below_tolerance_history())
     assert core.viscosity_estimate_history == core.viscosity_scale_history == []
     assert core.window()[1] == ()
@@ -382,9 +401,9 @@ def test_the_rules_construction_is_refused_as_the_reference_refuses_it(
 ) -> None:
     """Each scale and tolerance positive and finite, a bool refused; the condition a bool."""
     with pytest.raises(error) as expected:
-        ErrorEstimateRule(*arguments, **keys)
+        ErrorEstimateRule(*arguments, **keys, hold=1)
     with pytest.raises(error) as got:
-        core_backend.error_estimate_rule(*arguments, **keys)
+        core_backend.error_estimate_rule(*arguments, **keys, hold=1)
     assert str(got.value) == str(expected.value)
 
 
@@ -407,7 +426,7 @@ def test_update_is_refused_as_the_reference_refuses_it(on: bool, keys: dict) -> 
     messages = []
     for rule in rules:
         with pytest.raises(ValueError) as raised:
-            rule.update(1e-3, Imbalance(*PASSING), **keys)
+            rule.update(1e-3, Imbalance(*PASSING), **keys, **INNER)
         messages.append(str(raised.value))
     assert messages[1] == messages[0]
     assert rules[1].estimate_history == rules[0].estimate_history == []
@@ -438,12 +457,108 @@ def test_restore_is_refused_as_the_reference_refuses_it(
     for rule in rules:
         if taken:
             keys = {"viscosity_step": 1e-6, "nu_scale": 1e-5} if on else {}
-            rule.update(1e-3, Imbalance(*PASSING), **keys)
+            rule.update(1e-3, Imbalance(*PASSING), **keys, **INNER)
         with pytest.raises(ValueError) as raised:
             rule.restore(steps, viscosity)
         messages.append(str(raised.value))
         assert rule.window()[0] == ((1e-3,) if taken else ())
     assert messages[1] == messages[0]
+
+
+@pytest.mark.parametrize("hold", [1, 3, 10])
+@pytest.mark.parametrize("gate", ["none", "capped", "unconverged", "imbalance"])
+def test_the_hold_and_the_solves_gates_are_the_references(hold: int, gate: str) -> None:
+    """Rule version 6: the hold's count, the cap and the solves' gates, verdict by verdict.
+
+    An iteration inside the hold fails one gate: the count starts again, on both
+    rules alike, and the imbalance is read where the reference reads it.
+    Defects caught: the core's hold off by one, kept across a failure, or
+    ignoring the cap or the solves' outcome.
+    """
+    n = RATE_WINDOW + 40
+    steps = list(_geometric(0.5, n, first=1e-6))
+    capped = [False] * n
+    converged = [True] * n
+    readings = PASSING
+    at = RATE_WINDOW + 5
+    if gate == "capped":
+        capped[at] = True
+    elif gate == "unconverged":
+        converged[at] = False
+    rules = _pair(hold=hold)
+    if gate == "imbalance":
+        ref_v, core_v, calls = [], [], []
+        for k, step in enumerate(steps):
+            reading = (1.0, 1e-7, 0.0) if k == at else readings
+            r, c, m = _feed(rules, [step], reading=reading)
+            ref_v += r
+            core_v += c
+            calls += m
+    else:
+        ref_v, core_v, calls = _feed(rules, steps, capped=capped, converged=converged)
+    assert core_v == ref_v
+    assert any(core_v)
+    assert rules[1].held == rules[0].held
+    if gate in ("capped", "unconverged"):
+        assert calls[at] == 0
+
+
+def test_an_exact_fixed_point_is_zero_error_on_both_rules() -> None:
+    """AUD-07: a last step of exactly zero estimates zero on the core as on the reference."""
+    rules = _pair()
+    ref_v, core_v, _ = _feed(rules, [1e-3, 5e-4, 0.0])
+    assert core_v == ref_v == [False, False, True]
+    assert rules[1].estimate_history[-1] == rules[0].estimate_history[-1] == 0.0
+    assert (
+        core_backend.error_estimate_rule(0.45, 1.3, 1e-6, 1e-9, hold=1).estimate_of(
+            [2.0, 0.0], 0.45
+        )
+        == 0.0
+    )
+
+
+@pytest.mark.parametrize("held", [0, 2, 9])
+def test_a_restored_hold_continues_on_both_rules(held: int) -> None:
+    """The hold's count restored into a new rule: the next verdicts are the reference's."""
+    whole = list(_geometric(0.5, RATE_WINDOW + 20, first=1e-6))
+    window, tail = tuple(whole[:RATE_WINDOW]), whole[RATE_WINDOW:]
+    out = []
+    for rule in _pair(hold=10):
+        rule.restore(window, (), held)
+        assert rule.held == held
+        out.append(rule)
+    ref_v, core_v, _ = _feed(tuple(out), tail)  # type: ignore[arg-type]
+    assert core_v == ref_v
+    assert core_v.index(True) == 10 - held - 1
+
+
+@pytest.mark.parametrize("held", [10, 11, -1, True, 1.0])
+def test_a_hold_count_out_of_range_is_refused_as_the_reference_refuses_it(
+    held: object,
+) -> None:
+    """A count at or past the hold, negative, a bool or a float: the same refusal."""
+    window = tuple(_geometric(0.5, RATE_WINDOW, first=1e-6))
+    messages = []
+    for rule in _pair(hold=10):
+        with pytest.raises(ValueError) as raised:
+            rule.restore(window, (), held)  # type: ignore[arg-type]
+        messages.append(str(raised.value))
+        assert rule.window() == ((), ())
+    assert messages[1] == messages[0]
+
+
+@pytest.mark.parametrize(
+    ("hold", "error"), [(0, ValueError), (True, TypeError), (2.0, TypeError)]
+)
+def test_a_bad_hold_is_refused_as_the_reference_refuses_it(
+    hold: object, error: type[Exception]
+) -> None:
+    """The hold: an int of at least one, a bool refused, in the reference's words."""
+    with pytest.raises(error) as expected:
+        ErrorEstimateRule(0.45, 1.3, 1e-6, 1e-9, hold=hold)  # type: ignore[arg-type]
+    with pytest.raises(error) as got:
+        core_backend.error_estimate_rule(0.45, 1.3, 1e-6, 1e-9, hold=hold)  # type: ignore[arg-type]
+    assert str(got.value) == str(expected.value)
 
 
 def test_the_rate_fits_x_dot_x_is_exact_at_the_window() -> None:
@@ -692,13 +807,14 @@ class _RuleInputs:
             imbalance: object,
             viscosity_step: float | None = None,
             nu_scale: float | None = None,
+            **flags: bool,
         ) -> bool:
             kept["step"].append(step)
             kept["viscosity_step"].append(
                 math.nan if viscosity_step is None else viscosity_step
             )
             kept["nu_scale"].append(math.nan if nu_scale is None else nu_scale)
-            return original(rule, step, imbalance, viscosity_step, nu_scale)  # type: ignore[arg-type]
+            return original(rule, step, imbalance, viscosity_step, nu_scale, **flags)  # type: ignore[arg-type]
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(ErrorEstimateRule, "update", update)
@@ -800,7 +916,11 @@ def test_outer_iterations_are_within_level_one_as_the_reference_runs(
 
     The correction is a chain whose own differences a later block can amplify
     (ADR-017 G), so the field bound is level one's on the outer iterations' result,
-    with the conjugate gradients' counts equal.
+    with the conjugate gradients' counts equal. From prompt 121 the wall cells'
+    production is quadratic in the slip, which doubles a relative difference the
+    faces carry into it, so k, eps and nu_t are held to twice level one (the
+    stretched coupled room's corner cell read 1.45 times level one); the blocks
+    themselves stay bit for bit (``..._block_by_block``).
     """
     ref, core = _pair_of_solves(name, mode, 3, dots=False)
     assert core.last_pressure_iterations == ref.last_pressure_iterations
@@ -810,7 +930,8 @@ def test_outer_iterations_are_within_level_one_as_the_reference_runs(
             continue
         got = getattr(core.flow_state, field)
         scale = float(np.max(np.abs(expected)))
-        assert float(np.max(np.abs(got - expected))) <= LEVEL_ONE * scale, field
+        bound = (2.0 if field in ("k", "eps", "nu_t") else 1.0) * LEVEL_ONE * scale
+        assert float(np.max(np.abs(got - expected))) <= bound, field
     for a, b in zip(core.residual_history, ref.residual_history, strict=True):
         assert _relative(a, b) <= 1e-9
 
@@ -1161,7 +1282,11 @@ def test_a_checkpoint_of_either_side_resumed_by_the_other_reaches_its_stop(
 
 
 def test_a_warm_start_is_the_references_at_level_two() -> None:
-    """A converged state warm-started under its own boundaries: both stop when the window fills."""
+    """A converged state warm-started under its own boundaries: both stop after the hold.
+
+    The window fills, every condition then holds, and the hold (rule version 6)
+    ends both solves hold - 1 outer iterations later.
+    """
     raw = _solve_raw(ROOM, "coupled")
     reference, _ = _whole(StaggeredSolver, raw)
     state = reference.flow_state
@@ -1170,7 +1295,10 @@ def test_a_warm_start_is_the_references_at_level_two() -> None:
         _whole(kind, raw, initial=state)[0] for kind in (StaggeredSolver, CoreSolver)
     ]
     _assert_level_two(warm[1], warm[0])
-    assert warm[1].flow_state.outer == warm[0].flow_state.outer == RATE_WINDOW
+    hold = SimConfig.from_dict(raw).hold
+    assert (
+        warm[1].flow_state.outer == warm[0].flow_state.outer == RATE_WINDOW + hold - 1
+    )
 
 
 # ---- The binding's refusals ------------------------------------------------------
@@ -1196,7 +1324,6 @@ def test_flow2_refuses_modules_of_another_grid_or_mode() -> None:
         modules.outlets,
         None,
         None,
-        FLUID,
         config.mu,
         config.rho,
         config.mu / config.rho,
@@ -1206,13 +1333,15 @@ def test_flow2_refuses_modules_of_another_grid_or_mode() -> None:
         None,
     ]
     _cfdcore.Flow2(*arguments)
+    hold_zero = ("error_estimate", RATE_WINDOW, 6, 6, 0.45, 1.3, 1e-6, 1e-9, 0)
     for at, value, error, message in [
         (3, other, ValueError, "another grid"),
-        (12, ("stop", 1e-6), ValueError, "'velocity_step' or 'error_estimate'"),
-        (12, ("velocity_step",), TypeError, "convergence_tol"),
-        (12, ("velocity_step", -1.0), ValueError, "bound"),
-        (7, 0.0, ValueError, "not finite and positive"),
-        (6, 99, ValueError, "no cell is FLUID"),
+        (11, ("stop", 1e-6), ValueError, "'velocity_step' or 'error_estimate'"),
+        (11, ("velocity_step",), TypeError, "convergence_tol"),
+        (11, ("velocity_step", -1.0), ValueError, "bound"),
+        (11, hold_zero, ValueError, "hold must be at least 1"),
+        (11, hold_zero[:-1], TypeError, "mass_imbalance_tol, hold"),
+        (6, 0.0, ValueError, "not finite and positive"),
     ]:
         changed = list(arguments)
         changed[at] = value
@@ -1236,10 +1365,12 @@ def test_flow2s_state_and_chunks_are_refused_when_they_do_not_fit() -> None:
     with pytest.raises(ValueError, match="at least one outer iteration"):
         core.solve_steady(0, 0)
     with pytest.raises(ValueError, match="not one the rule restores"):
-        core.restore((1e-3,), (1e-6,))
+        core.restore((1e-3,), (1e-6,), 0)
+    with pytest.raises(ValueError, match="not one the rule restores"):
+        core.restore((1e-3,), (), 5)
     chunk = core.solve_steady(2, 0)
     assert chunk["outer"] == 2 and chunk["failure"] is None
-    assert core.rule_version == 3
+    assert core.rule_version == 6
     fields = core.flow_fields()
     assert set(fields) == {"u", "v", "p"}
 
@@ -1322,21 +1453,21 @@ def _estimates_first_hold(solver: CoreSolver, bound: float) -> int | None:
 
 
 @pytest.mark.parametrize(
-    ("name", "mode", "cap", "tolerance", "stop"),
+    ("name", "mode", "rtol", "tolerance", "stop"),
     [
         pytest.param(
             "cavity",
             "laminar",
-            2,
-            1e-5,
+            0.2,
+            1e-6,
             "error_estimate_and_continuity",
             id="cavity-later",
         ),
-        pytest.param("cavity", "laminar", 2, 1e-12, CAP_STOP, id="cavity-to-the-cap"),
+        pytest.param("cavity", "laminar", 0.2, 1e-12, CAP_STOP, id="cavity-to-the-cap"),
         pytest.param(
-            ROOM, "coupled", 4, 1e-5, "error_estimate_and_continuity", id="room-later"
+            ROOM, "coupled", 0.2, 1e-6, "error_estimate_and_continuity", id="room-later"
         ),
-        pytest.param(ROOM, "coupled", 4, 1e-8, CAP_STOP, id="room-to-the-cap"),
+        pytest.param(ROOM, "coupled", 0.2, 1e-12, CAP_STOP, id="room-to-the-cap"),
     ],
 )
 def test_the_stop_waits_for_continuity_as_the_reference_waits(
@@ -1344,17 +1475,18 @@ def test_the_stop_waits_for_continuity_as_the_reference_waits(
     caplog: pytest.LogCaptureFixture,
     name: str,
     mode: str,
-    cap: int,
+    rtol: float,
     tolerance: float,
     stop: str,
 ) -> None:
     """(a) and (e) hold long before the stop, and (b), (c) and (d) put it off.
 
-    The correction is capped at a few conjugate-gradient iterations and
+    The correction stops at a loose relative residual (``pressure_rtol``), short
+    of its cap, which from rule version 6 would itself refuse every iteration, and
     ``iteration_error_tol`` is 1, so that the estimates hold about a hundred outer
     iterations in while the imbalance is still above ``mass_imbalance_tol``. With the
-    tolerance at 1e-5 it falls below it later and the solve stops there, on both
-    sides at the same outer iteration; at 1e-8 or 1e-12 it never does and both run to
+    tolerance at 1e-6 it falls below it later and the solve stops there, on both
+    sides at the same outer iteration; at 1e-12 it never does and both run to
     their cap. A stop that dropped one of the conditions, or read the imbalance of
     another iterate, would stop where the estimates first hold. The log lines are
     compared too, the last two at a stop among them.
@@ -1365,7 +1497,7 @@ def test_the_stop_waits_for_continuity_as_the_reference_waits(
         name,
         mode,
         pressure_preconditioner="jacobi",
-        max_pressure_iter=cap,
+        pressure_rtol=rtol,
         max_simple_iter=260,
         iteration_error_tol=1.0,
         mass_imbalance_tol=tolerance,
@@ -2226,8 +2358,8 @@ def test_the_rule_versions_are_handed_in_and_each_refused_below_one() -> None:
     below one, not an int or a bool is refused at the binding, naming it.
     """
     arguments = [RATE_WINDOW, 7, 11, 0.45, 1.3, 1e-6, 1e-9]
-    assert _cfdcore.StoppingRule2(*arguments).version == 7
-    assert _cfdcore.StoppingRule2(*arguments, True).version == 11
+    assert _cfdcore.StoppingRule2(*arguments, hold=1).version == 7
+    assert _cfdcore.StoppingRule2(*arguments, True, hold=1).version == 11
     for position, name in ((1, "version_without_e"), (2, "version_with_e")):
         for bad, error in (
             (0, ValueError),
@@ -2238,7 +2370,7 @@ def test_the_rule_versions_are_handed_in_and_each_refused_below_one() -> None:
             spoilt = list(arguments)
             spoilt[position] = bad
             with pytest.raises(error, match=name):
-                _cfdcore.StoppingRule2(*spoilt)
+                _cfdcore.StoppingRule2(*spoilt, hold=1)
     _, config, solver, modules = _flow_parts()
     with pytest.raises(TypeError, match="version_without_e"):
         _cfdcore.Flow2(
@@ -2248,13 +2380,12 @@ def test_the_rule_versions_are_handed_in_and_each_refused_below_one() -> None:
             modules.outlets,
             None,
             None,
-            FLUID,
             config.mu,
             config.rho,
             config.mu / config.rho,
             1.0,
             solver.reference_velocity,
-            ("error_estimate", RATE_WINDOW, 0.45, 1.3, 1e-6, 1e-9),
+            ("error_estimate", RATE_WINDOW, 0.45, 1.3, 1e-6, 1e-9, 1e-9, 1e-9, 1),
             None,
         )
 
@@ -2271,7 +2402,7 @@ def test_a_window_restored_under_the_velocity_step_is_refused_as_no_rule() -> No
         modules, config, solver._boundary, solver.reference_velocity, None
     )
     assert core.rule_version is None and core.rule_keys is None
-    core.restore((), ())
-    for steps, viscosity in (((1e-3,), ()), ((), (1e-6,))):
+    core.restore((), (), 0)
+    for steps, viscosity, held in (((1e-3,), (), 0), ((), (1e-6,), 0), ((), (), 1)):
         with pytest.raises(ValueError, match="restored under velocity_step"):
-            core.restore(steps, viscosity)
+            core.restore(steps, viscosity, held)

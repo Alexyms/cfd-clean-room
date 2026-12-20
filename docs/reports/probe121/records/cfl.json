@@ -1,0 +1,209 @@
+{
+ "0.4": {
+  "commit": "a88d47a",
+  "dt_median": 0.0036235166228806293,
+  "frame_interval": 0.36235166228824767,
+  "sensors": {
+   "near_door": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 6.406295186724481e-43,
+     "peak_time": 45.35193405199746,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 1.8819500515347703e-43,
+     "peak_time": 45.34831053537458,
+     "clean": null
+    }
+   },
+   "above_gap_1": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 2.712613043948334e-35,
+     "peak_time": 42.74662560014494,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 8.299290726509072e-36,
+     "peak_time": 42.74300208352206,
+     "clean": null
+    }
+   },
+   "above_gap_2": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 4.890662888707573e-35,
+     "peak_time": 43.68511640547151,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 1.4631421925673022e-35,
+     "peak_time": 43.68511640547151,
+     "clean": null
+    }
+   },
+   "hood_entry": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 2.056073632903164e-41,
+     "peak_time": 22.21376811594203,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 5.950002667358257e-42,
+     "peak_time": 22.152173913043477,
+     "clean": null
+    }
+   }
+  },
+  "room": {
+   "room_clean_05um": 78.62668719992753,
+   "deposition_floor_05um": 1.5868349217765783e-05,
+   "deposition_wall_05um": 1.048238522364224e-75,
+   "outflow_05um": 0.9996126837616955
+  }
+ },
+ "0.2": {
+  "commit": "a88d47a",
+  "dt_median": 0.0018117993432156254,
+  "frame_interval": 0.18117993432227308,
+  "sensors": {
+   "near_door": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 6.423100099748471e-43,
+     "peak_time": 45.42090363492243,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 1.886710617636e-43,
+     "peak_time": 45.41728003623599,
+     "clean": null
+    }
+   },
+   "above_gap_1": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 2.6506781281935893e-35,
+     "peak_time": 42.79741818593591,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 8.109494627790527e-36,
+     "peak_time": 42.79560638659269,
+     "clean": null
+    }
+   },
+   "above_gap_2": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 4.892377267524608e-35,
+     "peak_time": 43.73955384441173,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 1.4636665095979484e-35,
+     "peak_time": 43.73774204506851,
+     "clean": null
+    }
+   },
+   "hood_entry": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 2.0553330682432146e-41,
+     "peak_time": 22.285162147472676,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 5.947829706443003e-42,
+     "peak_time": 22.216317410471646,
+     "clean": null
+    }
+   }
+  },
+  "room": {
+   "room_clean_05um": 78.44819386252972,
+   "deposition_floor_05um": 1.5868420501026605e-05,
+   "deposition_wall_05um": 1.047774974879653e-75,
+   "outflow_05um": 0.9996128946000263
+  }
+ },
+ "0.1": {
+  "commit": "a88d47a",
+  "dt_median": 0.0009058996716078127,
+  "frame_interval": 0.09058996716113654,
+  "sensors": {
+   "near_door": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 6.4334692207533245e-43,
+     "peak_time": 45.455327822443664,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 1.889765013523374e-43,
+     "peak_time": 45.45079832408561,
+     "clean": null
+    }
+   },
+   "above_gap_1": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 2.6233388684699957e-35,
+     "peak_time": 42.82368927641264,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 8.025967570485472e-36,
+     "peak_time": 42.821877477069414,
+     "clean": null
+    }
+   },
+   "above_gap_2": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 4.893247701628533e-35,
+     "peak_time": 43.76491903521685,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 1.4639323365320862e-35,
+     "peak_time": 43.763107235873626,
+     "clean": null
+    }
+   },
+   "hood_entry": {
+    "0.5 um": {
+     "arrival": null,
+     "peak": 2.05496661941347e-41,
+     "peak_time": 22.322674155267688,
+     "clean": null
+    },
+    "5 um": {
+     "arrival": null,
+     "peak": 5.946745914952672e-42,
+     "peak_time": 22.25110970196576,
+     "clean": null
+    }
+   }
+  },
+  "room": {
+   "room_clean_05um": 78.45000566187295,
+   "deposition_floor_05um": 1.5868446198725366e-05,
+   "deposition_wall_05um": 1.0475515435447202e-75,
+   "outflow_05um": 0.9996126589049561
+  }
+ }
+}

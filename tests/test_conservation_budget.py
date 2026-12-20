@@ -511,8 +511,17 @@ def _closed_box(
     return mesh, solver
 
 
-def _frame_budget(supplied: float, leftover: float, deposited: float) -> MassBudget:
-    """A frame's budget: ``supplied`` as the source, booked so the residual is zero."""
+def _frame_budget(
+    supplied: float,
+    leftover: float,
+    deposited: float,
+    absolute: float | None = None,
+) -> MassBudget:
+    """A frame's budget: ``supplied`` as the source, booked so the residual is zero.
+
+    ``absolute`` is the leftover's running absolute sum the steps booked (prompt
+    121); None, the default, is a frame written before it was.
+    """
     current = supplied - deposited - leftover
     return MassBudget(
         initial=0.0,
@@ -520,6 +529,7 @@ def _frame_budget(supplied: float, leftover: float, deposited: float) -> MassBud
         deposited={"floor": deposited, "ceiling": 0.0, "wall": 0.0, "obstacle": 0.0},
         current=current,
         leftover=leftover,
+        leftover_absolute=absolute,
     )
 
 
@@ -546,6 +556,25 @@ class TestTheLeftoverAccount:
         assert account.signed == 2.0 / 1000.0
         assert account.absolute == 10.0 / 1000.0
         assert account.frames == 4
+
+    def test_the_steps_own_sum_where_the_frames_hold_it(self) -> None:
+        """Prompt 121: a frame holding the steps' absolute sum states it, not the frames'.
+
+        The steps between the frames went +3, -5, +5, -1, +3 (accumulated 0,
+        +3, -2, +3, +2, the last frame +2 against the third's -1 read here as
+        frames 0, +3, -1, +2): the steps' absolute sum is 17, the frames' 10.
+        Defect caught: the frames' lower bound stated where the steps' sum is
+        known.
+        """
+        frames = [
+            _frame_budget(1000.0, leftover, 10.0, absolute)
+            for leftover, absolute in ((0.0, 0.0), (3.0, 3.0), (-1.0, 9.0), (2.0, 17.0))
+        ]
+        account = solver_transport.leftover_account(frames)
+        assert account.by_step is True
+        assert account.absolute == 17.0 / 1000.0
+        assert account.signed == 2.0 / 1000.0
+        assert solver_transport.leftover_account(self.frames()).by_step is False
 
     def test_an_unknown_leftover_or_no_supply_is_refused(self) -> None:
         unknown = [*self.frames()[:2], replace(self.frames()[2], leftover=None)]
@@ -587,11 +616,17 @@ class TestSolverBudget:
         still = uniform_face_field(mesh, 0.0, 0.0)
         c = np.random.default_rng(21).uniform(0.0, 1e5, mesh.cell_type.shape)
         total = 0.0
+        absolute = 0.0
         for _ in range(40):
             c = solver.solve_timestep(c, still, 0, 0.02)
             total += solver.last_leftover
+            absolute += abs(solver.last_leftover)
         budget = solver.budget[0]
         assert budget.leftover == total
+        # Prompt 121: the running absolute sum, every step, in the step's order.
+        # Defect caught: the signed leftover summed there, or a step left out.
+        assert budget.leftover_absolute == absolute
+        assert absolute > abs(total) or absolute == abs(total) > 0.0
         assert abs(budget.leftover) > 1e-9 * budget.supplied()
         assert abs(budget.relative()) <= 1e-13
         assert abs(budget.relative() + budget.leftover_relative()) > 1e-9

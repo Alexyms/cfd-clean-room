@@ -30,6 +30,7 @@ stations shifted by one place against their data (the criterion and the
 station lookup on a linear width).
 """
 
+import dataclasses
 import re
 import sys
 from collections.abc import Callable
@@ -44,7 +45,7 @@ import benchmark
 
 from src.boundary_staggered import StaggeredBoundary
 from src.mesh import Mesh
-from src.solver_staggered import StaggeredSolver
+from src.solver_staggered import StaggeredSolver, wall_friction
 from validation import line_source as ls
 from validation.cases import (
     CASE_GRIDS,
@@ -661,13 +662,54 @@ def solved() -> ls.Solution:
 class TestVal024:
     """VAL-024: the decay exponent and the plume width against Warhaft (1984)."""
 
-    def test_the_flow_stops_by_its_rule_and_the_plume_by_steadiness(
+    def test_the_flow_stops_by_its_rule_and_the_plume_is_finite_and_non_negative(
         self, solved: ls.Solution
     ) -> None:
         assert solved.flow["stop_reason"] == "error_estimate_and_continuity"
-        assert solved.march["stopped_by"] == "steady"
-        assert solved.march["last_relative_change"] <= ls.STEADY_RTOL
-        assert np.isfinite(solved.field).all() and solved.field.min() >= 0.0
+        for field in (solved.field, solved.window.at_cap, solved.window.at_end):
+            assert np.isfinite(field).all() and field.min() >= 0.0
+
+    def test_the_scored_widths_and_the_decay_are_unchanged_from_3_to_6_s(
+        self, solved: ls.Solution, record_property: Callable[[str, object], None]
+    ) -> None:
+        """The plume is steady where it is scored (Alex, 2026-12-20).
+
+        The march's own relative change need not reach STEADY_RTOL: on some
+        arithmetic (the CI runner's) the march settles into a cycle of about
+        1e-5 of the peak next to the outlet, the UMIST limiter's switching. The
+        scored widths at TIME_CAP and at WINDOW_END agree to WINDOW_RTOL. The
+        decay exponent reads the flow's k, which the march does not move, so its
+        clause holds by construction; it is asserted so that a score read from
+        the plume would be seen.
+        """
+        check = ls.window_check(solved.mesh, solved.config, solved.k, solved.window)
+        record_property("window_decay_change", check["decay_change"])
+        for station, change in check["width_changes"].items():
+            record_property(f"window_width_change_{station:g}M", change)
+        assert set(check["width_changes"]) == set(ls.SCORED_STATIONS_M)
+        assert check["decay_change"] <= ls.WINDOW_RTOL
+        for station, change in check["width_changes"].items():
+            assert change <= ls.WINDOW_RTOL, station
+        assert check["steady"]
+
+    def test_the_outlet_cycle_stays_within_its_measured_bound(
+        self, solved: ls.Solution, record_property: Callable[[str, object], None]
+    ) -> None:
+        """The cycle's amplitude after TIME_CAP is at most CYCLE_BOUND.
+
+        The bound is twice the largest amplitude measured on the runner's
+        arithmetic (1.24e-5), so a cycle that grows fails here; where the march
+        reaches a fixed point the amplitude is rounding.
+        """
+        window = solved.window
+        record_property("cycle_amplitude", window.cycle_amplitude)
+        record_property("cycle_cell", list(window.cycle_cell))
+        print(
+            f"VAL-024 march after {ls.TIME_CAP:g} s: largest step change "
+            f"{window.cycle_amplitude:.3g} of the peak at cell {window.cycle_cell}"
+        )
+        assert window.cycle_amplitude <= ls.CYCLE_BOUND
+        assert ls.window_check(solved.mesh, solved.config, solved.k, window)["passed"]
 
     def test_val024_the_decay_exponent_is_within_0_1_of_the_models_own(
         self, solved: ls.Solution, record_property: Callable[[str, object], None]
@@ -718,6 +760,38 @@ class TestVal024:
         assert report["passed"]
 
     # -- planted defects, through the solved fields --------------------------
+
+    def test_a_plume_still_spreading_fails_the_window(
+        self, solved: ls.Solution
+    ) -> None:
+        """Planted: the 6 s plume spread across the rows by a millionth of a blend.
+
+        Each column of the end field takes 1e-6 of its neighbours above and
+        below, which widens a scored width by about 5e-7 at 50 M, five hundred
+        times WINDOW_RTOL. Defect caught: a window that cannot see a plume
+        still spreading where it is scored.
+        """
+        end = solved.window.at_end
+        blend = 1.0e-6
+        spread = (1.0 - 2.0 * blend) * end + blend * (
+            np.roll(end, 1, axis=0) + np.roll(end, -1, axis=0)
+        )
+        planted = dataclasses.replace(solved.window, at_end=spread)
+        check = ls.window_check(solved.mesh, solved.config, solved.k, planted)
+        assert max(check["width_changes"].values()) > 100 * ls.WINDOW_RTOL
+        assert not check["steady"] and not check["passed"]
+
+    def test_a_cycle_above_its_bound_fails_and_one_at_it_passes(
+        self, solved: ls.Solution
+    ) -> None:
+        """Planted: the amplitude set just above CYCLE_BOUND, then at it."""
+        above = dataclasses.replace(
+            solved.window, cycle_amplitude=ls.CYCLE_BOUND * (1.0 + 1e-9)
+        )
+        check = ls.window_check(solved.mesh, solved.config, solved.k, above)
+        assert not check["bounded"] and not check["passed"]
+        at = dataclasses.replace(solved.window, cycle_amplitude=ls.CYCLE_BOUND)
+        assert ls.window_check(solved.mesh, solved.config, solved.k, at)["bounded"]
 
     def test_the_decay_on_the_wrong_axis_fails_the_decay_clause(
         self, solved: ls.Solution, monkeypatch: pytest.MonkeyPatch
@@ -832,7 +906,8 @@ class TestHarnessRow:
         solver.solve_steady()
         state, faces = solver.flow_state, solver.face_velocities
         assert state is not None and faces is not None
-        field, march = ls.march_scalar(mesh, config, state.nu_t, faces)
+        friction = wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+        field, march = ls.march_scalar(mesh, config, state.nu_t, faces, friction)
         report = ls.evaluate(mesh, config, np.array(state.k), field)
         assert accuracy["report"] == report
         assert accuracy["value"] == report["value"]
@@ -850,6 +925,46 @@ class TestHarnessRow:
         assert len({round(v, 12) for v in components.values()}) == len(components)
         assert row["trajectory"][-1]["error"] == accuracy["value"]
         assert row["outcome"]["converged"] is False
+
+    def test_the_window_is_the_suites_march_held_open(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``march_window``'s field at the cap is ``march_scalar``'s at the cap.
+
+        On the tiny case with no steady stop, the window's TIME_CAP field is the
+        suite's march's bit for bit, its end field is three more steps of the
+        same solver, and its amplitude is the largest change of those steps.
+        Defects caught: the window started from another state, the cap field
+        taken a step off, the amplitude read from a step before the cap.
+        """
+        config = self.tiny(monkeypatch)
+        monkeypatch.setattr(ls, "STEADY_RTOL", 0.0)
+        mesh = Mesh(config)
+        solver = StaggeredSolver(mesh, config, StaggeredBoundary(mesh, config))
+        solver.solve_steady()
+        state, faces = solver.flow_state, solver.face_velocities
+        assert state is not None and faces is not None
+        friction = wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+        field, march = ls.march_scalar(mesh, config, state.nu_t, faces, friction)
+        dt = float(march["dt"])
+        monkeypatch.setattr(ls, "WINDOW_END", march["t_end"] + 2.5 * dt)
+        window = ls.march_window(mesh, config, state.nu_t, faces, friction)
+        assert march["stopped_by"] == "cap"
+        assert np.array_equal(window.at_cap, field)
+        assert window.steps == march["steps"] + 3 and window.dt == dt
+
+        transport, viscosity, sources = ls._march_setup(
+            mesh, config, state.nu_t, friction
+        )
+        current, changes = field, []
+        for _ in range(3):
+            new = transport.solve_timestep(
+                current, faces, 0, dt, sources=sources, eddy_viscosity=viscosity
+            )
+            changes.append(float(np.abs(new - current).max() / new.max()))
+            current = new
+        assert np.array_equal(window.at_end, current)
+        assert window.cycle_amplitude == max(changes)
 
     def test_the_family_is_scored_from_the_final_flow(self) -> None:
         assert benchmark.LINE_SOURCE_FAMILY in benchmark.FACE_SCORED_FAMILIES

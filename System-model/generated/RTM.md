@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 96ee10ca3b3d7d43). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a3e608bb5040144a). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `96ee10ca3b3d7d43`
+- Model hash: `a3e608bb5040144a`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -89,6 +89,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-T07 | carryTheParticles | VAL-003 | Test | ci | - | `tests/test_diffusion.py` | - |
 | REQ-T08 | carryTheParticles | VAL-004 | Test | ci | - | `tests/test_advection.py` | - |
 | REQ-T09 | carryTheParticles | VAL-010 | Test | ci | - | `tests/test_particles.py::TestDepositionVelocityValidation` | - |
+| REQ-T09 | carryTheParticles | VAL-025 | Test | ci | - | `tests/test_particles.py::TestLaiNazaroffValidation` | - |
 | REQ-T10 | carryTheParticles | VAL-011 | Test | ci | - | `tests/test_particles.py::TestHepaEfficiencyValidation` | - |
 | REQ-T11 | carryTheParticles | VAL-012 | Test | ci | - | `tests/test_constancy.py` | - |
 | REQ-T12 | carryTheParticles | VAL-004 | Test | ci | - | `tests/test_advection.py` | - |
@@ -230,7 +231,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-T01-4 | carryTheParticles | VC-T01-4 | Test | ci | - | `tests/test_diffusion.py`<br>`tests/test_constancy.py` | - |
 | OBL-T01-5 | carryTheParticles | VC-T01-5 | Test | ci | - | `tests/test_solver_transport.py::TestConstruction::test_conditions_of_the_wrong_shape_are_refused`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_conditions_of_a_dtype_the_contract_does_not_name_are_refused`<br>`tests/test_solver_transport.py::TestArgumentChecks::test_conditions_with_a_nan_or_a_negative_deposition_are_refused`<br>`tests/test_boundary_concentration.py::TestSynthetic::test_every_array_has_the_documented_shape_dtype_and_is_read_only` | - |
 | OBL-T03-1 | carryTheParticles | VC-T03-1 | Test | ci | - | `tests/test_solver_transport.py::TestSettlingAndDeposition` | - |
-| OBL-T03-2 | carryTheParticles | VC-T03-2 | Test | ci | - | `tests/test_boundary_concentration.py::TestSynthetic::test_settling_mask_excludes_the_domain_top_and_bottom_and_the_obstacle`<br>`tests/test_boundary_concentration.py::TestProduct::test_floor_returns_carry_nothing_in_and_do_not_settle` | - |
+| OBL-T03-2 | carryTheParticles | VC-T03-2 | Test | ci | - | `tests/test_boundary_concentration.py::TestSynthetic::test_settling_mask_is_the_air_between_and_the_openings_but_not_the_walls`<br>`tests/test_boundary_concentration.py::TestProduct::test_floor_returns_carry_nothing_in_and_settle_out` | - |
 | OBL-T05-1 | carryTheParticles | VC-T05-1 | Test | ci | - | `tests/test_conservation_budget.py::TestSolverBudget::test_each_step_books_its_leftover_and_the_budget_closes`<br>`tests/test_conservation_budget.py::TestMassBudgetLeftover`<br>`tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_the_budget_closes_with_everything_on_over_an_arbitrary_field` | - |
 | OBL-T05-2 | carryTheParticles | VC-T05-2 | Test | ci | - | `tests/test_conservation_budget.py::TestSolverBudget::test_each_step_s_leftover_is_within_its_share`<br>`tests/test_conservation_budget.py::TestSolverBudget::test_the_share_made_the_solve_take_more_sweeps`<br>`tests/test_conservation_budget.py::TestSolverBudget::test_the_first_release_step_gets_a_share_with_its_own_source_in_the_supply`<br>`tests/test_time_integration.py::TestConservationBudget::test_every_steps_leftover_is_within_its_share_and_the_bound_holds` | - |
 | OBL-T05-3 | carryTheParticles, runAScenario | VC-T05-3 | Test | ci | - | `tests/test_conservation_budget.py::TestSolverBudget::test_the_refusal_fires_when_the_accumulated_leftover_reaches_the_limit`<br>`tests/test_conservation_budget.py::TestSolverBudget::test_the_refusal_reads_the_supply_not_the_content`<br>`tests/test_time_integration.py::TestConservationBudget::test_a_breach_exits_1_and_leaves_the_checkpoint` | - |
@@ -239,7 +240,7 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-T05-6 | carryTheParticles | VC-T05-6 | Test | ci | - | `tests/test_solver_transport.py::TestArgumentChecks::test_a_nan_face_velocity_is_refused_before_any_arithmetic`<br>`tests/test_solver_transport.py::TestEddyViscosityRefusals::test_a_bad_field_is_refused_and_the_budget_untouched` | - |
 | OBL-T05-7 | recordAndPresent | VC-T05-7 | Test | ci | - | `tests/test_io_manager.py::TestFrames::test_what_is_written_is_what_is_read`<br>`tests/test_io_manager.py::TestFrames::test_an_unknown_leftover_is_stored_and_read_back_as_unknown` | - |
 | OBL-T09-1 | carryTheParticles | VC-T09-1 | Test | ci | - | `tests/test_boundary_concentration.py::TestSynthetic::test_obstacle_and_edge_faces_take_the_surface_their_normal_gives`<br>`tests/test_boundary_concentration.py::TestSynthetic::test_deposition_surface_override_reaches_exactly_the_overridden_faces`<br>`tests/test_boundary_concentration.py::TestSynthetic::test_classes_differ_only_where_deposition_depends_on_the_class`<br>`tests/test_solver_transport.py::TestWithTheRealBoundaryLayer::test_obstacle_faces_are_booked_as_obstacle_and_domain_faces_by_surface` | - |
-| OBL-T09-2 | carryTheParticles | VC-T09-2 | Test | ci | - | `tests/test_particles.py::TestParticlePhysicsUnit::test_all_settling_positive`<br>`tests/test_particles.py::TestParticlePhysicsUnit::test_deposition_all_positive`<br>`tests/test_particles.py::TestParticlePhysicsUnit::test_deposition_floor_greater_than_wall`<br>`tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_floor_removes_once_and_the_floor_row_is_stationary` | - |
+| OBL-T09-2 | carryTheParticles | VC-T09-2 | Test | ci | - | `tests/test_particles.py::TestParticlePhysicsUnit::test_all_settling_positive`<br>`tests/test_particles.py::TestParticlePhysicsUnit::test_gravity_orders_the_three_orientations`<br>`tests/test_particles.py::TestParticlePhysicsUnit::test_the_still_air_limits`<br>`tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_floor_removes_once_and_the_floor_row_is_stationary` | - |
 | OBL-T10-1 | carryTheParticles | VC-T10-1 | Test | ci | - | `tests/test_boundary_concentration.py::TestProduct::test_a_filtered_supply_carries_the_value_times_one_minus_its_efficiency`<br>`tests/test_boundary_concentration.py::TestProduct::test_clean_supply_carries_nothing_in`<br>`tests/test_boundary_concentration.py::TestSynthetic::test_inflow_is_zero_everywhere_with_no_concentration_key` | - |
 | OBL-T12-1 | carryTheParticles | VC-T12-1 | Test | ci | - | `tests/test_solver_transport.py::TestLimiter`<br>`tests/test_scalar_scheme.py::TestUniformField` | - |
 | OBL-T12-2 | carryTheParticles | VC-T12-2 | Test | ci | - | `tests/test_scalar_scheme.py::TestPositivity`<br>`tests/test_scalar_scheme.py::TestConjugateGradient::test_the_transport_solver_asks_for_jacobi`<br>`tests/test_solver_transport.py::TestSettlingAndDeposition::test_the_deposition_sink_is_implicit_so_a_thin_cell_cannot_go_negative` | - |
@@ -274,7 +275,7 @@ An accepted requirement every case of which is pending on later work names no te
 | VAL-007 | The solver's own budget closes on an arbitrary face field and on the VAL-001 faces, with and without an eddy viscosity field. | REQ-S04, REQ-T05, REQ-T13 |
 | VAL-008 | The observed order of the limited transport scheme on a smooth monotone front, the Courant number halved per refinement, within 0.2 of 2 between the grid pairs whose coarser grid holds at least ten cells across the front; the upwind control, the instrument's own tests and the plants that must fail the criterion. | REQ-N02 |
 | VAL-009 | The alert's step is the crossing step, and the fields the monitor reads are not writeable and are unchanged across every update of a run. | REQ-A01, REQ-A06 |
-| VAL-010 | The deposition velocity by surface within 0.1% of the analytical values. | REQ-T09 |
+| VAL-010 | The deposition velocity by surface within 0.1% of the analytical values: Lai and Nazaroff's Table 2 forms, at three friction velocities and the three orientations (amended 2026-12-19, prompt 121; until then the film's D / delta and v_s + D / delta). | REQ-T09 |
 | VAL-011 | The HEPA efficiency's interpolation within 0.1% of the algebraic reference. | REQ-T10 |
 | VAL-012 | A uniform field stays uniform to the bound the stopping rule's imbalance sets, with and without an eddy viscosity field. | REQ-S13, REQ-T11, REQ-T13 |
 | VAL-013 | The Smith and Hutton case stays within its inlet's bounds at every step, with and without an eddy viscosity field; the unlimited face value breaks them. | REQ-T12, REQ-T13 |
@@ -282,6 +283,7 @@ An accepted requirement every case of which is pending on later work names no te
 | VAL-023 | The cavity at Re 100 spun up from rest on a fixed 20x20 grid at four steps: the observed order in time of BDF2 and of its implicit Euler control. | REQ-N04 |
 | VAL-024 | A line source in decaying grid turbulence: the plume's width within 20% of the measured one at 20 and 50 mesh lengths on 280x50, with the readers, the allowances, the digitised data and the planted defects. | REQ-S14, REQ-T14 |
 | VAL-024-R | The same comparison on the harness rows of 280x50 and 560x100, run on the machine of record and stored with the benchmarks. | REQ-T14 |
+| VAL-025 | Deposition against Lai and Nazaroff's published curves: for upward, downward and vertical surfaces at three friction velocities across the product range, the computed deposition velocity within 10% of the paper's model curve over 0.1 to 5 um. This checks the implementation of the model, not deposition in a room; it is a verification case. | REQ-T09 |
 | VC-A01-1 | The tests that pin OBL-A01-1. | OBL-A01-1 |
 | VC-A01-2 | The tests that pin OBL-A01-2. | OBL-A01-2 |
 | VC-A02 | The register's Verified By says Unit test: the loader's tests of the sensors section (read from the YAML, refused outside the domain or named twice) and the monitor's reading of each sensor at the cell of its position. | REQ-A02 |

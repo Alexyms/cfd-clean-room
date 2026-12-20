@@ -146,8 +146,13 @@ def reference(
         s = np.abs(0.5 * (low + high))
         production = nu_t * s**2
         slip = np.abs(np.array([u[0], top - u[-1]]))
-        production[[0, -1]] = u_k**2 * slip / (y_p * log_term)
-        eps_wall = u_k**3 / (KAPPA * y_p)
+        # Prompt 121 (AUD-03, ANSYS CFX theory guide 2.8.1.1): the wall cell's
+        # eps and production at the virtual distance y~ = max(y*, y*_0) nu / u_k,
+        # with tau_w / rho = u_k kappa U / ln(E y~*).
+        y_tilde = np.maximum(y_star, Y_FLOOR) * NU / u_k
+        shear = u_k * KAPPA * slip / log_term
+        production[[0, -1]] = shear**2 / (KAPPA * u_k * y_tilde)
+        eps_wall = u_k**3 / (KAPPA * y_tilde)
         ratio = eps / k
         r_term = np.zeros(n)
         if const["eta_0"] is not None:
@@ -246,7 +251,6 @@ def case_raw(
         "fluid": {"density": RHO, "viscosity": MU, "temperature": 293.0},
         "particles": {
             "density": 1000.0, "sizes": [5.0e-6], "mean_free_path": 67.0e-9,
-            "boundary_layer_thickness": 1.0e-3,
             "hepa_reference": {"diameters": [5.0e-6], "efficiencies": [0.99999]},
         },
         "solver": {

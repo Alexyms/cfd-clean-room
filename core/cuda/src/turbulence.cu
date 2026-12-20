@@ -262,6 +262,9 @@ __global__ void terms_kernel(model_view m, conditions_view cv, const double* k_i
         const double ratio = lanes::keep(fluid, eps_in[c] / k_in[c]);
         m.production[c] = production;
         m.ratio[c] = ratio;
+        // k's sink linearised on this step's held eps (turbulence.cpp's
+        // decay_k_cells, prompt 121).
+        m.decay_k[c] = lanes::select(cv.held[c], cv.eps_wall[c] / k_in[c], ratio);
         if (!m.has_r) {
             m.growth_eps[c] = m.c_1 * ratio * production;
             m.decay_eps[c] = m.c_2 * ratio;
@@ -855,11 +858,15 @@ __global__ void wall_cells_kernel(wall_view w, const double* u, const double* v,
                                         lanes::keep(w.live[c][high], vel[high]));
             const double slip = std::fabs(along - w.speed[at]);
             const double distance = w.distance[at];
+            // The CPU core's form (walls.cpp): the virtual distance y~ and the
+            // non-equilibrium production (prompt 121, AUD-03).
             const double y_star = u_k * distance / w.nu;
-            const double log_term =
-                elementary::log(w.e * scalar::np_maximum(y_star, w.floor));
-            eps_sum += cube / (w.kappa * distance);
-            production_sum += u_k * u_k * slip / (distance * log_term);
+            const double floored = scalar::np_maximum(y_star, w.floor);
+            const double log_term = elementary::log(w.e * floored);
+            const double y_tilde = floored * w.nu / u_k;
+            const double shear = u_k * w.kappa * slip / log_term;
+            eps_sum += cube / (w.kappa * y_tilde);
+            production_sum += shear * shear / (w.kappa * u_k * y_tilde);
         }
         const auto count = static_cast<double>(w.last[t] - w.first[t]);
         w.eps_wall[cell] = eps_sum / count;
@@ -1128,7 +1135,7 @@ status build_step(const model_view& m, const step_io& io, detail::graph_builder&
         st = build.capture(graph, [&] { return enqueue_front(m, io, build.stream()); });
     }
     const std::size_t shared = shared_bytes_of(m);
-    const solve_io k{m.k_star, m.ratio, nullptr, io.k_out, m.solve_words[0], nullptr};
+    const solve_io k{m.k_star, m.decay_k, nullptr, io.k_out, m.solve_words[0], nullptr};
     const solve_io eps{m.eps_star, m.decay_eps, io.c.held, io.eps_out, m.solve_words[1], nullptr};
     if (st.ok()) {
         st = add_solve(m, 0, k, m.sigma_k, io.nu_t, shared, build, graph, handles);
@@ -1315,7 +1322,7 @@ std::unique_ptr<model> model::create(const host::model<2>& cpu, status& out) {
     need.add(ny + 1, 4);
     need.add(f0, 14);  // areas, masks, vents, the step's faces, the host calls' faces
     need.add(f1, 14);
-    need.add(n, 44);  // the fixed cells, the step's, the solves', the host calls'
+    need.add(n, 45);  // the fixed cells, the step's, the solves', the host calls'
     need.add(corners, 4);
     need.add(nx, 6);  // the QUICK weights, one per interior face
     need.add(ny, 6);
@@ -1406,7 +1413,7 @@ std::unique_ptr<model> model::create(const host::model<2>& cpu, status& out) {
         v.cond[d] = run.carve(faces).data;
     }
     v.shear = run.carve(corners).data;
-    for (double** to : {&v.strain, &v.production, &v.ratio, &v.eta, &v.cube, &v.rng_r,
+    for (double** to : {&v.strain, &v.production, &v.ratio, &v.decay_k, &v.eta, &v.cube, &v.rng_r,
                         &v.growth_eps, &v.decay_eps, &v.dt, &v.k_star, &v.eps_star, &v.a_p, &v.b,
                         &v.c, &v.r, &v.inverse, &v.z, &v.p, &v.q, &v.x[0], &v.x[1]}) {
         *to = run.carve(n).data;
@@ -1686,7 +1693,7 @@ status model::terms(const host::state& st, const std::array<std::span<const doub
         r = download(s, s.v.growth_eps, out.growth_eps);
     }
     if (r.ok()) {
-        r = download(s, s.v.ratio, out.decay_k);
+        r = download(s, s.v.decay_k, out.decay_k);
     }
     if (r.ok()) {
         r = download(s, s.v.decay_eps, out.decay_eps);

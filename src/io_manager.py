@@ -72,6 +72,7 @@ besides (the recovery tracker's, the alert monitor's and the arrival maps',
 ``/steady_checkpoint/``, a steady
 solve's SteadyCheckpoint (step 0's layout: ``u``, ``v``, ``p`` and ``k``,
 ``eps``, ``nu_t``, the three series, ``outer``, ``pressure_cap_hits``,
+``held`` (from rule version 6; a checkpoint without it reads 0),
 ``stop_reason`` and ``rule_version`` when not None) with the fingerprint of
 the flow state being solved and the eddy viscosity digest when not None,
 and ``/transient_checkpoint/``, a tier-2 march's step, time and two levels:
@@ -202,6 +203,7 @@ BUDGET_TERMS: tuple[str, ...] = (
     *(f"deposited_{surface}" for surface in DEPOSIT_SURFACES),
     "current",
     "leftover",
+    "leftover_absolute",
 )
 _FIELDS = ("u", "v", "p")
 _FLOW_FIELDS = ("u_faces", "v_faces", "p")
@@ -2444,6 +2446,7 @@ class RunFile:
                 group.create_dataset(name, data=values, dtype="<f8")
             group.attrs["outer"] = state.outer
             group.attrs["pressure_cap_hits"] = checkpoint.pressure_cap_hits
+            group.attrs["held"] = checkpoint.held
             group.attrs["fingerprint"] = fingerprint
             if state.stop_reason is not None:
                 group.attrs["stop_reason"] = state.stop_reason
@@ -2497,6 +2500,9 @@ class RunFile:
             rule_version=None if rule_version is None else int(rule_version),
             pressure_cap_hits=int(attrs["pressure_cap_hits"]),
             eddy_viscosity_sha256=None if digest is None else str(digest),
+            # A checkpoint written before rule version 6 has no hold; a resume of
+            # it is refused on its rule version first.
+            held=int(attrs.get("held", 0)),
         )
         return str(attrs["fingerprint"]), checkpoint
 
@@ -2702,19 +2708,22 @@ def _budget_row(budget: MassBudget) -> list[float]:
         *(budget.deposited[surface] for surface in DEPOSIT_SURFACES),
         np.nan if budget.current is None else budget.current,
         np.nan if budget.leftover is None else budget.leftover,
+        np.nan if budget.leftover_absolute is None else budget.leftover_absolute,
     ]
 
 
 def _budget_of(row: np.ndarray, terms: Sequence[str]) -> MassBudget:
     """The budget a row holds, its columns named by TERMS, the dataset's attribute.
 
-    NaN in initial, current or leftover reads as None. A file written before
-    the leftover was booked (prompt 78) has no leftover column, and its
-    budgets read with the leftover None, unknown.
+    NaN in initial, current, leftover or leftover_absolute reads as None. A
+    file written before the leftover was booked (prompt 78) has no leftover
+    column, and one written before prompt 121 no leftover_absolute column;
+    their budgets read with the term None, unknown.
     """
     values = dict(zip(terms, (float(x) for x in row), strict=True))
     initial, current = values["initial"], values["current"]
     leftover = values.get("leftover", np.nan)
+    absolute = values.get("leftover_absolute", np.nan)
     return MassBudget(
         initial=None if np.isnan(initial) else initial,
         inflow=values["inflow"],
@@ -2723,6 +2732,7 @@ def _budget_of(row: np.ndarray, terms: Sequence[str]) -> MassBudget:
         deposited={s: values[f"deposited_{s}"] for s in DEPOSIT_SURFACES},
         current=None if np.isnan(current) else current,
         leftover=None if np.isnan(leftover) else leftover,
+        leftover_absolute=None if np.isnan(absolute) else absolute,
     )
 
 

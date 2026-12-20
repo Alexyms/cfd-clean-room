@@ -93,6 +93,14 @@ class ReleaseRecords:
         (the median), which ``clean_times`` adds to the last frame dirty to
         reach the first frame clean; None where a test builds records
         without it.
+    clean_sizes : np.ndarray or None
+        [sizes] float64, ascending: the release sizes the batch read each
+        spot's clean time at (prompt 121); None for records made before.
+    room_clean_since : np.ndarray or None
+        [spots, sizes] float64, seconds: each spot's clean time at each of
+        ``clean_sizes`` at the class limit, read from the frames
+        (``release_batch.clean_since``); 0 where the room never reached the
+        level, inf where the last frame was dirty. None with ``clean_sizes``.
     """
 
     levels: np.ndarray
@@ -113,6 +121,8 @@ class ReleaseRecords:
     point_centre: np.ndarray | None = None
     point_usable: np.ndarray | None = None
     frame_interval: np.ndarray | None = None
+    clean_sizes: np.ndarray | None = None
+    room_clean_since: np.ndarray | None = None
 
 
 def read_records(path: str | Path) -> ReleaseRecords:
@@ -138,6 +148,14 @@ def read_records(path: str | Path) -> ReleaseRecords:
             size_range=(float(size_range[0]), float(size_range[1])),
             point_centre=handle["point_centre"][()],
             frame_interval=handle["spot_frame_interval"][()].astype(np.float64),
+            clean_sizes=(
+                handle["clean_sizes"][()] if "clean_sizes" in handle else None
+            ),
+            room_clean_since=(
+                handle["room_clean_since"][()].astype(np.float64)
+                if "room_clean_since" in handle
+                else None
+            ),
         )
 
 
@@ -400,7 +418,15 @@ BELOW_HEIGHT = "below_height"
 ON_FLOOR_RETURNS = "on_floor_returns"
 ON_DOOR_LEAVES = "on_door_leaves"
 IN_NARROW_GAPS = "in_narrow_gaps"
-CANDIDATE_RULES = (BELOW_HEIGHT, ON_FLOOR_RETURNS, ON_DOOR_LEAVES, IN_NARROW_GAPS)
+# Prompt 121 (Alex, 2026-12-19): the door's swing and a clear exit path.
+STANDS_NEAR_DOORS = "stands_near_doors"
+CANDIDATE_RULES = (
+    BELOW_HEIGHT,
+    ON_FLOOR_RETURNS,
+    ON_DOOR_LEAVES,
+    IN_NARROW_GAPS,
+    STANDS_NEAR_DOORS,
+)
 
 
 @dataclass(frozen=True)
@@ -421,10 +447,14 @@ class CandidateRules:
         Metres: a point in a gap narrower than this is left out.
     reasons : dict[str, str]
         Each rule's reason, by its name in ``CANDIDATE_RULES``.
+    door_clearance : float
+        Metres: a point only a stand holds, whose stand comes within this
+        distance of a door's leaf (``door_segments``), is left out (prompt
+        121, Alex 2026-12-19).
 
     Notes
     -----
-    The fourth rule, a stand over a floor return, takes no value: the
+    The second rule, a stand over a floor return, takes no value: the
     returns are the configuration's floor openings.
     """
 
@@ -432,6 +462,7 @@ class CandidateRules:
     door_segments: tuple[str, ...]
     narrowest: float
     reasons: dict[str, str]
+    door_clearance: float
 
 
 def _positive_number(value: object, where: str) -> float:
@@ -480,6 +511,10 @@ def candidate_rules(path: str | Path) -> CandidateRules:
             section[IN_NARROW_GAPS].get("width"), f"{where}.{IN_NARROW_GAPS}.width"
         ),
         reasons=reasons,
+        door_clearance=_positive_number(
+            section[STANDS_NEAR_DOORS].get("distance"),
+            f"{where}.{STANDS_NEAR_DOORS}.distance",
+        ),
     )
 
 
@@ -495,7 +530,7 @@ def left_out(
     2026-12-15, for stands; prompt 120 for every surface), so a point below
     ``lowest`` metres is left out wherever it is. The rules that read the
     room's geometry (a stand over a floor return, a door's leaf, a narrow
-    gap) are worked out from the configuration by
+    gap, a stand near a door) are worked out from the configuration by
     ``release_batch.candidate_exclusions`` and handed in.
 
     Parameters
@@ -833,6 +868,13 @@ def clean_times(
     from the release's start, 0. A spot whose run does not continue at least
     ``hold`` past its clean time is longer than the run allows: inf.
 
+    Records that carry ``clean_sizes`` (prompt 121) give each spot's clean time
+    at those sizes directly, at the class limit: at a recorded size it is the
+    record's, read from the frames, with nothing interpolated; between two
+    recorded sizes it is on the straight line in ln(size) between their
+    clean times (inf where the larger size's is). The ladder's reading above
+    is kept for another limit and for older records.
+
     Parameters
     ----------
     records : ReleaseRecords
@@ -858,6 +900,9 @@ def clean_times(
         raise ValueError("the records carry no frame interval")
     limit = records.class_limit if limit is None else limit
     hold = records.hold if hold is None else hold
+    recorded = _recorded_clean(records, size, limit)
+    if recorded is not None:
+        return np.where(records.run_end - recorded >= hold, recorded, np.inf)
     level = limit / size
     levels = records.levels
     k = _bracket(levels, level)
@@ -875,6 +920,37 @@ def clean_times(
         last = _between(level, np.full(high.shape, levels[k]), a_low, high, a_high)
     clean = np.where(above, last + records.frame_interval, 0.0)
     return np.where(records.run_end - clean >= hold, clean, np.inf)
+
+
+def _recorded_clean(
+    records: ReleaseRecords, size: float, limit: float
+) -> np.ndarray | None:
+    """Each spot's clean time at ``size`` from the sizes the batch recorded; None off them.
+
+    None where the records carry no recorded sizes, the limit is not the
+    class limit they were read at, or the size lies outside them.
+    """
+    sizes, since = records.clean_sizes, records.room_clean_since
+    if sizes is None or since is None or limit != records.class_limit:
+        return None
+    if not (math.isfinite(size) and size > 0.0):
+        raise ValueError(f"a release size must be positive and finite, got {size}")
+    if size < sizes[0] or size > sizes[-1]:
+        return None
+    k = int(np.searchsorted(sizes, size, side="right")) - 1
+    if sizes[k] == size or k + 1 == sizes.size:
+        return np.array(since[:, k], dtype=np.float64)
+    low, high = since[:, k], since[:, k + 1]
+    with np.errstate(invalid="ignore"):
+        line = _between(
+            size,
+            np.full(low.shape, sizes[k]),
+            low,
+            np.full(low.shape, sizes[k + 1]),
+            high,
+        )
+    # A larger release is never clean sooner: inf at the larger size is inf here.
+    return np.where(np.isinf(high), np.inf, line)
 
 
 def median(values: np.ndarray) -> float:

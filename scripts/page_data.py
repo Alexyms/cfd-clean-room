@@ -413,7 +413,12 @@ def build(
             centres,
             configured,
             rb.candidate_exclusions(
-                config, mesh, cells, spec.rules.door_segments, spec.rules.narrowest
+                config,
+                mesh,
+                cells,
+                spec.rules.door_segments,
+                spec.rules.narrowest,
+                spec.rules.door_clearance,
             ),
             spec.rules.lowest,
         )
@@ -478,6 +483,16 @@ def build(
             ("point_record_index", keep.astype(np.uint16)),
             ("pair_count", np.concatenate(pair_count)),
         ]
+        # Each spot's clean time at the recorded sizes (prompt 121); records
+        # made before hold none, and the page then reads the ladder.
+        if "clean_sizes" in handle:
+            arrays += [
+                ("clean_sizes", handle["clean_sizes"][()].astype(np.float64)),
+                (
+                    "room_clean_since",
+                    handle["room_clean_since"][()].astype(np.float64),
+                ),
+            ]
     if len(keep) > np.iinfo(np.uint16).max:
         raise PageDataError("more points than a uint16 index holds")
     blob, table = _sections(arrays)
@@ -505,6 +520,7 @@ def build(
             ],
             "lowest": spec.rules.lowest,
             "narrowest": spec.rules.narrowest,
+            "door_clearance": spec.rules.door_clearance,
         },
         "counts": {
             "spots": int(spots),

@@ -27,10 +27,12 @@ The release is the equipment dust scenario's source, rescheduled to start at
 """
 
 import json
+import math
 import re
 import shutil
 from dataclasses import dataclass, fields
 from pathlib import Path
+from types import SimpleNamespace
 
 import h5py
 import numpy as np
@@ -252,12 +254,15 @@ class TestTheCandidateRules:
     """
 
     WIDTH = 0.5
+    CLEARANCE = 1.0
 
     def room(self) -> tuple[SimConfig, Mesh, np.ndarray, dict]:
         config = SimConfig(CONFIGS / "clean_room_default.yaml")
         mesh = Mesh(config)
         cells = rb.record_points(config, mesh).cells
-        found = rb.candidate_exclusions(config, mesh, cells, ["door"], self.WIDTH)
+        found = rb.candidate_exclusions(
+            config, mesh, cells, ["door"], self.WIDTH, self.CLEARANCE
+        )
         return config, mesh, cells, found
 
     def test_stands_over_a_floor_return(self) -> None:
@@ -331,10 +336,68 @@ class TestTheCandidateRules:
         assert want[(x > 7.6) & (y < 0.9)].all() and want.any()
         assert not want[(x > 4.5) & (x < 5.0) & (y < 2.0)].any()
 
+    def test_stands_near_the_door(self) -> None:
+        """Prompt 121 (Alex, 2026-12-19): no stand within 1.0 m of the door.
+
+        The want is a brute-force distance of its own: the stand sampled every
+        centimetre from the floor to the point, the door's leaf every
+        centimetre along its span, the least of the distances between them.
+        """
+        config, mesh, cells, found = self.room()
+        raw = yaml.safe_load((CONFIGS / "clean_room_default.yaml").read_text("utf-8"))
+        door = raw["boundaries"]["door"]
+        assert door["location"] == "left"
+        leaf = np.arange(door["y_start"], door["y_end"] + 1e-9, 0.01)
+        stands = rb.stand_only(config, mesh, cells)
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        want = np.zeros(len(cells), dtype=bool)
+        for n in np.nonzero(stands)[0]:
+            stand = np.append(np.arange(0.0, y[n], 0.01), y[n])
+            gap = np.hypot(x[n], stand[:, None] - leaf[None, :]).min()
+            want[n] = gap <= self.CLEARANCE + 1e-9
+        assert np.array_equal(found[dr.STANDS_NEAR_DOORS], want)
+        # What makes it bite: stands just inside and just beyond the clearance,
+        # and points on the left wall, within it, that are no stands.
+        assert want.any() and (stands & ~want & (x < self.CLEARANCE + 0.2)).any()
+        assert (~stands & (x < self.CLEARANCE) & ~want).any()
+
+    def test_the_stand_reaches_from_the_floor_to_the_point(self) -> None:
+        """The distance is the stand's, not its top's, and each edge's own, by hand."""
+        # The function reads a segment's location and span alone.
+        raised = SimpleNamespace(location="left", y_start=1.5, y_end=2.1)
+        x, y = np.array([0.6, 0.6, 0.6]), np.array([1.0, 1.8, 2.5])
+        got = rb._stand_to_door(x, y, raised, 8.0, 3.0, 0.0)
+        # Below the leaf: 0.6 across and 0.5 up; beside it: 0.6; above it: the
+        # stand passes the leaf, 0.6 (the point alone would be 0.72 away).
+        assert np.allclose(got, [math.hypot(0.6, 0.5), 0.6, 0.6])
+        for location, width, expected in (("right", 8.0, 7.4), ("left", 8.0, 0.6)):
+            raised.location = location
+            assert math.isclose(
+                rb._stand_to_door(x[:1], y[1:2], raised, width, 3.0, 0.0)[0],
+                expected,
+            )
+        floor_door = SimpleNamespace(location="bottom", x_start=1.0, x_end=2.0)
+        got = rb._stand_to_door(
+            np.array([0.5, 1.5, 2.8]),
+            np.array([1.0, 1.0, 1.0]),
+            floor_door,
+            8.0,
+            3.0,
+            0.0,
+        )
+        assert np.allclose(got, [0.5, 0.0, 0.8])
+        floor_door.location = "top"
+        got = rb._stand_to_door(
+            np.array([1.5, 2.8]), np.array([1.0, 2.0]), floor_door, 8.0, 3.0, 0.0
+        )
+        assert np.allclose(got, [2.0, math.hypot(0.8, 1.0)])
+
     def test_a_door_that_is_not_a_boundary_is_refused(self) -> None:
         config, mesh, cells, _ = self.room()
         with pytest.raises(ValueError, match="'gate' is not a boundary"):
-            rb.candidate_exclusions(config, mesh, cells, ["gate"], self.WIDTH)
+            rb.candidate_exclusions(
+                config, mesh, cells, ["gate"], self.WIDTH, self.CLEARANCE
+            )
 
 
 @pytest.mark.unit
@@ -362,6 +425,26 @@ class TestTheCandidateRulesPlants:
             "        IN_NARROW_GAPS: gaps[j, i],",
             "test_points_in_a_narrow_gap",
         ),
+        (
+            "        near_doors |= stands & (reach <= door_clearance)",
+            "        near_doors |= reach <= door_clearance",
+            "test_stands_near_the_door",
+        ),
+        (
+            "        near_doors |= stands & (reach <= door_clearance)",
+            "        near_doors |= stands & (reach < door_clearance - 0.03)",
+            "test_stands_near_the_door",
+        ),
+        (
+            "        along = np.maximum(0.0, np.maximum(door.y_start - y, floor - door.y_end))",
+            "        along = np.maximum(0.0, np.maximum(door.y_start - y, y - door.y_end))",
+            "test_the_stand_reaches_from_the_floor_to_the_point",
+        ),
+        (
+            '        across = x if door.location == "left" else width - x',
+            "        across = x",
+            "test_the_stand_reaches_from_the_floor_to_the_point",
+        ),
     )
 
     @pytest.mark.parametrize(("old", "new", "test"), PLANTS)
@@ -375,6 +458,7 @@ class TestTheCandidateRulesPlants:
         monkeypatch.setattr(
             rb, "candidate_exclusions", namespace["candidate_exclusions"]
         )
+        monkeypatch.setattr(rb, "_stand_to_door", namespace["_stand_to_door"])
         with pytest.raises(AssertionError):
             getattr(TestTheCandidateRules(), test)()
 
@@ -473,9 +557,16 @@ class TestTheRuns:
             ):
                 assert np.array_equal(a[key][()], b[key][()]), key
         series = rb.frame_series(run, done.points, done.live, done.classes, ONSET, 1.0)
-        direct = rb.spot_record(series, done.levels, record.capped, record.segments)
+        direct = rb.spot_record(
+            series,
+            done.levels,
+            done.class_limit / done.clean_sizes,
+            record.capped,
+            record.segments,
+        )
         assert np.array_equal(direct.first_reach, record.first_reach)
         assert np.array_equal(direct.room_last_above, record.room_last_above)
+        assert np.array_equal(direct.room_clean_since, record.room_clean_since)
 
     def test_a_batch_killed_between_spots_resumes_to_the_unbroken_records(
         self, coarse: dict, tmp_path: Path
@@ -680,6 +771,18 @@ CHECKERS = {
 }
 
 
+# The datasets the batch writes that the model's ReleaseRecord does not hold yet:
+# prompt 121's clean time per release size (preamble c). The record's drawing is at
+# the renderer's limit, so one more member leaves a view incomplete; the strategy
+# chat decides how the record is drawn or split (prompt 121's model feedback).
+# Each is checked here as the model would state it, and the test fails once the
+# model holds it, so the entry is removed then.
+AWAITING_MODEL: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "clean_sizes": (("sizes",), "float64", "one"),
+    "room_clean_since": (("spots", "sizes"), "float64", "s"),
+}
+
+
 @pytest.mark.integration
 class TestTheRecordContract:
     """The batch file against ``CFD_Interfaces::ReleaseRecord`` (DoD item 3)."""
@@ -687,7 +790,18 @@ class TestTheRecordContract:
     def test_every_dataset_and_attribute_is_the_models(self, coarse: dict) -> None:
         stated = contract()
         with h5py.File(coarse["batch"], "r") as handle:
-            assert sorted(handle) == sorted(d["name"] for d in stated["datasets"])
+            modelled = {d["name"] for d in stated["datasets"]}
+            assert not modelled & set(AWAITING_MODEL), "the model holds it now"
+            assert sorted(handle) == sorted(modelled | set(AWAITING_MODEL))
+            clean = handle["clean_sizes"].shape[0]
+            for name, (dims, dtype, unit) in AWAITING_MODEL.items():
+                shape = tuple(
+                    clean if d == "sizes" else handle["spot_name"].shape[0]
+                    for d in dims
+                )
+                assert handle[name].shape == shape, name
+                assert handle[name].dtype == np.dtype(dtype), name
+                assert str(handle[name].attrs["unit"]) == unit, name
             assert sorted(handle.attrs) == sorted(
                 a["name"] for a in stated["attributes"]
             )
@@ -1104,6 +1218,58 @@ class TestTheReferenceOnTheBatch:
         assert dr.clean_times(records, 1.0, above, config_hold)[row] == 0.0
         assert scan_clean(scan, levels, above, config_hold) == 0.0
         assert seen == {"inf", "time"}, seen
+
+    def test_each_recorded_size_reads_its_clean_time_from_the_frames(
+        self, coarse: dict
+    ) -> None:
+        """Prompt 121: at every recorded size the clean time is the frames', exactly.
+
+        The room's series is scanned here: the first frame after the last one
+        at or above the class limit over the size, 0 where none was, inf where
+        the last frame was. ``clean_times`` at a recorded size returns that
+        time with no frame spacing added and nothing interpolated, and at the
+        largest size, with the batch's hold, it is inf exactly where the batch
+        flagged the run capped. Between two recorded sizes it lies between
+        their clean times. Defects caught: the size ladder off by one, the
+        clean time read at the ladder's level (version 120's), the record
+        read at the neighbouring size, the hold dropped.
+        """
+        name, row = extra_spot(coarse)
+        scan = scan_run(coarse, name)
+        records = dr.read_records(coarse["batch"])
+        sizes = records.clean_sizes
+        assert sizes is not None and records.room_clean_since is not None
+        low, high = records.size_range
+        assert sizes[0] == low and sizes[-1] == high
+        assert np.allclose(np.diff(np.log10(sizes)), 1.0 / 8.0)
+        assert 1.0 in sizes.tolist()
+        seen = set()
+        for k, size in enumerate(sizes):
+            level = records.class_limit / float(size)
+            above = np.nonzero(scan.room >= level)[0]
+            if not above.size:
+                want = 0.0
+            elif above[-1] == scan.times.size - 1:
+                want = np.inf
+            else:
+                want = float(scan.times[above[-1] + 1])
+            assert records.room_clean_since[row, k] == want, k
+            got = dr.clean_times(records, float(size), hold=0.0)[row]
+            assert got == (want if scan.times[-1] - want >= 0.0 else np.inf), k
+            seen.add("inf" if np.isinf(want) else "zero" if want == 0.0 else "time")
+        assert "time" in seen
+        with h5py.File(coarse["batch"], "r") as handle:
+            capped = handle["spot_capped"][()].astype(bool)
+        at_high = dr.clean_times(records, high)
+        assert np.array_equal(np.isinf(at_high), capped)
+        for k in range(sizes.size - 1):
+            middle = float(np.sqrt(sizes[k] * sizes[k + 1]))
+            between = dr.clean_times(records, middle, hold=0.0)[row]
+            lo, hi = (
+                records.room_clean_since[row, k],
+                records.room_clean_since[row, k + 1],
+            )
+            assert lo <= between <= hi or (np.isinf(hi) and np.isinf(between)), k
 
     def test_the_batch_and_the_reference_hold_one_clean_boundary(
         self, coarse: dict

@@ -612,6 +612,7 @@
       on_floor_returns: "on stands over a floor return",
       on_door_leaves: "on a door's leaf",
       in_narrow_gaps: `in a gap narrower than ${t.narrowest} m`,
+      stands_near_doors: `on stands within ${t.door_clearance} m of a door`,
     }[rule.name];
   }
 

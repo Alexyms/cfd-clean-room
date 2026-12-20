@@ -416,6 +416,42 @@ class FaceVelocities:
         return cls(u_copy, v_copy)
 
 
+@dataclass(frozen=True, eq=False)
+class WallFriction:
+    """Per wall face, the friction velocity the flow's wall treatment gives at the stop.
+
+    ``CFD_Interfaces::WallFriction`` (prompt 121): the flow state's output
+    the transport's deposition reads (REQ-T09 as amended 2026-12-19). A face
+    with air on one side only (a domain face beside an air cell, or a face
+    between an air cell and a SOLID one) holds the friction velocity of the
+    air cell beside it; every other face holds zero. Build one with
+    ``solver_staggered.wall_friction``.
+
+    Parameters
+    ----------
+    u : np.ndarray
+        m/s on the vertical faces, [ny, nx+1], float64, read-only,
+        non-negative and finite.
+    v : np.ndarray
+        m/s on the horizontal faces, [ny+1, nx], likewise.
+
+    Raises
+    ------
+    ValueError
+        If the shapes are not a staggered pair, or a value is negative or
+        not finite.
+    """
+
+    u: np.ndarray
+    v: np.ndarray
+
+    def __post_init__(self) -> None:
+        check_staggered_pair(self.u, self.v)
+        for name, arr in (("u", self.u), ("v", self.v)):
+            if not np.all(np.isfinite(arr) & (arr >= 0.0)):
+                raise ValueError(f"WallFriction.{name} must be finite and non-negative")
+
+
 def to_cell_centers(u: np.ndarray, v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Average face velocities to cell centers.
 

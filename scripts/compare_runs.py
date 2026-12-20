@@ -203,10 +203,18 @@ EXPLAINED_NOTE = "middle tier, explained by the flipped stops"
 # they are measured again; tests/test_compare_runs.py pins it to the five
 # scenarios. A run file stores the mapping with its keys sorted, so the order of
 # the boundaries in the configuration file is not something it holds.
+#
+# Prompt 121 moved the fingerprint: it retired the particles' film thickness and
+# changed the deposition and the settling the class fields are computed with.
+# ONE_FLIP's effects were measured on the room before it (MEASURED_ROOM) and stay
+# keyed to that room, so the product room as it is now (PRODUCT_ROOM) has no
+# measured effect and its middle tier goes to the step's report until prompt 97b's
+# instrument measures it again.
 ROOM_SIZE_KEYS = ("width", "height")
 ROOM_SECTIONS = ("mesh", "obstacles", "boundaries")
 SETTING_SECTIONS = ("fluid", "transport", "particles")
-PRODUCT_ROOM = "b04c9c50f80eee39"
+PRODUCT_ROOM = "4c093279e6e6405e"
+MEASURED_ROOM = "b04c9c50f80eee39"
 # One flipped Jacobi stop's largest effect per room and grid (room, nx, ny), the
 # larger of one sweep more and one fewer at every flipped class-step of the base
 # run (ADR-018 I, option 1; Alex's limit per flipped stop, ADR-017 H,
@@ -221,14 +229,15 @@ PRODUCT_ROOM = "b04c9c50f80eee39"
 # measured largest are 2.5725e-8, 6.8074e-8 and 7.1535e-10 on 320x120 (6,068
 # flips replayed), and 4.9143e-8, 1.1006e-7 and 2.2671e-9 on 160x60 (5 flips
 # replayed). 80x30 has none: its variant flipped no stop (prompt 85's P1), so no
-# effect was measured there. No other room has one.
+# effect was measured there. No other room has one, and the product room since
+# prompt 121 is another room (above).
 ONE_FLIP: dict[tuple[str, int, int], dict[str, float]] = {
-    (PRODUCT_ROOM, 320, 120): {
+    (MEASURED_ROOM, 320, 120): {
         CONCENTRATION: 2.58e-8,
         POINTWISE: 6.81e-8,
         LEFTOVER: 7.16e-10,
     },
-    (PRODUCT_ROOM, 160, 60): {
+    (MEASURED_ROOM, 160, 60): {
         CONCENTRATION: 4.92e-8,
         POINTWISE: 1.11e-7,
         LEFTOVER: 2.27e-9,

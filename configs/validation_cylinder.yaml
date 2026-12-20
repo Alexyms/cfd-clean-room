@@ -69,7 +69,6 @@ particles:
   density: 1000.0
   sizes: [0.1e-6]
   mean_free_path: 67.0e-9
-  boundary_layer_thickness: 1.0e-3
   hepa_reference:
     diameters: [0.1e-6]
     efficiencies: [0.99999]
@@ -89,7 +88,11 @@ solver:
   alpha_velocity: 0.7
   alpha_pressure: 0.3
   max_pressure_iter: 5000
-  pressure_rtol: 1.0e-4
+  # 1e-8 since prompt 121 (Alex, 2026-12-19): rule version 6 holds each time
+  # step to mass_imbalance_tol (1e-10), which the corrections at 1e-4 left at
+  # 1.1e-8 on the first step after 500 outer iterations, and at 1e-6 just over
+  # it once shedding was going (Re 100 at step 1,036, Re 60 at 1,716).
+  pressure_rtol: 1.0e-8
   pressure_preconditioner: multigrid
   stopping_rule: velocity_step
 

@@ -227,7 +227,7 @@ public:
     std::span<const double> production() const { return production_; }
     std::span<const double> rng_r() const { return rng_r_; }
     std::span<const double> growth_eps() const { return growth_eps_; }
-    std::span<const double> decay_k() const { return ratio_; }
+    std::span<const double> decay_k() const { return decay_k_; }
     std::span<const double> decay_eps() const { return decay_eps_; }
 
     // The local pseudo-time step per cell, s (`pseudo_time_step`), into
@@ -394,6 +394,8 @@ private:
     std::vector<double> strain_;
     std::vector<double> production_;
     std::vector<double> ratio_;
+    // k's decay: eps / k, and in a held cell eps_wall / k (prompt 121).
+    std::vector<double> decay_k_;
     std::vector<double> eta_;
     std::vector<double> cube_;
     std::vector<double> rng_r_;

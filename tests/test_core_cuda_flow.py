@@ -38,7 +38,7 @@ from src import core_backend
 from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.core_backend import CoreSolver
-from src.mesh import FLUID, SOLID, Mesh
+from src.mesh import SOLID, Mesh
 from src.solver_staggered import SteadyCheckpoint
 
 if os.environ.get("CFD_CORE_REQUIRED") == "1":
@@ -492,11 +492,26 @@ def test_the_corrector_refuses_another_shape_once_a_flow_solve_is_built_on_it() 
 # ---- The rule, the median and the imbalance on planted inputs ------------------
 
 
+# The shelf room with a shelf one row taller: every other room here has an even count
+# of live cells, so this one gives the median its odd form (rule version 6 reads the
+# live cells, and SOLID is the only type it leaves out).
+ODD_SHELF = "80x30-vents-shelf-odd"
+
+
+def _case_raw(name: str, mode: str) -> dict:
+    """A room's configuration, the odd shelf room among them."""
+    if name != ODD_SHELF:
+        return _solve_raw(name, mode)
+    raw = _solve_raw("80x30-vents-shelf", mode)
+    raw["obstacles"][-1] = {**raw["obstacles"][-1], "y_end": 1.9}
+    return raw
+
+
 def _device_flow(
     name: str, mode: str, rule: tuple
 ) -> tuple["_cfdcore.DeviceFlow2", CoreSolver]:
     """A DeviceFlow2 on a room's device modules with the rule given."""
-    solver = _core_solver(_with(_solve_raw(name, mode), "cuda"))
+    solver = _core_solver(_with(_case_raw(name, mode), "cuda"))
     modules = solver._modules
     device = modules.device
     assert device is not None
@@ -509,7 +524,6 @@ def _device_flow(
         modules.outlets,
         device.model,
         device.walls,
-        FLUID,
         config.mu,
         config.rho,
         config.mu / config.rho,
@@ -525,27 +539,47 @@ def _geometric(rate: float, n: int, first: float = 1e-3) -> list[float]:
     return [first * rate**k for k in range(n)]
 
 
+# The hold the planted calls are judged under: more than one, so that the count is
+# carried from call to call on the device as the CPU core carries it (prompt 121).
+HOLD = 3
+# A call whose solves met their stops, and the two that did not (rule version 6).
+FREE, CAPPED, UNCONVERGED = (False, True), (True, True), (False, False)
+
+
 def _calls(on: bool) -> list[tuple]:
-    """Planted rule calls: windows filling, each condition failing alone, odd steps."""
+    """Planted rule calls: windows filling, each condition failing alone, odd steps.
+
+    Each call ends with (capped, converged): every condition holding for HOLD
+    calls in a row, then a capped call and an unconverged one inside a run of
+    passing calls, each of which starts the hold again.
+    """
     passing = (1e-10, 1e-7, -5e-10)
     calls: list[tuple] = []
     for step in _geometric(0.5, 9):
-        calls.append((step, 0.5 * step, 1.0e-3, *passing))
+        calls.append((step, 0.5 * step, 1.0e-3, *passing, *FREE))
     # (b), (c) and (d) failing alone, (d) by a negative signed sum.
     for found in ((1e-3, 1e-7, 0.0), (1e-10, 1.0, 0.0), (1e-10, 1e-7, -1e-3), passing):
-        calls.append((1e-12, 1e-13, 1.0e-3, *found))
-    # A zero, an infinite and a NaN step within the window, then decay again.
+        calls.append((1e-12, 1e-13, 1.0e-3, *found, *FREE))
+    # The solves' gates inside the hold: a capped call, then an unconverged one.
+    for step, gate in zip(
+        _geometric(0.5, 6, 1e-13),
+        (FREE, CAPPED, FREE, FREE, UNCONVERGED, FREE),
+        strict=True,
+    ):
+        calls.append((step, 0.5 * step, 1.0e-3, *passing, *gate))
+    # A zero, an infinite and a NaN step within the window, then decay again; the
+    # zero is an exact fixed point (rule version 6).
     for odd in (0.0, math.inf, math.nan, -1.0):
-        calls.append((odd, 1e-9, 1.0e-3, *passing))
+        calls.append((odd, 1e-9, 1.0e-3, *passing, *FREE))
     for step in _geometric(0.3, 8, 1e-8):
-        calls.append((step, 2.0 * step, 1.0e-3, *passing))
+        calls.append((step, 2.0 * step, 1.0e-3, *passing, *FREE))
     # (e) failing alone: its step does not decay.
     for _ in range(6):
-        calls.append((1e-14, 1.0, 1.0e-3, *passing))
+        calls.append((1e-14, 1.0, 1.0e-3, *passing, *FREE))
     if on:
         # Condition (e)'s scale refused: zero, then not finite.
-        calls.append((1e-14, 1e-14, 0.0, *passing))
-        calls.append((1e-14, 1e-14, math.nan, *passing))
+        calls.append((1e-14, 1e-14, 0.0, *passing, *FREE))
+        calls.append((1e-14, 1e-14, math.nan, *passing, *FREE))
     return calls
 
 
@@ -563,17 +597,18 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
     """
     window = 5
     keys = (window, 3, 4, 0.7, 2.0, 1e-6, 1e-9)
-    flow, _ = _device_flow(name, mode, ("error_estimate", *keys))
+    flow, _ = _device_flow(name, mode, ("error_estimate", *keys, HOLD))
     got = []
     windows = []
     for call in _calls(on):
         got.extend(flow.rule_calls([call]))
         windows.append(tuple(_bits(w).tolist() for w in flow.window()))
     assert flow.rule_version == (4 if on else 3)
-    rule = _cfdcore.StoppingRule2(*keys, viscosity_condition=on)
+    rule = _cfdcore.StoppingRule2(*keys, viscosity_condition=on, hold=HOLD)
     expected = []
     expected_windows = []
-    for step, viscosity, scale, *found in _calls(on):
+    for step, viscosity, scale, *rest in _calls(on):
+        found, (capped, converged) = rest[:3], rest[3:]
         if on and not (math.isfinite(scale) and scale > 0.0):
             expected.append((None, None, None, True, False, False))
             expected_windows.append(tuple(_bits(w).tolist() for w in rule.window()))
@@ -589,7 +624,12 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
             )()
 
         accepted = rule.update(
-            step, summary, viscosity if on else None, scale if on else None
+            step,
+            summary,
+            viscosity if on else None,
+            scale if on else None,
+            pressure_capped=capped,
+            solves_converged=converged,
         )
         estimate = rule.estimate_history[-1]
         ve = rule.viscosity_estimate_history[-1] if on else math.nan
@@ -618,14 +658,20 @@ def test_the_rule_on_planted_calls_equals_the_cpu_cores(
 
 
 def _fluid_and_solid(solver: CoreSolver) -> tuple[np.ndarray, np.ndarray]:
+    """The cells (e)'s median reads, the live ones from rule version 6, and the SOLID ones."""
     types = solver._mesh.cell_type
-    return types == FLUID, types == SOLID
+    return types != SOLID, types == SOLID
 
 
-@pytest.mark.parametrize(
-    ("name", "mode"),
-    [("cavity", "laminar"), (ROOM, "coupled"), ("80x30-vents-shelf", "coupled")],
-)
+MEDIAN_ROOMS = [
+    ("cavity", "laminar"),
+    (ROOM, "coupled"),
+    ("80x30-vents-shelf", "coupled"),
+    (ODD_SHELF, "coupled"),
+]
+
+
+@pytest.mark.parametrize(("name", "mode"), MEDIAN_ROOMS)
 def test_the_median_equals_the_cpu_cores(name: str, mode: str) -> None:
     """Condition (e)'s scale on planted fields: decades, ties, zeros and NaNs."""
     flow, solver = _device_flow(name, mode, ("velocity_step", 1e-6))
@@ -653,23 +699,19 @@ def test_the_median_equals_the_cpu_cores(name: str, mode: str) -> None:
         assert _bits(got).tolist() == _bits(expected).tolist()
 
 
-def test_the_rooms_have_odd_and_even_fluid_counts() -> None:
-    """The median's two forms are both read by the rooms above."""
+def test_the_rooms_have_odd_and_even_live_counts() -> None:
+    """The median's two forms are both read by the rooms above (its live cells)."""
     counts = set()
-    for name, mode in [
-        ("cavity", "laminar"),
-        (ROOM, "coupled"),
-        ("80x30-vents-shelf", "coupled"),
-    ]:
-        solver = _core_solver(_with(_solve_raw(name, mode), "cuda"))
-        counts.add(int(np.count_nonzero(solver._mesh.cell_type == FLUID)) % 2)
+    for name, mode in MEDIAN_ROOMS:
+        solver = _core_solver(_with(_case_raw(name, mode), "cuda"))
+        counts.add(int(np.count_nonzero(solver._mesh.cell_type != SOLID)) % 2)
     assert counts == {0, 1}
 
 
 @pytest.mark.parametrize(("name", "mode"), [("cavity", "laminar"), (ROOM, "coupled")])
 def test_the_imbalance_summary_equals_the_cpu_cores(name: str, mode: str) -> None:
     """The mass imbalance's worst cell and its two sums on planted faces."""
-    rule = ("error_estimate", 5, 3, 4, 0.7, 2.0, 1e-6, 1e-9)
+    rule = ("error_estimate", 5, 3, 4, 0.7, 2.0, 1e-6, 1e-9, 1)
     flow, solver = _device_flow(name, mode, rule)
     rng = _rng("imbalance", name)
     ny, nx = solver._mesh.cell_type.shape
@@ -773,7 +815,7 @@ def test_device_flow2_refuses_what_flow2_refuses() -> None:
     flow, solver = _device_flow("cavity", "laminar", ("velocity_step", 1e-6))
     ny, nx = solver._mesh.cell_type.shape
     with pytest.raises(ValueError, match="velocity_step"):
-        flow.restore((1e-3,), ())
+        flow.restore((1e-3,), (), 0)
     with pytest.raises(ValueError, match="exactly when the solve is coupled"):
         flow.flow_state(
             np.zeros((ny, nx + 1)),

@@ -21,9 +21,11 @@ face takes the value of the interior face next to it, and the corrector then
 corrects it against p' = 0 so the outlet cell closes. The returned faces are
 the corrected ones.
 
-The residual is the collocated one, identical in definition: the
-largest change of the cell-centered u and v between outer iterations over
-FLUID cells, divided by the reference velocity ``F_ref / (rho h)``. F_ref is
+The residual is the collocated one in definition, over the live air cells
+(``cell_type != SOLID``) since prompt 121 (AUD-05), where it was the FLUID
+cells, which leave out the outer ring of air: the largest change of the
+cell-centered u and v between outer iterations, divided by the reference
+velocity ``F_ref / (rho h)``. F_ref is
 rho times the inlet volumetric flux, or for a closed domain rho times the
 largest boundary velocity times h, with h the larger mean spacing
 ``x[nx] / nx`` or ``y[ny] / ny``, which is ``max(dx, dy)`` on a uniform
@@ -85,9 +87,12 @@ per-cell mass imbalance below ``mass_imbalance_tol``, the summed imbalance
 over the through-flow below ``iteration_error_tol``, and the absolute signed
 domain sum of the imbalance below ``mass_imbalance_tol``; with the turbulence
 section, condition (e) as well, the eddy viscosity's estimated iteration
-error over the molecular nu plus the median nu_t of the FLUID cells, formed
-each outer iteration from the iterate just computed. Reaching
-``max_simple_iter`` is not convergence under either.
+error over the molecular nu plus the median nu_t of the live air cells, formed
+each outer iteration from the iterate just computed. From rule version 6
+(prompt 121) error_estimate also needs the iteration's pressure correction
+short of its cap and, with the turbulence section, the k and eps solves
+converged, and all of it held for ``solver.hold`` consecutive outer
+iterations. Reaching ``max_simple_iter`` is not convergence under either.
 
 A pressure correction that stops at ``max_pressure_iter`` is reported, not
 hidden: the solver counts such corrections in ``pressure_cap_hits``, warns at
@@ -97,7 +102,8 @@ while the velocity barely moves, which is how the committed cap of 200 sweeps
 froze the 80x30 probe room with 47% of the supply unaccounted and the
 velocity-step rule called it converged (docs/reports/pressure_solver_ecr003.md,
 section 8.2; ADR-013 B). Under error_estimate the continuity conditions refuse
-that state on their own.
+that state on their own, and from rule version 6 the rule refuses a capped
+iteration as well (AUD-20).
 
 The time-accurate solve (ADR-014 tier 2, decisions 3 to 5; step 6a).
 ``solve_transient`` marches a FlowState through time steps of ``dt``. Each
@@ -107,7 +113,8 @@ a step the outer iteration is the steady one (extrapolate the outlets,
 predict, correct) until the largest change of the cell-centred velocity over
 an outer iteration is below ``step_tol`` times the velocity scale, the largest
 prescribed boundary velocity (the error_estimate rule's scale, U on the
-cylinder), and not on an outer iteration whose correction reached its cap. The
+cylinder) and the worst cell imbalance is below ``mass_imbalance_tol``
+(prompt 121), and not on an outer iteration whose correction reached its cap. The
 scale is not ``reference_velocity``, the inflow over one cell spacing: on the
 cylinder's 0.1 d grid that is 200 U, and decision 5's criterion is a fraction
 of U. A step that reaches ``step_cap`` outer iterations, or whose fields go
@@ -138,11 +145,12 @@ from src.config import (
     VELOCITY_STEP,
     SimConfig,
 )
-from src.mesh import FLUID, SOLID, Mesh
+from src.mesh import SOLID, Mesh
 from src.momentum import MomentumPredictor
 from src.pressure import ZERO_SCALE, PressureCorrector
 from src.staggered import (
     FaceVelocities,
+    WallFriction,
     allocate_fields,
     p_shape,
     to_cell_centers,
@@ -158,6 +166,7 @@ from src.stopping import (
     viscosity_scale,
 )
 from src.turbulence import (
+    VARIANTS,
     KEpsilonModel,
     PositivityError,
     TurbulenceBoundary,
@@ -165,6 +174,92 @@ from src.turbulence import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def wall_friction(
+    mesh: Mesh, config: SimConfig, boundary: StaggeredBoundary, flow: "FlowState"
+) -> WallFriction:
+    """The friction velocity at every wall face of a flow state (``WallFriction``).
+
+    Coupled (a state with k): the wall treatment's own velocity scale,
+    ``u_k = C_mu^(1/4) k_P^(1/2)`` of the air cell P beside the face (ADR-012
+    B), which stays finite where the mean slip vanishes (prompt 121, Alex
+    2026-12-19; Lai and Nazaroff 2000, section 3, propose a fluctuation scale
+    where no flow direction prevails). Laminar (no k): the laminar wall
+    shear's, ``u* = (nu |U_P - U_wall| / y_P)^(1/2)``, Lai and Nazaroff's
+    equation 19 on the first node, with U_P the cell's velocity along the
+    face (the mean of its two faces that way), U_wall the edge's tangential
+    velocity at the cell (zero at an obstacle) and y_P the distance from the
+    cell's centre to the face.
+
+    Parameters
+    ----------
+    mesh : Mesh
+    config : SimConfig
+        The configuration the state was solved under: its turbulence
+        section's variant gives C_mu.
+    boundary : StaggeredBoundary
+        Its boundary layer, for the edges' tangential velocities.
+    flow : FlowState
+        The state, of this grid.
+
+    Returns
+    -------
+    WallFriction
+        Zero on every face that does not have air on exactly one side.
+    """
+    air = mesh.cell_type != SOLID
+    ny, nx = air.shape
+    padded = np.pad(air, 1, constant_values=False)
+    # Per side of each air cell: whether that face has air on this side only,
+    # the distance from the centre to it, and the edge it lies on, if any.
+    sides = {
+        "west": (air & ~padded[1:-1, :-2], (mesh.xc - mesh.x[:-1])[None, :], "left"),
+        "east": (air & ~padded[1:-1, 2:], (mesh.x[1:] - mesh.xc)[None, :], "right"),
+        "south": (air & ~padded[:-2, 1:-1], (mesh.yc - mesh.y[:-1])[:, None], "bottom"),
+        "north": (air & ~padded[2:, 1:-1], (mesh.y[1:] - mesh.yc)[:, None], "top"),
+    }
+    if flow.k is not None:
+        assert config.turbulence is not None
+        c_mu = VARIANTS[config.turbulence.variant].c_mu
+        scale = c_mu**0.25 * np.sqrt(np.where(air, flow.k, 0.0))
+        per_side = dict.fromkeys(sides, scale)
+    else:
+        nu = config.mu / config.rho
+        along = {
+            "u": 0.5 * (flow.u[:, :-1] + flow.u[:, 1:]),
+            "v": 0.5 * (flow.v[:-1, :] + flow.v[1:, :]),
+        }
+        conditions = boundary.tangential_conditions()
+        per_side = {}
+        for side, (_, distance, edge) in sides.items():
+            # The velocity along the face, and the edge's own at the edge row
+            # or column; an obstacle's face is at rest.
+            wall = np.zeros((ny, nx))
+            speed = 0.5 * (conditions[edge].value[:-1] + conditions[edge].value[1:])
+            if side == "west":
+                wall[:, 0] = speed
+            elif side == "east":
+                wall[:, -1] = speed
+            elif side == "south":
+                wall[0, :] = speed
+            else:
+                wall[-1, :] = speed
+            slip = np.abs(along["v" if side in ("west", "east") else "u"] - wall)
+            per_side[side] = np.sqrt(nu * slip / distance)
+    friction_u = np.zeros((ny, nx + 1))
+    friction_v = np.zeros((ny + 1, nx))
+    targets = {
+        "west": friction_u[:, :-1],
+        "east": friction_u[:, 1:],
+        "south": friction_v[:-1, :],
+        "north": friction_v[1:, :],
+    }
+    for side, (one_sided, _, _) in sides.items():
+        targets[side][one_sided] = per_side[side][one_sided]
+    for array in (friction_u, friction_v):
+        array.flags.writeable = False
+    return WallFriction(friction_u, friction_v)
 
 
 def rule_version(config: SimConfig) -> int | None:
@@ -359,6 +454,10 @@ class SteadyCheckpoint:
         SHA-256, hexadecimal, of the bytes of the prescribed
         ``eddy_viscosity`` field the solve ran under; None for a solve
         without one. A resume needs the same (ADR-014 D, step 3).
+    held : int
+        The error_estimate rule's ``held``, the consecutive outer iterations
+        up to the last on which every condition held (rule version 6); 0
+        under velocity_step and by default.
 
     Raises
     ------
@@ -377,6 +476,7 @@ class SteadyCheckpoint:
     rule_version: int | None
     pressure_cap_hits: int
     eddy_viscosity_sha256: str | None = None
+    held: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.state, FlowState):
@@ -395,6 +495,7 @@ class SteadyCheckpoint:
         if self.rule_version is not None:
             _count("rule_version", self.rule_version)
         _count("pressure_cap_hits", self.pressure_cap_hits)
+        _count("held", self.held)
         digest = self.eddy_viscosity_sha256
         if digest is not None:
             if not isinstance(digest, str):
@@ -498,8 +599,8 @@ class TransientStep:
     outer : int
         Outer iterations the step took.
     residual_history : tuple[float, ...]
-        The largest change of the cell-centred u and v over FLUID cells per
-        outer iteration, over the velocity scale, one entry per outer.
+        The largest change of the cell-centred u and v over the live air
+        cells per outer iteration, over the velocity scale, one entry per outer.
     worst_imbalance : float
         The largest absolute per-cell mass imbalance of the step's last
         faces over non-SOLID cells, kg/s per unit depth.
@@ -712,7 +813,8 @@ class StaggeredSolver:
         self._checkpoint_interval = config.checkpoint_interval
         self._stopping_rule = config.stopping_rule
         self._rule_tols = (config.iteration_error_tol, config.mass_imbalance_tol)
-        self._fluid = mesh.cell_type == FLUID
+        self._hold = config.hold
+        self._mass_imbalance_tol = config.mass_imbalance_tol
         self._outlets = boundary.pressure_outlets()
         self._model: KEpsilonModel | None = None
         self._walls: TurbulenceBoundary | None = None
@@ -795,9 +897,15 @@ class StaggeredSolver:
         # Without the section the call is the laminar one, so a rule a test or
         # a probe substitutes still fits.
         if self._walls is None:
-            return ErrorEstimateRule(scale, self._flux_scale, *self._rule_tols)
+            return ErrorEstimateRule(
+                scale, self._flux_scale, *self._rule_tols, hold=self._hold
+            )
         return ErrorEstimateRule(
-            scale, self._flux_scale, *self._rule_tols, viscosity_condition=True
+            scale,
+            self._flux_scale,
+            *self._rule_tols,
+            viscosity_condition=True,
+            hold=self._hold,
         )
 
     def _imbalance_summary(self, u: np.ndarray, v: np.ndarray) -> ImbalanceSummary:
@@ -971,9 +1079,12 @@ class StaggeredSolver:
         self.converged, self.stop_reason = False, None
         rule = self._new_rule()
         if rule is not None and resume is not None:
-            rule.restore(resume.velocity_steps, resume.viscosity_steps)
+            rule.restore(resume.velocity_steps, resume.viscosity_steps, resume.held)
         u_c, v_c = to_cell_centers(u, v)
-        fluid = self._fluid
+        # Every live air cell, the outer ring of the grid with them (rule
+        # version 6, AUD-05): the step, (e)'s scale and the imbalance read the
+        # same cells.
+        live = self._live
 
         for iteration in range(start, self._max_simple_iter):
             t0 = perf_counter()
@@ -1014,21 +1125,23 @@ class StaggeredSolver:
             self.stage_seconds["pressure"] += t2 - t1
 
             viscosity_step = nu_scale = None
-            if state is not None:
+            solves_converged = True
+            if state is not None and model is not None:
                 nu_t_old = state.nu_t
                 state = self._turbulence_step(state, u, v, iteration)
+                solves_converged = model.solves_converged
                 viscosity_step = float(
-                    np.max(np.abs(state.nu_t[self._live] - nu_t_old[self._live]))
+                    np.max(np.abs(state.nu_t[live] - nu_t_old[live]))
                 )
-                nu_scale = viscosity_scale(self._mu / self._rho, state.nu_t, fluid)
+                nu_scale = viscosity_scale(self._mu / self._rho, state.nu_t, live)
                 t3 = perf_counter()
                 self.stage_seconds["turbulence"] += t3 - t2
                 t2 = t3
 
             u_prev, v_prev = u_c, v_c
             u_c, v_c = to_cell_centers(u, v)
-            du = float(np.max(np.abs(u_c[fluid] - u_prev[fluid])))
-            dv = float(np.max(np.abs(v_c[fluid] - v_prev[fluid])))
+            du = float(np.max(np.abs(u_c[live] - u_prev[live])))
+            dv = float(np.max(np.abs(v_c[live] - v_prev[live])))
             residual = max(du, dv) / max(self.reference_velocity, ZERO_SCALE)
             self.residual_history.append(residual)
             self.stage_seconds["correct"] += perf_counter() - t2
@@ -1054,13 +1167,20 @@ class StaggeredSolver:
             else:
                 imbalance = partial(self._imbalance_summary, u, v)
                 if viscosity_step is None:
-                    stop = rule.update(max(du, dv), imbalance)
+                    stop = rule.update(
+                        max(du, dv),
+                        imbalance,
+                        pressure_capped=corrected.reached_cap,
+                        solves_converged=solves_converged,
+                    )
                 else:
                     stop = rule.update(
                         max(du, dv),
                         imbalance,
                         viscosity_step=viscosity_step,
                         nu_scale=nu_scale,
+                        pressure_capped=corrected.reached_cap,
+                        solves_converged=solves_converged,
                     )
 
             if iteration % 50 == 0 or stop:
@@ -1148,9 +1268,12 @@ class StaggeredSolver:
         step_tol : float
             The per-step criterion (ADR-014 decision 5): a step's outer
             iterations stop when the largest change of the cell-centred u
-            and v over FLUID cells in one outer iteration is below
+            and v over the live air cells (``cell_type != SOLID``; the FLUID
+            cells until prompt 121, AUD-05) in one outer iteration is below
             ``step_tol`` times the velocity scale, the largest prescribed
-            boundary velocity; finite and positive.
+            boundary velocity, and the worst absolute per-cell mass imbalance
+            of the corrected faces is below ``solver.mass_imbalance_tol``
+            (AUD-20); finite and positive.
         step_cap : int
             The most outer iterations a step may take, at least 1. A step
             that reaches it fails the run (TransientStepError).
@@ -1194,7 +1317,8 @@ class StaggeredSolver:
             lacks its previous level.
         TransientStepError
             When a step reaches ``step_cap`` outer iterations, or its residual
-            is not finite, before meeting its criterion. It carries the
+            is not finite, before meeting its criterion, the imbalance's bound
+            included. It carries the
             failing step's record and every record before it; the solver's
             ``flow_state`` and ``face_velocities`` are then None and its
             ``last_mass_imbalance`` is the failing step's last faces'.
@@ -1271,7 +1395,7 @@ class StaggeredSolver:
         self.flow_state = self.steady_checkpoint = self.convergence = None
         self.face_velocities = None
         self.turbulence_state = None
-        fluid = self._fluid
+        live = self._live
         # The old levels, latest first; one until the first step ends.
         old_u: tuple[np.ndarray, ...] = (u.copy(),)
         old_v: tuple[np.ndarray, ...] = (v.copy(),)
@@ -1308,14 +1432,21 @@ class StaggeredSolver:
                 self.stage_seconds["pressure"] += t2 - t1
                 u_prev, v_prev = u_c, v_c
                 u_c, v_c = to_cell_centers(u, v)
-                du = float(np.max(np.abs(u_c[fluid] - u_prev[fluid])))
-                dv = float(np.max(np.abs(v_c[fluid] - v_prev[fluid])))
+                du = float(np.max(np.abs(u_c[live] - u_prev[live])))
+                dv = float(np.max(np.abs(v_c[live] - v_prev[live])))
                 residual = max(du, dv) / scale
                 history.append(residual)
                 self.stage_seconds["correct"] += perf_counter() - t2
                 if not math.isfinite(residual):
                     break
-                if residual < step_tol and not corrected.reached_cap:
+                # The imbalance is formed only when the step's bound is met, as
+                # the steady rule asks for it (AUD-20: the step was not held to
+                # mass_imbalance_tol before prompt 121).
+                if (
+                    residual < step_tol
+                    and not corrected.reached_cap
+                    and self._worst_imbalance(u, v) < self._mass_imbalance_tol
+                ):
                     met = True
                     break
             total_outer += len(history)
@@ -1326,7 +1457,7 @@ class StaggeredSolver:
                 scheme=BDF2 if bdf2 else IMPLICIT_EULER,
                 outer=len(history),
                 residual_history=tuple(history),
-                worst_imbalance=float(np.max(np.abs(imbalance[self._live]))),
+                worst_imbalance=float(np.max(np.abs(imbalance[live]))),
                 pressure_cap_hits=cap_hits,
                 pressure_products=products,
             )
@@ -1340,7 +1471,9 @@ class StaggeredSolver:
                     if not math.isfinite(history[-1])
                     else f"it reached step_cap ({step_cap} outer iterations) with "
                     f"the velocity step at {history[-1]:.3e} of the scale against "
-                    f"step_tol {step_tol:g}"
+                    f"step_tol {step_tol:g} and the worst cell imbalance at "
+                    f"{record.worst_imbalance:.3e} against mass_imbalance_tol "
+                    f"{self._mass_imbalance_tol:g}"
                 )
                 raise TransientStepError(
                     f"time step {n} (t = {n * dt:g} s) failed: {why}",
@@ -1370,6 +1503,10 @@ class StaggeredSolver:
             total_outer,
         )
         return self.flow_state
+
+    def _worst_imbalance(self, u: np.ndarray, v: np.ndarray) -> float:
+        """The worst absolute per-cell mass imbalance of the faces, kg/s per unit depth."""
+        return float(np.max(np.abs(self._corrector.mass_imbalance(u, v)[self._live])))
 
     @staticmethod
     def _finite(
@@ -1411,6 +1548,7 @@ class StaggeredSolver:
             rule_version=self._rule_version,
             pressure_cap_hits=self.pressure_cap_hits,
             eddy_viscosity_sha256=digest,
+            held=0 if rule is None else rule.held,
         )
 
     def _convergence(

@@ -1239,11 +1239,17 @@ TEST(TurbulenceThreeDirections, TheSlipIsTheMagnitudeOfBothComponentsAlongTheWal
     const auto c = w.conditions({b.velocity[0], b.velocity[1], b.velocity[2]}, k, eps);
     const double u_k = std::pow(0.09, 0.25) * 0.2;
     const double y = 0.1;
-    const double log_term = std::log(9.793 * std::max(u_k * y / 1.5e-5, in.law.floor));
+    const double floored = std::max(u_k * y / 1.5e-5, in.law.floor);
+    const double log_term = std::log(9.793 * floored);
+    // The production at the virtual distance (prompt 121, AUD-03), at the slip 5,
+    // the magnitude of (3, -4) along the wall.
+    const double y_tilde = floored * 1.5e-5 / u_k;
+    const double shear = u_k * 0.41 * 5.0 / log_term;
+    const double production = shear * shear / (0.41 * u_k * y_tilde);
     for_each_cell(b.grid.fields(), [&](const position3& at) {
         const std::size_t i = index_of(b.grid.fields(), at);
         EXPECT_EQ(c.eps_held[i], at[1] == 0);
-        EXPECT_NEAR(c.production[i], at[1] == 0 ? u_k * u_k * 5.0 / (y * log_term) : 0.0, 1e-14);
+        EXPECT_NEAR(c.production[i], at[1] == 0 ? production : 0.0, 1e-14);
     });
 }
 
@@ -1461,7 +1467,8 @@ TEST(FlowThreeDirections, AnExtrudedClosedRoomsOuterIterationsLeaveNoImbalance) 
                   .viscosity_condition = false,
                   .window = 2,
                   .version_without_e = 3,
-                  .version_with_e = 5};
+                  .version_with_e = 5,
+                  .hold = 1};
         const modules<3> m{.predictor = &x.predictor3, .corrector = &corrector,
                            .outlets = &outlets};
         ASSERT_TRUE(solver<3>::check(x.grid3, m, f).empty());

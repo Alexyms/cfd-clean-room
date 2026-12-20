@@ -28,6 +28,7 @@ from src.particles import ParticlePhysics
 from src.solver_staggered import StaggeredSolver
 from src.solver_transport import MassBudget, TransportSolver
 from src.staggered import FaceVelocities
+from tests.helpers import uniform_friction
 from validation.cases import case_path
 from validation.transport_cases import (
     CFL_NUMBER,
@@ -64,7 +65,9 @@ def _run(
     collects the sweeps each step took.
     """
     physics = ParticlePhysics(config)
-    boundary = ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config))
+    boundary = ConcentrationBoundary(
+        mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
+    )
     solver = TransportSolver(mesh, config, physics, boundary)
     rate = np.zeros((config.ny, config.nx))
     rate[source_cell] = SOURCE_RATE
@@ -105,7 +108,11 @@ def _carried_row(config: SimConfig, mesh: Mesh, faces: FaceVelocities) -> int:
     subtract a flux the budget never booked (issue 53 D1).
     """
     boundary = ConcentrationBoundary(
-        mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+        mesh,
+        config,
+        ParticlePhysics(config),
+        BoundaryRegistry(config),
+        uniform_friction(mesh),
     )
     carried = boundary.faces_for(0).inflow_u[:, 0] > 0.0
     rows = np.flatnonzero(carried & (faces.u[:, 0] > 0.0))
@@ -157,7 +164,11 @@ def test_mass_conservation_on_a_random_face_field_val007() -> None:
     assert abs(budget.relative()) < CRITERION
     assert abs(budget.relative()) < ROUNDING_EXPECTATION
     assert budget.inflow > 0.0 and budget.outflow > 0.0 and budget.source > 0.0
-    assert all(budget.deposited[k] > 0.0 for k in ("floor", "ceiling", "wall"))
+    # 5 um under Lai and Nazaroff's model (prompt 121): settling carries it to
+    # the floor and the walls take some, and a ceiling none, gravity opposing it
+    # there (eq. 16b) beyond what a double holds.
+    assert all(budget.deposited[k] > 0.0 for k in ("floor", "wall"))
+    assert budget.deposited["ceiling"] == 0.0
     assert budget.deposited["obstacle"] == 0.0
 
     # Planted control: an inlet row whose random face velocity points inward.
@@ -204,7 +215,7 @@ def test_mass_conservation_on_the_val001_faces_val007() -> None:
     assert abs(budget.relative()) < CRITERION
     assert abs(budget.relative()) < ROUNDING_EXPECTATION
     assert budget.inflow > 0.0 and budget.outflow > 0.0 and budget.source > 0.0
-    assert budget.deposited["floor"] > 0.0 and budget.deposited["ceiling"] > 0.0
+    assert budget.deposited["floor"] > 0.0 and budget.deposited["ceiling"] == 0.0
     row = _carried_row(config, mesh, faces)
     control = _dropped_face_control(budget, faces, mesh, dt, row)
     print(f"  control, inlet face at row {row} dropped from the booking: {control:.3e}")
@@ -296,7 +307,11 @@ def test_mass_conservation_with_an_eddy_viscosity_field_on_a_random_face_field_v
     assert abs(budget.relative()) < CRITERION
     assert abs(budget.relative()) < ROUNDING_EXPECTATION
     assert budget.inflow > 0.0 and budget.outflow > 0.0 and budget.source > 0.0
-    assert all(budget.deposited[k] > 0.0 for k in ("floor", "ceiling", "wall"))
+    # 5 um under Lai and Nazaroff's model (prompt 121): settling carries it to
+    # the floor and the walls take some, and a ceiling none, gravity opposing it
+    # there (eq. 16b) beyond what a double holds.
+    assert all(budget.deposited[k] > 0.0 for k in ("floor", "wall"))
+    assert budget.deposited["ceiling"] == 0.0
     assert max(sweeps) > 0
 
     row = _carried_row(config, mesh, faces)
@@ -337,7 +352,7 @@ def test_mass_conservation_with_an_eddy_viscosity_field_on_the_val001_faces_val0
     assert abs(budget.relative()) < CRITERION
     assert abs(budget.relative()) < ROUNDING_EXPECTATION
     assert budget.inflow > 0.0 and budget.outflow > 0.0 and budget.source > 0.0
-    assert budget.deposited["floor"] > 0.0 and budget.deposited["ceiling"] > 0.0
+    assert budget.deposited["floor"] > 0.0 and budget.deposited["ceiling"] == 0.0
     assert max(sweeps) > 0
     row = _carried_row(config, mesh, faces)
     control = _dropped_face_control(budget, faces, mesh, dt, row)

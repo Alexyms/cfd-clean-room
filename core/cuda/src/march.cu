@@ -306,6 +306,7 @@ __global__ void close_step_kernel(march_args m, together::together_view v) {
         }
         at[8] = b[together::b_current_set] != 0.0 ? b[together::b_current] : not_set();
         at[9] = b[together::b_leftover];
+        at[10] = b[together::b_leftover_absolute];
         at += cfdcore::march::budget_terms;
     }
     for (std::size_t r = 0; r < c * s; ++r) {

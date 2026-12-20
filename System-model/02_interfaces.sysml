@@ -503,6 +503,13 @@ package CFD_Interfaces {
         }
     }
 
+    item def WallFriction {
+        doc /*
+         * Per wall face, the friction velocity the flow's wall treatment gives
+         * at the stop, m/s.
+         */
+    }
+
     item def FaceDrift {
         doc /*
          * A per-class drift velocity from an external force (REQ-T06, ADR-007),
@@ -1927,6 +1934,7 @@ package CFD_Interfaces {
          */
         out constant item solved : FlowState;
         out constant item convergence : ConvergenceRecord[0..1];
+        out constant item wallFriction : WallFriction;
     }
 
     port def VelocityConditionsPort {

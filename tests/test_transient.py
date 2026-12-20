@@ -32,6 +32,7 @@ import pytest
 import yaml
 
 import src.solver_staggered as solver_module
+from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.mesh import FLUID, SOLID, Mesh
 from src.pressure import PressureCorrector
@@ -262,6 +263,82 @@ class TestSteps:
         assert err.steps == (err.step,) and solver.transient_steps == [err.step]
         assert err.step.residual_history[-1] >= 1e-14
         assert solver.flow_state is None and not solver.converged
+
+    def test_a_step_is_held_to_the_mass_imbalance_tolerance(self) -> None:
+        """AUD-20 (prompt 121): a step ends only with its worst cell below mass_imbalance_tol.
+
+        Under a tolerance no field reaches the velocity step's bound is met and
+        the step still runs to its cap; under the case's own it ends, and each
+        step's last faces are within it. Defect caught: the imbalance not
+        enforced per step (version 5's march), which ends every step here at
+        its first met bound.
+        """
+        strict = staggered_solver(_cavity(mass_imbalance_tol=1e-300))
+        with pytest.raises(TransientStepError, match="mass_imbalance_tol") as caught:
+            strict.solve_transient(
+                DT, DT, initial=_rest(strict), step_tol=1e3, step_cap=4
+            )
+        assert caught.value.step.outer == 4
+        assert min(caught.value.step.residual_history) < 1e3
+        config = _cavity()
+        _, seen = _march(config, 3)
+        assert all(
+            record.worst_imbalance < config.mass_imbalance_tol for record, _ in seen
+        )
+        loose = staggered_solver(_cavity())
+        loose.solve_transient(DT, DT, initial=_rest(loose), step_tol=1e3, step_cap=4)
+        assert loose.transient_steps[0].outer < 4
+
+    def test_the_step_is_read_over_every_live_air_cell(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """AUD-05 (prompt 121): the step's change is over cell_type != SOLID, the ring included.
+
+        The cavity's outer ring is BOUNDARY, not FLUID. Each recorded residual
+        is formed here from the iterates over the live cells, and on this case
+        the largest change lies in the ring at least once, so the FLUID mask
+        (version 5's) reads a smaller value. Defect caught: the FLUID mask kept.
+        """
+        config = _cavity()
+        solver = staggered_solver(config)
+        mesh = Mesh(config)
+        live = mesh.cell_type != SOLID
+        fluid = mesh.cell_type == FLUID
+        assert not np.array_equal(live, fluid)
+        iterates: list[tuple[np.ndarray, np.ndarray]] = []
+        correct = solver._corrector.correct
+
+        def kept(*args: object, **kwargs: object) -> object:
+            out = correct(*args, **kwargs)
+            iterates.append(to_cell_centers(out.u, out.v))
+            return out
+
+        monkeypatch.setattr(solver._corrector, "correct", kept)
+        initial = _rest(solver)
+        solver.solve_transient(DT, DT, initial=initial, step_tol=STEP_TOL, step_cap=200)
+        scale = StaggeredBoundary(mesh, config).get_max_boundary_velocity()
+        start = np.array(initial.u), np.array(initial.v)
+        StaggeredBoundary(mesh, config).apply_normal_velocity(*start)
+        previous = to_cell_centers(*start)
+        on_live, on_fluid = [], []
+        for now in iterates:
+            on_live.append(
+                max(
+                    float(np.max(np.abs(a[live] - b[live])))
+                    for a, b in zip(now, previous, strict=True)
+                )
+                / scale
+            )
+            on_fluid.append(
+                max(
+                    float(np.max(np.abs(a[fluid] - b[fluid])))
+                    for a, b in zip(now, previous, strict=True)
+                )
+                / scale
+            )
+            previous = now
+        assert list(solver.transient_steps[0].residual_history) == on_live
+        assert on_live != on_fluid
 
     def test_a_failed_march_leaves_its_own_imbalance(self) -> None:
         """After a steady solve, a march that fails at its cap replaces the imbalance.

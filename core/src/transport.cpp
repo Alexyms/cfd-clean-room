@@ -1151,6 +1151,7 @@ refusal solver<D>::step(std::size_t k, std::span<const double> c, std::span<doub
         return {status::bound_negative_or_nan, ki, nullptr, bound};
     }
     b.leftover = b.leftover + result.leftover;
+    b.leftover_absolute = b.leftover_absolute + std::fabs(result.leftover);
     book_deposition(k, out, b);
     b.current = content(out);
     record.sweeps = result.iterations;

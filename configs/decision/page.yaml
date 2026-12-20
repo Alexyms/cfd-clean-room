@@ -31,7 +31,8 @@ page:
   # rules that read the room's geometry are src/release_batch.py's
   # candidate_exclusions). The records keep every point. Prompt 114 (Alex,
   # 2026-12-15) set the height for stands; prompt 120 (AUD-09) applies it to
-  # every surface and adds the other three.
+  # every surface and adds the next three; prompt 121 (Alex, 2026-12-19) adds
+  # the door's clearance, for the doors on_door_leaves names.
   candidates:
     below_height:
       height: 0.5
@@ -44,6 +45,9 @@ page:
     in_narrow_gaps:
       width: 0.5
       reason: no one can reach into a gap this narrow to install or service a sensor, or to stand a stand in it
+    stands_near_doors:
+      distance: 1.0
+      reason: a stand this close to a door would be in the door's swing and in the way of a clear exit path
   # The regions a reader can weight up. Each spot's weight is the weight of
   # the last region listed whose box holds its centre, edges included, and 1
   # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes

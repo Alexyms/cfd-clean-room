@@ -14,6 +14,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -50,6 +51,7 @@ enum chunk_word : int {
     c_recorded,   // the rule has recorded a step
     c_count,      // the velocity steps in the window
     c_nu_count,   // the viscosity steps in the window
+    c_held,       // the outer iterations in a row on which every condition held
     f_eddy_nf,    // flags formed by ORs, reset each iteration
     f_eddy_neg,
     f_mu_nf,
@@ -105,6 +107,7 @@ struct flow_view {
     double iteration_tol = 0.0;
     double mass_tol = 0.0;
     double abscissa_square = 0.0;
+    std::int64_t hold = 0;
     const double* abscissa = nullptr;
     double* steps = nullptr;
     double* nu_steps = nullptr;
@@ -120,10 +123,9 @@ struct flow_view {
     double* eps_next = nullptr;
     double* nu_t_step = nullptr;
     double* nu_t_next = nullptr;
-    const mask* fluid = nullptr;  // FLUID cells
-    const mask* live = nullptr;   // non-SOLID cells
-    const std::int64_t* fluid_cells = nullptr;
-    std::size_t fluid_count = 0;
+    const mask* live = nullptr;  // non-SOLID cells, which the residual and (e)'s scale read
+    const std::int64_t* live_cells = nullptr;
+    std::size_t live_count = 0;
     // The outlets' copies, per direction.
     const std::int64_t* copy_to[2] = {};
     const std::int64_t* copy_from[2] = {};
@@ -260,17 +262,24 @@ __global__ void begin_kernel(flow_view f) {
 }
 
 // The iteration's end: (b) to (d) on the imbalance's summary where (a) and (e)
-// held; the outer count, the stop and the loop's condition.
+// held with the iteration's solves converged, the hold's count, and the stop
+// once the count reaches the hold (rule version 6); the outer count and the
+// loop's condition.
 __global__ void end_kernel(flow_view f, bool loop) {
     std::int64_t* w = f.words;
     bool more = false;
     if (w[c_failed] == 0) {
-        if (w[c_estimates] != 0) {
-            const double worst = f.summary[0];
-            const double absolute = f.summary[1];
-            const double signed_sum = f.summary[2];
-            if (worst < f.mass_tol && absolute / f.flux_scale < f.iteration_tol &&
-                std::fabs(signed_sum) < f.mass_tol) {
+        if (f.error_estimate) {
+            bool all = false;
+            if (w[c_estimates] != 0) {
+                const double worst = f.summary[0];
+                const double absolute = f.summary[1];
+                const double signed_sum = f.summary[2];
+                all = worst < f.mass_tol && absolute / f.flux_scale < f.iteration_tol &&
+                      std::fabs(signed_sum) < f.mass_tol;
+            }
+            w[c_held] = all ? w[c_held] + 1 : 0;
+            if (w[c_held] >= f.hold) {
                 w[c_stopped] = 1;
             }
         }
@@ -571,7 +580,7 @@ __device__ __forceinline__ double from_key(std::uint64_t k) {
     return (k >> 63) != 0 ? double_of(k & ~(std::uint64_t{1} << 63)) : double_of(~k);
 }
 
-// The value of sorted position `rank` among the keys of the FLUID cells' nu_t, by
+// The value of sorted position `rank` among the keys of the live cells' nu_t, by
 // a radix selection a byte at a time, the whole block.
 __device__ double select_rank(const flow_view& f, std::size_t rank, unsigned* hist,
                               std::uint64_t* shared) {
@@ -582,8 +591,8 @@ __device__ double select_rank(const flow_view& f, std::size_t rank, unsigned* hi
             hist[b] = 0;
         }
         __syncthreads();
-        for (std::size_t i = threadIdx.x; i < f.fluid_count; i += blockDim.x) {
-            const std::uint64_t key = key_of(f.nu_t[f.fluid_cells[i]]);
+        for (std::size_t i = threadIdx.x; i < f.live_count; i += blockDim.x) {
+            const std::uint64_t key = key_of(f.nu_t[f.live_cells[i]]);
             if ((key & taken) == prefix) {
                 atomicAdd(&hist[(key >> (8 * byte)) & 0xff], 1u);
             }
@@ -612,7 +621,7 @@ __device__ double select_rank(const flow_view& f, std::size_t rank, unsigned* hi
 }
 
 // Condition (e)'s scale (`viscosity_scale`): nu plus the median of nu_t over
-// the FLUID cells, NaN where one is NaN, into the record.
+// the live cells, NaN where one is NaN, into the record.
 __global__ void median_kernel(flow_view f) {
     if (failed(f)) {
         return;
@@ -620,8 +629,8 @@ __global__ void median_kernel(flow_view f) {
     __shared__ unsigned hist[256];
     __shared__ std::uint64_t shared[2];
     bool nan = false;
-    for (std::size_t i = threadIdx.x; i < f.fluid_count; i += blockDim.x) {
-        const double x = f.nu_t[f.fluid_cells[i]];
+    for (std::size_t i = threadIdx.x; i < f.live_count; i += blockDim.x) {
+        const double x = f.nu_t[f.live_cells[i]];
         nan = nan || x != x;
     }
     const bool any_nan = __syncthreads_or(nan) != 0;
@@ -629,7 +638,7 @@ __global__ void median_kernel(flow_view f) {
     if (any_nan) {
         scale = f.nu + quiet_nan();
     } else {
-        const std::size_t count = f.fluid_count;
+        const std::size_t count = f.live_count;
         const std::size_t half = count / 2;
         const double high = select_rank(f, half, hist, shared);
         double median = 0.0;
@@ -656,7 +665,7 @@ __global__ void median_kernel(flow_view f) {
 // The residual and the rule
 
 // `cell_centres` of both components, and `largest_change` against the centres
-// before over the FLUID cells; with `Start` the centres alone (`start`).
+// before over the live cells; with `Start` the centres alone (`start`).
 template <bool Start>
 __global__ void centres_kernel(flow_view f) {
     if (!Start && failed(f)) {
@@ -671,7 +680,7 @@ __global__ void centres_kernel(flow_view f) {
         for (int d = 0; d < 2; ++d) {
             if constexpr (!Start) {
                 const double change =
-                    lanes::keep(f.fluid[c], std::fabs(centre[d] - f.centres[d][c]));
+                    lanes::keep(f.live[c], std::fabs(centre[d] - f.centres[d][c]));
                 nan[d] = change != change;
                 largest[d] = nan[d] ? 0 : bits_of(change);
             }
@@ -699,13 +708,18 @@ __device__ void push(double* window, std::int64_t& count, std::int64_t length, d
     window[length - 1] = value;
 }
 
-// `estimate_of` by the whole block: +inf with fewer steps than the window or a
-// step not positive and finite; else the logarithms (a thread each), the rate
+// `estimate_of` by the whole block: zero where the last step is exactly zero (an
+// exact fixed point, rule version 6); else +inf with fewer steps than the window
+// or a step not positive and finite; else the logarithms (a thread each), the rate
 // fit's dot product in `reduce::blocked_dot`'s order (one block of the window)
 // and the exponential, the last two by thread 0. Every thread returns it.
 __device__ double estimate_of(const flow_view& f, const double* steps, std::int64_t count,
                               double scale, double* logs, double* broadcast) {
     const std::int64_t n = f.window;
+    // Every thread reads the same word, so the return is the block's.
+    if (count > 0 && steps[count - 1] == 0.0) {
+        return 0.0;
+    }
     bool good = count >= n;
     for (std::int64_t k = threadIdx.x; k < n; k += blockDim.x) {
         good = good && positive_and_finite(steps[k]);
@@ -814,7 +828,13 @@ __global__ void rule_kernel(flow_view f) {
         r[r_estimate] = estimate;
         r[r_viscosity_estimate] = viscosity_estimate;
         r[r_nu_scale] = scale_read;
-        w[c_estimates] = (estimate < f.iteration_tol && viscosity_ok) ? 1 : 0;
+        // The iteration's own solves met their stops (rule version 6, AUD-20): the
+        // record's words, which the correction and the k-epsilon step wrote.
+        const std::int64_t* q = record_words_of(f);
+        w[c_estimates] = (estimate < f.iteration_tol && viscosity_ok && q[q_capped] == 0 &&
+                          q[q_converged] != 0)
+                             ? 1
+                             : 0;
     }
 }
 
@@ -969,14 +989,13 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     const std::size_t f0 = ny * (nx + 1);
     const std::size_t f1 = (ny + 1) * nx;
     const std::size_t window = s->rule ? input.keys.window : 1;
-    std::vector<std::int64_t> fluid_cells;
-    std::vector<std::int64_t> fluid_masks(n), live_masks(n);
+    std::vector<std::int64_t> live_cells;
+    std::vector<std::int64_t> live_masks(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const bool fluid = g.cell_types()[i] == input.fluid;
-        fluid_masks[i] = static_cast<std::int64_t>(lanes::mask_of(fluid));
-        live_masks[i] = static_cast<std::int64_t>(lanes::mask_of(!g.solid(i)));
-        if (fluid) {
-            fluid_cells.push_back(static_cast<std::int64_t>(i));
+        const bool live = !g.solid(i);
+        live_masks[i] = static_cast<std::int64_t>(lanes::mask_of(live));
+        if (live) {
+            live_cells.push_back(static_cast<std::int64_t>(i));
         }
     }
     std::vector<std::int64_t> to[2], from[2];
@@ -1000,7 +1019,7 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
     }
     arena_count need;
     need.add(n, 15);
-    need.add(fluid_cells.size());
+    need.add(live_cells.size());
     for (int d = 0; d < 2; ++d) {
         need.add(to[d].size(), 2);
         need.add(checked[d][0].size());
@@ -1062,10 +1081,9 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
                            &f.eps_next, &f.nu_t_step, &f.nu_t_next, &f.imbalance, &f.magnitude}) {
         *field = run.carve(n).data;
     }
-    f.fluid = reinterpret_cast<const lanes::mask*>(words(fluid_masks));
     f.live = reinterpret_cast<const lanes::mask*>(words(live_masks));
-    f.fluid_cells = words(fluid_cells);
-    f.fluid_count = fluid_cells.size();
+    f.live_cells = words(live_cells);
+    f.live_count = live_cells.size();
     for (int d = 0; d < 2; ++d) {
         f.copy_to[d] = words(to[d]);
         f.copy_from[d] = words(from[d]);
@@ -1082,6 +1100,7 @@ std::unique_ptr<solver> solver::create(const grid::grid<2>& g, const modules& m,
         f.flux_scale = keys.flux_scale;
         f.iteration_tol = keys.iteration_error_tol;
         f.mass_tol = keys.mass_imbalance_tol;
+        f.hold = static_cast<std::int64_t>(keys.hold);
         // np.arange(n) - (n - 1) / 2.0 and its square's sum, as the CPU core's rule
         // forms them.
         std::vector<double> abscissa(keys.window);
@@ -1234,6 +1253,7 @@ status solver::start(const std::array<std::span<const double>, 2>& velocity,
     words[fi::c_count] = 0;
     words[fi::c_nu_count] = 0;
     words[fi::c_recorded] = 0;
+    words[fi::c_held] = 0;
     if (st.ok()) {
         st = run.upload_words({f.words, words.size()}, words);
     }
@@ -1245,10 +1265,10 @@ status solver::start(const std::array<std::span<const double>, 2>& velocity,
 }
 
 status solver::restore(std::span<const double> steps, std::span<const double> viscosity_steps,
-                       cfdcore::stopping::restore_status& result) {
+                       std::size_t held, cfdcore::stopping::restore_status& result) {
     solver_state& s = *state_;
     if (!s.rule) {
-        result = steps.empty() && viscosity_steps.empty()
+        result = steps.empty() && viscosity_steps.empty() && held == 0
                      ? cfdcore::stopping::restore_status::ok
                      : cfdcore::stopping::restore_status::no_rule;
         return {};
@@ -1257,7 +1277,7 @@ status solver::restore(std::span<const double> steps, std::span<const double> vi
         result = cfdcore::stopping::restore_status::already_stepped;
         return {};
     }
-    result = s.rule->restore(steps, viscosity_steps);
+    result = s.rule->restore(steps, viscosity_steps, held);
     if (result != cfdcore::stopping::restore_status::ok) {
         return {};
     }
@@ -1273,6 +1293,7 @@ status solver::restore(std::span<const double> steps, std::span<const double> vi
     std::vector<std::int64_t> words = read_words(run, f, st);
     words[fi::c_count] = static_cast<std::int64_t>(steps.size());
     words[fi::c_nu_count] = static_cast<std::int64_t>(viscosity_steps.size());
+    words[fi::c_held] = static_cast<std::int64_t>(held);
     if (st.ok()) {
         st = run.upload_words({f.words, words.size()}, words);
     }
@@ -1834,6 +1855,18 @@ status solver::window(std::vector<double>& steps, std::vector<double>& viscosity
     return st;
 }
 
+status solver::held(std::size_t& out) {
+    solver_state& s = *state_;
+    out = 0;
+    if (!s.rule) {
+        return {};
+    }
+    status st;
+    const std::vector<std::int64_t> words = read_words(*s.run, s.f, st);
+    out = static_cast<std::size_t>(words[fi::c_held]);
+    return st;
+}
+
 status solver::rule_calls(std::span<const rule_call> calls, std::vector<rule_outcome>& out) {
     solver_state& s = *state_;
     require(s.rule.has_value(), "the velocity step has no rule to call");
@@ -1860,7 +1893,13 @@ status solver::rule_calls(std::span<const rule_call> calls, std::vector<rule_out
         std::vector<double> record(fi::record_real_count, 0.0);
         record[fi::r_viscosity_step] = call.viscosity_step;
         record[fi::r_nu_scale] = call.nu_scale;
+        // The words travel through the doubles' copy, as `run` reads them back.
+        std::vector<std::int64_t> record_ints(fi::record_word_count, 0);
+        record_ints[fi::q_capped] = call.capped ? 1 : 0;
+        record_ints[fi::q_converged] = call.converged ? 1 : 0;
         std::vector<double> record_words(fi::record_word_count, 0.0);
+        std::memcpy(record_words.data(), record_ints.data(),
+                    record_ints.size() * sizeof(std::int64_t));
         const std::vector<double> summary{call.found.worst, call.found.absolute_sum,
                                           call.found.signed_sum};
         if (st.ok()) {

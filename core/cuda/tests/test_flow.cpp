@@ -122,7 +122,6 @@ struct box {
 
     host::flow_input<2> input(host::stop_rule rule) const {
         host::flow_input<2> in{};
-        in.fluid = 0;
         in.mu = 0.01;
         in.rho = 1.0;
         in.nu = 0.01;
@@ -137,7 +136,10 @@ struct box {
                    .viscosity_condition = false,
                    .window = 12,
                    .version_without_e = 3,
-                   .version_with_e = 5};
+                   .version_with_e = 5,
+                   // More than one, so that the hold's count is carried across the
+                   // chunks and the graph launches as the CPU core carries it.
+                   .hold = 4};
         return in;
     }
 
@@ -300,16 +302,44 @@ TEST(DeviceFlowSolve, ACappedCorrectionDoesNotStopTheVelocityStep) {
     EXPECT_FALSE(s.stopped);
 }
 
+// Rule version 6 (AUD-20): under the error estimate too, an iteration whose
+// correction reached its cap does not count toward the hold, on the device as on
+// the CPU core, however loose the tolerances.
+TEST(DeviceFlowSolve, ACappedCorrectionDoesNotStopTheErrorEstimate) {
+    REQUIRE_DEVICE();
+    box b(false, 2);
+    host::flow_input<2> in = b.input(host::stop_rule::error_estimate);
+    in.keys.iteration_error_tol = 1e3;
+    in.keys.mass_imbalance_tol = 1e3;
+    in.keys.hold = 1;
+    pair_of_solves s(b, in);
+    s.start();
+    EXPECT_EQ(s.run(40, 13), 40);
+    EXPECT_FALSE(s.stopped);
+    std::size_t held = 7;
+    ASSERT_TRUE(s.dev->held(held).ok());
+    EXPECT_EQ(held, 0u);
+    EXPECT_EQ(s.cpu->rule()->held(), 0u);
+}
+
 TEST(DeviceFlowSolve, ARestoredWindowContinuesAsTheCpuCores) {
     REQUIRE_DEVICE();
     box b(true);
     pair_of_solves s(b, b.input(host::stop_rule::error_estimate));
     s.start();
     const std::vector<double> window{1e-3, 6e-4, 3e-4, 1.5e-4, 8e-5};
-    EXPECT_EQ(s.cpu->restore(window, {}), cfdcore::stopping::restore_status::ok);
+    // A count beyond the hold is refused before anything crosses.
     cfdcore::stopping::restore_status got{};
-    ASSERT_TRUE(s.dev->restore(window, {}, got).ok());
+    ASSERT_TRUE(s.dev->restore(window, {}, 4, got).ok());
+    EXPECT_EQ(got, cfdcore::stopping::restore_status::held_range);
+    EXPECT_EQ(s.cpu->restore(window, {}, 4), cfdcore::stopping::restore_status::held_range);
+    // A window and a count part of the way through the hold.
+    EXPECT_EQ(s.cpu->restore(window, {}, 2), cfdcore::stopping::restore_status::ok);
+    ASSERT_TRUE(s.dev->restore(window, {}, 2, got).ok());
     EXPECT_EQ(got, cfdcore::stopping::restore_status::ok);
+    std::size_t held = 0;
+    ASSERT_TRUE(s.dev->held(held).ok());
+    EXPECT_EQ(held, 2u);
     s.run(800, 50);
     std::vector<double> steps, viscosity;
     ASSERT_TRUE(s.dev->window(steps, viscosity).ok());
@@ -318,8 +348,10 @@ TEST(DeviceFlowSolve, ARestoredWindowContinuesAsTheCpuCores) {
     for (std::size_t i = 0; i < steps.size(); ++i) {
         EXPECT_EQ(bits(steps[i]), bits(cpu_steps[i])) << i;
     }
+    ASSERT_TRUE(s.dev->held(held).ok());
+    EXPECT_EQ(held, s.cpu->rule()->held());
     // A rule that has stepped refuses a window, as the CPU core's.
-    ASSERT_TRUE(s.dev->restore(window, {}, got).ok());
+    ASSERT_TRUE(s.dev->restore(window, {}, 0, got).ok());
     EXPECT_EQ(got, cfdcore::stopping::restore_status::already_stepped);
 }
 

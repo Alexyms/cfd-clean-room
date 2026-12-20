@@ -25,7 +25,14 @@ The step (ADR-012 C). One step of the transport scheme
    for eps, from the previous iterate;
 3. one implicit solve per quantity for diffusion and decay together, the
    decay ``eps / k`` for k and ``C_2 eps / k + max(R, 0) / eps`` for eps,
-   from the previous iterate, in the diagonal.
+   from the previous iterate, in the diagonal. In a wall cell whose eps is
+   held, k's decay is ``eps_wall / k``: the held eps this step's conditions
+   form from the previous iterate's k, over that k (Patankar's linearised
+   sink, prompt 121). The previous iterate's eps there is the held value of
+   the step before, a step behind k; read with it, the 320x120 product room's
+   k at a wall cell below y*_0, where the held eps goes as k^2, cycled every
+   five or so outer iterations and the solve never stopped. A converged
+   solution has the same k either way: at a fixed point the two are equal.
 
 RNG's R splits by sign so that step 2 adds only non-negative terms and step
 3's diagonal only non-negative ones: positive R sits in eps's diagonal,
@@ -869,12 +876,17 @@ class KEpsilonModel:
         growth_eps = const.c_1 * ratio * production - np.minimum(rng_r, 0.0)
         decay_eps = const.c_2 * ratio
         decay_eps[live] += np.maximum(rng_r[live], 0.0) / state.eps[live]
+        # k's sink in a held cell, linearised on this step's held eps (module
+        # docstring, step 3; prompt 121): eps_wall / k, not the step before's.
+        decay_k = ratio.copy()
+        held = c.eps_held
+        decay_k[held] = c.eps_wall[held] / state.k[held]
         return StepTerms(
             production=production,
             rng_r=rng_r,
             growth_k=production,
             growth_eps=growth_eps,
-            decay_k=ratio,
+            decay_k=decay_k,
             decay_eps=decay_eps,
         )
 
@@ -1206,22 +1218,27 @@ class TurbulenceBoundary:
 
     Notes
     -----
-    The wall cells (ADR-012 B, C). For each wall face of a cell, with y_P the
-    distance from the cell centre to that face, k_P the cell's k and
-    ``u_k = C_mu^(1/4) k_P^(1/2)``:
+    The wall cells (ADR-012 B, C; the scalable form's virtual distance from
+    prompt 121, audit AUD-03). For each wall face of a cell, with y_P the
+    distance from the cell centre to that face, k_P the cell's k,
+    ``u_k = C_mu^(1/4) k_P^(1/2)``, ``y* = u_k y_P / nu``, ``y~* = max(y*,
+    y*_0)`` and the virtual distance ``y~ = y~* nu / u_k``, the distance the
+    scalable form evaluates the log law at (a node inside the viscous sublayer
+    is treated as at its edge; ANSYS CFX theory guide, section 2.8.1.1, the
+    published statement of Grotjans and Menter's method):
 
-    - eps held at ``C_mu^(3/4) k_P^(3/2) / (kappa y_P) = u_k^3 / (kappa y_P)``;
-    - the production per unit density
-      ``P = (tau_w / rho) u_k / (kappa y_P)``, with
-      ``tau_w / rho = u_k kappa |U_P - U_wall| / ln(E max(y*, y*_0))`` the
-      wall function's shear (the same law ``wall_viscosity`` codes, at the
-      cell centre) and ``u_k / (kappa y_P)`` the log law's velocity gradient
-      at the node. That is ``P = u_k^2 |U_P - U_wall| / (y_P ln(E max(y*,
-      y*_0)))``. Source: the standard wall-function production of Launder
-      and Spalding (1974), as Versteeg and Malalasekera (2007, chapter 9)
-      write it: ``P_k = tau_w (dU/dy)_P`` with ``(dU/dy)_P = u_k / (kappa
-      y_P)``. In the log layer, where ``|U_P - U_wall| = (u_k / kappa) ln(E
-      y*)``, it equals the held eps.
+    - eps held at ``u_k^3 / (kappa y~)``;
+    - the production per unit mass, the non-equilibrium form
+      ``P = (tau_w / rho)^2 / (kappa u_k y~)``, with
+      ``tau_w / rho = u_k kappa |U_P - U_wall| / ln(E y~*)`` the wall
+      function's shear (the same law ``wall_viscosity`` codes, at the cell
+      centre). That is ``P = tau_w (dU/dy)`` with the gradient the wall
+      function's own law gives, ``dU/dy = (tau_w / rho) / (kappa u_k y~)``,
+      quadratic in the slip, not the equilibrium gradient ``u_k / (kappa
+      y_P)`` used until prompt 121, which made it linear. In the log layer,
+      where ``|U_P - U_wall| = (u_k / kappa) ln(E y*)`` and ``y~ = y_P``, it
+      equals the held eps. Below ``y*_0`` the raw distance made eps
+      ``y*_0 / y*`` times too large (AUD-03).
 
     U_P is the cell-centre velocity along the wall, the mean of the cell's
     two faces parallel to it (a face beside a SOLID cell reads as zero, as
@@ -1471,11 +1488,21 @@ class TurbulenceBoundary:
     def _wall_cell_values(
         self, k: np.ndarray, y_p: np.ndarray, slip: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
-        """One wall's held eps and production per cell (class Notes)."""
+        """One wall's held eps and production per cell (class Notes).
+
+        Each expression in the order the compiled core and the device write it,
+        so the three agree bit for bit.
+        """
         u_k = self._c_mu**0.25 * np.sqrt(k)
         y_star = u_k * y_p / self._nu
-        log_term = np.log(E_WALL * np.maximum(y_star, Y_STAR_FLOOR))
-        return u_k**3 / (KAPPA * y_p), u_k**2 * slip / (y_p * log_term)
+        floored = np.maximum(y_star, Y_STAR_FLOOR)
+        log_term = np.log(E_WALL * floored)
+        # SOLID cells hold k = 0, so u_k is zero there and the quotients are not
+        # numbers; the caller keeps the wall cells' values alone.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            y_tilde = floored * self._nu / u_k
+            shear = u_k * KAPPA * slip / log_term
+            return u_k**3 / (KAPPA * y_tilde), shear * shear / (KAPPA * u_k * y_tilde)
 
     def _inflow(self, q: np.ndarray, name: str) -> tuple[np.ndarray, np.ndarray]:
         """The inflow arrays of one quantity: inlet values, else the adjacent cell's."""

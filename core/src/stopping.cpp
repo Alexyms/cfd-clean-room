@@ -62,12 +62,12 @@ imbalance_summary summarise(std::span<const double> imbalance, std::span<double>
 }
 
 double viscosity_scale(double nu, std::span<const double> nu_t,
-                       std::span<const std::size_t> fluid, std::span<double> scratch) {
-    require(!fluid.empty(), "stopping: the median of no FLUID cell");
-    require(scratch.size() == fluid.size(), "stopping: the median's scratch is not one per cell");
+                       std::span<const std::size_t> cells, std::span<double> scratch) {
+    require(!cells.empty(), "stopping: the median of no cell");
+    require(scratch.size() == cells.size(), "stopping: the median's scratch is not one per cell");
     bool nan = false;
-    for (std::size_t i = 0; i < fluid.size(); ++i) {
-        scratch[i] = nu_t[fluid[i]];
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        scratch[i] = nu_t[cells[i]];
         nan |= std::isnan(scratch[i]);
     }
     // `np.median` checks the largest value after its partition, which a NaN is.
@@ -105,6 +105,9 @@ std::string_view rule::check(const rule_keys& keys) {
     if (keys.version_without_e < 1 || keys.version_with_e < 1) {
         return "a version of the rule is below one";
     }
+    if (keys.hold < 1) {
+        return "the hold is below one";
+    }
     return {};
 }
 
@@ -134,6 +137,7 @@ void rule::reset() {
     nu_steps_.clear();
     last_ = {};
     recorded_ = false;
+    held_ = 0;
 }
 
 int rule::version() const {
@@ -150,7 +154,7 @@ void rule::push(std::vector<double>& window, std::size_t length, double value) {
 }
 
 restore_status rule::restore(std::span<const double> steps,
-                             std::span<const double> viscosity_steps) {
+                             std::span<const double> viscosity_steps, std::size_t held) {
     if (stepped()) {
         return restore_status::already_stepped;
     }
@@ -168,14 +172,23 @@ restore_status rule::restore(std::span<const double> steps,
     if (viscosity_steps.size() != expected) {
         return restore_status::viscosity_count;
     }
+    if (held >= keys_.hold || held > steps.size()) {
+        return restore_status::held_range;
+    }
     steps_.assign(steps.begin(), steps.end());
     nu_steps_.assign(viscosity_steps.begin(), viscosity_steps.end());
+    held_ = held;
     return restore_status::ok;
 }
 
 double rule::estimate_of(std::span<const double> steps, double scale) {
     const double infinity = std::numeric_limits<double>::infinity();
     const std::size_t n = keys_.window;
+    // An exact fixed point: the iterate repeated itself, and a deterministic
+    // iteration then repeats it for ever, so no error is left (AUD-07).
+    if (!steps.empty() && steps.back() == 0.0) {
+        return 0.0;
+    }
     if (steps.size() < n) {
         return infinity;
     }
@@ -217,6 +230,11 @@ bool rule::accept(const imbalance_summary& found) const {
     return found.worst < keys_.mass_imbalance_tol &&
            found.absolute_sum / keys_.flux_scale < keys_.iteration_error_tol &&
            std::fabs(found.signed_sum) < keys_.mass_imbalance_tol;
+}
+
+bool rule::conclude(bool all) {
+    held_ = all ? held_ + 1 : 0;
+    return held_ >= keys_.hold;
 }
 
 }  // namespace cfdcore::stopping

@@ -32,6 +32,7 @@ from src.scenarios import (
     flow_segments,
 )
 from src.staggered import allocate_fields, edge_cell_inputs, obstacle_face_inputs
+from tests.helpers import uniform_friction
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "configs"
@@ -675,11 +676,19 @@ class TestFieldsAndConditions:
         before, during, _ = manager.intervals()
         panel = config.scenario.events[0].change.segments[1][1]
         for k in range(5):
-            top = manager.conditions_for(during).faces_for(k).inflow_v[-1, :]
+            top = (
+                manager.conditions_for(during, uniform_friction(mesh))
+                .faces_for(k)
+                .inflow_v[-1, :]
+            )
             covered = (mesh.xc > 3.5) & (mesh.xc < 4.1)
             np.testing.assert_array_equal(top[covered], panel["concentration"][k])
             assert not top[~covered].any()
-            assert not manager.conditions_for(before).faces_for(k).inflow_v.any()
+            assert (
+                not manager.conditions_for(before, uniform_friction(mesh))
+                .faces_for(k)
+                .inflow_v.any()
+            )
 
 
 @pytest.mark.integration

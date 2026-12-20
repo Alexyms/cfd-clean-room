@@ -37,10 +37,10 @@ namespace cfdcore::march {
 
 // A budget's terms, in the order a step's row holds them: the reference's
 // `MassBudget` fields, the deposition by slot.
-inline constexpr std::size_t budget_terms = 10;
+inline constexpr std::size_t budget_terms = 11;
 inline constexpr std::array<std::string_view, budget_terms> budget_term_names = {
-    "initial", "inflow", "outflow", "source", "floor",
-    "ceiling", "wall",   "obstacle", "current", "leftover"};
+    "initial", "inflow",   "outflow", "source",   "floor",            "ceiling",
+    "wall",    "obstacle", "current", "leftover", "leftover_absolute"};
 
 // What the step loop reads beside the transport.
 //

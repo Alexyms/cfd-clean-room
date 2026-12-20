@@ -104,7 +104,6 @@ struct box {
 
     flow_input<2> laminar(stop_rule rule = stop_rule::velocity_step) const {
         flow_input<2> in{};
-        in.fluid = 0;
         in.mu = 0.05;
         in.rho = 1.0;
         in.nu = 0.05;
@@ -119,7 +118,8 @@ struct box {
                    .viscosity_condition = false,
                    .window = 20,
                    .version_without_e = 3,
-                   .version_with_e = 5};
+                   .version_with_e = 5,
+                   .hold = 1};
         return in;
     }
 
@@ -195,8 +195,8 @@ TEST(Solver, RefusesModulesAndNumbersItCannotUse) {
     in = b.laminar(stop_rule::error_estimate);
     in.keys.version_with_e = 0;
     EXPECT_FALSE(solver<2>::check(b.g, b.parts(), in).empty());
-    in = b.laminar();
-    in.fluid = 7;
+    in = b.laminar(stop_rule::error_estimate);
+    in.keys.hold = 0;
     EXPECT_FALSE(solver<2>::check(b.g, b.parts(), in).empty());
     EXPECT_THROW(solver<2>(b.g, missing, b.laminar()), std::invalid_argument);
 }
@@ -308,8 +308,8 @@ TEST(Solver, ChunksOfAnySizeMakeTheSameSolve) {
     EXPECT_TRUE(two.rule()->steps().empty());
     // A window seeded into a fresh rule.
     std::vector<double> kept(one.rule()->steps().begin(), one.rule()->steps().end());
-    EXPECT_EQ(two.restore(kept, {}), stopping::restore_status::ok);
-    EXPECT_EQ(two.restore(kept, {}), stopping::restore_status::already_stepped);
+    EXPECT_EQ(two.restore(kept, {}, 0), stopping::restore_status::ok);
+    EXPECT_EQ(two.restore(kept, {}, 0), stopping::restore_status::already_stepped);
 }
 
 // A solve under the velocity step has no rule: an empty window restores nothing and
@@ -317,10 +317,11 @@ TEST(Solver, ChunksOfAnySizeMakeTheSameSolve) {
 TEST(Solver, AWindowRestoredUnderTheVelocityStepIsRefusedAsHavingNoRule) {
     box b;
     solver<2> s(b.g, b.parts(), b.laminar());
-    EXPECT_EQ(s.restore({}, {}), stopping::restore_status::ok);
+    EXPECT_EQ(s.restore({}, {}, 0), stopping::restore_status::ok);
     const std::vector<double> steps{1e-3};
-    EXPECT_EQ(s.restore(steps, {}), stopping::restore_status::no_rule);
-    EXPECT_EQ(s.restore({}, steps), stopping::restore_status::no_rule);
+    EXPECT_EQ(s.restore(steps, {}, 0), stopping::restore_status::no_rule);
+    EXPECT_EQ(s.restore({}, steps, 0), stopping::restore_status::no_rule);
+    EXPECT_EQ(s.restore({}, {}, 1), stopping::restore_status::no_rule);
     EXPECT_EQ(s.rule(), nullptr);
 }
 

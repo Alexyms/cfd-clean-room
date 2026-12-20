@@ -213,11 +213,12 @@ def budget_from_terms(terms: Mapping[str, float | None]) -> MassBudget:
         deposited={surface: terms[surface] for surface in DEPOSIT_SURFACES},
         current=terms["current"],
         leftover=terms["leftover"],
+        leftover_absolute=terms["leftover_absolute"],
     )
 
 
 def terms_of(budget: MassBudget) -> dict[str, float | None]:
-    """A MassBudget's ten terms by name, as the core takes them.
+    """A MassBudget's eleven terms by name, as the core takes them.
 
     Parameters
     ----------
@@ -228,7 +229,8 @@ def terms_of(budget: MassBudget) -> dict[str, float | None]:
     -------
     dict[str, float | None]
         ``initial``, ``inflow``, ``outflow``, ``source``, the four deposition
-        terms by surface name, ``current`` and ``leftover``.
+        terms by surface name, ``current``, ``leftover`` and
+        ``leftover_absolute``.
     """
     return {
         "initial": budget.initial,
@@ -238,6 +240,7 @@ def terms_of(budget: MassBudget) -> dict[str, float | None]:
         **{surface: budget.deposited[surface] for surface in DEPOSIT_SURFACES},
         "current": budget.current,
         "leftover": budget.leftover,
+        "leftover_absolute": budget.leftover_absolute,
     }
 
 
@@ -313,6 +316,12 @@ def check_budgets(classes: int, budgets: Sequence[MassBudget]) -> None:
                 "implicit solve's leftover was booked (prompt 78), so the "
                 "accumulated leftover before the restart is unknown and REQ-T05's "
                 "bound cannot be carried across it (ADR-016)"
+            )
+        if budget.leftover_absolute is None:
+            raise ValueError(
+                f"budget {k}'s leftover_absolute is unknown: it was written "
+                "before the leftover's running absolute sum was booked "
+                "(prompt 121), so the sum before the restart is unknown"
             )
 
 
@@ -1235,6 +1244,7 @@ def error_estimate_rule(
     mass_imbalance_tol: float,
     *,
     viscosity_condition: bool = False,
+    hold: int,
 ) -> "_cfdcore.StoppingRule2":
     """The core's rule from ``ErrorEstimateRule``'s own arguments.
 
@@ -1252,6 +1262,7 @@ def error_estimate_rule(
         iteration_error_tol,
         mass_imbalance_tol,
         viscosity_condition,
+        hold=hold,
     )
 
 
@@ -1387,12 +1398,12 @@ def flow_solver(
             flux_scale,
             config.iteration_error_tol,
             config.mass_imbalance_tol,
+            config.hold,
         )
     else:
         rule = ("velocity_step", config.convergence_tol)
     spec = config.turbulence
     numbers = (
-        FLUID,
         config.mu,
         config.rho,
         config.mu / config.rho,
@@ -1493,7 +1504,7 @@ class CoreMarch:
     The members of the run it is mixed into: ``config``, ``run``, ``on_step``,
     ``mesh``, ``manager``, ``intervals``, ``n_classes``, ``live``, ``cells``,
     ``events``, ``states``, ``arrival``, ``tracker``, ``monitor``, ``names``,
-    ``sweep_rows``, ``records_sweeps`` and the methods ``faces``, ``observe``,
+    ``sweep_rows``, ``records_sweeps`` and the methods ``faces``, ``conditions``, ``observe``,
     ``noted``, ``carried``, ``arrival_record`` and ``write_alert_table``. Each
     march call's sweep counts and cap flags, as ``march(n)`` returns them
     (``sweeps`` and ``converged``), join ``sweep_rows`` as a slab, which this
@@ -1534,6 +1545,9 @@ class CoreMarch:
     names: list[str]
     records_sweeps: bool
     write_alert_table: Callable[[], None]
+    # The run's interval conditions, its deposition at the flow state's wall
+    # friction (prompt 121).
+    conditions: Callable[[Interval], ConcentrationBoundary]
 
     def __init__(
         self,
@@ -1742,7 +1756,7 @@ class CoreMarch:
             rates = self.manager.sources_at(interval.t_start)
             set_interval(
                 core,
-                self.manager.conditions_for(interval),
+                self.conditions(interval),
                 self.faces(plan.fingerprint),
                 self.states[plan.fingerprint].nu_t,
                 [rates[k] if rates[k].any() else None for k in range(self.n_classes)],
@@ -2165,7 +2179,7 @@ def _injected_fault(core: MarchCore, step: int, n: int) -> None:
 
 
 class _CoreWindow:
-    """The core's window as ``StaggeredSolver._checkpoint`` reads a rule's."""
+    """The core's window and hold count as ``StaggeredSolver._checkpoint`` reads a rule's."""
 
     def __init__(self, core: "_cfdcore.Flow2") -> None:
         self._core = core
@@ -2173,6 +2187,11 @@ class _CoreWindow:
     def window(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
         """The velocity and the viscosity steps, oldest first."""
         return self._core.window()
+
+    @property
+    def held(self) -> int:
+        """The consecutive outer iterations, up to the last, on which every condition held."""
+        return int(self._core.held())
 
 
 def _state_of(fields: Mapping[str, np.ndarray]) -> TurbulenceState | None:
@@ -2302,7 +2321,7 @@ class CoreSolver(StaggeredSolver):
         rule = self._new_rule()
         if rule is not None and resume is not None:
             # The reference's refusals of the window, before the core is seeded.
-            rule.restore(resume.velocity_steps, resume.viscosity_steps)
+            rule.restore(resume.velocity_steps, resume.viscosity_steps, resume.held)
 
         core = flow_solver(
             self._modules,
@@ -2317,7 +2336,7 @@ class CoreSolver(StaggeredSolver):
         else:
             core.flow_state(u, v, p, state.k, state.eps, state.nu_t)
         if resume is not None:
-            core.restore(resume.velocity_steps, resume.viscosity_steps)
+            core.restore(resume.velocity_steps, resume.viscosity_steps, resume.held)
         window = _CoreWindow(core)
         self.rule_readings = {name: [] for name in _READINGS}
         self.core_seconds = dict.fromkeys(_CORE_STAGES, 0.0)

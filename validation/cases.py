@@ -74,7 +74,11 @@ CASE_GRIDS: dict[str, tuple[str, int, int]] = {
     "val020_408x135": ("impinging_jet", 408, 135),
     "val024_280x50": ("line_source", 280, 50),
     "val024_560x100": ("line_source", 560, 100),
+    # Prompt 121 (AUD-19): the product's grid study on three grids, VAL-018's
+    # metrics reported on each.
+    "val018_160x60": ("product", 160, 60),
     "val018_320x120": ("product", 320, 120),
+    "val018_640x240": ("product", 640, 240),
     "val022_re40": ("cylinder", 280, 150),
     "val022_re60": ("cylinder", 280, 150),
     "val022_re100": ("cylinder", 280, 150),

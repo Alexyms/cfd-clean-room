@@ -918,6 +918,11 @@ DEFAULT_ITERATION_ERROR_TOL = 1.0e-6
 # ECR-001 acceptance criterion 6: the per-cell imbalance and its signed domain
 # sum each below 1e-10, absolute.
 DEFAULT_MASS_IMBALANCE_TOL = 1.0e-10
+# The error_estimate rule's hold (rule version 6, prompt 121, AUD-20): the
+# consecutive outer iterations every condition must hold for before a stop, so
+# a single crossing of the signed imbalance's zero, or one iteration of a
+# stalling history whose fit dips under the bound, cannot stop a solve.
+DEFAULT_HOLD = 10
 # Momentum Jacobi sweeps per outer iteration (ECR-002 step 4). One is the
 # sweep every stored result was produced with.
 DEFAULT_MOMENTUM_SWEEPS = 1
@@ -932,6 +937,10 @@ PRESSURE_RTOL_BOUNDS: tuple[float, float] = (1.0e-10, 1.0)
 # change per sweep, which means nothing for the conjugate gradient solve. It is
 # refused by name so a saved configuration cannot be read as the new key.
 RETIRED_PRESSURE_TOL_KEY = "pressure_tol"
+# The deposition's fixed film, retired by prompt 121 (audit AUD-04): Lai and
+# Nazaroff's model reads each face's friction velocity instead, so a film
+# thickness in a configuration is refused by name rather than ignored.
+RETIRED_FILM_KEY = "boundary_layer_thickness"
 # The preconditioner of the pressure correction's conjugate gradients
 # (src/pressure.py): one V-cycle of the additive-correction multigrid of
 # src/multigrid.py, ADR-013 decision 1's named successor (prompt 53) and the
@@ -1042,6 +1051,7 @@ SOLVER_KEYS: tuple[str, ...] = (
     "stopping_rule",
     "iteration_error_tol",
     "mass_imbalance_tol",
+    "hold",
     "pressure_preconditioner",
     "checkpoint_interval",
     "backend",
@@ -1170,7 +1180,7 @@ _ROOT_KEYS: frozenset[str] = frozenset(
 _DOMAIN_KEYS: frozenset[str] = frozenset({"width", "height", "nx", "ny"})
 _FLUID_KEYS: frozenset[str] = frozenset({"density", "viscosity", "temperature"})
 _PARTICLE_KEYS: frozenset[str] = frozenset(
-    {"density", "sizes", "mean_free_path", "boundary_layer_thickness", "hepa_reference"}
+    {"density", "sizes", "mean_free_path", "hepa_reference"}
 )
 _HEPA_KEYS: frozenset[str] = frozenset({"diameters", "efficiencies"})
 _OBSTACLE_KEYS: frozenset[str] = frozenset(
@@ -1265,7 +1275,7 @@ class SimConfig:
         The particle classes' diameters, metres.
     particle_density : float
         kg/m^3.
-    mean_free_path, boundary_layer_thickness : float
+    mean_free_path : float
         Metres.
     hepa_reference : HepaReference
         The filter's single-pass efficiency at reference diameters.
@@ -1291,6 +1301,9 @@ class SimConfig:
     iteration_error_tol, mass_imbalance_tol : float
         The error_estimate rule's tolerances, ``DEFAULT_ITERATION_ERROR_TOL``
         and ``DEFAULT_MASS_IMBALANCE_TOL`` when absent.
+    hold : int
+        The error_estimate rule's hold, the consecutive outer iterations its
+        conditions must hold for, at least 1; ``DEFAULT_HOLD`` when absent.
     pressure_preconditioner : str
         One of ``PRESSURE_PRECONDITIONERS``,
         ``DEFAULT_PRESSURE_PRECONDITIONER`` when absent.
@@ -1483,6 +1496,12 @@ class SimConfig:
         particles = self._require_section(raw, "particles")
         if not isinstance(particles, dict):
             raise ValueError("particles must be a mapping")
+        if RETIRED_FILM_KEY in particles:
+            raise ValueError(
+                f"particles.{RETIRED_FILM_KEY} is retired (prompt 121): the "
+                "deposition velocity is Lai and Nazaroff's model at each wall "
+                "face's friction velocity, not a fixed film; remove the key"
+            )
         self._reject_unknown_keys(particles, _PARTICLE_KEYS, "particles")
         self.particle_density: float = self._require_positive_float(
             particles, "density", "particles"
@@ -1492,9 +1511,6 @@ class SimConfig:
         )
         self.mean_free_path: float = self._require_positive_float(
             particles, "mean_free_path", "particles"
-        )
-        self.boundary_layer_thickness: float = self._require_positive_float(
-            particles, "boundary_layer_thickness", "particles"
         )
 
         # HEPA reference data
@@ -1594,6 +1610,9 @@ class SimConfig:
         )
         self.mass_imbalance_tol: float = self._optional_positive_float(
             solver, "mass_imbalance_tol", "solver", DEFAULT_MASS_IMBALANCE_TOL
+        )
+        self.hold: int = self._optional_positive_int(
+            solver, "hold", "solver", DEFAULT_HOLD
         )
         self.pressure_preconditioner: str = DEFAULT_PRESSURE_PRECONDITIONER
         if "pressure_preconditioner" in solver:

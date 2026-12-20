@@ -31,7 +31,8 @@ from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.mesh import SOLID, Mesh
 from src.particles import ParticlePhysics
-from src.staggered import allocate_fields
+from src.staggered import WallFriction, allocate_fields, u_shape, v_shape
+from tests.helpers import uniform_friction
 from tests.vent_cases import DISCHARGE, EXHAUST, INTAKE, SHELF_VENTS, vent_config
 from validation.cases import CONFIG_DIR, case_path, load_case
 
@@ -91,7 +92,6 @@ def _raw(
             "density": 1000.0,
             "sizes": SIZES,
             "mean_free_path": 67.0e-9,
-            "boundary_layer_thickness": 1.0e-3,
             "hepa_reference": {
                 "diameters": SIZES,
                 "efficiencies": [0.99999, 0.99970, 0.99990, 0.99999, 0.99999],
@@ -187,15 +187,30 @@ def _left_obstacle_case() -> SimConfig:
     )
 
 
+def _varied_friction(mesh: Mesh) -> WallFriction:
+    """A friction velocity that differs at every face, 0.5 to 20 cm/s, m/s."""
+    u = 0.005 + 0.195 * np.random.default_rng(121).random(u_shape(mesh))
+    v = 0.005 + 0.195 * np.random.default_rng(122).random(v_shape(mesh))
+    u.flags.writeable = False
+    v.flags.writeable = False
+    return WallFriction(u, v)
+
+
 def _build(
-    config: SimConfig,
+    config: SimConfig, friction: WallFriction | None = None
 ) -> tuple[Mesh, ParticlePhysics, ConcentrationBoundary]:
     mesh = Mesh(config)
     physics = ParticlePhysics(config)
     return (
         mesh,
         physics,
-        ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config)),
+        ConcentrationBoundary(
+            mesh,
+            config,
+            physics,
+            BoundaryRegistry(config),
+            uniform_friction(mesh) if friction is None else friction,
+        ),
     )
 
 
@@ -254,50 +269,82 @@ class TestSynthetic:
                 arr[0, 0] = 1
 
     def test_obstacle_and_edge_faces_take_the_surface_their_normal_gives(self) -> None:
-        """Floor above the obstacle, ceiling below, walls beside; the edges by default; the dead wall off; nothing else."""
-        mesh, physics, bc = _build(_synthetic())
+        """Floor above the obstacle, ceiling below, walls beside; the edges by default; the dead wall off; nothing else.
+
+        Prompt 121: each depositing face's velocity is the surface's, at that
+        face's own friction velocity (a field that differs at every face).
+        Defects caught: a face read at another face's friction, or at one
+        friction for all; an orientation's surface swapped.
+        """
+        config = _synthetic()
+        mesh = Mesh(config)
+        friction = _varied_friction(mesh)
+        mesh, physics, bc = _build(config, friction)
         surface_u, surface_v = _expected_surfaces(mesh)
+        names = {
+            SURFACE_FLOOR: "floor",
+            SURFACE_CEILING: "ceiling",
+            SURFACE_WALL: "wall",
+        }
         for k in range(len(SIZES)):
             faces = bc.faces_for(k)
             assert np.array_equal(faces.surface_u, surface_u)
             assert np.array_equal(faces.surface_v, surface_v)
-            velocity = {
-                SURFACE_NONE: 0.0,
-                SURFACE_FLOOR: physics.deposition_velocity(k, "floor"),
-                SURFACE_CEILING: physics.deposition_velocity(k, "ceiling"),
-                SURFACE_WALL: physics.deposition_velocity(k, "wall"),
-            }
-            lookup = np.vectorize(velocity.get)
-            assert np.array_equal(faces.deposition_u, lookup(surface_u))
-            assert np.array_equal(faces.deposition_v, lookup(surface_v))
+            for got, codes, at in (
+                (faces.deposition_u, surface_u, friction.u),
+                (faces.deposition_v, surface_v, friction.v),
+            ):
+                expected = np.zeros_like(got)
+                for code, name in names.items():
+                    hit = codes == code
+                    for index in zip(*np.nonzero(hit), strict=True):
+                        expected[index] = physics.deposition_velocity(
+                            k, name, np.array([at[index]])
+                        )[0]
+                assert np.array_equal(got, expected)
         # The three orientations are distinct for the 5 um class, so a swap shows.
-        floor, ceiling, wall = (physics.deposition_velocity(4, s) for s in SURFACES)
-        assert floor > ceiling == wall > 0.0
         faces = bc.faces_for(4)
-        assert np.all(faces.deposition_v[ROWS.stop, COLS] == floor)
-        assert np.all(faces.deposition_v[ROWS.start, COLS] == ceiling)
-        assert np.all(faces.deposition_u[ROWS, COLS.start] == wall)
-        assert np.all(faces.deposition_u[ROWS, COLS.stop] == wall)
+        assert np.all(
+            faces.deposition_v[ROWS.stop, COLS]
+            > faces.deposition_u[ROWS, COLS.start].max()
+        )
+        assert np.all(faces.deposition_v[ROWS.start, COLS] == 0.0)
+        assert np.all(faces.deposition_u[ROWS, COLS.start] > 0.0)
         assert np.all(faces.deposition_u[DEAD_ROWS, 0] == 0.0)
-        assert np.all(faces.deposition_u[DEAD_ROWS.stop :, 0] == wall)
+        assert np.all(faces.deposition_u[DEAD_ROWS.stop :, 0] > 0.0)
 
-    def test_settling_mask_excludes_the_domain_top_and_bottom_and_the_obstacle(
+    def test_settling_mask_is_the_air_between_and_the_openings_but_not_the_walls(
         self,
     ) -> None:
-        """Count: interior horizontal faces minus the obstacle's columns times its rows plus one."""
+        """The interior faces less the obstacle's, and the top inlet's and the floor outlet's.
+
+        Prompt 121 (AUD-30): settling crosses a horizontal opening, the inlet
+        that admits air on the top edge and the outlet on the bottom edge,
+        and no wall face, where the deposition carries it. Defects caught:
+        the openings left out (the earlier mask), a wall face of the top or
+        bottom edge included.
+        """
         mesh, _physics, bc = _build(_synthetic())
         ny, nx = mesh.cell_type.shape
         faces = bc.faces_for(0)
         expected = np.zeros((ny + 1, nx), dtype=bool)
         expected[1:ny, :] = True
         expected[ROWS.start : ROWS.stop + 1, COLS] = False
+        expected[ny, INLET_COLS] = True
+        expected[0, OUTLET_COLS] = True
         assert np.array_equal(faces.settling_v, expected)
         n_cols = COLS.stop - COLS.start
         n_rows = ROWS.stop - ROWS.start
-        assert int(faces.settling_v.sum()) == (ny - 1) * nx - n_cols * (n_rows + 1)
-        assert int(faces.settling_v.sum()) == 190
-        assert not faces.settling_v[0, :].any()
-        assert not faces.settling_v[ny, :].any()
+        openings = (INLET_COLS.stop - INLET_COLS.start) + (
+            OUTLET_COLS.stop - OUTLET_COLS.start
+        )
+        assert int(faces.settling_v.sum()) == (
+            (ny - 1) * nx - n_cols * (n_rows + 1) + openings
+        )
+        assert int(faces.settling_v.sum()) == 190 + 17
+        assert not faces.settling_v[0, OUTLET_COLS.stop :].any()
+        assert not faces.settling_v[ny, : INLET_COLS.start].any()
+        assert not faces.settling_v[ny, INLET_COLS.stop :].any()
 
     def test_inflow_is_zero_everywhere_with_no_concentration_key(self) -> None:
         _mesh, _physics, bc = _build(_synthetic())
@@ -313,10 +360,15 @@ class TestSynthetic:
             assert np.array_equal(getattr(first, name), getattr(last, name)), name
         depositing = first.surface_v != SURFACE_NONE
         assert np.array_equal(first.deposition_v == 0.0, ~depositing)
-        assert np.array_equal(last.deposition_v == 0.0, ~depositing)
+        # A 5 um particle settles away from a ceiling: zero there, and on no
+        # other depositing face.
+        ceiling = first.surface_v == SURFACE_CEILING
+        assert np.array_equal(last.deposition_v == 0.0, ~depositing | ceiling)
         assert not np.array_equal(first.deposition_v, last.deposition_v)
-        ratio = physics.deposition_velocity(4, "floor") / physics.deposition_velocity(
-            0, "floor"
+        u = np.array([0.01])
+        ratio = (
+            physics.deposition_velocity(4, "floor", u)[0]
+            / physics.deposition_velocity(0, "floor", u)[0]
         )
         floor = first.surface_v == SURFACE_FLOOR
         assert np.allclose(last.deposition_v[floor] / first.deposition_v[floor], ratio)
@@ -397,7 +449,8 @@ class TestSynthetic:
             assert np.all(got_surface[index] == code)
             assert np.all(plain_surface[index] != code)
             assert np.all(
-                got_deposition[index] == physics.deposition_velocity(k, surface)
+                got_deposition[index]
+                == physics.deposition_velocity(k, surface, np.array([0.01]))[0]
             )
             mask = np.zeros_like(got_surface, dtype=bool)
             mask[index] = True
@@ -425,7 +478,11 @@ class TestSynthetic:
         )
         with pytest.raises(ValueError, match="classes"):
             ConcentrationBoundary(
-                Mesh(config), config, ParticlePhysics(other), BoundaryRegistry(config)
+                Mesh(config),
+                config,
+                ParticlePhysics(other),
+                BoundaryRegistry(config),
+                uniform_friction(Mesh(config)),
             )
 
 
@@ -545,7 +602,13 @@ class TestProduct:
         for k, value in enumerate(CONCENTRATION):
             assert np.all(plain.faces_for(k).inflow_v[ny, supply] == value)
 
-    def test_floor_returns_carry_nothing_in_and_do_not_settle(self) -> None:
+    def test_floor_returns_carry_nothing_in_and_settle_out(self) -> None:
+        """A floor return admits nothing, deposits nothing, and particles fall through it.
+
+        Prompt 121 (AUD-30): the settling crosses a floor return as the air
+        does, and the rest of the floor, a wall, carries none (its deposition
+        does). Defect caught: the returns' settling off (the earlier mask).
+        """
         config = SimConfig.from_dict(_product_raw(concentration=CONCENTRATION))
         mesh, _physics, bc = _build(config)
         faces = bc.faces_for(4)
@@ -555,7 +618,8 @@ class TestProduct:
                 returns |= (mesh.xc >= spec.x_start) & (mesh.xc <= spec.x_end)
         assert returns.any()
         assert not faces.inflow_v[0, returns].any()
-        assert not faces.settling_v[0, :].any()
+        air = mesh.cell_type[0, :] != SOLID
+        assert np.array_equal(faces.settling_v[0, :], returns & air)
         assert np.all(faces.deposition_v[0, returns] == 0.0)
         assert np.all(faces.surface_v[0, returns] == SURFACE_NONE)
 
@@ -640,7 +704,11 @@ def test_both_layers_agree_on_which_faces_are_inlets(name: str) -> None:
     z_u, z_v = written_u & (u == 0.0), written_v & (v == 0.0)
 
     faces = ConcentrationBoundary(
-        mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+        mesh,
+        config,
+        ParticlePhysics(config),
+        BoundaryRegistry(config),
+        uniform_friction(mesh),
     ).faces_for(0)
     t_u, t_v = faces.inflow_u != 0.0, faces.inflow_v != 0.0
 
@@ -667,7 +735,8 @@ def test_the_cavity_lid_is_a_ceiling_to_the_scalar_layer() -> None:
         faces = bc.faces_for(k)
         assert np.all(faces.surface_v[ny, :] == SURFACE_CEILING)
         assert np.all(
-            faces.deposition_v[ny, :] == physics.deposition_velocity(k, "ceiling")
+            faces.deposition_v[ny, :]
+            == physics.deposition_velocity(k, "ceiling", np.array([0.01]))[0]
         )
         assert not faces.inflow_v.any() and not faces.inflow_u.any()
         assert not faces.settling_v[ny, :].any()
@@ -682,7 +751,7 @@ class TestVents:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         return boundary.faces_for(0), physics
 
@@ -737,7 +806,11 @@ def test_the_shelf_vents_scalar_conditions_in_every_orientation() -> None:
     config = vent_config(SHELF_VENTS, shelf=True)
     mesh = Mesh(config)
     boundary = ConcentrationBoundary(
-        mesh, config, ParticlePhysics(config), BoundaryRegistry(config)
+        mesh,
+        config,
+        ParticlePhysics(config),
+        BoundaryRegistry(config),
+        uniform_friction(mesh),
     )
     faces = boundary.faces_for(0)
     assert faces.inflow_v[3, 11] == 300.0

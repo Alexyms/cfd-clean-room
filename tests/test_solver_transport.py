@@ -41,6 +41,7 @@ from src.solver_transport import (
     TransportSolver,
 )
 from src.staggered import FaceVelocities, allocate_fields, u_shape, v_shape
+from tests.helpers import TEST_FRICTION, uniform_friction
 from tests.vent_cases import (
     DISCHARGE,
     EXHAUST,
@@ -232,7 +233,6 @@ class TestConstruction:
                 "density": 1000.0,
                 "sizes": [5.0e-6],
                 "mean_free_path": 67.0e-9,
-                "boundary_layer_thickness": 1.0e-3,
                 "hepa_reference": {"diameters": [5.0e-6], "efficiencies": [0.9]},
             },
             "solver": {
@@ -980,7 +980,7 @@ class TestRestoreBudgets:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         self.still = FaceVelocities.copy_of(*allocate_fields(mesh)[:2])
         return TransportSolver(mesh, config, physics, boundary)
@@ -1300,7 +1300,7 @@ class TestWithTheRealBoundaryLayer:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, INERT, boundary)
         solid = mesh.cell_type == SOLID
@@ -1348,7 +1348,7 @@ class TestWithTheRealBoundaryLayer:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, physics, boundary)
         solid = mesh.cell_type == SOLID
@@ -1364,9 +1364,11 @@ class TestWithTheRealBoundaryLayer:
         still = uniform_face_field(mesh, 0.0, 0.0)
         dt = solver.stable_dt(still, 0)
         c = solver.solve_timestep(np.full((5, 10), 1e6), still, 0, dt)
-        v_floor = physics.deposition_velocity(0, "floor")
-        v_ceiling = physics.deposition_velocity(0, "ceiling")
-        v_wall = physics.deposition_velocity(0, "wall")
+        # The boundary's friction is uniform (tests/helpers.uniform_friction).
+        u_star = np.array([TEST_FRICTION])
+        v_floor = physics.deposition_velocity(0, "floor", u_star)[0]
+        v_ceiling = physics.deposition_velocity(0, "ceiling", u_star)[0]
+        v_wall = physics.deposition_velocity(0, "wall", u_star)[0]
         dx, dy = mesh.dx, mesh.dy
         budget = solver.budget[0]
         expected_obstacle = dt * (
@@ -1435,7 +1437,7 @@ class TestWithTheRealBoundaryLayer:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, physics, boundary)
         faces = _random_faces(mesh, 21, scale=0.3)
@@ -1447,10 +1449,12 @@ class TestWithTheRealBoundaryLayer:
             c = solver.solve_timestep(c, faces, 0, dt, sources=rate)
         budget = solver.budget[0]
         assert budget.inflow > 0.0 and budget.outflow > 0.0 and budget.source > 0.0
+        # The 5 um class settles away from a ceiling (prompt 121): every other
+        # surface takes some, the ceiling none.
         assert all(
-            budget.deposited[name] > 0.0
-            for name in ("floor", "ceiling", "wall", "obstacle")
+            budget.deposited[name] > 0.0 for name in ("floor", "wall", "obstacle")
         )
+        assert budget.deposited["ceiling"] == 0.0
         assert abs(budget.relative()) < 1e-12
 
 
@@ -1494,7 +1498,9 @@ def _everything_on(
     )
     mesh = Mesh(config)
     physics = ParticlePhysics(config)
-    boundary = ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config))
+    boundary = ConcentrationBoundary(
+        mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
+    )
     solver = TransportSolver(mesh, config, physics, boundary)
     rate = np.zeros((9, 16))
     rate[4, 12] = 2.0e4
@@ -1845,7 +1851,9 @@ def _vent_transport(
     config = vent_config(vents, **options)
     mesh = Mesh(config)
     physics = ParticlePhysics(config)
-    boundary = ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config))
+    boundary = ConcentrationBoundary(
+        mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
+    )
     return mesh, config, TransportSolver(mesh, config, physics, boundary), boundary
 
 
@@ -1951,7 +1959,7 @@ class TestVents:
         mesh = Mesh(config)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, physics, boundary)
         u, v, _p = allocate_fields(mesh)
@@ -1976,7 +1984,7 @@ class TestVents:
         mesh, config, faces, _ = _closed_box_faces(vents)
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, physics, boundary)
         dt = solver.stable_dt(faces, 0)
@@ -1991,7 +1999,7 @@ class TestVents:
         vents["discharge"]["hepa_filtered"] = True
         config = vent_config(vents, supply=False, returns=False)
         filtered = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, physics, filtered)
         c = np.where(mesh.cell_type != SOLID, 50.0 + 40.0 * x + 30.0 * y, 0.0)
@@ -2021,7 +2029,9 @@ class TestVents:
             cfg = vent_config(
                 {"discharge": discharge, "intake": INTAKE}, supply=False, returns=False
             )
-            real = ConcentrationBoundary(mesh, cfg, physics, BoundaryRegistry(cfg))
+            real = ConcentrationBoundary(
+                mesh, cfg, physics, BoundaryRegistry(cfg), uniform_friction(mesh)
+            )
             quiet = dataclasses.replace(
                 real.faces_for(0),
                 deposition_u=np.zeros(u_shape(mesh)),
@@ -2071,8 +2081,13 @@ def test_the_budget_books_every_vent_orientation_in_and_out() -> None:
     flux = 0.2 * 0.125
     into = flux * (300.0 + 400.0 + 500.0)
     vents_out = flux * (c[2, 13] + c[6, 12] + c[6, 13])
+    # The returns are floor openings: the settling crosses them with the air
+    # (prompt 121), so the class leaves at the air's speed plus its own.
+    settling = ParticlePhysics(config).settling_velocity(0)
     returning = faces.v[0, :] < 0.0
-    returns_out = float(np.sum(-faces.v[0, returning] * 0.125 * c[0, returning]))
+    returns_out = float(
+        np.sum(-(faces.v[0, returning] - settling) * 0.125 * c[0, returning])
+    )
     assert budget.inflow == pytest.approx(into * dt, rel=1e-12)
     assert budget.outflow == pytest.approx((vents_out + returns_out) * dt, rel=1e-12)
 
@@ -2245,7 +2260,7 @@ class TestStretchedRecirculation:
         assert fluxes.max() > 1.1 * fluxes.min()
         physics = ParticlePhysics(config)
         boundary = ConcentrationBoundary(
-            mesh, config, physics, BoundaryRegistry(config)
+            mesh, config, physics, BoundaryRegistry(config), uniform_friction(mesh)
         )
         solver = TransportSolver(mesh, config, physics, boundary)
         assert boundary.faces_for(0).deposition_u.max() > 0.0

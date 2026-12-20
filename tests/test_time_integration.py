@@ -35,7 +35,8 @@ planted defect it was shown to catch:
 The coarse fixtures extend the reference scenario files with the grid
 overridden to 80x30 and the error_estimate per-cell tolerance set by
 ADR-011 G's formula at the base's t_end, the product row of record on that
-grid (1021 outer iterations). A face hash of record belongs to one machine's
+grid (1045 outer iterations since prompt 121's rule version 6, wall cells at
+the virtual distance and the held cells' linearised k sink; 1021 before). A face hash of record belongs to one machine's
 arithmetic, so no test here asserts one: the faces are compared with a solve
 made in the same process, and the hashes of record are the harness's.
 The event times of the transport-only and door fixtures are scaled down so
@@ -81,7 +82,7 @@ from src.placement import (
 )
 from src.pressure import PressureCorrector
 from src.scenarios import Interval, ScenarioManager, flow_fingerprint
-from src.solver_staggered import FlowState, StaggeredSolver
+from src.solver_staggered import FlowState, StaggeredSolver, wall_friction
 from src.solver_transport import TransportSolver, leftover_account
 from src.staggered import FaceVelocities, allocate_fields
 from src.stopping import ErrorEstimateRule
@@ -105,7 +106,7 @@ from src.time_integration import (
     sensor_cells,
     smallest_stable_dt,
 )
-from tests.helpers import same_budgets, same_recovery
+from tests.helpers import same_budgets, same_recovery, uniform_friction
 from validation.transport_cases import conservation_keys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,10 +117,12 @@ COARSE_GRID = {"nx": 80, "ny": 30}
 COARSE_MASS_IMBALANCE_TOL = (
     conservation_keys()["conservation_limit"] * 1.2 * (0.1 * 0.1) / 60.0
 )
-COARSE_OUTER = 1021
+# Prompt 121 (rule version 6, the wall cells at the virtual distance, the held
+# cells' linearised k sink): 1045 and 927, where they were 1021 and 928.
+COARSE_OUTER = 1045
 # The open door's state warm-started from the closed one on 80x30, as prompt
 # 64 first solved it.
-OPEN_OUTER = 928
+OPEN_OUTER = 927
 # One air change of the slice, 1/N = 17.52 / 3.15 s (T6), and the t_end the
 # held clean-out ran to under prompt 64.
 ONE_AIR_CHANGE = 5.562
@@ -168,7 +171,7 @@ def solved_dust_flow(folder: Path, backend: str) -> SimpleNamespace:
     class Watched(ErrorEstimateRule):
         """The reference's rule, keeping what it read at each update."""
 
-        def update(self, step, imbalance, viscosity_step=None, nu_scale=None):  # type: ignore[no-untyped-def]
+        def update(self, step, imbalance, viscosity_step=None, nu_scale=None, **flags):  # type: ignore[no-untyped-def]
             read: dict[str, float] = {}
 
             def summary():  # type: ignore[no-untyped-def]
@@ -180,7 +183,7 @@ def solved_dust_flow(folder: Path, backend: str) -> SimpleNamespace:
                 )
                 return found
 
-            stop = super().update(step, summary, viscosity_step, nu_scale)
+            stop = super().update(step, summary, viscosity_step, nu_scale, **flags)
             read["estimate"] = self.estimate_history[-1]
             if self.viscosity_estimate_history:
                 read["viscosity_estimate"] = self.viscosity_estimate_history[-1]
@@ -233,7 +236,7 @@ def check_the_record_is_the_solvers(flow: SimpleNamespace) -> None:
     )
     assert len(found.velocity_steps) == len(found.viscosity_steps) == 100
     assert found.stopping_rule == config.stopping_rule == "error_estimate"
-    assert found.rule_version == solver.rule_version == 5
+    assert found.rule_version == solver.rule_version == 6
     assert record.state.stop_reason == solver.stop_reason
     assert record.state.stop_reason == "error_estimate_and_continuity"
     # The continuity the rule read, from the stored faces by the test's own sum.
@@ -1036,7 +1039,7 @@ class TestAStateTheRuleDidNotStopIsRefused:
         assert "1 flow state(s) marched on though their rule did not stop them" in err
         (accepted,) = RunFile(out).accepted_flows()
         assert accepted["stop_reason"] == "max_simple_iter"
-        assert accepted["rule_version"] == 5
+        assert accepted["rule_version"] == 6
         assert accepted["fingerprint"] in RunFile(out).flow_fingerprints()
         # The control: without the flag the same run is refused.
         again = [str(scenario), "--out", str(tmp_path / "b.h5"), "--quiet"]
@@ -1631,7 +1634,7 @@ class TestDoor:
             after = by_step[before.step + 1]
             state = door.run.read_flow_state(plan.fingerprint).state
             faces = FaceVelocities.copy_of(np.array(state.u), np.array(state.v))
-            transport = _transport(interval, mesh)
+            transport = _transport(interval, mesh, state)
             transport.restore_budgets(before.budgets)
             for k, c in before.fields.items():
                 stepped = transport.solve_timestep(
@@ -2154,11 +2157,24 @@ class TestArrivalMaps:
             run(SimConfig.from_dict(raw), tmp_path / "run.h5", provenance=PROVENANCE)
 
 
-def _transport(interval: Interval, mesh: Mesh) -> TransportSolver:
-    """A transport solver on an interval's boundary, built without the run."""
+def _transport(
+    interval: Interval, mesh: Mesh, state: FlowState | None = None
+) -> TransportSolver:
+    """A transport solver on an interval's boundary, built without the run.
+
+    The deposition reads the wall friction of STATE, the interval's flow state,
+    as the run's does (prompt 121); without one, a uniform friction.
+    """
     config = interval.config
     physics = ParticlePhysics(config)
-    boundary = ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config))
+    friction = (
+        uniform_friction(mesh)
+        if state is None
+        else wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+    )
+    boundary = ConcentrationBoundary(
+        mesh, config, physics, BoundaryRegistry(config), friction
+    )
     return TransportSolver(mesh, config, physics, boundary)
 
 
@@ -2809,17 +2825,18 @@ def budget_window(
 def _strip_leftover(path: Path) -> None:
     """Rewrite a run file's and its checkpoint's budgets as a writer before prompt 78 did.
 
-    The leftover column is dropped and the terms attribute is the nine terms
-    without it, which is what every run file written before the term was
-    booked holds.
+    The leftover's two columns (the leftover, and its running absolute sum that
+    prompt 121 added after it) are dropped and the terms attribute is the nine
+    terms without them, which is what every run file written before the term
+    was booked holds.
     """
     targets = ((path, TRANSPORT_GROUP), (RunFile(path).checkpoint_path, "checkpoint"))
     for target, group in targets:
         with h5py.File(target, "a") as handle:
             budgets = handle[group]["budgets"]
             terms = [str(t) for t in budgets.attrs["terms"]]
-            assert terms[-1] == "leftover"
-            rows = budgets[()][..., :-1]
+            assert terms[-2:] == ["leftover", "leftover_absolute"]
+            rows = budgets[()][..., :-2]
             del handle[group]["budgets"]
             if group == TRANSPORT_GROUP:
                 stored = handle[group].create_dataset(
@@ -2830,7 +2847,7 @@ def _strip_leftover(path: Path) -> None:
                 )
             else:
                 stored = handle[group].create_dataset("budgets", data=rows)
-            stored.attrs["terms"] = terms[:-1]
+            stored.attrs["terms"] = terms[:-2]
 
 
 TRANSPORT_GROUP = "transport"
@@ -3571,10 +3588,13 @@ class TestSweepCounts:
     def test_a_capped_solve_is_flagged_at_its_step(
         self, tmp_path: Path, clean_out: SimpleNamespace
     ) -> None:
-        """A cap of 2 sweeps stops a few solves at it: those rows, and only those, say capped.
+        """A cap of 2 sweeps stops some solves at it: those rows, and only those, say capped.
 
-        The release's solves mostly converge at their second sweep, so many rows
-        hold the count of the cap without the flag (the stop held there). The
+        Since prompt 121's deposition every solve of the release converges at
+        its second sweep at the base's diffusion_tol, so the test asks for half
+        of it (5e-9): most solves then stop at the cap unconverged and some
+        converge at their second sweep, so rows hold the count of the cap
+        without the flag (the stop held there). The
         flag is the solve's own report that it stopped at the cap, not a count
         that reached it. The run does not breach REQ-T05: its limit is raised
         out of reach (0.5 of the supply), so the capped solves are read and the
@@ -3593,6 +3613,7 @@ class TestSweepCounts:
         )
         raw["transport"]["max_diffusion_iter"] = cap
         raw["transport"]["conservation_limit"] = 0.5
+        raw["transport"]["diffusion_tol"] = 5.0e-9
         config = SimConfig.from_dict(raw)
         record = run(
             config,

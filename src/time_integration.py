@@ -139,7 +139,7 @@ from src.monitor import (
 )
 from src.monitor import SENSOR_FACE_RTOL as SENSOR_FACE_RTOL
 from src.particles import ParticlePhysics
-from src.scenarios import Interval, ScenarioManager
+from src.scenarios import ConcentrationBoundary, Interval, ScenarioManager
 from src.solver_staggered import (
     FlowState,
     StaggeredSolver,
@@ -147,9 +147,10 @@ from src.solver_staggered import (
     TransientResume,
     TransientStep,
     TransientStepError,
+    wall_friction,
 )
 from src.solver_transport import MassBudget, TransportSolver
-from src.staggered import FaceVelocities, allocate_fields
+from src.staggered import FaceVelocities, WallFriction, allocate_fields
 
 logger = logging.getLogger(__name__)
 
@@ -1077,7 +1078,25 @@ class _Run:
             self.mesh,
             config,
             ParticlePhysics(config),
-            self.manager.conditions_for(interval),
+            self.conditions(interval),
+        )
+
+    def conditions(self, interval: Interval) -> ConcentrationBoundary:
+        """An interval's concentration boundary, its deposition at its flow state's friction.
+
+        The type is named through scenarios, which builds each interval's: the
+        model connects time_integration to scenarios, not to boundary_concentration.
+        """
+        return self.manager.conditions_for(interval, self.friction(interval))
+
+    def friction(self, interval: Interval) -> WallFriction:
+        """The friction velocity at the wall faces of an interval's flow state (prompt 121)."""
+        config = interval.config
+        return wall_friction(
+            self.mesh,
+            config,
+            StaggeredBoundary(self.mesh, config),
+            self.states[interval.fingerprint],
         )
 
     def faces(self, key: str) -> FaceVelocities:

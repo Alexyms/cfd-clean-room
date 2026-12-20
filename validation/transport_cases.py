@@ -50,7 +50,6 @@ PARTICLES = {
     "density": 1000.0,
     "sizes": [PARTICLE_SIZE],
     "mean_free_path": 67.0e-9,
-    "boundary_layer_thickness": 1.0e-3,
     "hepa_reference": {"diameters": [PARTICLE_SIZE], "efficiencies": [0.99999]},
 }
 # The velocity solver's block, present because SimConfig requires it; no case

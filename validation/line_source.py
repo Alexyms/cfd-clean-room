@@ -55,9 +55,9 @@ from src.boundary_staggered import StaggeredBoundary
 from src.config import SimConfig
 from src.mesh import Mesh
 from src.particles import ParticlePhysics
-from src.solver_staggered import StaggeredSolver
+from src.solver_staggered import StaggeredSolver, wall_friction
 from src.solver_transport import TransportSolver
-from src.staggered import FaceVelocities
+from src.staggered import FaceVelocities, WallFriction
 from src.turbulence import STANDARD, VARIANTS
 
 # Warhaft (1984) as Viswanathan and Pope (2008, Phys. Fluids 20, table I)
@@ -124,6 +124,19 @@ SOURCE_RATE = 1.0  # per cell, the unit source
 FIT_RANGE = (0.1, 0.9)  # the decay is read over this fraction of the domain
 STEADY_RTOL = 1.0e-6  # the march's relative change at which the field is steady
 TIME_CAP = 3.0  # s, the march's cap
+# The window the suite reads the plume's steadiness over (Alex, 2026-12-20): the
+# scored widths and the decay exponent of the march at TIME_CAP against the
+# march at WINDOW_END, to WINDOW_RTOL. The march's relative change need not
+# reach STEADY_RTOL: on some arithmetic it settles into a cycle of about 1e-5
+# of the peak in the columns next to the outlet, the UMIST limiter's switching
+# (ADR-011 C). On the runner's arithmetic the 50 M width moves 3.8e-12 across
+# the window and the 20 M width 8.9e-16 (docs/reports/probe121/records/cycle.json).
+WINDOW_END = 6.0  # s
+WINDOW_RTOL = 1.0e-9
+# The cycle's amplitude, the largest relative change of a step after TIME_CAP,
+# is bounded at twice the largest measured (1.24e-5, the same record), so a
+# cycle that grows fails the suite.
+CYCLE_BOUND = 2.5e-5
 NEAR_SOURCE = (
     0.5  # columns nearer than this many mesh lengths to the source hold the source cell
 )
@@ -469,6 +482,35 @@ def width_at(mesh: Mesh, widths: np.ndarray, source_x: float, station: float) ->
 
 
 @dataclass(frozen=True)
+class MarchWindow:
+    """The plume at TIME_CAP and at WINDOW_END of one march, and the cycle between.
+
+    Parameters
+    ----------
+    at_cap : np.ndarray
+        The concentration after the first step that reaches TIME_CAP, [ny, nx].
+    at_end : np.ndarray
+        The concentration after the first step that reaches WINDOW_END, [ny, nx].
+    cycle_amplitude : float
+        The largest relative change of a step after the one that reached
+        TIME_CAP: ``max |new - old| / max new`` over those steps.
+    cycle_cell : tuple[int, int]
+        The (row, column) of the change that set ``cycle_amplitude``.
+    dt : float
+        The march's step, s.
+    steps : int
+        The steps to WINDOW_END.
+    """
+
+    at_cap: np.ndarray
+    at_end: np.ndarray
+    cycle_amplitude: float
+    cycle_cell: tuple[int, int]
+    dt: float
+    steps: int
+
+
+@dataclass(frozen=True)
 class Solution:
     """What a solve of the case leaves: the flow's k, the plume and the costs.
 
@@ -487,6 +529,8 @@ class Solution:
     march : dict[str, object]
         ``dt``, ``steps``, ``t_end``, ``stopped_by`` ("steady" or "cap"),
         ``last_relative_change`` and ``wall_seconds`` of the scalar march.
+    window : MarchWindow
+        A second march on the same flow to WINDOW_END (``march_window``).
     """
 
     mesh: Mesh
@@ -495,6 +539,7 @@ class Solution:
     field: np.ndarray
     flow: dict[str, object]
     march: dict[str, object]
+    window: MarchWindow
 
 
 def source_row(mesh: Mesh) -> int:
@@ -519,6 +564,7 @@ def march_scalar(
     config: SimConfig,
     nu_t: np.ndarray,
     faces: FaceVelocities,
+    friction: WallFriction,
 ) -> tuple[np.ndarray, dict[str, object]]:
     """March one passive class from a unit source to its steady state.
 
@@ -532,6 +578,9 @@ def march_scalar(
         The converged eddy viscosity, [ny, nx], m^2/s.
     faces : FaceVelocities
         The converged face velocities (``StaggeredSolver.face_velocities``).
+    friction : WallFriction
+        The flow state's friction velocity at the wall faces
+        (``solver_staggered.wall_friction``), which the deposition reads.
 
     Returns
     -------
@@ -542,19 +591,9 @@ def march_scalar(
         ``source_row``; the march stops when the relative change of a step falls
         to STEADY_RTOL or at TIME_CAP.
     """
-    physics = ParticlePhysics(config)
-    transport = TransportSolver(
-        mesh,
-        config,
-        physics,
-        ConcentrationBoundary(mesh, config, physics, BoundaryRegistry(config)),
-    )
-    viscosity = np.ascontiguousarray(nu_t, dtype=np.float64)
+    transport, viscosity, sources = _march_setup(mesh, config, nu_t, friction)
     dt = transport.stable_dt(faces, 0)
-    ny, nx = mesh.cell_type.shape
-    sources = np.zeros((ny, nx))
-    sources[source_row(mesh), SOURCE_COLUMN] = SOURCE_RATE
-    field = np.zeros((ny, nx))
+    field = np.zeros_like(sources)
     started = time.perf_counter()
     t, step, change = 0.0, 0, float("inf")
     while t < TIME_CAP and change > STEADY_RTOL:
@@ -577,6 +616,134 @@ def march_scalar(
         "stopped_by": "steady" if change <= STEADY_RTOL else "cap",
         "last_relative_change": change,
         "wall_seconds": time.perf_counter() - started,
+    }
+
+
+def _march_setup(
+    mesh: Mesh, config: SimConfig, nu_t: np.ndarray, friction: WallFriction
+) -> tuple[TransportSolver, np.ndarray, np.ndarray]:
+    """The transport solver, the eddy viscosity it reads and the unit source, [ny, nx]."""
+    physics = ParticlePhysics(config)
+    transport = TransportSolver(
+        mesh,
+        config,
+        physics,
+        ConcentrationBoundary(
+            mesh, config, physics, BoundaryRegistry(config), friction
+        ),
+    )
+    viscosity = np.ascontiguousarray(nu_t, dtype=np.float64)
+    sources = np.zeros(mesh.cell_type.shape)
+    sources[source_row(mesh), SOURCE_COLUMN] = SOURCE_RATE
+    return transport, viscosity, sources
+
+
+def march_window(
+    mesh: Mesh,
+    config: SimConfig,
+    nu_t: np.ndarray,
+    faces: FaceVelocities,
+    friction: WallFriction,
+) -> MarchWindow:
+    """March the plume from zero to WINDOW_END with no steady stop.
+
+    The march is ``march_scalar``'s, step for step, held open past its stop.
+
+    Parameters
+    ----------
+    mesh, config, nu_t, faces, friction
+        As ``march_scalar`` takes them.
+
+    Returns
+    -------
+    MarchWindow
+        The field at TIME_CAP and at WINDOW_END, and the largest relative
+        change of a step between them with its cell.
+    """
+    transport, viscosity, sources = _march_setup(mesh, config, nu_t, friction)
+    dt = transport.stable_dt(faces, 0)
+    field = np.zeros_like(sources)
+    at_cap: np.ndarray | None = None
+    amplitude, where = 0.0, 0
+    t, step = 0.0, 0
+    while t < WINDOW_END:
+        step += 1
+        new = transport.solve_timestep(
+            field,
+            faces,
+            0,
+            dt,
+            sources=sources,
+            eddy_viscosity=viscosity,
+        )
+        if at_cap is not None:
+            change = np.abs(new - field)
+            cell = int(np.argmax(change))
+            relative = float(change.flat[cell] / max(new.max(), 1e-300))
+            if relative > amplitude:
+                amplitude, where = relative, cell
+        field = new
+        t = step * dt
+        if at_cap is None and t >= TIME_CAP:
+            at_cap = field.copy()
+    assert at_cap is not None  # WINDOW_END > TIME_CAP, so the loop passed the cap
+    nx = field.shape[1]
+    return MarchWindow(
+        at_cap=at_cap,
+        at_end=field,
+        cycle_amplitude=amplitude,
+        cycle_cell=(where // nx, where % nx),
+        dt=dt,
+        steps=step,
+    )
+
+
+def window_check(
+    mesh: Mesh, config: SimConfig, k: np.ndarray, window: MarchWindow
+) -> dict[str, object]:
+    """Read the plume's steadiness over the window: the scored quantities and the cycle.
+
+    Parameters
+    ----------
+    mesh : Mesh
+        The case's mesh.
+    config : SimConfig
+        The case, as ``evaluate`` takes it.
+    k : np.ndarray
+        The flow's turbulent kinetic energy, [ny, nx].
+    window : MarchWindow
+        The march to WINDOW_END (``march_window``).
+
+    Returns
+    -------
+    dict[str, object]
+        ``decay_change``, ``|n_end / n_cap - 1|``; ``width_changes``, each
+        scored station's ``|sigma_end / sigma_cap - 1|`` keyed by its mesh
+        lengths; ``cycle_amplitude``; ``steady``, every change within
+        WINDOW_RTOL; ``bounded``, the amplitude within CYCLE_BOUND; and
+        ``passed``, both.
+    """
+    cap = evaluate(mesh, config, k, window.at_cap)
+    end = evaluate(mesh, config, k, window.at_end)
+    decay_change = abs(float(end["decay"]["n"]) / float(cap["decay"]["n"]) - 1.0)
+    width_changes = {
+        float(a["station"]): abs(
+            float(b["model_sigma_m"]) / float(a["model_sigma_m"]) - 1.0
+        )
+        for a, b in zip(cap["stations"], end["stations"], strict=True)
+        if a["scored"]
+    }
+    steady = decay_change <= WINDOW_RTOL and all(
+        change <= WINDOW_RTOL for change in width_changes.values()
+    )
+    bounded = window.cycle_amplitude <= CYCLE_BOUND
+    return {
+        "decay_change": decay_change,
+        "width_changes": width_changes,
+        "cycle_amplitude": window.cycle_amplitude,
+        "steady": steady,
+        "bounded": bounded,
+        "passed": steady and bounded,
     }
 
 
@@ -609,7 +776,8 @@ def solve(config: SimConfig) -> Solution:
     state, faces = solver.flow_state, solver.face_velocities
     if state is None or faces is None:
         raise RuntimeError("the flow solve left no state to march the plume on")
-    field, march = march_scalar(mesh, config, state.nu_t, faces)
+    friction = wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+    field, march = march_scalar(mesh, config, state.nu_t, faces, friction)
     return Solution(
         mesh=mesh,
         config=config,
@@ -621,6 +789,7 @@ def solve(config: SimConfig) -> Solution:
             "wall_seconds": flow_seconds,
         },
         march=march,
+        window=march_window(mesh, config, state.nu_t, faces, friction),
     )
 
 

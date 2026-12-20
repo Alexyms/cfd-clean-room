@@ -143,6 +143,7 @@ from src.pressure import (  # noqa: E402 -- follows sys.path.insert
 from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
     StaggeredSolver,
     rule_version,
+    wall_friction,
 )
 from src.staggered import (  # noqa: E402 -- follows sys.path.insert
     FaceVelocities,
@@ -797,7 +798,9 @@ def line_source_accuracy(
     """
     state, faces = solver.flow_state, solver.face_velocities
     assert state is not None and faces is not None
-    field, march = line_source.march_scalar(mesh, config, state.nu_t, faces)
+    # The deposition reads the flow's wall friction (prompt 121, AUD-04).
+    friction = wall_friction(mesh, config, StaggeredBoundary(mesh, config), state)
+    field, march = line_source.march_scalar(mesh, config, state.nu_t, faces, friction)
     report = line_source.evaluate(mesh, config, np.array(state.k), field)
     components: dict[str, float] = {
         "decay_exponent": report["decay"]["n"],
