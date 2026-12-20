@@ -244,3 +244,19 @@ footer {
     border-top: 1px solid var(--border);
     padding-top: var(--space-md);
 }
+
+/* Prompt 122: the scope and limits, always shown above the answers. */
+.scope {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--border-radius);
+    padding: var(--space-md) var(--space-lg);
+}
+
+.limits {
+    margin: var(--space-sm) 0 0 var(--space-lg);
+}
+
+.limits li {
+    margin-bottom: var(--space-sm);
+}

@@ -21,6 +21,20 @@
     <p id="status" class="status">Loading...</p>
   </header>
 
+  <section class="scope" aria-labelledby="scope-title">
+    <h2 id="scope-title">Scope and limits</h2>
+    <p class="note">What every answer below rests on, and what it does not show (prompt 122).</p>
+    <ul class="limits">
+      <li id="scope-room">One purpose-built room: a HEPA supply across most of the ceiling, blowing down at <span id="scope-ach">a high rate</span> air changes an hour to returns in the floor. The answers are for this room; a room ventilated another way needs its own runs.</li>
+      <li id="scope-flow">Steady mean airflow on a 2D slice through the room, per metre of depth: no gusts, no wake shedding, no flow along the room's length.</li>
+      <li id="scope-operation">Normal operation only: the door closed, no fault, no person moving.</li>
+      <li id="scope-turbulence">Turbulence by the standard k-epsilon model, whose known biases are too much turbulence where a jet strikes a surface (VAL-020) and recirculation behind a step that ends too soon (VAL-019).</li>
+      <li id="scope-validation">No particle concentration has been checked against a measured room (VAL-021 is open): the comparisons between layouts stand on the model, not on measurements.</li>
+      <li id="scope-deposition">Deposition on surfaces by Lai and Nazaroff's model, checked against their curves to 3 cm/s and used beyond that, to the room's 0.28 m/s; 5 um particles near the fastest walls are outside the model's tracer assumption.</li>
+      <li id="scope-detection">A sensor detects when the concentration at its point reaches the noise floor at that instant, on the 0.5 um channel alone: a counter's 60 s sample, which averages a passing plume, is not modelled.</li>
+    </ul>
+  </section>
+
   <section class="summary" aria-labelledby="answers-title">
     <div class="answers">
       <h2 id="answers-title">The answers</h2>

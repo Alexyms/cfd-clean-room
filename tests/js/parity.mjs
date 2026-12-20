@@ -77,6 +77,9 @@ function run(c) {
         spread: got.spread,
         earliest: got.earliest,
         latest: got.latest,
+        // Prompt 122: the region's spread and the release-time interval.
+        region_spread: [D.regionSpread(R, got.consistent)],
+        interval: D.releaseInterval(got),
       };
     }
     case "clean":
@@ -86,6 +89,10 @@ function run(c) {
     case "median":
       // JSON holds no infinity: null stands for one.
       return { median: [D.median(c.values.map((v) => (v === null ? Infinity : v)))] };
+    case "spread":
+      return { region_spread: [D.regionSpread(R, Uint8Array.from(c.consistent))] };
+    case "percentile":
+      return { percentile: [D.percentile(c.values.map((v) => (v === null ? Infinity : v)), c.percent)] };
     default:
       throw new Error(`unknown case ${c.kind}`);
   }
