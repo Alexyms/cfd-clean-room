@@ -1750,7 +1750,10 @@ package CFD_Requirements {
     requirement def <'OBL-T03-2'> OBL_T03_2 {
         doc /*
          * The settling mask shall mark exactly the horizontal faces between two cells that are not
-         * SOLID: never the domain's top or bottom faces, and never a face of an obstacle.
+         * SOLID, and the domain's top and bottom faces where an opening carries flow through them;
+         * never a wall face, a face of an obstacle or a vent's face. Known limit: no settling flux
+         * crosses a vent, whose recirculating pair balances on the flow alone; the audit estimates
+         * the flux this leaves out at 0.06 to 0.17% (AUD-30; amended 2026-12-20, prompt 122).
          */
         @ObligationMeta {
             source = "SYSTEM.md 4 boundary_concentration.py (ConcentrationFaces); 3.2 boundary_concentration.py";
