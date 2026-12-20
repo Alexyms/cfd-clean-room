@@ -272,6 +272,20 @@ prompt 121's batch, since the existing records do not show their flow converged;
 changes the physics and the stopping rule and reruns everything, and prompt 122 restates the
 headline and the page's disclosures on its records.
 
+The second round (prompt 121, 2026-12-19 to 20, `docs/reports/audit_round2.md`) changed the
+physics and the stop in all three backends: the wall cells' eps and production at the scalable
+form's virtual distance, deposition by Lai and Nazaroff's (2000) model at each wall face's friction
+velocity in place of the 1 mm film (VAL-025 against their figure 4, inside 10%), buoyancy and
+settling through the room's openings, and the stopping rule's version 6 (every live cell, an exact
+fixed point, no stop on a capped or unconverged inner solve, a hold of 10 iterations, each
+transient step held to the imbalance bound), with round 1's door clearance, per-step leftover and
+per-size clean times. The new held eps left the product room's flow cycling at one wall cell by
+the hood bench; linearising that cell's k sink on its own held eps (Alex) cured it, and VAL-019
+and VAL-020 now stop by the rule too. The cylinder (VAL-022) runs at `pressure_rtol` 1e-8 so each
+step meets the bound (Alex). Every validation verdict of record holds, and the product's bulk
+speeds, detections and clean times move by under 3%. The release batch is still to be rerun under
+the new rule before prompt 122.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

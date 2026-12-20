@@ -1,0 +1,429 @@
+{
+ "python": {
+  "fixed_point": {
+   "file": "src/stopping.py",
+   "tests": [
+    "tests/test_stopping.py::test_a_last_step_of_exactly_zero_is_an_exact_fixed_point"
+   ],
+   "caught": true,
+   "summary": "1 failed in 0.56s"
+  },
+  "hold_ignored": {
+   "file": "src/stopping.py",
+   "tests": [
+    "tests/test_stopping.py::test_the_stop_waits_for_hold_iterations_in_a_row"
+   ],
+   "caught": true,
+   "summary": "3 failed in 0.57s"
+  },
+  "hold_not_reset": {
+   "file": "src/stopping.py",
+   "tests": [
+    "tests/test_stopping.py::test_the_stop_waits_for_hold_iterations_in_a_row"
+   ],
+   "caught": true,
+   "summary": "3 failed in 0.61s"
+  },
+  "cap_gate": {
+   "file": "src/stopping.py",
+   "tests": [
+    "tests/test_stopping.py::test_an_iteration_whose_own_solves_failed_neither_stops_nor_counts"
+   ],
+   "caught": true,
+   "summary": "1 failed, 1 passed in 0.56s"
+  },
+  "solves_gate": {
+   "file": "src/stopping.py",
+   "tests": [
+    "tests/test_stopping.py::test_an_iteration_whose_own_solves_failed_neither_stops_nor_counts"
+   ],
+   "caught": true,
+   "summary": "1 failed, 1 passed in 0.45s"
+  },
+  "restore_held": {
+   "file": "src/stopping.py",
+   "tests": [
+    "tests/test_stopping.py::test_a_restored_hold_continues_where_the_solve_stood"
+   ],
+   "caught": true,
+   "summary": "2 failed in 0.46s"
+  },
+  "steady_mask_fluid": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_solver_staggered.py::TestStoppingRule::test_the_step_is_read_over_every_live_air_cell",
+    "tests/test_coupled_solve.py::TestWhatTheSolverExposes::test_condition_e_scales_by_the_median_of_the_iterate"
+   ],
+   "caught": true,
+   "summary": "2 failed in 2.17s"
+  },
+  "hold_not_handed": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_solver_staggered.py::TestStoppingRule::test_error_estimate_holds_every_condition_for_hold_iterations"
+   ],
+   "caught": true,
+   "summary": "2 failed, 1 passed in 3.18s"
+  },
+  "solves_not_read": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_coupled_solve.py::TestRuleVersionSixInTheCoupledSolve::test_unconverged_k_and_eps_solves_never_stop_the_solve"
+   ],
+   "caught": true,
+   "summary": "1 failed in 5.73s"
+  },
+  "cap_not_handed": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_solver_staggered.py::TestStoppingRule::test_error_estimate_does_not_stop_on_a_capped_correction"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.22s"
+  },
+  "checkpoint_held": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_coupled_solve.py::TestRuleVersionSixInTheCoupledSolve::test_a_checkpoint_inside_the_hold_resumes_to_the_same_stop"
+   ],
+   "caught": true,
+   "summary": "1 failed in 5.55s"
+  },
+  "transient_imbalance": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_transient.py::TestSteps::test_a_step_is_held_to_the_mass_imbalance_tolerance"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.16s"
+  },
+  "transient_mask_fluid": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_transient.py::TestSteps::test_the_step_is_read_over_every_live_air_cell"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.29s"
+  },
+  "io_held": {
+   "file": "src/io_manager.py",
+   "tests": [
+    "tests/test_io_manager.py::TestCheckpoints::test_the_steady_checkpoint_is_what_was_written"
+   ],
+   "caught": true,
+   "summary": "2 failed, 2 passed in 1.50s"
+  },
+  "config_hold": {
+   "file": "src/config.py",
+   "tests": [
+    "tests/test_solver_staggered.py::TestStoppingRule::test_error_estimate_holds_every_condition_for_hold_iterations"
+   ],
+   "caught": true,
+   "summary": "2 failed, 1 passed in 4.06s"
+  },
+  "film_accepted": {
+   "file": "src/config.py",
+   "tests": [
+    "tests/test_config.py::TestSimConfigValid::test_the_retired_film_thickness_is_refused"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.46s"
+  },
+  "leftover_signed": {
+   "file": "src/solver_transport.py",
+   "tests": [
+    "tests/test_conservation_budget.py::TestSolverBudget::test_each_step_books_its_leftover_and_the_budget_closes"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.49s"
+  },
+  "leftover_frames": {
+   "file": "src/solver_transport.py",
+   "tests": [
+    "tests/test_conservation_budget.py::TestTheLeftoverAccount::test_the_steps_own_sum_where_the_frames_hold_it"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.29s"
+  },
+  "io_leftover_absolute": {
+   "file": "src/io_manager.py",
+   "tests": [
+    "tests/test_io_manager.py"
+   ],
+   "caught": true,
+   "summary": "1 failed, 215 passed in 32.12s"
+  },
+  "clean_levels": {
+   "file": "src/release_batch.py",
+   "tests": [
+    "tests/test_release_batch.py::TestTheReferenceOnTheBatch::test_each_recorded_size_reads_its_clean_time_from_the_frames"
+   ],
+   "caught": true,
+   "summary": "1 failed in 90.05s (0:01:30)"
+  },
+  "recorded_neighbour": {
+   "file": "src/decision_reference.py",
+   "tests": [
+    "tests/test_release_batch.py::TestTheReferenceOnTheBatch::test_each_recorded_size_reads_its_clean_time_from_the_frames"
+   ],
+   "caught": true,
+   "summary": "1 failed in 101.06s (0:01:41)"
+  },
+  "wall_raw_distance": {
+   "file": "src/turbulence.py",
+   "tests": [
+    "tests/test_coupled_solve.py::TestTheWallCellsAtTheVirtualDistance"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.00s"
+  },
+  "wall_equilibrium_production": {
+   "file": "src/turbulence.py",
+   "tests": [
+    "tests/test_coupled_solve.py::TestTheWallCellsAtTheVirtualDistance"
+   ],
+   "caught": true,
+   "summary": "1 failed in 0.91s"
+  },
+  "friction_c_mu": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_coupled_solve.py::TestTheWallFriction"
+   ],
+   "caught": true,
+   "summary": "1 failed, 1 passed in 0.95s"
+  },
+  "friction_laminar_distance": {
+   "file": "src/solver_staggered.py",
+   "tests": [
+    "tests/test_coupled_solve.py::TestTheWallFriction"
+   ],
+   "caught": true,
+   "summary": "1 failed, 1 passed in 0.93s"
+  },
+  "deposition_swapped": {
+   "file": "src/particles.py",
+   "tests": [
+    "tests/test_particles.py"
+   ],
+   "caught": true,
+   "summary": "10 failed, 52 passed in 3.42s"
+  },
+  "deposition_diameter": {
+   "file": "src/particles.py",
+   "tests": [
+    "tests/test_particles.py::TestDepositionVelocityValidation"
+   ],
+   "caught": true,
+   "summary": "7 failed, 2 passed in 0.85s"
+  },
+  "deposition_schmidt": {
+   "file": "src/particles.py",
+   "tests": [
+    "tests/test_particles.py"
+   ],
+   "caught": true,
+   "summary": "10 failed, 52 passed in 3.24s"
+  },
+  "deposition_outer": {
+   "file": "src/particles.py",
+   "tests": [
+    "tests/test_particles.py::TestDepositionVelocityValidation",
+    "tests/test_particles.py::TestLaiNazaroffValidation"
+   ],
+   "caught": true,
+   "summary": "9 failed, 6 passed in 2.36s"
+  },
+  "boundary_friction_ignored": {
+   "file": "src/boundary_concentration.py",
+   "tests": [
+    "tests/test_boundary_concentration.py::TestSynthetic::test_obstacle_and_edge_faces_take_the_surface_their_normal_gives"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.36s"
+  },
+  "buoyancy": {
+   "file": "src/particles.py",
+   "tests": [
+    "tests/test_particles.py::TestSettlingVelocityValidation"
+   ],
+   "caught": true,
+   "summary": "5 failed in 0.75s"
+  },
+  "openings_settling": {
+   "file": "src/boundary_concentration.py",
+   "tests": [
+    "tests/test_boundary_concentration.py"
+   ],
+   "caught": true,
+   "summary": "2 failed, 26 passed in 1.60s"
+  },
+  "door_clearance_page": {
+   "file": "scripts/page_data.py",
+   "tests": [
+    "tests/test_decision_page.py::TestTheCandidateRules::test_the_page_and_the_reference_leave_out_the_same_points"
+   ],
+   "caught": true,
+   "summary": "1 failed in 137.11s (0:02:17)"
+  },
+  "one_flip_new_room": {
+   "file": "scripts/compare_runs.py",
+   "tests": [
+    "tests/test_compare_runs.py::test_one_flip_is_the_effect_of_the_product_room_at_a_measured_grid_only"
+   ],
+   "caught": true,
+   "summary": "1 failed in 2.15s"
+  },
+  "held_sink_lagged": {
+   "file": "src/turbulence.py",
+   "tests": [
+    "tests/test_turbulence.py::TestTerms::test_a_held_cells_k_sink_is_this_steps_held_eps_over_k"
+   ],
+   "caught": true,
+   "summary": "1 failed in 1.39s"
+  }
+ },
+ "python_control": "333 passed",
+ "core": {
+  "cpp_fixed_point": {
+   "file": "src/stopping.cpp",
+   "caught": true,
+   "checks": {
+    "ctest:Rule.ALastStepOfExactlyZero": true,
+    "tests/test_core_flow.py::test_an_exact_fixed_point_is_zero_error_on_both_rules": true
+   }
+  },
+  "cpp_hold_not_reset": {
+   "file": "src/stopping.cpp",
+   "caught": true,
+   "checks": {
+    "ctest:Rule.ConcludeStops": true,
+    "tests/test_core_flow.py::test_the_hold_and_the_solves_gates_are_the_references": true
+   }
+  },
+  "cpp_restore_held": {
+   "file": "src/stopping.cpp",
+   "caught": true,
+   "checks": {
+    "ctest:Rule.RestoreSeedsTheHolds": true,
+    "tests/test_core_flow.py::test_a_restored_hold_continues_on_both_rules": true
+   }
+  },
+  "cpp_flow_cap_gate": {
+   "file": "src/flow.cpp",
+   "caught": true,
+   "checks": {
+    "ctest:DeviceFlowSolve.ACappedCorrectionDoesNotStopTheErrorEstimate": true
+   }
+  },
+  "cpp_flow_hold": {
+   "file": "src/flow.cpp",
+   "caught": true,
+   "checks": {
+    "ctest:DeviceFlow": true,
+    "tests/test_core_flow.py::test_a_warm_start_is_the_references_at_level_two": true
+   }
+  },
+  "cpp_walls_distance": {
+   "file": "src/walls.cpp",
+   "caught": true,
+   "checks": {
+    "tests/test_core_flow.py::test_outer_iterations_are_the_references_block_by_block": true,
+    "tests/test_core_turbulence.py": true
+   }
+  },
+  "cpp_walls_production": {
+   "file": "src/walls.cpp",
+   "caught": true,
+   "checks": {
+    "tests/test_core_turbulence.py": true
+   }
+  },
+  "cpp_leftover_absolute": {
+   "file": "src/transport.cpp",
+   "caught": true,
+   "checks": {
+    "tests/test_core_parity.py": false,
+    "tests/test_core_march.py": true
+   }
+  },
+  "binding_rule_cap_gate": {
+   "file": "python/bindings.cpp",
+   "caught": true,
+   "checks": {
+    "tests/test_core_flow.py::test_the_hold_and_the_solves_gates_are_the_references": true
+   }
+  },
+  "cuda_fixed_point": {
+   "file": "cuda/src/flow.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_flow.py::test_the_rule_on_planted_calls_equals_the_cpu_cores": true
+   }
+  },
+  "cuda_hold_not_reset": {
+   "file": "cuda/src/flow.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_flow.py::test_the_rule_on_planted_calls_equals_the_cpu_cores": true,
+    "ctest:DeviceFlow": true
+   }
+  },
+  "cuda_cap_gate": {
+   "file": "cuda/src/flow.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_flow.py::test_the_rule_on_planted_calls_equals_the_cpu_cores": true,
+    "ctest:DeviceFlowSolve.ACappedCorrectionDoesNotStopTheErrorEstimate": true
+   }
+  },
+  "cuda_restore_held": {
+   "file": "cuda/src/flow.cu",
+   "caught": true,
+   "checks": {
+    "ctest:DeviceFlowSolve.ARestoredWindowContinuesAsTheCpuCores": true
+   }
+  },
+  "cuda_walls_distance": {
+   "file": "cuda/src/turbulence.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_turbulence.py": true,
+    "ctest:DeviceTurbulence": false
+   }
+  },
+  "cuda_leftover_absolute": {
+   "file": "cuda/src/transport.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_transport.py": true,
+    "tests/test_core_cuda_march.py": true
+   }
+  },
+  "cuda_march_row": {
+   "file": "cuda/src/march.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_march.py": true
+   }
+  },
+  "cpp_held_sink_lagged": {
+   "file": "src/turbulence.cpp",
+   "caught": true,
+   "checks": {
+    "tests/test_core_turbulence.py": true
+   }
+  },
+  "cuda_held_sink_lagged": {
+   "file": "cuda/src/turbulence.cu",
+   "caught": true,
+   "checks": {
+    "tests/test_core_cuda_turbulence.py": true
+   }
+  }
+ },
+ "core_control": {
+  "checks": 19,
+  "failed": 0
+ }
+}

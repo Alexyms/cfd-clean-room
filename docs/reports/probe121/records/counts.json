@@ -1,0 +1,22 @@
+{
+ "windows": {
+  "before_815f171": 4171,
+  "after": 4217
+ },
+ "cuda": {
+  "build": "CFD_CORE_CUDA=ON, CFD_CORE_WERROR=ON, 0 warnings",
+  "ctest_cuda_label": "166/166",
+  "device_parity_modules": "1867 passed",
+  "ctest_without_device": "274/274",
+  "cpu_parity_after_sink": "917 passed, 5 skipped"
+ },
+ "wsl": {
+  "before_815f171": 10268,
+  "after": 10338
+ },
+ "ci_like_pair": {
+  "core_job": "6101 passed, 28 skipped",
+  "test_job": "4143 passed, 87 skipped",
+  "reconcile": "green, 0 not run here"
+ }
+}
