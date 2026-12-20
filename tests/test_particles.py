@@ -526,11 +526,11 @@ class TestLaiNazaroffValidation:
 
     Inside the paper's range (u* 0.3 to 3 cm/s, particle density 1.0 g/cm^3,
     figure 4) against the curves read off the figure
-    (``docs/reports/probe121/records/fig4_digitized.json``); above it, the
-    product's friction velocities up to 0.2 m/s, the closed form against a
-    numerical integration of equation 11, the product range being an
-    extrapolation of the paper's. Each within 10%, over 0.1 to 5 um where the
-    figure shows a curve.
+    (``docs/reports/probe121/records/fig4_digitized.json``); above it, to the
+    product's largest friction velocity, 0.28 m/s (prompt 122), the closed form
+    against a numerical integration of equation 11 alone, the product range
+    being an extrapolation of the paper's. Each within 10%, over 0.1 to 5 um
+    where the figure shows a curve.
     """
 
     @pytest.fixture()
@@ -587,7 +587,7 @@ class TestLaiNazaroffValidation:
         }
         assert len(document["points"]) >= 40
 
-    @pytest.mark.parametrize("u_star", [0.003, 0.01, 0.03, 0.1, 0.2])
+    @pytest.mark.parametrize("u_star", [0.003, 0.01, 0.03, 0.1, 0.2, 0.28])
     def test_the_closed_form_is_equation_11_over_the_product_range(
         self, physics: ParticlePhysics, u_star: float
     ) -> None:

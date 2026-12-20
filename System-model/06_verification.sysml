@@ -137,9 +137,12 @@ package CFD_Verification {
 
     verification def <'VAL-025'> VAL025_LaiNazaroffDeposition {
         doc /*
-         * Deposition against Lai and Nazaroff's published curves: for upward, downward and vertical
-         * surfaces at three friction velocities across the product range, the computed deposition
-         * velocity within 10% of the paper's model curve over 0.1 to 5 um. This checks the
+         * Deposition against Lai and Nazaroff's model. Inside the paper's range, friction velocities
+         * of 0.3 to 3 cm/s at a particle density of 1.0 g/cm^3: the computed deposition velocity
+         * for upward, downward and vertical surfaces within 10% of the curves of the paper's
+         * figure 4. Above it, to the product's largest friction velocity of 0.28 m/s: the closed
+         * forms within 10% of a numerical integration of the paper's equation 11 only, which is
+         * beyond the range the paper checks (amended 2026-12-20, prompt 122). This checks the
          * implementation of the model, not deposition in a room; it is a verification case.
          */
         @VerifyMeta {
