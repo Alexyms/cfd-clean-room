@@ -35,8 +35,8 @@ planted defect it was shown to catch:
 The coarse fixtures extend the reference scenario files with the grid
 overridden to 80x30 and the error_estimate per-cell tolerance set by
 ADR-011 G's formula at the base's t_end, the product row of record on that
-grid (1062 outer iterations since prompt 121's rule version 6 and wall cells
-at the virtual distance; 1021 before). A face hash of record belongs to one machine's
+grid (1045 outer iterations since prompt 121's rule version 6, wall cells at
+the virtual distance and the held cells' linearised k sink; 1021 before). A face hash of record belongs to one machine's
 arithmetic, so no test here asserts one: the faces are compared with a solve
 made in the same process, and the hashes of record are the harness's.
 The event times of the transport-only and door fixtures are scaled down so
@@ -117,12 +117,12 @@ COARSE_GRID = {"nx": 80, "ny": 30}
 COARSE_MASS_IMBALANCE_TOL = (
     conservation_keys()["conservation_limit"] * 1.2 * (0.1 * 0.1) / 60.0
 )
-# Prompt 121 (rule version 6, the wall cells at the virtual distance): 1062 and 942,
-# where they were 1021 and 928.
-COARSE_OUTER = 1062
+# Prompt 121 (rule version 6, the wall cells at the virtual distance, the held
+# cells' linearised k sink): 1045 and 927, where they were 1021 and 928.
+COARSE_OUTER = 1045
 # The open door's state warm-started from the closed one on 80x30, as prompt
 # 64 first solved it.
-OPEN_OUTER = 942
+OPEN_OUTER = 927
 # One air change of the slice, 1/N = 17.52 / 3.15 s (T6), and the t_end the
 # held clean-out ran to under prompt 64.
 ONE_AIR_CHANGE = 5.562
