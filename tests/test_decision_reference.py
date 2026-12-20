@@ -1315,3 +1315,103 @@ class TestTheMedian:
             "    return float(ordered[middle - 1])",
         )
         assert plant.median(np.array([1.0, 2.0, 3.0, 4.0])) != 2.5
+
+
+@pytest.mark.unit
+class TestThePercentile:
+    """Prompt 122, AUD-12: the clean time's tail by the nearest rank, inf kept."""
+
+    @pytest.mark.parametrize(
+        ("values", "percent", "want"),
+        [
+            ([3.0], 90, 3.0),
+            (list(range(1, 11)), 90, 9.0),
+            (list(range(1, 11)), 91, 10.0),
+            (list(range(1, 11)), 100, 10.0),
+            (list(range(1, 11)), 1, 1.0),
+            (list(range(1, 423)), 90, 380.0),
+            (list(range(1, 423)), 95, 401.0),
+            ([1.0, 2.0, math.inf, math.inf], 50, 2.0),
+            ([1.0, 2.0, math.inf, math.inf], 75, math.inf),
+        ],
+    )
+    def test_the_value_at_the_nearest_rank(
+        self, values: list[float], percent: int, want: float
+    ) -> None:
+        """The value of rank ceil(percent n / 100), counted here by the definition."""
+        assert dr.percentile(np.array(values, dtype=np.float64), percent) == want
+        ordered = sorted(values)
+        at_or_below = sum(v <= want for v in ordered)
+        # At least percent of the values at or below it, and fewer below it.
+        assert 100 * at_or_below >= percent * len(values)
+        assert 100 * sum(v < want for v in ordered) < percent * len(values)
+
+    def test_bad_arguments_are_refused(self) -> None:
+        for values in ([], [1.0, math.nan]):
+            with pytest.raises(ValueError, match="at least one value and no NaN"):
+                dr.percentile(np.array(values), 90)
+        for percent in (0, 101, 90.0, True):
+            with pytest.raises(ValueError, match="whole number from 1 to 100"):
+                dr.percentile(np.array([1.0]), percent)
+
+    def test_the_plant_an_interpolated_percentile_fails(self) -> None:
+        """The plant: NumPy's interpolated percentile, which is no value of the set."""
+        plant = planted(
+            "    return float(ordered[rank - 1])",
+            "    return float(np.percentile(ordered, percent))",
+        )
+        assert plant.percentile(np.arange(1.0, 11.0), 90) != 9.0
+
+
+@pytest.mark.unit
+class TestTheTracingsSpread:
+    """Prompt 122, AUD-11: how far apart the spots a tracing leaves are, and when."""
+
+    def _records(self, centres: list[tuple[float, float]]) -> dr.ReleaseRecords:
+        delays = np.full((len(centres), 2), 5.0)
+        return replace(hand_records(delays), spot_centre=np.array(centres))
+
+    def test_the_widest_pair(self) -> None:
+        """The largest distance between two consistent centres, by a loop over every pair."""
+        rng = np.random.default_rng(122)
+        centres = [tuple(c) for c in rng.uniform(0.0, 8.0, (30, 2))]
+        records = self._records(centres)
+        consistent = rng.random(30) < 0.4
+        want = max(
+            math.dist(centres[a], centres[b])
+            for a in range(30)
+            for b in range(30)
+            if consistent[a] and consistent[b]
+        )
+        assert dr.region_spread(records, consistent) == pytest.approx(want, rel=1e-15)
+
+    def test_one_spot_and_none(self) -> None:
+        records = self._records([(1.0, 1.0), (4.0, 5.0)])
+        assert dr.region_spread(records, np.array([False, True])) == 0.0
+        assert math.isnan(dr.region_spread(records, np.array([False, False])))
+
+    def test_the_release_interval_spans_every_consistent_spot(self) -> None:
+        """Earliest of the earliest, latest of the latest, over the spots that fit only."""
+        found = dr.Backtrack(
+            consistent=np.array([True, False, True]),
+            size=np.array([1.0, np.nan, 2.0]),
+            release_time=np.array([0.0, np.nan, 3.0]),
+            spread=np.array([1.0, np.nan, 1.0]),
+            earliest=np.array([-4.0, -99.0, 1.0]),
+            latest=np.array([2.0, 99.0, 5.0]),
+        )
+        assert dr.release_interval(found) == (-4.0, 5.0)
+        none = replace(found, consistent=np.zeros(3, dtype=bool))
+        assert all(math.isnan(v) for v in dr.release_interval(none))
+
+    def test_the_plant_the_first_pair_only_fails(self) -> None:
+        """The plant: the distance from the first consistent spot only, not every pair."""
+        plant = planted(
+            "    for n in range(centres.shape[0]):",
+            "    for n in range(1):",
+        )
+        # The widest pair, (0, 0) to (4, 4), leaves the first spot out.
+        records = self._records([(1.0, 0.0), (0.0, 0.0), (4.0, 4.0)])
+        everyone = np.ones(3, dtype=bool)
+        assert dr.region_spread(records, everyone) == math.sqrt(32.0)
+        assert plant.region_spread(records, everyone) == 5.0

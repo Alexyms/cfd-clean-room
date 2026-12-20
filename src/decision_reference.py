@@ -846,6 +846,50 @@ def backtrack(
     )
 
 
+def region_spread(records: ReleaseRecords, consistent: np.ndarray) -> float:
+    """How far apart the spots a tracing leaves can be: the largest distance between two (AUD-11).
+
+    The largest distance between the centres of two consistent spots,
+    metres: 0 for one spot, NaN for none. The page shows it beside the count
+    of spots, so that a count of spots close together reads apart from one
+    spread across the room (prompt 122).
+
+    Parameters
+    ----------
+    records : ReleaseRecords
+    consistent : np.ndarray
+        [spots] bool, ``Backtrack.consistent``.
+
+    Returns
+    -------
+    float
+    """
+    centres = records.spot_centre[np.asarray(consistent, dtype=bool)]
+    if centres.shape[0] == 0:
+        return math.nan
+    widest = 0.0
+    for n in range(centres.shape[0]):
+        dx = centres[n:, 0] - centres[n, 0]
+        dy = centres[n:, 1] - centres[n, 1]
+        widest = max(widest, float(np.sqrt(dx * dx + dy * dy).max()))
+    return widest
+
+
+def release_interval(found: Backtrack) -> tuple[float, float]:
+    """The release times a tracing allows at any spot it leaves: the earliest and the latest.
+
+    The smallest ``earliest`` and the largest ``latest`` over the consistent
+    spots, seconds on the detections' clock; (NaN, NaN) for none (prompt 122,
+    AUD-11).
+    """
+    if not found.consistent.any():
+        return math.nan, math.nan
+    return (
+        float(found.earliest[found.consistent].min()),
+        float(found.latest[found.consistent].max()),
+    )
+
+
 def clean_times(
     records: ReleaseRecords,
     size: float,
@@ -951,6 +995,43 @@ def _recorded_clean(
         )
     # A larger release is never clean sooner: inf at the larger size is inf here.
     return np.where(np.isinf(high), np.inf, line)
+
+
+def percentile(values: np.ndarray, percent: int) -> float:
+    """A percentile of times, infinities among them, by the nearest rank (prompt 122, AUD-12).
+
+    The value of rank ceil(percent n / 100) among the n values in ascending
+    order, the first rank at the least: the smallest value at or above which
+    lie no more than 100 - percent percent of the values. It is one of the
+    values, never interpolated, so it is inf when that many spots are not
+    shown clean.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        [n] float64, n at least one; inf allowed, NaN not.
+    percent : int
+        1 to 100.
+
+    Raises
+    ------
+    ValueError
+        If there is no value, a value is NaN, or the percent is not a whole
+        number from 1 to 100.
+    """
+    if (
+        isinstance(percent, bool)
+        or not isinstance(percent, int)
+        or not 1 <= percent <= 100
+    ):
+        raise ValueError(
+            f"a percentile must be a whole number from 1 to 100, got {percent}"
+        )
+    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    if ordered.size == 0 or np.isnan(ordered).any():
+        raise ValueError("a percentile needs at least one value and no NaN")
+    rank = max(1, math.ceil(percent * ordered.size / 100))
+    return float(ordered[rank - 1])
 
 
 def median(values: np.ndarray) -> float:
