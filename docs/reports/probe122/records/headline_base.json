@@ -1,0 +1,661 @@
+{
+ "source": {
+  "file": "release_records.h5",
+  "sha256": "10aa34622bd606c23639cd80d46f8819c466bebcf8c4c600442d5488b9bff113",
+  "commit": "ee6f8e8",
+  "output_interval": 500,
+  "flow_rule_version": null,
+  "spots": 422,
+  "default_floor": 706.7132814747127,
+  "frame_interval_median": 1.8116489024427054
+ },
+ "in_sample": {
+  "best": {
+   "coverage": 0.46919431279620855,
+   "sensors": [
+    {
+     "point": 2763,
+     "x": 1.4875,
+     "y": 0.5125,
+     "surfaces": [
+      "furniture side",
+      "stand"
+     ]
+    },
+    {
+     "point": 2799,
+     "x": 3.1875000000000004,
+     "y": 0.5125,
+     "surfaces": [
+      "furniture side",
+      "stand"
+     ]
+    },
+    {
+     "point": 2823,
+     "x": 5.687500000000001,
+     "y": 0.5125,
+     "surfaces": [
+      "stand"
+     ]
+    },
+    {
+     "point": 2850,
+     "x": 6.362500000000001,
+     "y": 0.5125,
+     "surfaces": [
+      "furniture side",
+      "stand"
+     ]
+    }
+   ],
+   "shares": [
+    0.14691943127962084,
+    0.27014218009478674,
+    0.3744075829383886,
+    0.46919431279620855
+   ]
+  },
+  "configured": {
+   "coverage": 0.2037914691943128,
+   "sensors": [
+    {
+     "point": 8286,
+     "x": 0.9875,
+     "y": 1.4875,
+     "surfaces": [
+      "configured"
+     ]
+    },
+    {
+     "point": 8287,
+     "x": 2.6875000000000004,
+     "y": 2.4875000000000003,
+     "surfaces": [
+      "configured"
+     ]
+    },
+    {
+     "point": 8288,
+     "x": 4.7875000000000005,
+     "y": 2.4875000000000003,
+     "surfaces": [
+      "configured"
+     ]
+    },
+    {
+     "point": 8289,
+     "x": 6.187500000000001,
+     "y": 1.1875,
+     "surfaces": [
+      "stand"
+     ]
+    }
+   ]
+  },
+  "usable_candidates": 2068,
+  "candidates": 8286,
+  "rules": {
+   "below_height": 2704,
+   "on_floor_returns": 3872,
+   "on_door_leaves": 168,
+   "in_narrow_gaps": 690,
+   "stands_near_doors": 1672
+  }
+ },
+ "cross_validation": {
+  "folds": 5,
+  "repeats": 20,
+  "seed": 122,
+  "best_mean": 0.45709663865546224,
+  "best_sd": 0.047050166303350294,
+  "best_sd_of_repeat_means": 0.006078137699601318,
+  "best_min": 0.34523809523809523,
+  "best_max": 0.611764705882353,
+  "train_mean": 0.4693122399171246,
+  "configured_mean": 0.20378991596638657,
+  "configured_sd": 0.044068694920979194,
+  "folds_best_above_configured": 100
+ },
+ "bootstrap": {
+  "resamples": 200,
+  "seed": 122,
+  "near": 0.25,
+  "sensors": [
+   {
+    "point": 2763,
+    "x": 1.4875,
+    "y": 0.5125,
+    "surfaces": [
+     "furniture side",
+     "stand"
+    ],
+    "exact": 0.675,
+    "near": 1.0
+   },
+   {
+    "point": 2799,
+    "x": 3.1875000000000004,
+    "y": 0.5125,
+    "surfaces": [
+     "furniture side",
+     "stand"
+    ],
+    "exact": 0.57,
+    "near": 0.995
+   },
+   {
+    "point": 2823,
+    "x": 5.687500000000001,
+    "y": 0.5125,
+    "surfaces": [
+     "stand"
+    ],
+    "exact": 0.67,
+    "near": 0.99
+   },
+   {
+    "point": 2850,
+    "x": 6.362500000000001,
+    "y": 0.5125,
+    "surfaces": [
+     "furniture side",
+     "stand"
+    ],
+    "exact": 0.55,
+    "near": 0.865
+   }
+  ],
+  "out_of_bag_mean": 0.45092324928833577
+ },
+ "blocks": {
+  "halves": {
+   "blocks": [
+    {
+     "block": "left",
+     "spots": 214,
+     "best": 0.0,
+     "train": 0.6394230769230769,
+     "configured": 0.2850467289719626
+    },
+    {
+     "block": "right",
+     "spots": 208,
+     "best": 0.02403846153846154,
+     "train": 0.6728971962616822,
+     "configured": 0.1201923076923077
+    }
+   ],
+   "best_weighted": 0.011848341232227487,
+   "configured_weighted": 0.2037914691943128
+  },
+  "strips": {
+   "blocks": [
+    {
+     "block": "x 0-2 m",
+     "spots": 125,
+     "best": 0.0,
+     "train": 0.5454545454545454,
+     "configured": 0.336
+    },
+    {
+     "block": "x 2-4 m",
+     "spots": 89,
+     "best": 0.16853932584269662,
+     "train": 0.4864864864864865,
+     "configured": 0.21348314606741572
+    },
+    {
+     "block": "x 4-6 m",
+     "spots": 88,
+     "best": 0.056818181818181816,
+     "train": 0.5029940119760479,
+     "configured": 0.14772727272727273
+    },
+    {
+     "block": "x 6-8 m",
+     "spots": 120,
+     "best": 0.03333333333333333,
+     "train": 0.5960264900662252,
+     "configured": 0.1
+    }
+   ],
+   "best_weighted": 0.05687203791469194,
+   "configured_weighted": 0.2037914691943128
+  },
+  "tiles": {
+   "blocks": [
+    {
+     "block": "x 0-2 m, y 0.0-1.5 m",
+     "spots": 59,
+     "best": 0.4576271186440678,
+     "train": 0.47107438016528924,
+     "configured": 0.423728813559322
+    },
+    {
+     "block": "x 0-2 m, y 1.5-3.0 m",
+     "spots": 66,
+     "best": 0.2727272727272727,
+     "train": 0.5,
+     "configured": 0.25757575757575757
+    },
+    {
+     "block": "x 2-4 m, y 0.0-1.5 m",
+     "spots": 29,
+     "best": 0.6551724137931034,
+     "train": 0.455470737913486,
+     "configured": 0.0
+    },
+    {
+     "block": "x 2-4 m, y 1.5-3.0 m",
+     "spots": 60,
+     "best": 0.25,
+     "train": 0.44751381215469616,
+     "configured": 0.31666666666666665
+    },
+    {
+     "block": "x 4-6 m, y 0.0-1.5 m",
+     "spots": 28,
+     "best": 0.39285714285714285,
+     "train": 0.4746192893401015,
+     "configured": 0.0
+    },
+    {
+     "block": "x 4-6 m, y 1.5-3.0 m",
+     "spots": 60,
+     "best": 0.08333333333333333,
+     "train": 0.46408839779005523,
+     "configured": 0.21666666666666667
+    },
+    {
+     "block": "x 6-8 m, y 0.0-1.5 m",
+     "spots": 50,
+     "best": 0.04,
+     "train": 0.489247311827957,
+     "configured": 0.04
+    },
+    {
+     "block": "x 6-8 m, y 1.5-3.0 m",
+     "spots": 70,
+     "best": 0.02857142857142857,
+     "train": 0.5170454545454546,
+     "configured": 0.14285714285714285
+    }
+   ],
+   "best_weighted": 0.23459715639810427,
+   "configured_weighted": 0.2037914691943128
+  }
+ },
+ "floors": {
+  "rows": [
+   {
+    "floor": 10.0,
+    "default": false,
+    "best": 0.5355450236966824,
+    "sensors": [
+     {
+      "point": 2754,
+      "x": 1.2625,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2794,
+      "x": 3.0625000000000004,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2850,
+      "x": 6.362500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "furniture side",
+       "stand"
+      ]
+     },
+     {
+      "point": 2823,
+      "x": 5.687500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     }
+    ],
+    "same_as_default": 2,
+    "default_four": 0.5355450236966824,
+    "configured": 0.24170616113744076
+   },
+   {
+    "floor": 100.0,
+    "default": false,
+    "best": 0.509478672985782,
+    "sensors": [
+     {
+      "point": 2754,
+      "x": 1.2625,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2792,
+      "x": 3.0125,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2848,
+      "x": 6.312500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2823,
+      "x": 5.687500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     }
+    ],
+    "same_as_default": 1,
+    "default_four": 0.509478672985782,
+    "configured": 0.21800947867298578
+   },
+   {
+    "floor": 706.7132814747127,
+    "default": true,
+    "best": 0.46919431279620855,
+    "sensors": [
+     {
+      "point": 2763,
+      "x": 1.4875,
+      "y": 0.5125,
+      "surfaces": [
+       "furniture side",
+       "stand"
+      ]
+     },
+     {
+      "point": 2799,
+      "x": 3.1875000000000004,
+      "y": 0.5125,
+      "surfaces": [
+       "furniture side",
+       "stand"
+      ]
+     },
+     {
+      "point": 2823,
+      "x": 5.687500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2850,
+      "x": 6.362500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "furniture side",
+       "stand"
+      ]
+     }
+    ],
+    "same_as_default": 4,
+    "default_four": 0.46919431279620855,
+    "configured": 0.2037914691943128
+   },
+   {
+    "floor": 3520.0,
+    "default": false,
+    "best": 0.42890995260663506,
+    "sensors": [
+     {
+      "point": 2754,
+      "x": 1.2625,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2799,
+      "x": 3.1875000000000004,
+      "y": 0.5125,
+      "surfaces": [
+       "furniture side",
+       "stand"
+      ]
+     },
+     {
+      "point": 2823,
+      "x": 5.687500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "stand"
+      ]
+     },
+     {
+      "point": 2850,
+      "x": 6.362500000000001,
+      "y": 0.5125,
+      "surfaces": [
+       "furniture side",
+       "stand"
+      ]
+     }
+    ],
+    "same_as_default": 3,
+    "default_four": 0.42890995260663506,
+    "configured": 0.1848341232227488
+   }
+  ]
+ },
+ "clean": {
+  "spots": 422,
+  "recorded_sizes": false,
+  "rows": [
+   {
+    "size": 0.01,
+    "median": 31.666748717221623,
+    "p90": 41.187648511754546,
+    "p95": 89.89089789175337,
+    "longest_shown": 517.7679748722161,
+    "censored": 1,
+    "where": [
+     {
+      "spots": 1,
+      "x": [
+       7.85,
+       7.85
+      ],
+      "y": [
+       0.25000000000000006,
+       0.25000000000000006
+      ]
+     }
+    ]
+   },
+   {
+    "size": 0.1,
+    "median": 36.08991437968266,
+    "p90": 83.1452788360888,
+    "p95": 171.41542944087945,
+    "longest_shown": 356.9937680139474,
+    "censored": 10,
+    "where": [
+     {
+      "spots": 10,
+      "x": [
+       7.6499999999999995,
+       7.85
+      ],
+      "y": [
+       0.050000000000000044,
+       0.8500000000000001
+      ]
+     }
+    ]
+   },
+   {
+    "size": 1.0,
+    "median": 43.67388667077452,
+    "p90": 229.38819431904605,
+    "p95": 472.4767523111485,
+    "longest_shown": 495.35363632124836,
+    "censored": 19,
+    "where": [
+     {
+      "spots": 11,
+      "x": [
+       7.45,
+       7.85
+      ],
+      "y": [
+       0.050000000000000044,
+       0.95
+      ]
+     },
+     {
+      "spots": 5,
+      "x": [
+       6.85,
+       7.05
+      ],
+      "y": [
+       1.05,
+       1.6500000000000001
+      ]
+     },
+     {
+      "spots": 3,
+      "x": [
+       6.6499999999999995,
+       6.6499999999999995
+      ],
+      "y": [
+       2.05,
+       2.45
+      ]
+     }
+    ]
+   },
+   {
+    "size": 10.0,
+    "median": 52.732267938042064,
+    "p90": 307.28909712408245,
+    "p95": "inf",
+    "longest_shown": 342.84752345128123,
+    "censored": 30,
+    "where": [
+     {
+      "spots": 30,
+      "x": [
+       6.45,
+       7.85
+      ],
+      "y": [
+       0.050000000000000044,
+       2.8499999999999996
+      ]
+     }
+    ]
+   },
+   {
+    "size": 100.0,
+    "median": 74.47238297948414,
+    "p90": 413.50183064654675,
+    "p95": "inf",
+    "longest_shown": 445.3020187745078,
+    "censored": 35,
+    "where": [
+     {
+      "spots": 34,
+      "x": [
+       6.45,
+       7.85
+      ],
+      "y": [
+       0.050000000000000044,
+       2.8499999999999996
+      ]
+     },
+     {
+      "spots": 1,
+      "x": [
+       6.25,
+       6.25
+      ],
+      "y": [
+       0.8500000000000001,
+       0.8500000000000001
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "backtracking": {
+  "layout": [
+   {
+    "point": 2763,
+    "x": 1.4875,
+    "y": 0.5125,
+    "surfaces": [
+     "furniture side",
+     "stand"
+    ]
+   },
+   {
+    "point": 2799,
+    "x": 3.1875000000000004,
+    "y": 0.5125,
+    "surfaces": [
+     "furniture side",
+     "stand"
+    ]
+   },
+   {
+    "point": 2823,
+    "x": 5.687500000000001,
+    "y": 0.5125,
+    "surfaces": [
+     "stand"
+    ]
+   },
+   {
+    "point": 2850,
+    "x": 6.362500000000001,
+    "y": 0.5125,
+    "surfaces": [
+     "furniture side",
+     "stand"
+    ]
+   }
+  ],
+  "size": 0.9424173072410013,
+  "detected": 195,
+  "matching_median": 59.0,
+  "matching_min": 47,
+  "matching_max": 69,
+  "spread_median": 2.973213749463701,
+  "spread_min": 2.5298221281347026,
+  "spread_max": 3.0528675044947495,
+  "interval_median": 91.6667423248291,
+  "one_sensor_alone": 195,
+  "true_spot_kept": 195
+ }
+}

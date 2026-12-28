@@ -41,6 +41,7 @@ import sys
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import h5py
 import numpy as np
@@ -490,8 +491,17 @@ class TestTheFlowOnRecord:
             page_data.build(copy, trial["page"])
 
     @pytest.mark.skipif(not PRODUCT.is_file(), reason="the product records are local")
-    def test_the_command_refuses_the_product_records(self, tmp_path: Path) -> None:
-        """The records of prompt 112 carry no record of their flow: the page is not regenerated."""
+    def test_the_command_reads_the_product_records_by_their_flow(
+        self, tmp_path: Path
+    ) -> None:
+        """Records with no record of their flow are refused; prompt 122's are converted.
+
+        The records of prompt 112 carry no flow provenance and the page is not
+        regenerated from them; the batch of prompt 122 carries it (rule v6) and
+        is. Which of the two the local product file is decides the outcome.
+        """
+        with h5py.File(PRODUCT, "r") as handle:
+            carries = "flow_sha256" in handle.attrs
         status = page_data.main(
             [
                 str(PRODUCT),
@@ -501,8 +511,12 @@ class TestTheFlowOnRecord:
                 str(tmp_path),
             ]
         )
-        assert status == page_data.EXIT_REFUSED
-        assert not (tmp_path / page_data.DATA_FILE).exists()
+        if carries:
+            assert status == page_data.EXIT_DONE
+            assert (tmp_path / page_data.DATA_FILE).is_file()
+        else:
+            assert status == page_data.EXIT_REFUSED
+            assert not (tmp_path / page_data.DATA_FILE).exists()
 
 
 @pytest.mark.integration
@@ -920,12 +934,52 @@ def parity_cases(
                                 "spread": expected.slot(got.spread),
                                 "earliest": expected.slot(got.earliest),
                                 "latest": expected.slot(got.latest),
+                                # Prompt 122 (AUD-11).
+                                "region_spread": expected.slot(
+                                    [dr.region_spread(records, got.consistent)]
+                                ),
+                                "interval": expected.slot(dr.release_interval(got)),
                             },
                         }
                     )
     # What makes the silent sensors' plant bite: some case where a silent
     # sensor rules out a spot the detections alone would fit.
     assert silent_bites > 0, "no case of the records lets a silent sensor rule out"
+    # The region's spread on sets chosen here (prompt 122): every spot, and
+    # three spots whose widest pair leaves out the first of them in index
+    # order, found from the widest pair down.
+    centre = records.spot_centre
+
+    def gap(m: int, n: int) -> float:
+        return math.dist(centre[m], centre[n])
+
+    def third(a: int, b: int) -> int | None:
+        return next(
+            (m for m in range(min(a, b)) if max(gap(m, a), gap(m, b)) < gap(a, b)),
+            None,
+        )
+
+    triple = next(
+        (m, a, b)
+        for a, b in sorted(
+            itertools.combinations(range(spots), 2), key=lambda ab: -gap(*ab)
+        )
+        if (m := third(a, b)) is not None
+    )
+    for chosen in (list(range(spots)), list(triple)):
+        consistent = np.zeros(spots, dtype=bool)
+        consistent[chosen] = True
+        cases.append(
+            {
+                "kind": "spread",
+                "consistent": consistent.astype(int).tolist(),
+                "expected": {
+                    "region_spread": expected.slot(
+                        [dr.region_spread(records, consistent)]
+                    )
+                },
+            }
+        )
     for size in (1.0, 0.3, 40.0, 100.0):
         for limit in (None, records.class_limit * 7.0):
             for hold in (None, 0.0, 1.0):
@@ -962,6 +1016,18 @@ def parity_cases(
                 "expected": {"median": expected.slot([dr.median(values)])},
             }
         )
+        # The clean time's tail by the nearest rank (prompt 122, AUD-12).
+        for share in (1, 50, 90, 95, 100):
+            cases.append(
+                {
+                    "kind": "percentile",
+                    "values": [float(v) if np.isfinite(v) else None for v in values],
+                    "percent": share,
+                    "expected": {
+                        "percentile": expected.slot([dr.percentile(values, share)])
+                    },
+                }
+            )
     # A level below the ladder: the reference refuses it, and so must the page.
     # The size is one unit, inside the records' range, and the floor half the
     # ladder's lowest level: a size outside the range is refused first.
@@ -1065,6 +1131,20 @@ JS_PLANTS = {
         "return (sorted[middle - 1] + sorted[middle]) / 2.0;",
         "return sorted[middle - 1];",
     ),
+    # Prompt 122: the tail's rank one off, the spread from the first spot only,
+    # the interval's latest end read from a spot's earliest.
+    "percentile_rank_off": (
+        "return sorted[rank - 1];\n  }\n\n  function spotWords",
+        "return sorted[Math.min(rank, sorted.length - 1)];\n  }\n\n  function spotWords",
+    ),
+    "spread_first_only": (
+        "for (let n = 0; n < kept.length; n++) {",
+        "for (let n = 0; n < Math.min(1, kept.length); n++) {",
+    ),
+    "interval_latest_wrong": (
+        "if (found.latest[s] > latest) latest = found.latest[s];",
+        "if (found.latest[s] > latest) latest = found.earliest[s];",
+    ),
     "level_one_off": (
         "    return lo - 1;\n  }",
         "    return Math.min(lo, levels.length - 1);\n  }",
@@ -1159,6 +1239,103 @@ def test_without_node_the_parity_fails_where_node_is_required(
     monkeypatch.delenv("CFD_REQUIRE_NODE")
     with pytest.raises(pytest.skip.Exception):
         node_or_skip()
+
+
+# ---------------------------------------------------------------------------
+# The room's air changes an hour (prompt 122, AUD-13)
+# ---------------------------------------------------------------------------
+
+
+def inlet(
+    location: str, start: float, end: float, **speeds: float | None
+) -> SimpleNamespace:
+    """A boundary segment as ``page_data.air_changes`` reads it."""
+    along_x = location in ("top", "bottom")
+    return SimpleNamespace(
+        type="velocity_inlet",
+        location=location,
+        x_start=start if along_x else None,
+        x_end=end if along_x else None,
+        y_start=None if along_x else start,
+        y_end=None if along_x else end,
+        velocity=speeds.get("velocity"),
+        u_velocity=speeds.get("u_velocity"),
+        v_velocity=speeds.get("v_velocity"),
+    )
+
+
+def room(*segments: SimpleNamespace) -> SimpleNamespace:
+    """A room of 8 m by 3 m holding ``segments``."""
+    named = {f"segment_{n}": segment for n, segment in enumerate(segments)}
+    return SimpleNamespace(boundaries=named, room_width=8.0, room_height=3.0)
+
+
+@pytest.mark.unit
+class TestTheAirChanges:
+    """``page_data.air_changes``: each inlet's normal speed times its span, over the room.
+
+    An hour of 3600 s over the room's 24 m2 makes 150 air changes an hour for
+    each m2/s supplied. Each test names the plant that makes it fail.
+    """
+
+    def test_a_top_inlet_reads_its_v_component(self) -> None:
+        """Fails if a top inlet's u component is read, or v is ignored for the magnitude."""
+        config = room(
+            inlet("top", 1.0, 3.0, velocity=9.0, u_velocity=5.0, v_velocity=-0.4)
+        )
+        assert page_data.air_changes(config) == pytest.approx(150.0 * 0.4 * 2.0)
+
+    def test_a_side_inlet_reads_its_u_component_over_its_height(self) -> None:
+        """Fails if a side inlet's v component or its x span is read."""
+        config = room(
+            inlet("left", 0.5, 2.0, velocity=9.0, u_velocity=0.3, v_velocity=7.0)
+        )
+        assert page_data.air_changes(config) == pytest.approx(150.0 * 0.3 * 1.5)
+
+    def test_an_inflow_counts_whichever_its_sign(self) -> None:
+        """Fails without the ``abs``: a top or right inlet's inflow is negative."""
+        down = room(inlet("top", 0.0, 2.0, v_velocity=-0.45))
+        left = room(inlet("right", 0.0, 1.0, u_velocity=-0.2))
+        assert page_data.air_changes(down) == pytest.approx(150.0 * 0.45 * 2.0)
+        assert page_data.air_changes(left) == pytest.approx(150.0 * 0.2 * 1.0)
+        both = room(
+            inlet("top", 0.0, 2.0, v_velocity=-0.45),
+            inlet("bottom", 4.0, 5.0, v_velocity=0.45),
+        )
+        assert page_data.air_changes(both) == pytest.approx(150.0 * 0.45 * 3.0)
+
+    def test_the_magnitude_stands_where_no_component_is_given(self) -> None:
+        """Fails if the magnitude is not the fallback, or is read over a given component."""
+        config = room(inlet("bottom", 2.0, 2.5, velocity=-1.0))
+        assert page_data.air_changes(config) == pytest.approx(150.0 * 1.0 * 0.5)
+
+    def test_an_outlet_or_a_wall_supplies_nothing(self) -> None:
+        """Fails if a segment other than a velocity inlet is counted."""
+        outlet = inlet("bottom", 0.0, 8.0, velocity=1.0)
+        outlet.type = "pressure_outlet"
+        floating = inlet("top", 0.0, 8.0, velocity=1.0)
+        floating.location = None
+        assert page_data.air_changes(room(outlet, floating)) == 0.0
+
+    def test_the_room_of_record_is_472_5_and_the_page_shows_473(self) -> None:
+        """The product room's 0.45 m/s over 7 m: 472.5 an hour, shown 473 (``Math.round``).
+
+        The page rounds a half up; the audit and the adapted-room report keep
+        their own figures. Fails if the room's supply changes or the page rounds
+        another way.
+        """
+        config = rb.room_config(
+            rb.load_spec(CONFIGS / "decision" / "release_batch.yaml")
+        )
+        assert page_data.air_changes(config) == pytest.approx(472.5)
+        assert js_round(page_data.air_changes(config)) == 473
+        script = (ROOT / "site" / "decision_tools" / "page.js").read_text(
+            encoding="utf-8"
+        )
+        assert (
+            'setText("scope-ach", `${Math.round(room.air_changes_per_hour)}`);'
+            in script
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1275,6 +1452,11 @@ UNTIMED = (
     "{n} sensor{s} marked as fired {verb} no time; give each a time it fired to "
     "trace the release."
 )
+# Prompt 122 (AUD-11): the tracing's warning when one sensor alone fired.
+ONE_SENSOR = (
+    " Only one sensor fired: the spots are every release its one arrival and the quiet "
+    "sensors allow, a region to search, not a located source."
+)
 WINDOW_SHORT = (
     "The sensors were watched {window} s after the first detection, less than the "
     "{span} s between the first and the last; give a time watched at least that "
@@ -1303,6 +1485,57 @@ def js_number(value: float) -> str:
     digits = "".join(map(str, shortest.as_tuple().digits)).rstrip("0")
     mantissa = digits[0] + ("." + digits[1:] if digits[1:] else "")
     return f"{mantissa}e{'+' if exponent > 0 else '-'}{abs(exponent)}"
+
+
+HEADLINE_122 = ROOT / "docs" / "reports" / "probe122" / "records" / "headline_new.json"
+
+
+def scope_words() -> dict[str, tuple[str, ...]]:
+    """The words each scope item's limit rests on (prompt 122, AUD-13).
+
+    The coverage item's two shares are the headline record's (its best four in
+    sample and cross-validated), written as the tables write them.
+    """
+    headline = json.loads(HEADLINE_122.read_text(encoding="utf-8"))
+    in_sample = headline["in_sample"]["best"]["coverage"]
+    held_out = headline["cross_validation"]["best_mean"]
+    return {
+        "scope-flow": (
+            "Steady mean airflow",
+            "on a 2D slice",
+            "no gusts, no wake shedding, no flow along the room's length",
+        ),
+        "scope-operation": (
+            "Normal operation only",
+            "the door closed, no fault, no person moving",
+        ),
+        "scope-turbulence": (
+            "standard k-epsilon",
+            "too much turbulence where a jet strikes a surface (VAL-020)",
+            "recirculation behind a step that ends too soon (VAL-019)",
+        ),
+        "scope-validation": (
+            "No particle concentration has been checked against a measured room",
+            "VAL-021, closed as a documented gap: no measured case fits a 2D slice",
+            "stand on the model, not on measurements",
+        ),
+        "scope-deposition": (
+            "checked against their curves to 3 cm/s",
+            "used beyond that, to the room's 0.28 m/s",
+            "outside the model's tracer assumption",
+        ),
+        "scope-detection": (
+            "reaches the noise floor at that instant",
+            "on the 0.5 um channel alone",
+            "a counter's 60 s sample, which averages a passing plume, is not modelled",
+        ),
+        "scope-coverage": (
+            "scored on the same simulated releases the best layout is chosen on",
+            f"the best four detect {100.0 * in_sample:.1f}% of the releases they are "
+            f"chosen on and {100.0 * held_out:.1f}% of releases held out from the choice",
+            "does not carry to another",
+        ),
+    }
 
 
 def js_round(value: float) -> int:
@@ -1808,17 +2041,26 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             else math.inf
         )
         # The median by NumPy's rule, the two middle values meaned on an even
-        # count (prompt 120, AUD-02).
+        # count (prompt 120, AUD-02); the ninetieth percentile by the nearest
+        # rank, counted here (prompt 122, AUD-12).
         middle = float(np.median(clean))
-        half = (
-            f"clear within {shown.duration(middle)}"
-            if math.isfinite(middle)
-            else f"are {shown.not_shown(least)}"
-        )
+        ninety = float(sorted(clean)[math.ceil(90 * every / 100) - 1])
+        if not math.isfinite(middle):
+            half = f"are {shown.not_shown(least)}"
+        elif math.isfinite(ninety):
+            half = (
+                f"clear within {shown.duration(middle)} and nine in ten within "
+                f"{shown.duration(ninety)}"
+            )
+        else:
+            half = (
+                f"clear within {shown.duration(middle)}, but fewer than nine in ten "
+                "within the run"
+            )
         tail = f", at least {shown.at_least(least)}." if capped else "."
         texts["clean"] = (
             f"After a release at {shown.spot_words(s)}, the whole room is "
-            f"{shown.clean_words(s, clean[s])}; half of all release spots {half}, and "
+            f"{shown.clean_words(s, clean[s])}; half of all release spots {half}; "
             f"{capped} of {every} {'is' if capped == 1 else 'are'} not shown clean "
             f"within the run{tail}"
         )
@@ -1884,10 +2126,26 @@ def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | Non
     )
     fits = int(got.consistent.sum())
     head = f"These detections fit {fits} of {shown.spots} release spots"
+    # Prompt 122 (AUD-11): the widest pair of the spots that fit, by a loop
+    # over every pair; when the release came, before the first detection;
+    # and a warning when one sensor alone fired.
+    kept = [tuple(c) for c in r.spot_centre[got.consistent]]
+    if fits > 1:
+        apart = max(math.dist(a, b) for a in kept for b in kept)
+        head += f", up to {trimmed(apart, 1)} m apart"
+    if fits:
+        first = min(detections.values())
+        soonest = first - float(np.max(got.latest[got.consistent]))
+        longest = first - float(np.min(got.earliest[got.consistent]))
+        head += (
+            f", released {shown.duration(soonest)} to {shown.duration(longest)} "
+            "before the first detection"
+        )
+    warning = ONE_SENSOR if len(detections) == 1 else ""
     if truth is None:
-        return f"{head}.", len(detections), fits
+        return f"{head}.{warning}", len(detections), fits
     among = "is among them." if got.consistent[truth] else "is not among them."
-    words = f"{head}; the true release, at {shown.spot_words(truth)}, {among}"
+    words = f"{head}; the true release, at {shown.spot_words(truth)}, {among}{warning}"
     return words, len(detections), fits
 
 
@@ -2145,13 +2403,20 @@ class TestWhatThePageShows:
     def test_the_clean_time_of_a_capped_spot_and_of_a_clean_one(
         self, shown: Shown
     ) -> None:
-        """At the smallest size: a spot the run never shows clean, and one it does."""
-        low = shown.size_range[0]
-        clean = dr.clean_times(shown.records, low)
+        """At the smallest size with both: a spot the run never shows clean, and one it does.
+
+        The smallest of the size range, the release's own size and the largest,
+        in that order: prompt 122's records, with a frame every 100 steps, show
+        every spot clean at the smallest size, and 16 not at one unit.
+        """
+        for low in (shown.size_range[0], 1.0, shown.size_range[1]):
+            clean = dr.clean_times(shown.records, low)
+            capped = np.nonzero(np.isinf(clean))[0]
+            finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
+            if capped.size and finite.size:
+                break
         # What makes it bite: both kinds exist, the median spot is clean
         # within the run and the last is not.
-        capped = np.nonzero(np.isinf(clean))[0]
-        finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
         assert capped.size and finite.size
         assert math.isfinite(np.median(clean))
         assert np.isinf(clean.max())
@@ -2271,12 +2536,90 @@ class TestWhatThePageShows:
         assert_shows(carried, shown, {**mine, "detections": simulated})
         assert_shows(entered, shown, {**mine, "detections": typed})
 
+    def test_the_scope_and_limits_are_always_shown(
+        self, shown: Shown, default: dict
+    ) -> None:
+        """Prompt 122 (AUD-13): the scope block, shown with an answer and with none.
+
+        The room's air changes an hour are worked out here from the base
+        configuration's velocity inlets, each one's normal speed times its
+        span, over the room's width times its height. Each other item is held
+        to the words that carry its limit (``scope_words``), so a limit turned
+        round (steady to unsteady, closed to open, only to also) fails.
+        """
+        base = yaml.safe_load(
+            (CONFIGS / "clean_room_default.yaml").read_text(encoding="utf-8")
+        )
+        supplied = sum(
+            abs(b["velocity"]) * (b["x_end"] - b["x_start"])
+            for b in base["boundaries"].values()
+            if b["type"] == "velocity_inlet"
+        )
+        width, height = base["domain"]["width"], base["domain"]["height"]
+        changes = js_round(3600.0 * supplied / (width * height))
+        out = drive(shown, [set_box("size", ""), snap("no answer")])
+        for view in (default, out["snapshots"][0]):
+            texts, hidden = view["texts"], view["hidden"]
+            assert texts["scope-room"] == (
+                "One purpose-built room: a HEPA supply across most of the ceiling, "
+                f"blowing down at {changes} air changes an hour to returns in the "
+                "floor. The answers are for this room; a room ventilated another way "
+                "needs its own runs."
+            )
+            for key, phrases in scope_words().items():
+                for words in phrases:
+                    assert words in texts[key], (key, words)
+                assert not hidden[key], key
+            assert not hidden["scope-room"] and not hidden["scope-title"]
+        assert not out["snapshots"][0]["hidden"]["status"]
+
+    def test_one_sensor_alone_is_warned(self, shown: Shown) -> None:
+        """Prompt 122 (AUD-11): one sensor fired, the warning; two fired, none.
+
+        Two candidates one release sets off, entered as detections: first the
+        earlier alone, then both.
+        """
+        r = shown.records
+        base = default_state(shown)
+        k, _ = demonstration_size(shown, shown.floor, 1.0, shown.size_range)
+        reached = np.isfinite(r.first_reach[:, :, k]) & ~r.point_configured[None, :]
+        source = int(np.argmax(reached.sum(axis=1)))
+        hit = np.nonzero(reached[source])[0]
+        order = hit[np.argsort(r.first_reach[source, hit, k], kind="stable")]
+        layout = sorted({int(order[0]), int(order[-1])})
+        assert len(layout) == 2
+        times = {p: float(f"{r.first_reach[source, p, k] + 100.0:.1f}") for p in layout}
+        steps: list[dict] = [{"do": "click", "id": "clear-sensors"}]
+        steps += [{"do": "point", "map": "map-placement", "point": p} for p in layout]
+        steps += [{"do": "click", "id": "mode-detections"}]
+        for count in (1, 2):
+            for p in layout:
+                box = f'[data-point="{p}"]'
+                fired = p in layout[:count]
+                steps.append(
+                    {
+                        "do": "set",
+                        "selector": f"input.fired-time{box}",
+                        "value": js_number(times[p]) if fired else "",
+                    }
+                )
+                steps.append(
+                    {"do": "check", "selector": f"input.fired{box}", "value": fired}
+                )
+            steps.append(snap(f"{count} fired"))
+        one, two = drive(shown, steps)["snapshots"]
+        mine = {**base, "sensors": layout, "mode": "detections"}
+        assert_shows(one, shown, {**mine, "detections": {layout[0]: times[layout[0]]}})
+        assert_shows(two, shown, {**mine, "detections": times})
+        assert ONE_SENSOR in one["texts"]["answer-backtrack"]
+        assert ONE_SENSOR not in two["texts"]["answer-backtrack"]
+
     def test_the_true_release_can_be_ruled_out(self, shown: Shown) -> None:
         """'Is not among them', which no input the page accepts reaches: a negative tolerance."""
         out = drive(shown, [{"do": "answer", "state": {"tolerance": -1.0}}])
         state = {**default_state(shown), "tolerance": -1.0}
         texts, _ = expect(shown, state)
-        assert texts["answer-backtrack"].endswith("is not among them.")
+        assert "is not among them." in texts["answer-backtrack"]
         assert out["answers"][0]["backtrack"] == texts["answer-backtrack"]
 
 

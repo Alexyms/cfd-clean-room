@@ -12,6 +12,11 @@ minutes" became "not shown clean within the run, at least" a bound in prompt 114
 changes the candidates and the clean time again (AUD-02, AUD-09); prompt 122 states the page's
 current numbers.
 
+**Erratum (prompt 122, 2026-12-27).** The page's current numbers are those of prompt 122's
+records and tables (`docs/reports/probe122/tables122.md`, `docs/reports/audit_round3.md`): the
+best four in sample and cross-validated, the clean time's tail and the tracings' spread. The
+numbers this report quotes are not rewritten.
+
 ## What this step is for
 
 Prompt 112 built the release batch, the Python reference that answers the four questions from

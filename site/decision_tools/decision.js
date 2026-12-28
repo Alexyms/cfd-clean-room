@@ -517,6 +517,48 @@
     };
   }
 
+  /**
+   * How far apart the spots a tracing leaves can be (decision_reference.region_spread,
+   * prompt 122): the largest distance between the centres of two consistent
+   * spots, metres; 0 for one spot, NaN for none.
+   */
+  function regionSpread(R, consistent) {
+    const kept = [];
+    for (let s = 0; s < R.nSpots; s++) if (consistent[s]) kept.push(s);
+    if (kept.length === 0) return NaN;
+    let widest = 0.0;
+    for (let n = 0; n < kept.length; n++) {
+      const x = R.spotCentre[2 * kept[n]];
+      const y = R.spotCentre[2 * kept[n] + 1];
+      for (let m = n; m < kept.length; m++) {
+        const dx = R.spotCentre[2 * kept[m]] - x;
+        const dy = R.spotCentre[2 * kept[m] + 1] - y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > widest) widest = d;
+      }
+    }
+    return widest;
+  }
+
+  /**
+   * The release times a tracing allows at any spot it leaves
+   * (decision_reference.release_interval): [the smallest earliest, the
+   * largest latest] over the consistent spots, on the detections' clock;
+   * [NaN, NaN] for none.
+   */
+  function releaseInterval(found) {
+    let earliest = Infinity;
+    let latest = -Infinity;
+    let any = false;
+    for (let s = 0; s < found.consistent.length; s++) {
+      if (!found.consistent[s]) continue;
+      any = true;
+      if (found.earliest[s] < earliest) earliest = found.earliest[s];
+      if (found.latest[s] > latest) latest = found.latest[s];
+    }
+    return any ? [earliest, latest] : [NaN, NaN];
+  }
+
   /** The ladder size within the range nearest `size` in its logarithm, the smaller on a tie: [k, size]. */
   function nearestLadderSize(R, floor, size, sizeRange) {
     let best = null;
@@ -707,6 +749,23 @@
     return (sorted[middle - 1] + sorted[middle]) / 2.0;
   }
 
+  /**
+   * A percentile of times, infinities among them, by the nearest rank
+   * (decision_reference.percentile, prompt 122): the value of rank
+   * ceil(percent n / 100) in ascending order, never interpolated.
+   */
+  function percentile(values, percent) {
+    if (!(Number.isInteger(percent) && percent >= 1 && percent <= 100)) {
+      throw new RangeError(`a percentile must be a whole number from 1 to 100, got ${percent}`);
+    }
+    const sorted = Array.from(values).sort((a, b) => a - b);
+    if (sorted.length === 0 || sorted.some(Number.isNaN)) {
+      throw new RangeError("a percentile needs at least one value and no NaN");
+    }
+    const rank = Math.max(1, Math.ceil((percent * sorted.length) / 100));
+    return sorted[rank - 1];
+  }
+
   function spotWords(R, s) {
     const x = R.spotCentre[2 * s];
     const y = R.spotCentre[2 * s + 1];
@@ -859,11 +918,19 @@
     }
     const spot = state.cleanSpot;
     const middle = median(out.clean);
+    // Prompt 122 (AUD-12): the tail beside the median, the ninetieth
+    // percentile by the nearest rank, and the spots no run shows clean.
+    const ninety = percentile(out.clean, 90);
+    out.cleanTail = { median: middle, p90: ninety, capped };
+    let spread;
+    if (!Number.isFinite(middle)) spread = `are ${notShownWords(least)}`;
+    else if (Number.isFinite(ninety)) {
+      spread = `clear within ${duration(middle)} and nine in ten within ${duration(ninety)}`;
+    } else spread = `clear within ${duration(middle)}, but fewer than nine in ten within the run`;
     out.sentences.clean =
       `After a release at ${spotWords(R, spot)}, the whole room is ` +
-      `${cleanWords(R, spot, out.clean[spot])}; half of all release spots ` +
-      (Number.isFinite(middle) ? `clear within ${duration(middle)}` : `are ${notShownWords(least)}`) +
-      `, and ${capped} of ${R.nSpots} ${capped === 1 ? "is" : "are"} not shown clean within the run` +
+      `${cleanWords(R, spot, out.clean[spot])}; half of all release spots ${spread}; ` +
+      `${capped} of ${R.nSpots} ${capped === 1 ? "is" : "are"} not shown clean within the run` +
       (capped ? `, at least ${atLeast(least)}.` : ".");
     return out;
   }
@@ -966,13 +1033,28 @@
     );
     let fits = 0;
     for (let s = 0; s < R.nSpots; s++) fits += out.backtrack.consistent[s];
-    const head =
-      `These detections fit ${fits} of ${R.nSpots} release spots` +
-      (truth == null ? "." : "");
-    if (truth == null) return head;
+    // Prompt 122 (AUD-11): how far apart the spots are, when the release
+    // came, and a warning when one sensor alone fired.
+    let first = Infinity;
+    for (const t of detections.values()) if (t < first) first = t;
+    const apart = regionSpread(R, out.backtrack.consistent);
+    const [earliest, latest] = releaseInterval(out.backtrack);
+    out.tracing = { fits, spread: apart, earliest, latest, first, alone: detections.size === 1 };
+    let head = `These detections fit ${fits} of ${R.nSpots} release spots`;
+    if (fits > 1) head += `, up to ${trimmed(apart, 1)} m apart`;
+    if (fits > 0) {
+      head += `, released ${duration(first - latest)} to ${duration(first - earliest)} before the first detection`;
+    }
+    const warning =
+      detections.size === 1
+        ? " Only one sensor fired: the spots are every release its one arrival and the quiet " +
+          "sensors allow, a region to search, not a located source."
+        : "";
+    if (truth == null) return `${head}.${warning}`;
     return (
       `${head}; the true release, at ${spotWords(R, truth)}, ` +
-      (out.backtrack.consistent[truth] ? "is among them." : "is not among them.")
+      (out.backtrack.consistent[truth] ? "is among them." : "is not among them.") +
+      warning
     );
   }
 
@@ -992,12 +1074,15 @@
     greedy,
     ladderSizes,
     backtrack,
+    regionSpread,
+    releaseInterval,
     nearestLadderSize,
     simulateDetections,
     demonstrationWindow,
     defaultReleaseSpot,
     cleanTimes,
     median,
+    percentile,
     confirmedUpTo,
     atLeast,
     notShownWords,

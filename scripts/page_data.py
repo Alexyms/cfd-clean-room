@@ -283,6 +283,28 @@ def regions(config: SimConfig, spec: PageSpec) -> list[dict]:
     return found
 
 
+def air_changes(config: SimConfig) -> float:
+    """The room's air changes an hour: its supply's flow over its volume, per metre of depth.
+
+    The supply is every velocity inlet, its speed normal to its edge times its
+    span; the volume is the room's width times its height (prompt 122,
+    AUD-13: the scope block names the one room the records are of).
+    """
+    supplied = 0.0
+    for segment in config.boundaries.values():
+        if segment.type != "velocity_inlet" or segment.location is None:
+            continue
+        if segment.location in ("top", "bottom"):
+            span = segment.x_end - segment.x_start
+            normal = segment.v_velocity
+        else:
+            span = segment.y_end - segment.y_start
+            normal = segment.u_velocity
+        speed = abs(segment.velocity if normal is None else normal)
+        supplied += speed * span
+    return 3600.0 * supplied / (config.room_width * config.room_height)
+
+
 def geometry(config: SimConfig) -> dict:
     """What the page draws: the room, its obstacles, openings, door and sensors."""
     openings = []
@@ -314,6 +336,7 @@ def geometry(config: SimConfig) -> dict:
         ],
         "boundaries": openings,
         "sensors": [{"name": s.name, "x": s.x, "y": s.y} for s in config.sensors],
+        "air_changes_per_hour": air_changes(config),
     }
 
 

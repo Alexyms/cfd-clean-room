@@ -48,15 +48,18 @@ batch:
   # A run's length: to first_end (prompt 110's 120 s, so its positions are
   # reproduced), then extended by extension at a time until every air cell has
   # stayed below the class limit over the largest size for hold, or to cap.
-  # The hold is one counting window. A frame every output_interval steps
-  # (about 1.8 s on 320x120 at the scenario's Courant number) is the records'
-  # time resolution.
+  # The hold is one counting window. A frame every output_interval steps is
+  # the records' time resolution: every arrival, clean and backtracking time
+  # is read at a stored frame (AUD-21). Every 100 steps (about 0.36 s on
+  # 320x120 at the scenario's Courant number, prompt 122) instead of prompt
+  # 112's 500 (about 1.8 s), so a frame is finer than the time-step study's
+  # spread and two sensors a plume reaches a second apart are not read as one.
   run:
     first_end: 120.0
     extension: 120.0
     cap: 600.0
     hold: 60.0
-    output_interval: 500
+    output_interval: 100
     release_size: 1.0
   # Backtracking's default timing tolerance, one counting window.
   backtracking:

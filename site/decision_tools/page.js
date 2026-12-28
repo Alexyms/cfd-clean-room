@@ -620,6 +620,8 @@
     const R = page.R;
     const a = R.meta.source.attributes;
     const room = R.meta.room;
+    // The scope block's one number: the room's air changes an hour (prompt 122).
+    setText("scope-ach", `${Math.round(room.air_changes_per_hour)}`);
     const litres = (a.counter_flow_rate * 60000).toFixed(1);
     const fixed = [
       [

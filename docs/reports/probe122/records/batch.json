@@ -1,0 +1,108 @@
+{
+ "source": {
+  "commit": "85b9024",
+  "flow_fingerprint": "22ac4cb0815db0b01972968dec8751ada9b195681e8c509e92f035ccc26edf03",
+  "flow_stop_reason": "error_estimate_and_continuity",
+  "flow_rule_version": 6,
+  "flow_sha256": "ecf670a1942b8b815dc86db7995b7345809f97fb86ba9666b1b7f5cfe54d73b9",
+  "flow_outer": 5716,
+  "output_interval": 100
+ },
+ "spots": 422,
+ "capped": 33,
+ "frame_interval_median": 0.36235166228824767,
+ "spot_runs": 422,
+ "attempts_above_one": 0,
+ "segments": {
+  "1": 155,
+  "2": 202,
+  "3": 7,
+  "4": 21,
+  "5": 37
+ },
+ "spot_wall_wsl": {
+  "clock": "WSL2 perf_counter, the batch's own",
+  "sum": 30717.35366537897,
+  "median": 74.8273480429998,
+  "min": 27.717723280999053,
+  "max": 178.7682322360015
+ },
+ "trial": {
+  "from": "2026-12-26T10:17:58-08:00",
+  "to": "2026-12-26T10:20:32-08:00",
+  "wsl_seconds": 153.61940717697144,
+  "windows_seconds": 153.25574493408203,
+  "wsl_per_windows": 1.0023729109994919,
+  "end": "batch end exit 0"
+ },
+ "batch": {
+  "from": "2026-12-26T10:21:05-08:00",
+  "to": "2026-12-26T18:30:18-08:00",
+  "wsl_seconds": 29353.639605522156,
+  "windows_seconds": 29351.505699157715,
+  "wsl_per_windows": 1.0000727017682265,
+  "end": "batch end exit 0"
+ },
+ "flow": {
+  "from": "2026-12-26T10:16:11-08:00",
+  "to": "2026-12-26T10:17:24-08:00",
+  "wsl_seconds": 72.56305170059204,
+  "windows_seconds": 71.58938598632812,
+  "wsl_per_windows": 1.0136006993334161,
+  "end": "flow end exit 0"
+ },
+ "spot_clock": {
+  "trial_spots": 2,
+  "trial_walls": 162.370038087,
+  "batch_spots": 420,
+  "batch_walls": 30554.983627291967,
+  "batch_date_span": 29284.0,
+  "by_hour": [
+   {
+    "hour": 0,
+    "spots": 55,
+    "walls_per_date_second": 1.0796565041303965
+   },
+   {
+    "hour": 1,
+    "spots": 54,
+    "walls_per_date_second": 1.081001138206753
+   },
+   {
+    "hour": 2,
+    "spots": 53,
+    "walls_per_date_second": 1.0794461323368416
+   },
+   {
+    "hour": 3,
+    "spots": 61,
+    "walls_per_date_second": 1.0713086389936326
+   },
+   {
+    "hour": 4,
+    "spots": 50,
+    "walls_per_date_second": 1.0530223149627973
+   },
+   {
+    "hour": 5,
+    "spots": 47,
+    "walls_per_date_second": 0.9968648151734413
+   },
+   {
+    "hour": 6,
+    "spots": 49,
+    "walls_per_date_second": 0.9962028054603793
+   },
+   {
+    "hour": 7,
+    "spots": 44,
+    "walls_per_date_second": 0.9966633375746374
+   },
+   {
+    "hour": 8,
+    "spots": 6,
+    "walls_per_date_second": 0.9941002986465005
+   }
+  ]
+ }
+}

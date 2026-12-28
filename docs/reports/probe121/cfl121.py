@@ -11,6 +11,16 @@ and its time, and the clean time (the first step after the last one at or above
 the floor; null where it never was, +inf where the last step still was). The
 spread between the three is set against the frame interval and the CFL 0.4
 run's own step. Report-only (AUD-21).
+
+Each run's room block is ``state121.scenario``'s reading of the same file: the
+room clean on the 0.5 um channel at the class limit (the first frame after the
+last one any air cell was at or above it), and the 0.5 um class's floor and
+wall deposition and outflow at the last frame, each a share of the particles
+supplied (prompt 122, preamble d: the block is the script's, not a hand copy).
+
+    python docs/reports/probe121/cfl121.py RUN_DIR --check
+
+writes nothing and exits 1 when records/cfl.json is not what the runs give.
 """
 
 import json
@@ -22,6 +32,11 @@ import h5py
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import state121  # noqa: E402 -- follows sys.path.insert
+
+OUT = HERE / "records" / "cfl.json"
 # The counter's floor, particles per cubic metre (state121.FLOOR's).
 FLOOR = 20.0 / (4.71667e-4 * 60.0)
 RUNS = {
@@ -69,14 +84,42 @@ def read(path: Path) -> dict:
     return out
 
 
-def main() -> None:
-    folder = Path(sys.argv[1])
-    record = {str(cfl): read(folder / name) for cfl, name in RUNS.items()}
-    out = HERE / "records" / "cfl.json"
-    text = json.dumps(record, indent=1).replace("Infinity", '"inf"')
-    out.write_text(text, encoding="utf-8")
-    print(out)
+def room(path: Path) -> dict:
+    """The run's room block: its clean time and the 0.5 um class's budget shares."""
+    out = state121.scenario(path)
+    budget = out["deposition"]["2"]
+    return {
+        "room_clean_05um": out["room_clean_05um"],
+        "deposition_floor_05um": budget["floor"],
+        "deposition_wall_05um": budget["wall"],
+        "outflow_05um": budget["outflow"],
+    }
+
+
+def build(folder: Path) -> str:
+    """records/cfl.json's text from the three runs in ``folder``."""
+    record = {}
+    for cfl, name in RUNS.items():
+        record[str(cfl)] = read(folder / name) | {"room": room(folder / name)}
+    return json.dumps(record, indent=1).replace("Infinity", '"inf"')
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Write records/cfl.json, or with ``--check`` compare it; the exit status."""
+    args = sys.argv[1:] if argv is None else argv
+    check = "--check" in args
+    folder = Path(next(a for a in args if a != "--check"))
+    text = build(folder)
+    if check:
+        if OUT.read_text(encoding="utf-8") != text:
+            print(f"{OUT} is not what the runs in {folder} give", file=sys.stderr)
+            return 1
+        print(f"{OUT} is current")
+        return 0
+    OUT.write_text(text, encoding="utf-8")
+    print(OUT)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

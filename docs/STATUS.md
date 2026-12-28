@@ -286,6 +286,20 @@ step meets the bound (Alex). Every validation verdict of record holds, and the p
 speeds, detections and clean times move by under 3%. The release batch is still to be rerun under
 the new rule before prompt 122.
 
+The third round (prompt 122, 2026-12-20 to 28, `docs/reports/audit_round3.md`) reran the release
+batch on a flow the rule stopped, with a frame every 100 steps, and restated the decision tools'
+answers from it in generated tables (`docs/reports/probe122/tables122.md`). Of the nine
+predictions committed before the runs, eight held; P8, the time-step study's, missed on the peak
+time of points the release never brings to the floor (Alex, 2026-12-28: scored as first scored,
+after its rule had been narrowed in a commit labelled `docs`). The best four's coverage is now stated as it holds on releases
+held out from their choice (cross-validation) beside the in-sample figure and the configured
+four's, with how often each position is chosen again, the noise floors, the clean time's tail and
+the spots never shown clean, and backtracking's spread; a time-step study at three Courant numbers
+moved no detection or clean time by a frame, nor the detecting sensors' peak times. The page now always shows its scope and limits,
+the clean time's tail and the tracings' spread, and warns when one sensor alone fired, which is
+every detection of the best four. Spatial block cross-validation, a stress test, shows the best
+four chosen on one part of the room do not carry to another.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

@@ -6,6 +6,12 @@
 batch is Alex's to run overnight; prompt 113 builds the page against the record this step
 puts in the model.
 
+**Erratum (prompt 122, 2026-12-27).** The batch's numbers here (its wall times, coverages, clean
+times and tracings) are prompt 112's, on a flow state with no record of its stop and a frame
+every 500 steps. The records of record are now prompt 122's batch, on a flow stopped by rule v6
+with a frame every 100 steps; its numbers are the tables of `docs/reports/probe122/tables122.md`
+(`docs/reports/audit_round3.md`). The numbers below are not rewritten.
+
 ## What this step is for
 
 The decision tools answer four questions for a room's vent layout under normal operation:
