@@ -490,8 +490,17 @@ class TestTheFlowOnRecord:
             page_data.build(copy, trial["page"])
 
     @pytest.mark.skipif(not PRODUCT.is_file(), reason="the product records are local")
-    def test_the_command_refuses_the_product_records(self, tmp_path: Path) -> None:
-        """The records of prompt 112 carry no record of their flow: the page is not regenerated."""
+    def test_the_command_reads_the_product_records_by_their_flow(
+        self, tmp_path: Path
+    ) -> None:
+        """Records with no record of their flow are refused; prompt 122's are converted.
+
+        The records of prompt 112 carry no flow provenance and the page is not
+        regenerated from them; the batch of prompt 122 carries it (rule v6) and
+        is. Which of the two the local product file is decides the outcome.
+        """
+        with h5py.File(PRODUCT, "r") as handle:
+            carries = "flow_sha256" in handle.attrs
         status = page_data.main(
             [
                 str(PRODUCT),
@@ -501,8 +510,12 @@ class TestTheFlowOnRecord:
                 str(tmp_path),
             ]
         )
-        assert status == page_data.EXIT_REFUSED
-        assert not (tmp_path / page_data.DATA_FILE).exists()
+        if carries:
+            assert status == page_data.EXIT_DONE
+            assert (tmp_path / page_data.DATA_FILE).is_file()
+        else:
+            assert status == page_data.EXIT_REFUSED
+            assert not (tmp_path / page_data.DATA_FILE).exists()
 
 
 @pytest.mark.integration
@@ -2241,13 +2254,20 @@ class TestWhatThePageShows:
     def test_the_clean_time_of_a_capped_spot_and_of_a_clean_one(
         self, shown: Shown
     ) -> None:
-        """At the smallest size: a spot the run never shows clean, and one it does."""
-        low = shown.size_range[0]
-        clean = dr.clean_times(shown.records, low)
+        """At the smallest size with both: a spot the run never shows clean, and one it does.
+
+        The smallest of the size range, the release's own size and the largest,
+        in that order: prompt 122's records, with a frame every 100 steps, show
+        every spot clean at the smallest size, and 16 not at one unit.
+        """
+        for low in (shown.size_range[0], 1.0, shown.size_range[1]):
+            clean = dr.clean_times(shown.records, low)
+            capped = np.nonzero(np.isinf(clean))[0]
+            finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
+            if capped.size and finite.size:
+                break
         # What makes it bite: both kinds exist, the median spot is clean
         # within the run and the last is not.
-        capped = np.nonzero(np.isinf(clean))[0]
-        finite = np.nonzero(np.isfinite(clean) & (clean > 0.0))[0]
         assert capped.size and finite.size
         assert math.isfinite(np.median(clean))
         assert np.isinf(clean.max())
