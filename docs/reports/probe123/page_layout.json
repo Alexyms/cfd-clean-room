@@ -1,0 +1,304 @@
+{
+ "1280x900 light": {
+  "window": [
+   1280,
+   900
+  ],
+  "dark": false,
+  "scrollWidth": 1280,
+  "clientWidth": 1280,
+  "over": [],
+  "small": [
+   "back-link 21.6875",
+   "Change them, and see their sources 19",
+   "The limits in full 19",
+   "mode-spot 17.59375",
+   "mode-detections 17.59375",
+   "budget-on 17.59375",
+   "weight-0 16",
+   "weight-1 16",
+   "weight-2 16",
+   "weight-3 16",
+   "weight-4 16",
+   "Technical details 26.03125"
+  ],
+  "at": {
+   "answer-placement": [
+    160,
+    187
+   ],
+   "answer-coverage": [
+    195,
+    222
+   ],
+   "map-placement": [
+    230,
+    564
+   ],
+   "use-configured": [
+    230,
+    262
+   ],
+   "count": [
+    310,
+    340
+   ],
+   "strip": [
+    356,
+    645
+   ],
+   "short-limits": [
+    661,
+    789
+   ],
+   "answer-backtrack": [
+    866,
+    946
+   ],
+   "map-backtrack": [
+    1043,
+    1509
+   ],
+   "answer-clean": [
+    1646,
+    1699
+   ],
+   "map-clean": [
+    1707,
+    2173
+   ],
+   "settings": [
+    2315,
+    3403
+   ],
+   "scope": [
+    3443,
+    3982
+   ],
+   "technical": [
+    4022,
+    4065
+   ]
+  }
+ },
+ "1280x900 dark": {
+  "window": [
+   1280,
+   900
+  ],
+  "dark": true,
+  "scrollWidth": 1280,
+  "clientWidth": 1280,
+  "over": [],
+  "small": [
+   "back-link 21.6875",
+   "Change them, and see their sources 19",
+   "The limits in full 19",
+   "mode-spot 17.59375",
+   "mode-detections 17.59375",
+   "budget-on 17.59375",
+   "weight-0 16",
+   "weight-1 16",
+   "weight-2 16",
+   "weight-3 16",
+   "weight-4 16",
+   "Technical details 26.03125"
+  ],
+  "at": {
+   "answer-placement": [
+    160,
+    187
+   ],
+   "answer-coverage": [
+    195,
+    222
+   ],
+   "map-placement": [
+    230,
+    564
+   ],
+   "use-configured": [
+    230,
+    262
+   ],
+   "count": [
+    310,
+    340
+   ],
+   "strip": [
+    356,
+    645
+   ],
+   "short-limits": [
+    661,
+    789
+   ],
+   "answer-backtrack": [
+    866,
+    946
+   ],
+   "map-backtrack": [
+    1043,
+    1509
+   ],
+   "answer-clean": [
+    1646,
+    1699
+   ],
+   "map-clean": [
+    1707,
+    2173
+   ],
+   "settings": [
+    2315,
+    3403
+   ],
+   "scope": [
+    3443,
+    3982
+   ],
+   "technical": [
+    4022,
+    4065
+   ]
+  }
+ },
+ "390x844 light": {
+  "window": [
+   390,
+   844
+  ],
+  "dark": false,
+  "scrollWidth": 390,
+  "clientWidth": 390,
+  "over": [],
+  "small": [],
+  "at": {
+   "answer-placement": [
+    280,
+    327
+   ],
+   "answer-coverage": [
+    335,
+    382
+   ],
+   "map-placement": [
+    390,
+    551
+   ],
+   "use-configured": [
+    832,
+    876
+   ],
+   "count": [
+    936,
+    980
+   ],
+   "strip": [
+    996,
+    1309
+   ],
+   "short-limits": [
+    1325,
+    1458
+   ],
+   "answer-backtrack": [
+    1535,
+    1699
+   ],
+   "map-backtrack": [
+    1841,
+    2002
+   ],
+   "answer-clean": [
+    2275,
+    2393
+   ],
+   "map-clean": [
+    2401,
+    2562
+   ],
+   "settings": [
+    2794,
+    5159
+   ],
+   "scope": [
+    5199,
+    6436
+   ],
+   "technical": [
+    6476,
+    6542
+   ]
+  }
+ },
+ "390x844 dark": {
+  "window": [
+   390,
+   844
+  ],
+  "dark": true,
+  "scrollWidth": 390,
+  "clientWidth": 390,
+  "over": [],
+  "small": [],
+  "at": {
+   "answer-placement": [
+    280,
+    327
+   ],
+   "answer-coverage": [
+    335,
+    382
+   ],
+   "map-placement": [
+    390,
+    551
+   ],
+   "use-configured": [
+    832,
+    876
+   ],
+   "count": [
+    936,
+    980
+   ],
+   "strip": [
+    996,
+    1309
+   ],
+   "short-limits": [
+    1325,
+    1458
+   ],
+   "answer-backtrack": [
+    1535,
+    1699
+   ],
+   "map-backtrack": [
+    1841,
+    2002
+   ],
+   "answer-clean": [
+    2275,
+    2393
+   ],
+   "map-clean": [
+    2401,
+    2562
+   ],
+   "settings": [
+    2794,
+    5159
+   ],
+   "scope": [
+    5199,
+    6436
+   ],
+   "technical": [
+    6476,
+    6542
+   ]
+  }
+ }
+}

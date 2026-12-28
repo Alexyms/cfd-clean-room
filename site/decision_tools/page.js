@@ -21,21 +21,30 @@
     [173, 220, 48],
     [253, 231, 37],
   ];
-  const INK = "#1A1A18";
-  const MUTED = "#8A8A82";
-  const SOLID = "#C9C7BF";
-  const BLUE = "#0072B2";
-  const ACCENT = "#2B5C3A";
+  // The maps' colours are the style sheet's, by the reader's light or dark
+  // setting: `paint` reads them before each drawing.
+  const colour = {};
+  const COLOURS = ["air", "ink", "muted", "solid", "blue", "best", "ruled-out", "candidate"];
+  const DARK = window.matchMedia("(prefers-color-scheme: dark)");
   const DETECT_SCALE = 120; // seconds at the top of the detection map's scale
   // `result` is null while an input cannot be used; `problems` then says which.
-  const page = { R: null, state: null, result: null, problems: [], timings: [] };
+  const page = { R: null, state: null, defaults: null, result: null, problems: [], timings: [] };
 
   function $(id) {
     return document.getElementById(id);
   }
 
+  function paint() {
+    const style = getComputedStyle(document.documentElement);
+    for (const name of COLOURS) colour[name] = style.getPropertyValue(`--map-${name}`).trim();
+    colour.from = Number(style.getPropertyValue("--map-scale-from"));
+    colour.to = Number(style.getPropertyValue("--map-scale-to"));
+  }
+
+  /** The scale's colour, over the part of viridis that stands clear of the theme's background. */
   function viridis(fraction) {
-    const f = Math.min(1, Math.max(0, fraction)) * (VIRIDIS.length - 1);
+    const part = colour.from + (colour.to - colour.from) * Math.min(1, Math.max(0, fraction));
+    const f = part * (VIRIDIS.length - 1);
     const i = Math.min(VIRIDIS.length - 2, Math.floor(f));
     const t = f - i;
     const a = VIRIDIS[i];
@@ -53,7 +62,7 @@
     const room = R.meta.room;
     const ratio = window.devicePixelRatio || 1;
     const width = canvas.clientWidth || 960;
-    const margin = 28;
+    const margin = width < 480 ? 22 : 28;
     const scale = (width - 2 * margin) / room.width;
     const height = Math.round(room.height * scale + 2 * margin);
     canvas.style.height = `${height}px`;
@@ -74,23 +83,39 @@
     return view;
   }
 
+  /** A name inside its box: on one line, on one line a word, or upright, whichever fits first. */
+  function boxLabel(v, text, x0, x1, y0, y1) {
+    const { ctx } = v;
+    const wide = (x1 - x0) * v.scale - 4;
+    const words = text.split(" ");
+    const fits = (t) => ctx.measureText(t).width <= wide;
+    ctx.save();
+    ctx.translate(v.x((x0 + x1) / 2), v.y((y0 + y1) / 2));
+    if (fits(text)) ctx.fillText(text, 0, 4);
+    else if (!words.every(fits) && ctx.measureText(text).width <= (y1 - y0) * v.scale - 4) {
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(text, 0, 4);
+    } else words.forEach((word, n) => ctx.fillText(word, 0, 4 + 13 * (n - (words.length - 1) / 2)));
+    ctx.restore();
+  }
+
   function drawRoom(v) {
     const R = page.R;
     const room = R.meta.room;
     const { ctx } = v;
     ctx.clearRect(0, 0, v.width, v.height);
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = colour.air;
     ctx.fillRect(v.x(0), v.y(room.height), room.width * v.scale, room.height * v.scale);
     ctx.font = "11px Outfit, system-ui, sans-serif";
     for (const o of room.obstacles) {
       const [x0, x1, y0, y1] = o.box;
-      ctx.fillStyle = SOLID;
+      ctx.fillStyle = colour.solid;
       ctx.fillRect(v.x(x0), v.y(y1), (x1 - x0) * v.scale, (y1 - y0) * v.scale);
-      ctx.fillStyle = INK;
+      ctx.fillStyle = colour.ink;
       ctx.textAlign = "center";
-      ctx.fillText(o.name.replace(/_/g, " "), v.x((x0 + x1) / 2), v.y((y0 + y1) / 2));
+      boxLabel(v, o.name.replace(/_/g, " "), x0, x1, y0, y1);
     }
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = colour.ink;
     ctx.lineWidth = 1;
     ctx.strokeRect(v.x(0), v.y(room.height), room.width * v.scale, room.height * v.scale);
     for (const b of room.boundaries) {
@@ -104,12 +129,12 @@
       ctx.save();
       ctx.lineWidth = 5;
       if (b.type === "wall") {
-        ctx.strokeStyle = MUTED;
+        ctx.strokeStyle = colour.muted;
         ctx.setLineDash([6, 4]);
       } else if (b.type === "velocity_inlet") {
-        ctx.strokeStyle = BLUE;
+        ctx.strokeStyle = colour.blue;
       } else {
-        ctx.strokeStyle = INK;
+        ctx.strokeStyle = colour.ink;
         ctx.setLineDash([2, 2]);
       }
       ctx.beginPath();
@@ -121,11 +146,11 @@
         b.type === "velocity_inlet"
           ? "HEPA supply"
           : b.type === "wall"
-            ? b.name
+            ? b.name.replace(/_/g, " ")
             : b.name.startsWith("hood")
               ? "hood exhaust"
               : "return";
-      ctx.fillStyle = INK;
+      ctx.fillStyle = colour.ink;
       ctx.textAlign = "center";
       const mx = v.x((p0[0] + p1[0]) / 2);
       const my = v.y((p0[1] + p1[1]) / 2);
@@ -139,11 +164,11 @@
         ctx.restore();
       }
     }
-    // A metre scale along the floor's margin.
-    ctx.fillStyle = MUTED;
-    ctx.textAlign = "left";
-    ctx.fillRect(v.x(0), v.y(0) + 20, v.scale, 2);
-    ctx.fillText("1 m", v.x(0) + v.scale + 4, v.y(0) + 25);
+    // A metre scale along the floor's margin, at the end away from the door.
+    ctx.fillStyle = colour.muted;
+    ctx.textAlign = "right";
+    ctx.fillRect(v.x(room.width) - v.scale, v.y(0) + 13, v.scale, 2);
+    ctx.fillText("1 m", v.x(room.width) - v.scale - 4, v.y(0) + 17);
   }
 
   function spotSquare(v, s, fill, stroke) {
@@ -165,7 +190,7 @@
     }
   }
 
-  function marker(v, p, shape, fill, stroke, size = 5) {
+  function marker(v, p, shape, fill, stroke, size = 5, line = 2) {
     const R = page.R;
     const x = v.x(R.pointCentre[2 * p]);
     const y = v.y(R.pointCentre[2 * p + 1]);
@@ -186,14 +211,14 @@
     }
     if (stroke) {
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = line;
       ctx.stroke();
     }
   }
 
   function candidates(v) {
     const R = page.R;
-    v.ctx.fillStyle = "rgba(138, 138, 130, 0.35)";
+    v.ctx.fillStyle = colour.candidate;
     for (let p = 0; p < R.nPoints; p++) {
       if (R.pointConfigured[p]) continue;
       v.ctx.fillRect(v.x(R.pointCentre[2 * p]) - 0.75, v.y(R.pointCentre[2 * p + 1]) - 0.75, 1.5, 1.5);
@@ -214,7 +239,7 @@
       ctx.fillStyle = viridis(i / 239);
       ctx.fillRect(10 + i, 2, 1, 12);
     }
-    ctx.fillStyle = INK;
+    ctx.fillStyle = colour.ink;
     ctx.font = "11px Outfit, system-ui, sans-serif";
     ctx.textAlign = "center";
     // Ticks at whole steps of a round size, at most six of them.
@@ -240,12 +265,18 @@
     if (res && res.coverage) {
       for (let s = 0; s < R.nSpots; s++) {
         if (res.coverage.detected[s]) spotSquare(v, s, viridis(res.coverage.time[s] / DETECT_SCALE), null);
-        else spotSquare(v, s, null, INK);
+        else spotSquare(v, s, null, colour.ink);
       }
     }
     candidates(v);
-    if (res && res.greedy) for (const p of res.greedy.sensors) marker(v, p, "diamond", null, ACCENT, 5);
-    for (const p of page.state.sensors) marker(v, p, "circle", INK, "#FFFFFF", 5);
+    if (res && res.greedy) {
+      for (const p of res.greedy.sensors) {
+        // A wider line of the background's colour under it, clear of the squares.
+        marker(v, p, "diamond", null, colour.air, 5, 5);
+        marker(v, p, "diamond", null, colour.best, 5);
+      }
+    }
+    for (const p of page.state.sensors) marker(v, p, "circle", colour.ink, colour.air, 5);
   }
 
   function drawBacktrack() {
@@ -256,25 +287,25 @@
     const fit = res && res.backtrack ? res.backtrack.consistent : null;
     if (fit) {
       for (let s = 0; s < R.nSpots; s++) {
-        if (fit[s]) spotSquare(v, s, BLUE, null);
-        else spotSquare(v, s, null, "#D8D6CF");
+        if (fit[s]) spotSquare(v, s, colour.blue, null);
+        else spotSquare(v, s, null, colour["ruled-out"]);
       }
     }
     if (res && !res.refused.backtrack) {
       const fired = page.state.mode === "spot" && res.simulated ? res.simulated.detections : page.state.detections;
       for (const p of page.state.sensors) {
-        if (fired && fired.has(p)) marker(v, p, "circle", INK, "#FFFFFF", 6);
-        else marker(v, p, "circle", "#FFFFFF", INK, 6);
+        if (fired && fired.has(p)) marker(v, p, "circle", colour.ink, colour.air, 6);
+        else marker(v, p, "circle", colour.air, colour.ink, 6);
       }
     } else {
       // Neither fired nor quiet: with no tracing there is nothing to say of them.
-      for (const p of page.state.sensors) marker(v, p, "circle", MUTED, null, 6);
+      for (const p of page.state.sensors) marker(v, p, "circle", colour.muted, null, 6);
     }
     if (page.state.mode === "spot") {
       const s = page.state.releaseSpot;
       const x = v.x(R.spotCentre[2 * s]);
       const y = v.y(R.spotCentre[2 * s + 1]);
-      v.ctx.strokeStyle = INK;
+      v.ctx.strokeStyle = colour.ink;
       v.ctx.lineWidth = 2.5;
       v.ctx.beginPath();
       v.ctx.arc(x, y, 11, 0, 2 * Math.PI);
@@ -294,9 +325,9 @@
       if (Number.isFinite(t)) {
         spotSquare(v, s, viridis(t / top), null);
       } else {
-        spotSquare(v, s, "#FFFFFF", INK);
+        spotSquare(v, s, colour.air, colour.ink);
         const b = R.spotBox;
-        v.ctx.strokeStyle = INK;
+        v.ctx.strokeStyle = colour.ink;
         v.ctx.lineWidth = 1;
         v.ctx.beginPath();
         v.ctx.moveTo(v.x(b[4 * s]), v.y(b[4 * s + 3]));
@@ -307,7 +338,7 @@
       }
     }
     const s = page.state.cleanSpot;
-    v.ctx.strokeStyle = INK;
+    v.ctx.strokeStyle = colour.ink;
     v.ctx.lineWidth = 2.5;
     v.ctx.beginPath();
     v.ctx.arc(v.x(R.spotCentre[2 * s]), v.y(R.spotCentre[2 * s + 1]), 11, 0, 2 * Math.PI);
@@ -337,17 +368,11 @@
     if (!res) {
       // No answer: the old numbers go, every sentence says why.
       const words = D.noAnswer(page.problems);
-      for (const key of ANSWERS) {
-        setText(`answer-${key}`, words);
-        setText(`lead-${key}`, words);
-      }
+      for (const key of ANSWERS) setText(`answer-${key}`, words);
       for (const id of DETAILS) setText(id, "");
       return;
     }
-    for (const key of ANSWERS) {
-      setText(`answer-${key}`, res.sentences[key]);
-      setText(`lead-${key}`, res.sentences[key]);
-    }
+    for (const key of ANSWERS) setText(`answer-${key}`, res.sentences[key]);
     const n = page.state.sensors.length;
     setText(
       "placement-detail",
@@ -371,8 +396,77 @@
     const s = page.state.cleanSpot;
     setText(
       "clean-detail",
-      res.clean ? `Selected spot: ${page.R.meta.spots.names[s]}, ${D.cleanWords(page.R, s, res.clean[s])}.` : ""
+      res.clean ? `Selected spot: ${D.spotWords(page.R, s)}, ${D.cleanWords(page.R, s, res.clean[s])}.` : ""
     );
+  }
+
+  /** A setting's number as the strip writes it: four figures, or that it is none. */
+  function shortNumber(value) {
+    return Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : "not a number";
+  }
+
+  /** The regions' weights in a few words: one weight everywhere, or each region off the rest's. */
+  function weightWords(regions) {
+    const apart = page.R.meta.regions
+      .map((region, n) => [region.name, regions[n][4]])
+      .filter(([, weight]) => weight !== 1);
+    if (!apart.length) return "1 everywhere";
+    return `${apart.map(([name, weight]) => `${name} ${weight}`).join(", ")}, the rest 1`;
+  }
+
+  /**
+   * Every input's name, its value in `state` in a few words and whether a
+   * reader can change it, in the strip's order (REQ-U02).
+   */
+  function settingsInWords(state) {
+    const R = page.R;
+    const a = R.meta.source.attributes;
+    const units = (value) => `${shortNumber(value)} unit${value === 1 ? "" : "s"}`;
+    const [low, high] = state.sizeRange;
+    return [
+      ["size", "Release size", units(state.size), true],
+      ["floor", "Noise floor", `${shortNumber(state.floor)} per cubic metre`, true],
+      ["budget", "Time budget", state.budget === null ? "none" : `${shortNumber(state.budget)} s`, true],
+      ["weights", "Region weights", weightWords(state.regions), true],
+      ["tolerance", "Timing tolerance", `${shortNumber(state.tolerance)} s`, true],
+      ["window", "Watch time", `${shortNumber(state.window)} s`, true],
+      ["range", "Sizes traced", `${shortNumber(low)} to ${shortNumber(high)} units`, true],
+      ["count", "Best layout", `${shortNumber(state.count)} sensor${state.count === 1 ? "" : "s"}`, true],
+      ["flow", "Airflow", "normal operation", false],
+      ["slice", "Room", `2D slice, ${R.meta.room.width} m by ${R.meta.room.height} m`, false],
+      ["cap", "Each run", `at most ${a.cap / 60} minutes`, false],
+    ];
+  }
+
+  /** The strip beside the map: every input's value now, and its default. */
+  function writeStrip() {
+    const list = $("strip-items");
+    const now = settingsInWords(page.state);
+    const defaults = settingsInWords(page.defaults);
+    if (!list.children.length) {
+      for (const [key, name] of now) {
+        const term = document.createElement("dt");
+        term.textContent = name;
+        const value = document.createElement("dd");
+        value.id = `strip-${key}`;
+        list.appendChild(term);
+        list.appendChild(value);
+      }
+    }
+    now.forEach(([key, , words, changeable], n) => {
+      const usual = defaults[n][2];
+      const node = $(`strip-${key}`);
+      if (!changeable) node.textContent = `${words} (fixed)`;
+      else node.textContent = words === usual ? `${words} (default)` : `${words} (default ${usual})`;
+      node.className = words === usual ? "" : "changed";
+    });
+    setText("count-value", shortNumber(page.state.count));
+  }
+
+  /** The identifiers of the spots the reader picked, in the technical details. */
+  function writeSpotNames() {
+    const names = page.R.meta.spots.names;
+    setText("technical-spots", `traced: ${names[page.state.releaseSpot]}; clean time: ${names[page.state.cleanSpot]}`);
   }
 
   /** The message above the answers: shown, naming each input that cannot be used, or hidden. */
@@ -393,6 +487,11 @@
     return Number(value.toPrecision(3)).toString();
   }
 
+  /** Where a sensor is, in the words the sentences use for a release spot. */
+  function pointWords(R, p) {
+    return `${R.pointCentre[2 * p].toFixed(2)} m along, ${R.pointCentre[2 * p + 1].toFixed(2)} m up`;
+  }
+
   function detectionTable() {
     const body = $("detections-body");
     body.textContent = "";
@@ -400,12 +499,11 @@
     const st = page.state;
     for (const p of st.sensors) {
       const row = document.createElement("tr");
-      const name = R.meta.points.names[p] || `point ${p}`;
       const fired = st.detections.has(p);
       row.innerHTML =
-        `<td>${name} (${R.pointCentre[2 * p].toFixed(2)} m, ${R.pointCentre[2 * p + 1].toFixed(2)} m)</td>` +
-        `<td><input type="checkbox" data-point="${p}" class="fired"${fired ? " checked" : ""}></td>` +
-        `<td><input type="number" step="any" data-point="${p}" class="fired-time" value="${fired ? st.detections.get(p).toFixed(1) : ""}"></td>`;
+        `<td>Sensor at ${pointWords(R, p)}</td>` +
+        `<td><input type="checkbox" aria-label="Fired" data-point="${p}" class="fired"${fired ? " checked" : ""}></td>` +
+        `<td><input type="number" step="any" aria-label="Time it fired, seconds" inputmode="decimal" data-point="${p}" class="fired-time" value="${fired ? st.detections.get(p).toFixed(1) : ""}"></td>`;
       body.appendChild(row);
     }
     for (const box of body.querySelectorAll("input")) {
@@ -447,11 +545,20 @@
   }
 
   function render() {
+    paint();
     writeStatus();
     writeSentences();
+    writeStrip();
+    writeSpotNames();
     drawPlacement();
     drawBacktrack();
     drawClean();
+  }
+
+  function drawScales() {
+    paint();
+    scaleBar("scale-placement", DETECT_SCALE, "scale-placement-label", "Seconds from the release to its detection (hollow: not detected)");
+    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", "Seconds from the release until the room is clean (crossed: not shown clean within the run)");
   }
 
   /**
@@ -482,12 +589,31 @@
     });
   }
 
+  /**
+   * The point a click means: a sensor the reader placed when the click is on
+   * its marker (a fingertip's width of it, for a touch), so a sensor can be
+   * removed where the points lie closer together than its marker; otherwise
+   * the nearest point.
+   */
   function nearestPoint(canvas, event, onlyCandidates) {
     const R = page.R;
     const v = canvas._view;
     const box = canvas.getBoundingClientRect();
     const px = event.clientX - box.left;
     const py = event.clientY - box.top;
+    const reach = event.pointerType === "touch" ? 16 : 6;
+    let held = -1;
+    let near = reach * reach;
+    for (const p of page.state.sensors) {
+      const dx = v.x(R.pointCentre[2 * p]) - px;
+      const dy = v.y(R.pointCentre[2 * p + 1]) - py;
+      const d = dx * dx + dy * dy;
+      if (d <= near) {
+        near = d;
+        held = p;
+      }
+    }
+    if (held >= 0) return held;
     let best = -1;
     let gap = 10 * 10;
     for (let p = 0; p < R.nPoints; p++) {
@@ -598,10 +724,14 @@
       if (s >= 0) update("cleanSpot", { cleanSpot: s });
     });
     window.addEventListener("resize", () => render());
+    DARK.addEventListener("change", () => {
+      drawScales();
+      render();
+    });
   }
 
   // ---------------------------------------------------------------------
-  // The assumptions, with their defaults and where each comes from (REQ-U02)
+  // The settings, with their defaults and where each comes from (REQ-U02)
   // ---------------------------------------------------------------------
 
   /** Where a candidate rule's points are, in words, by the rule's name (prompt 120). */
@@ -622,39 +752,41 @@
     const room = R.meta.room;
     // The scope block's one number: the room's air changes an hour (prompt 122).
     setText("scope-ach", `${Math.round(room.air_changes_per_hour)}`);
+    setText("spot-count", String(R.nSpots));
+    $("back-link").setAttribute("href", R.meta.page.back_link);
     const litres = (a.counter_flow_rate * 60000).toFixed(1);
     const fixed = [
       [
-        "Flow state",
+        "Airflow",
         "normal operation: the ceiling's HEPA supply, the four floor returns and the hood exhaust running",
-        `the batch's stored flow, fingerprint ${a.flow_fingerprint.slice(0, 12)}`,
+        "fixed: the one airflow every release was simulated in",
       ],
       [
         "2D slice",
         `a vertical section of the room, ${room.width} m by ${room.height} m, per metre of depth, ` +
           `on ${room.grid[0]} by ${room.grid[1]} cells`,
-        "configs/clean_room_default.yaml",
+        "fixed: how the room was simulated",
       ],
       [
-        "Cap",
+        "Length of each run",
         `each run ends ${a.cap / 60} minutes after its start (${a.cap - a.release_onset} s after ` +
           `the release); a room must stay clean for the ${a.hold} s hold before the run ends, so ` +
           `a run shows a room clean only up to ${a.cap - a.release_onset - a.hold} s after the ` +
           `release, and beyond it the page says "${D.notShownWords(a.cap - a.release_onset - a.hold)}"`,
-        "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
+        "fixed: chosen before the releases were simulated",
       ],
       [
-        "Sensor candidates",
+        "Where a sensor may go",
         `every point the runs read on a wall, the ceiling, furniture or a stand, but the ` +
           `${R.meta.thinning.left_out} a rule leaves out: ` +
           R.meta.thinning.rules.map((rule) => `${rule.count} ${ruleWords(rule)} (${rule.reason})`).join("; "),
-        "configs/decision/page.yaml (Alex, 2026-12-15; prompt 120)",
+        "fixed: what is practical to install, to service and to walk past",
       ],
       [
         "What is counted",
-        `particles of ${a.channel_diameter * 1e6} um and larger, counted cumulatively; the class ` +
-          `limit is ${a.class_limit.toLocaleString("en-GB")} per m3 (ISO 14644-1 class 5)`,
-        "ISO 14644-1; configs/clean_room_default.yaml",
+        `particles of ${a.channel_diameter * 1e6} micrometres and larger, counted together; the ` +
+          `class limit is ${a.class_limit.toLocaleString("en-GB")} per cubic metre (ISO 14644-1 class 5)`,
+        "fixed: ISO 14644-1, the clean room standard",
       ],
     ];
     const body = $("fixed-body");
@@ -670,8 +802,9 @@
     setText("size-default", `1 unit: ${R.meta.release.unit}`);
     setText(
       "floor-default",
-      `${R.defaultFloor.toFixed(1)} per m3: ISO 14644-1 Annex A.4.4, ${a.counter_count} particles ` +
-        `in one sample of a counter drawing ${litres} L/min for ${a.counter_sample_time} s`
+      `${R.defaultFloor.toFixed(1)} per cubic metre: ISO 14644-1 Annex A.4.4, ${a.counter_count} ` +
+        `particles in one sample of a counter drawing ${litres} litres a minute for ` +
+        `${a.counter_sample_time} s`
     );
     setText("tolerance-default", `${R.tolerance} s: one counting window`);
     setText(
@@ -697,13 +830,55 @@
     $("window").value = String(R.window);
     $("size-low").value = String(R.sizeRange[0]);
     $("size-high").value = String(R.sizeRange[1]);
-    setText(
-      "provenance",
-      `Records: ${R.nSpots} release spots and ${R.nPoints} sensor points from the batch at commit ` +
-        `${a.commit} (records sha256 ${R.meta.source.sha256.slice(0, 12)}, batch configuration ` +
-        `${a.batch_sha256.slice(0, 12)}). Candidates kept: ${R.meta.thinning.candidates_kept} of ` +
-        `${R.meta.thinning.candidates}.`
-    );
+    technical();
+  }
+
+  /** The identifiers behind the page, all in the one block that is closed at load. */
+  function technical() {
+    const R = page.R;
+    const a = R.meta.source.attributes;
+    const sensors = configuredSensors().map((p) => `${R.meta.points.names[p]} (${pointWords(R, p)})`);
+    const rows = [
+      ["Records", `${R.meta.source.file}, sha256 ${R.meta.source.sha256}`],
+      ["Made at commit", a.commit],
+      ["Airflow", `the batch's stored flow, fingerprint ${a.flow_fingerprint}`],
+      [
+        "Configuration",
+        `room: configs/clean_room_default.yaml, sha256 ${a.base_sha256.slice(0, 12)}; releases: ` +
+          `configs/decision/release_batch.yaml, sha256 ${a.batch_sha256.slice(0, 12)}; page: ` +
+          "configs/decision/page.yaml",
+      ],
+      [
+        "Release spots and sensor points",
+        `${R.nSpots} spots and ${R.nPoints} points; candidates kept: ` +
+          `${R.meta.thinning.candidates_kept} of ${R.meta.thinning.candidates}`,
+      ],
+      ["Original sensors", sensors.join("; ")],
+      ["Spots picked", "", "technical-spots"],
+      [
+        "Checks behind the limits",
+        "turbulence at a jet's impingement VAL-020 and behind a step VAL-019; particles in a room " +
+          "VAL-021, closed as a documented gap; deposition Lai and Nazaroff's model, VAL-025; the " +
+          "held-out share docs/reports/audit_round3.md",
+      ],
+      [
+        "Choices on record",
+        "the runs' length: Alex, 2026-12-11; where a sensor may go: Alex, 2026-12-15 and " +
+          "2026-12-19 (prompts 114, 120 and 121)",
+      ],
+    ];
+    const body = $("technical-body");
+    for (const [name, value, id] of rows) {
+      const row = document.createElement("tr");
+      const head = document.createElement("td");
+      head.textContent = name;
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      if (id) cell.id = id;
+      row.appendChild(head);
+      row.appendChild(cell);
+      body.appendChild(row);
+    }
   }
 
   function defaultState() {
@@ -729,15 +904,16 @@
 
   async function start() {
     if (!globalThis.DECISION_DATA) {
-      setText("status", "The data file data/records.js is missing: run scripts/page_data.py.");
+      setText("status", "The simulation's records are missing from this copy of the page, so it has no answers.");
+      setText("timing", "The data file data/records.js is missing: run scripts/page_data.py.");
       return;
     }
     setText("status", "Reading the records...");
     page.R = await D.loadRecords(globalThis.DECISION_DATA);
     page.state = defaultState();
+    page.defaults = defaultState();
     assumptions();
-    scaleBar("scale-placement", DETECT_SCALE, "scale-placement-label", "Detection time, s after the release (hollow: not detected)");
-    scaleBar("scale-clean", cleanScaleTop(), "scale-clean-label", "Clean time, s after the release (crossed: not shown clean within the run)");
+    drawScales();
     wire();
     await update("load", {});
     detectionTable();

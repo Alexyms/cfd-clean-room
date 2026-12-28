@@ -1,11 +1,13 @@
 /*
  * The decision page's style: the website's colours and type, copied from its
- * stylesheet (Alexyms.github.io css/style.css, light theme) so the page sits
- * in the site's Part 1 unchanged. The site's fonts are named, never fetched:
- * where they are not installed the system's own faces stand in.
+ * stylesheet's two themes (Alexyms.github.io css/style.css), by the reader's
+ * light or dark setting. The site's fonts are named, never fetched: where they
+ * are not installed the system's own faces stand in. The --map colours are
+ * read by page.js for the maps.
  */
 
 :root {
+    color-scheme: light;
     --bg-primary: #FAFAF7;
     --bg-secondary: #F0EFE9;
     --bg-card: #FFFFFF;
@@ -17,6 +19,18 @@
     --accent-muted: rgba(43, 92, 58, 0.08);
     --border: #E2E1DB;
     --border-light: #ECEAE4;
+    --problem: #8C2D19;
+    --map-air: #FFFFFF;
+    --map-ink: #1A1A18;
+    --map-muted: #5C5C56;
+    --map-solid: #C9C7BF;
+    --map-blue: #0072B2;
+    --map-best: #2B5C3A;
+    --map-ruled-out: #D8D6CF;
+    --map-candidate: rgba(138, 138, 130, 0.35);
+    /* The part of viridis the maps use: its yellow end fades on white, its purple end on black. */
+    --map-scale-from: 0;
+    --map-scale-to: 0.85;
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-body: 'Literata', Georgia, serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -26,12 +40,41 @@
     --text-lg: 1.2rem;
     --text-xl: 1.5rem;
     --text-2xl: 2rem;
-    --max-width: 1120px;
+    --max-width: 1200px;
     --border-radius: 6px;
+    --space-xs: 0.25rem;
     --space-sm: 0.5rem;
     --space-md: 1rem;
     --space-lg: 1.5rem;
     --space-xl: 2.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --bg-primary: #141413;
+        --bg-secondary: #1E1E1C;
+        --bg-card: #1E1E1C;
+        --text-primary: #EDEDEA;
+        --text-secondary: #A3A39D;
+        --text-tertiary: #6E6E68;
+        --accent: #5AAE72;
+        --accent-hover: #6EC285;
+        --accent-muted: rgba(90, 174, 114, 0.1);
+        --border: #2A2A28;
+        --border-light: #222220;
+        --problem: #F0907A;
+        --map-air: #141413;
+        --map-ink: #EDEDEA;
+        --map-muted: #A3A39D;
+        --map-solid: #4A4A46;
+        --map-blue: #56B4E9;
+        --map-best: #6EC285;
+        --map-ruled-out: #45453F;
+        --map-candidate: rgba(163, 163, 157, 0.35);
+        --map-scale-from: 0.35;
+        --map-scale-to: 1;
+    }
 }
 
 *, *::before, *::after {
@@ -40,16 +83,22 @@
     box-sizing: border-box;
 }
 
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
 body {
     font-family: var(--font-body);
     font-size: var(--text-base);
-    line-height: 1.6;
+    line-height: 1.55;
     color: var(--text-primary);
     background-color: var(--bg-primary);
     -webkit-font-smoothing: antialiased;
+    overflow-wrap: break-word;
 }
 
-h1, h2 {
+h1, h2, h3 {
     font-family: var(--font-display);
     line-height: 1.2;
     letter-spacing: -0.02em;
@@ -57,96 +106,126 @@ h1, h2 {
 
 h1 {
     font-size: var(--text-2xl);
-    margin-bottom: var(--space-md);
+    margin-bottom: var(--space-sm);
 }
 
 h2 {
     font-size: var(--text-xl);
-    margin-bottom: var(--space-md);
+    margin-bottom: var(--space-sm);
+}
+
+h3 {
+    font-size: var(--text-sm);
+    letter-spacing: 0;
+    margin-bottom: var(--space-xs);
+}
+
+a {
+    color: var(--accent);
+}
+
+a:hover {
+    color: var(--accent-hover);
 }
 
 .container {
     max-width: var(--max-width);
     margin: 0 auto;
-    padding: var(--space-xl) var(--space-lg);
+    padding: var(--space-md) var(--space-lg) var(--space-xl);
 }
 
-section {
+section, .technical {
     margin-top: var(--space-xl);
 }
 
-.kicker {
+section.placement {
+    margin-top: var(--space-md);
+}
+
+.back {
     font-family: var(--font-display);
-    color: var(--accent);
     font-size: var(--text-sm);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    margin-bottom: var(--space-sm);
+}
+
+.back a {
+    display: inline-block;
+    text-decoration: none;
+}
+
+.back a::before {
+    content: "\2190\00a0";
 }
 
 .lede {
     color: var(--text-secondary);
-    max-width: 52rem;
+    max-width: 62rem;
 }
 
 .status {
-    margin-top: var(--space-md);
+    margin-top: var(--space-sm);
     font-family: var(--font-display);
     color: var(--accent);
 }
 
 /* An input no answer can use: the reader must not miss it. */
 .status.problem {
-    color: #8C2D19;
+    color: var(--problem);
     font-weight: 600;
-    border-left: 3px solid #8C2D19;
+    border-left: 3px solid var(--problem);
     padding-left: var(--space-sm);
-}
-
-.summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-    gap: var(--space-xl);
-    align-items: start;
-}
-
-@media (max-width: 900px) {
-    .summary {
-        grid-template-columns: minmax(0, 1fr);
-    }
-}
-
-.answers, .assumptions {
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--border-radius);
-    padding: var(--space-lg);
-}
-
-.sentences {
-    padding-left: 1.2rem;
-}
-
-.sentences li {
-    margin-bottom: var(--space-md);
-    font-size: var(--text-lg);
-}
-
-.sentences .q {
-    display: block;
-    font-family: var(--font-display);
-    font-size: var(--text-sm);
-    color: var(--accent);
 }
 
 .lead {
     font-size: var(--text-lg);
+    line-height: 1.4;
     margin-bottom: var(--space-sm);
+}
+
+.beside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20.5rem;
+    gap: var(--space-lg);
+    align-items: start;
 }
 
 .note {
     color: var(--text-secondary);
     font-size: var(--text-sm);
     margin: var(--space-sm) 0;
+}
+
+.strip, .short-limits {
+    margin-top: var(--space-md);
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+}
+
+.strip dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.15rem var(--space-sm);
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-xs);
+}
+
+.strip dt {
+    color: var(--text-secondary);
+}
+
+.strip dd.changed {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.strip .note, .short-limits .note {
+    margin: var(--space-xs) 0 0;
+}
+
+.short-limits ul {
+    border-top: 1px solid var(--border);
+    padding: var(--space-xs) 0 0 1.1rem;
 }
 
 table.inputs {
@@ -158,8 +237,9 @@ table.inputs {
 table.inputs th, table.inputs td {
     text-align: left;
     vertical-align: top;
-    padding: 0.35rem 0.4rem;
-    border-bottom: 1px solid var(--border-light);
+    padding: 0.45rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
 }
 
 table.inputs th {
@@ -167,18 +247,52 @@ table.inputs th {
     font-weight: 500;
 }
 
+.settings table.inputs td:first-child {
+    width: 24%;
+}
+
+.settings table.inputs td:nth-child(2) {
+    width: 38%;
+}
+
+.pair {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
 input[type=number] {
     width: 6.5rem;
     font: inherit;
-    padding: 0.1rem 0.3rem;
-    border: 1px solid var(--border);
+    color: inherit;
+    padding: 0.2rem 0.4rem;
+    border: 1px solid var(--text-tertiary);
     border-radius: 4px;
     background: var(--bg-card);
 }
 
+input[type=number]:disabled {
+    color: var(--text-tertiary);
+    border-color: var(--border);
+}
+
+input[type=checkbox], input[type=radio] {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+    accent-color: var(--accent);
+}
+
+input[type=range] {
+    width: 100%;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
 .weight {
     display: grid;
-    grid-template-columns: 11rem 1fr 2rem;
+    grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) 1.5rem;
     align-items: center;
     gap: var(--space-sm);
 }
@@ -190,12 +304,12 @@ button {
     background: var(--accent-muted);
     border: 1px solid var(--accent);
     border-radius: 4px;
-    padding: 0.3rem 0.7rem;
+    padding: 0.35rem 0.7rem;
     cursor: pointer;
 }
 
 button:hover {
-    color: var(--bg-card);
+    color: var(--bg-primary);
     background: var(--accent);
 }
 
@@ -203,7 +317,18 @@ button:hover {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-sm);
-    margin: var(--space-sm) 0;
+}
+
+.count {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-top: var(--space-sm);
+    font-size: var(--text-sm);
+}
+
+.count input[type=number] {
+    width: 4.5rem;
 }
 
 canvas.map {
@@ -213,12 +338,14 @@ canvas.map {
     border: 1px solid var(--border);
     border-radius: var(--border-radius);
     cursor: crosshair;
+    touch-action: manipulation;
 }
 
 .legend {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--space-xs) var(--space-md);
     font-size: var(--text-sm);
     color: var(--text-secondary);
     margin-top: var(--space-sm);
@@ -236,27 +363,139 @@ canvas.map {
 }
 
 .modes label {
-    display: block;
-}
-
-footer {
-    margin-top: var(--space-xl);
-    border-top: 1px solid var(--border);
-    padding-top: var(--space-md);
-}
-
-/* Prompt 122: the scope and limits, always shown above the answers. */
-.scope {
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--border-radius);
-    padding: var(--space-md) var(--space-lg);
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: 0.2rem 0;
 }
 
 .limits {
     margin: var(--space-sm) 0 0 var(--space-lg);
+    max-width: 62rem;
 }
 
 .limits li {
     margin-bottom: var(--space-sm);
+}
+
+.technical {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-md);
+}
+
+.technical summary {
+    font-family: var(--font-display);
+    cursor: pointer;
+}
+
+.technical table.inputs {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.technical table.inputs td:first-child {
+    width: 14rem;
+}
+
+/* A narrow window, a phone's above all: one column, and rows that stack. */
+@media (max-width: 860px) {
+    .beside {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-md);
+    }
+}
+
+@media (max-width: 600px) {
+    .container {
+        padding: var(--space-md) var(--space-md) var(--space-xl);
+    }
+
+    h1 {
+        font-size: var(--text-xl);
+    }
+
+    .lead {
+        font-size: var(--text-base);
+    }
+
+    table.inputs thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    table.inputs tbody, table.inputs tr {
+        display: block;
+    }
+
+    table.inputs tr {
+        border-bottom: 1px solid var(--border);
+        padding: var(--space-sm) 0;
+    }
+
+    table.inputs td,
+    .settings table.inputs td:first-child,
+    .settings table.inputs td:nth-child(2),
+    .technical table.inputs td:first-child {
+        display: block;
+        width: auto;
+        border-bottom: none;
+        padding: 0.2rem 0;
+    }
+
+    table.inputs td:first-child {
+        font-family: var(--font-display);
+        font-weight: 500;
+    }
+
+    #settings tbody:first-of-type td:nth-child(3)::before {
+        content: "Default: ";
+    }
+
+    #detections td + td::before {
+        content: "Fired";
+        display: inline-block;
+        width: 8rem;
+    }
+
+    #detections td + td + td::before {
+        content: "At (seconds)";
+    }
+}
+
+/* A fingertip needs about 44 pixels. */
+@media (pointer: coarse), (max-width: 600px) {
+    button, .count, .modes label, .strip .note a, .short-limits .note a, .back a {
+        min-height: 2.75rem;
+    }
+
+    .technical summary {
+        padding: 0.7rem 0;
+    }
+
+    button {
+        padding: 0.6rem 0.9rem;
+    }
+
+    .modes label, .strip .note a, .short-limits .note a, .back a {
+        display: flex;
+        align-items: center;
+    }
+
+    input[type=number] {
+        min-height: 2.75rem;
+        font-size: 1rem;
+    }
+
+    input[type=range] {
+        height: 2.75rem;
+    }
+
+    input[type=checkbox], input[type=radio] {
+        width: 1.75rem;
+        height: 1.75rem;
+        margin: 0.5rem;
+    }
 }

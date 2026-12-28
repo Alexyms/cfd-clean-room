@@ -805,19 +805,20 @@
       problems.push("Release size (units) must be a positive number.");
     }
     if (!positive(state.floor)) {
-      problems.push("Noise floor (particles per m3) must be a positive number.");
+      problems.push("Noise floor (particles per cubic metre) must be a positive number.");
     } else if (state.floor < R.lowestFloor) {
       // Prompt 114: the records' ladder starts at the lowest floor over the
       // largest size, so a floor below it is outside what the runs cover.
       problems.push(
-        `Noise floor (particles per m3) must be at least ${R.lowestFloor}, the lowest the records cover.`
+        `Noise floor (particles per cubic metre) must be at least ${R.lowestFloor}, the lowest the ` +
+          "records cover."
       );
     }
     if (!(Number.isFinite(state.tolerance) && state.tolerance >= 0)) {
-      problems.push("Timing tolerance (s) must be zero or a positive number.");
+      problems.push("Timing tolerance (seconds) must be zero or a positive number.");
     }
     if (!(Number.isFinite(state.window) && state.window >= 0)) {
-      problems.push("Watched after the first detection (s) must be zero or a positive number.");
+      problems.push("Watched after the first detection (seconds) must be zero or a positive number.");
     }
     const [low, high] = state.sizeRange;
     if (!(positive(low) && positive(high) && high >= low)) {
@@ -830,7 +831,7 @@
       problems.push(`Best layout's sensors must be a whole number from 1 to ${most}.`);
     }
     if (state.budget !== null && !positive(state.budget)) {
-      problems.push("Time budget (s) must be a positive number when it is ticked.");
+      problems.push("Time budget (seconds) must be a positive number when it is ticked.");
     }
     return problems;
   }
@@ -1095,6 +1096,7 @@
     countLimit,
     noAnswer,
     insideSizes,
+    spotWords,
     answer,
   };
 });
