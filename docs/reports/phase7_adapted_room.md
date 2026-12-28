@@ -31,7 +31,7 @@ solver the project does not have (sections below). Alex parked the room until 3D
 ## What this step is for
 
 Every simulation so far has been one purpose-built room: a full HEPA ceiling sweeping the air
-down to floor returns at about 470 air changes an hour. Most clean rooms are ordinary rooms
+down to floor returns at 473 air changes an hour. Most clean rooms are ordinary rooms
 converted, with a few ceiling diffusers that mix the air and a return low on a wall (Alex,
 2026-12-15). The prompt set out to add such a room (two 0.6 m ceiling diffusers at 40 air
 changes an hour, one return at the foot of the left wall, two benches and a storage cabinet,

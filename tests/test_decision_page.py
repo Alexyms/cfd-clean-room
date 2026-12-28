@@ -41,6 +41,7 @@ import sys
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import h5py
 import numpy as np
@@ -1241,6 +1242,102 @@ def test_without_node_the_parity_fails_where_node_is_required(
 
 
 # ---------------------------------------------------------------------------
+# The room's air changes an hour (prompt 122, AUD-13)
+# ---------------------------------------------------------------------------
+
+
+def inlet(
+    location: str, start: float, end: float, **speeds: float | None
+) -> SimpleNamespace:
+    """A boundary segment as ``page_data.air_changes`` reads it."""
+    along_x = location in ("top", "bottom")
+    return SimpleNamespace(
+        type="velocity_inlet",
+        location=location,
+        x_start=start if along_x else None,
+        x_end=end if along_x else None,
+        y_start=None if along_x else start,
+        y_end=None if along_x else end,
+        velocity=speeds.get("velocity"),
+        u_velocity=speeds.get("u_velocity"),
+        v_velocity=speeds.get("v_velocity"),
+    )
+
+
+def room(*segments: SimpleNamespace) -> SimpleNamespace:
+    """A room of 8 m by 3 m holding ``segments``."""
+    named = {f"segment_{n}": segment for n, segment in enumerate(segments)}
+    return SimpleNamespace(boundaries=named, room_width=8.0, room_height=3.0)
+
+
+@pytest.mark.unit
+class TestTheAirChanges:
+    """``page_data.air_changes``: each inlet's normal speed times its span, over the room.
+
+    An hour of 3600 s over the room's 24 m2 makes 150 air changes an hour for
+    each m2/s supplied. Each test names the plant that makes it fail.
+    """
+
+    def test_a_top_inlet_reads_its_v_component(self) -> None:
+        """Fails if a top inlet's u component is read, or v is ignored for the magnitude."""
+        config = room(
+            inlet("top", 1.0, 3.0, velocity=9.0, u_velocity=5.0, v_velocity=-0.4)
+        )
+        assert page_data.air_changes(config) == pytest.approx(150.0 * 0.4 * 2.0)
+
+    def test_a_side_inlet_reads_its_u_component_over_its_height(self) -> None:
+        """Fails if a side inlet's v component or its x span is read."""
+        config = room(
+            inlet("left", 0.5, 2.0, velocity=9.0, u_velocity=0.3, v_velocity=7.0)
+        )
+        assert page_data.air_changes(config) == pytest.approx(150.0 * 0.3 * 1.5)
+
+    def test_an_inflow_counts_whichever_its_sign(self) -> None:
+        """Fails without the ``abs``: a top or right inlet's inflow is negative."""
+        down = room(inlet("top", 0.0, 2.0, v_velocity=-0.45))
+        left = room(inlet("right", 0.0, 1.0, u_velocity=-0.2))
+        assert page_data.air_changes(down) == pytest.approx(150.0 * 0.45 * 2.0)
+        assert page_data.air_changes(left) == pytest.approx(150.0 * 0.2 * 1.0)
+        both = room(
+            inlet("top", 0.0, 2.0, v_velocity=-0.45),
+            inlet("bottom", 4.0, 5.0, v_velocity=0.45),
+        )
+        assert page_data.air_changes(both) == pytest.approx(150.0 * 0.45 * 3.0)
+
+    def test_the_magnitude_stands_where_no_component_is_given(self) -> None:
+        """Fails if the magnitude is not the fallback, or is read over a given component."""
+        config = room(inlet("bottom", 2.0, 2.5, velocity=-1.0))
+        assert page_data.air_changes(config) == pytest.approx(150.0 * 1.0 * 0.5)
+
+    def test_an_outlet_or_a_wall_supplies_nothing(self) -> None:
+        """Fails if a segment other than a velocity inlet is counted."""
+        outlet = inlet("bottom", 0.0, 8.0, velocity=1.0)
+        outlet.type = "pressure_outlet"
+        floating = inlet("top", 0.0, 8.0, velocity=1.0)
+        floating.location = None
+        assert page_data.air_changes(room(outlet, floating)) == 0.0
+
+    def test_the_room_of_record_is_472_5_and_the_page_shows_473(self) -> None:
+        """The product room's 0.45 m/s over 7 m: 472.5 an hour, shown 473 (``Math.round``).
+
+        The one rounding of 472.5 every text uses: the page's, a half rounding
+        up. Fails if the room's supply changes or the page rounds another way.
+        """
+        config = rb.room_config(
+            rb.load_spec(CONFIGS / "decision" / "release_batch.yaml")
+        )
+        assert page_data.air_changes(config) == pytest.approx(472.5)
+        assert js_round(page_data.air_changes(config)) == 473
+        script = (ROOT / "site" / "decision_tools" / "page.js").read_text(
+            encoding="utf-8"
+        )
+        assert (
+            'setText("scope-ach", `${Math.round(room.air_changes_per_hour)}`);'
+            in script
+        )
+
+
+# ---------------------------------------------------------------------------
 # The page fetches nothing (REQ-D07, REQ-U04; prompt 113 DoD 6)
 # ---------------------------------------------------------------------------
 
@@ -1387,6 +1484,57 @@ def js_number(value: float) -> str:
     digits = "".join(map(str, shortest.as_tuple().digits)).rstrip("0")
     mantissa = digits[0] + ("." + digits[1:] if digits[1:] else "")
     return f"{mantissa}e{'+' if exponent > 0 else '-'}{abs(exponent)}"
+
+
+HEADLINE_122 = ROOT / "docs" / "reports" / "probe122" / "records" / "headline_new.json"
+
+
+def scope_words() -> dict[str, tuple[str, ...]]:
+    """The words each scope item's limit rests on (prompt 122, AUD-13).
+
+    The coverage item's two shares are the headline record's (its best four in
+    sample and cross-validated), written as the tables write them.
+    """
+    headline = json.loads(HEADLINE_122.read_text(encoding="utf-8"))
+    in_sample = headline["in_sample"]["best"]["coverage"]
+    held_out = headline["cross_validation"]["best_mean"]
+    return {
+        "scope-flow": (
+            "Steady mean airflow",
+            "on a 2D slice",
+            "no gusts, no wake shedding, no flow along the room's length",
+        ),
+        "scope-operation": (
+            "Normal operation only",
+            "the door closed, no fault, no person moving",
+        ),
+        "scope-turbulence": (
+            "standard k-epsilon",
+            "too much turbulence where a jet strikes a surface (VAL-020)",
+            "recirculation behind a step that ends too soon (VAL-019)",
+        ),
+        "scope-validation": (
+            "No particle concentration has been checked against a measured room",
+            "VAL-021, closed as a documented gap: no measured case fits a 2D slice",
+            "stand on the model, not on measurements",
+        ),
+        "scope-deposition": (
+            "checked against their curves to 3 cm/s",
+            "used beyond that, to the room's 0.28 m/s",
+            "outside the model's tracer assumption",
+        ),
+        "scope-detection": (
+            "reaches the noise floor at that instant",
+            "on the 0.5 um channel alone",
+            "a counter's 60 s sample, which averages a passing plume, is not modelled",
+        ),
+        "scope-coverage": (
+            "scored on the same simulated releases the best layout is chosen on",
+            f"the best four detect {100.0 * in_sample:.1f}% of the releases they are "
+            f"chosen on and {100.0 * held_out:.1f}% of releases held out from the choice",
+            "does not carry to another",
+        ),
+    }
 
 
 def js_round(value: float) -> int:
@@ -2394,7 +2542,9 @@ class TestWhatThePageShows:
 
         The room's air changes an hour are worked out here from the base
         configuration's velocity inlets, each one's normal speed times its
-        span, over the room's width times its height.
+        span, over the room's width times its height. Each other item is held
+        to the words that carry its limit (``scope_words``), so a limit turned
+        round (steady to unsteady, closed to open, only to also) fails.
         """
         base = yaml.safe_load(
             (CONFIGS / "clean_room_default.yaml").read_text(encoding="utf-8")
@@ -2415,16 +2565,9 @@ class TestWhatThePageShows:
                 "floor. The answers are for this room; a room ventilated another way "
                 "needs its own runs."
             )
-            for key, words in {
-                "scope-flow": "2D slice",
-                "scope-operation": "Normal operation only",
-                "scope-turbulence": "standard k-epsilon",
-                "scope-validation": "VAL-021 is open",
-                "scope-deposition": "0.28 m/s",
-                "scope-detection": "60 s sample",
-                "scope-coverage": "held out from the choice",
-            }.items():
-                assert words in texts[key], key
+            for key, phrases in scope_words().items():
+                for words in phrases:
+                    assert words in texts[key], (key, words)
                 assert not hidden[key], key
             assert not hidden["scope-room"] and not hidden["scope-title"]
         assert not out["snapshots"][0]["hidden"]["status"]
