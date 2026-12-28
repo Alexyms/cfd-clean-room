@@ -1,1 +1,17 @@
-{"rows": [{"name": "pending", "result": "pending"}]}
+{
+ "rows": [
+  {"name": "Collected, Windows (main 4fd2c64, then HEAD)", "result": "4222, then 4254"},
+  {"name": "Collected, WSL2 (main 4fd2c64, then HEAD)", "result": "10343, then 10375"},
+  {"name": "CI-like test job on Linux at 0882e8d (no compiled core, no product records, no SysML environment, Node required), four parts", "result": "4173 passed, 94 skipped, 0 failed"},
+  {"name": "Page tests on Linux at 1cdb99b under the test job's environment", "result": "87 passed, 51 skipped, 0 failed"},
+  {"name": "CI-like core job on Linux at 0882e8d (CFD_CORE_REQUIRED=1, NPY_DISABLE_CPU_FEATURES=X86_V4)", "result": "6101 passed, 28 skipped, 0 failed"},
+  {"name": "Model: validate at 1cdb99b", "result": "0 errors, 0 warnings"},
+  {"name": "Model: views --check and reconcile against the Linux pair", "result": "current; PASS on every check; REQ-D08 UNVERIFIED (pending on a second room), as before"},
+  {"name": "System map check", "result": "current"},
+  {"name": "Windows suite at 1cdb99b on this round's product records", "result": "4178 passed, 89 skipped, 0 failed"},
+  {"name": "Page plants on the product (percentile_rank_off, spread_first_only, interval_latest_wrong)", "result": "each caught"},
+  {"name": "Reference plants (np.percentile for nearest rank, the first pair for the widest)", "result": "each caught"},
+  {"name": "Spread rule (a quiet point's peak time kept apart)", "result": "the old rule fails its unit test"},
+  {"name": "ruff format --check, ruff check; tests/test_ci_workflow.py", "result": "clean; 7 passed"}
+ ]
+}

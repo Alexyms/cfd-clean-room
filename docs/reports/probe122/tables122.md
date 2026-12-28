@@ -175,4 +175,16 @@ Each the largest over the test's cases of max|core - reference| / (level one x m
 
 | Check | Result |
 |---|---|
-| pending | pending |
+| Collected, Windows (main 4fd2c64, then HEAD) | 4222, then 4254 |
+| Collected, WSL2 (main 4fd2c64, then HEAD) | 10343, then 10375 |
+| CI-like test job on Linux at 0882e8d (no compiled core, no product records, no SysML environment, Node required), four parts | 4173 passed, 94 skipped, 0 failed |
+| Page tests on Linux at 1cdb99b under the test job's environment | 87 passed, 51 skipped, 0 failed |
+| CI-like core job on Linux at 0882e8d (CFD_CORE_REQUIRED=1, NPY_DISABLE_CPU_FEATURES=X86_V4) | 6101 passed, 28 skipped, 0 failed |
+| Model: validate at 1cdb99b | 0 errors, 0 warnings |
+| Model: views --check and reconcile against the Linux pair | current; PASS on every check; REQ-D08 UNVERIFIED (pending on a second room), as before |
+| System map check | current |
+| Windows suite at 1cdb99b on this round's product records | 4178 passed, 89 skipped, 0 failed |
+| Page plants on the product (percentile_rank_off, spread_first_only, interval_latest_wrong) | each caught |
+| Reference plants (np.percentile for nearest rank, the first pair for the widest) | each caught |
+| Spread rule (a quiet point's peak time kept apart) | the old rule fails its unit test |
+| ruff format --check, ruff check; tests/test_ci_workflow.py | clean; 7 passed |
