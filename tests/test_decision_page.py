@@ -1320,8 +1320,9 @@ class TestTheAirChanges:
     def test_the_room_of_record_is_472_5_and_the_page_shows_473(self) -> None:
         """The product room's 0.45 m/s over 7 m: 472.5 an hour, shown 473 (``Math.round``).
 
-        The one rounding of 472.5 every text uses: the page's, a half rounding
-        up. Fails if the room's supply changes or the page rounds another way.
+        The page rounds a half up; the audit and the adapted-room report keep
+        their own figures. Fails if the room's supply changes or the page rounds
+        another way.
         """
         config = rb.room_config(
             rb.load_spec(CONFIGS / "decision" / "release_batch.yaml")

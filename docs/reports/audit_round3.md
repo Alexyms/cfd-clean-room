@@ -37,9 +37,10 @@ step.
 | `1cdb99b` | The page's scope line on in-sample coverage, with its test |
 | `ace97c6` | The reports: this one, the errata, `docs/STATUS.md` |
 | `6ee4c0c` | Closing fixes (Alex, 2026-12-28, on the review and test): P8 scored a miss by the rule committed before the runs; T2's spot times explained from the records |
-| `2c8e4b4` | Closing fixes: the page's VAL-021 status and coverage figures; tests of `air_changes` and of each scope item's words; 472.5 is 473 everywhere |
+| `2c8e4b4` | Closing fixes: the page's VAL-021 status and coverage figures; tests of `air_changes` and of each scope item's words; the page's 472.5 shown as 473 |
 | `65ce42f` | Closing fixes: the parity test's docstring keeps to what was measured |
-| this commit | Closing fixes: this report, `docs/STATUS.md`, T6's checks |
+| `7c2fd3f` | Closing fixes: this report, `docs/STATUS.md`, T6's checks |
+| this commit | The audit and the adapted-room report restored to their own figures (Alex, 2026-12-28) |
 
 The runs of record are from `85b9024`, its tracked tree clean but for `tests/test_audit_records.py`
 (T2's provenance; `runs.log` lists the file at the batch's start), which no run reads.
@@ -185,10 +186,11 @@ Windows suite.
 9. **Commit order.** The headline script and its baseline (`faa2e7d`) came before the predictions,
    so the predictions were made against the baseline the prompt names; the configuration change
    and every run of record came after them.
-10. **One rounding of the room's 472.5 air changes an hour: 473.** The page rounds a half up
-    (`Math.round`), and a unit test holds the room at 472.5 and the page's rounding to 473; the
-    audit's "472 ACH" (`docs/reports/audit_2026-12.md`, three places) and the adapted-room
-    report's "about 470" now say 473 (closing fixes, 2026-12-28).
+10. **The page rounds the room's 472.5 air changes an hour to 473.** It rounds a half up
+    (`Math.round`), and a unit test holds the room at 472.5 and the page's rounding to 473. The
+    audit (`docs/reports/audit_2026-12.md`, "472 ACH") and the adapted-room report ("about 470")
+    keep their own figures: they are records of past passes and are not rewritten (Alex,
+    2026-12-28). `2c8e4b4` had changed both to 473; the next commit restores them.
 11. **T2's spot walls.** The records settle that the trial's two spots are in the sum and that the
     spots did not overlap; they do not say why `perf_counter` ran fast against the date clock for
     five hours, and T2 says so rather than naming a cause.
