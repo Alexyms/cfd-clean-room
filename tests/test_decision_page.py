@@ -2422,6 +2422,7 @@ class TestWhatThePageShows:
                 "scope-validation": "VAL-021 is open",
                 "scope-deposition": "0.28 m/s",
                 "scope-detection": "60 s sample",
+                "scope-coverage": "held out from the choice",
             }.items():
                 assert words in texts[key], key
                 assert not hidden[key], key
