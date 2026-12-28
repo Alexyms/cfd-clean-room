@@ -1973,13 +1973,14 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
         best = dr.greedy(r, state["count"], floor, size, weights, budget)
         within = "" if budget is None else f" within {js_round(budget)} s"
         missed = int((~cov.detected).sum())
+        by = ", weighted by region" if len(set(weights.tolist())) > 1 else ""
         texts["placement"] = (
             f"The best {state['count']} places for sensors, marked on the map, detect "
-            f"{percent(best.shares[-1])} of likely releases{within}."
+            f"{percent(best.shares[-1])} of simulated releases{within}{by}."
         )
         texts["coverage"] = (
             f"These {n} sensor{'' if n == 1 else 's'} detect {percent(cov.share)} "
-            f"of likely releases{within}; {missed} of {every} release spots go unseen."
+            f"of simulated releases{within}{by}; {missed} of {every} release spots go unseen."
         )
         texts["placement-detail"] = (
             f"Your layout: {n} sensor{'' if n == 1 else 's'}. The best {state['count']} "
@@ -2621,6 +2622,75 @@ class TestWhatThePageShows:
         texts, _ = expect(shown, state)
         assert "is not among them." in texts["answer-backtrack"]
         assert out["answers"][0]["backtrack"] == texts["answer-backtrack"]
+
+
+# The earlier wording, kept in the model's rationales with its date.
+HISTORY = re.compile(r"Until 2026-12-28 .*?\(Alex, 2026-12-28\)")
+
+
+def one_line(path: Path) -> str:
+    """A text's words on one line, comment stars and line breaks dropped."""
+    text = re.sub(r"\n\s*\*(?!/)", " ", path.read_text(encoding="utf-8"))
+    return re.sub(r"\s+", " ", text)
+
+
+def current_texts() -> list[Path]:
+    """Every text that states what the tool answers today; past passes' reports are history."""
+    folders = {
+        "site/decision_tools": ("*.html", "*.js", "*.css"),
+        "System-model": ("*.sysml", "generated/*.md"),
+        "src": ("**/*.py",),
+        "scripts": ("**/*.py",),
+        "configs": ("**/*.yaml",),
+        "docs/reports/probe122": ("tables122.*",),
+        ".": ("README.md", "CLAUDE.md", "docs/CHARTER.md", "docs/PROJECT_PLAN.md"),
+    }
+    return [
+        path
+        for folder, patterns in folders.items()
+        for pattern in patterns
+        for path in sorted((ROOT / folder).glob(pattern))
+    ]
+
+
+@pytest.mark.unit
+class TestTheWording:
+    """Prompt 123, section 1: a share is of simulated releases, never of likely ones."""
+
+    def test_no_text_calls_a_release_likely(self) -> None:
+        """No spot is likelier than another by default, so nothing claims "likely releases"."""
+        texts = current_texts()
+        assert len(texts) > 60
+        for path in texts:
+            words = HISTORY.sub("", one_line(path))
+            assert not re.search(r"likely releases?\b", words, re.IGNORECASE), path
+
+    @pytest.mark.parametrize(
+        ("name", "said", "history"),
+        [
+            (
+                "05_requirements.sysml",
+                [
+                    "These 4 sensors detect N% of simulated releases. The best 4 detect M%.",
+                    "the share of simulated releases a layout of a given count detects",
+                ],
+                2,
+            ),
+            (
+                "03_logical.sysml",
+                ["what share of simulated releases a layout detects"],
+                1,
+            ),
+        ],
+    )
+    def test_the_models_texts_say_simulated(
+        self, name: str, said: list[str], history: int
+    ) -> None:
+        """REQ-U01, REQ-D08 and SupportDecisions, each with its earlier wording dated."""
+        words = one_line(ROOT / "System-model" / name)
+        for phrase in said:
+            assert words.count(phrase) == 1, phrase
+        assert len(HISTORY.findall(words)) == history
 
 
 # Each numeric control, the values no answer can use, and the default it

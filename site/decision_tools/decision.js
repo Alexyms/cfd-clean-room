@@ -890,13 +890,14 @@
       let missed = 0;
       for (let s = 0; s < R.nSpots; s++) if (!out.coverage.detected[s]) missed++;
       const within = state.budget == null ? "" : ` within ${Math.round(state.budget)} s`;
+      const by = weights.some((w) => w !== weights[0]) ? ", weighted by region" : "";
       const n = state.sensors.length;
       out.sentences.placement =
         `The best ${state.count} places for sensors, marked on the map, detect ` +
-        `${percent(out.greedy.shares[state.count - 1])} of likely releases${within}.`;
+        `${percent(out.greedy.shares[state.count - 1])} of simulated releases${within}${by}.`;
       out.sentences.coverage =
         `These ${n} sensor${n === 1 ? "" : "s"} detect ${percent(out.coverage.share)} ` +
-        `of likely releases${within}; ${missed} of ${R.nSpots} release spots go unseen.`;
+        `of simulated releases${within}${by}; ${missed} of ${R.nSpots} release spots go unseen.`;
     }
     out.sentences.backtrack = tracingWords(R, state, out, sized, level);
     if (!sized) {

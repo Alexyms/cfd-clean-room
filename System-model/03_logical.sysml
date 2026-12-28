@@ -78,9 +78,13 @@ package CFD_Logical {
     part def SupportDecisions {
         doc /*
          * Answers the questions a director acts on: where sensors should go,
-         * what share of likely releases a layout detects, where a detected
+         * what share of simulated releases a layout detects, where a detected
          * release could have come from, and how long until the whole room is
          * clean again, each answer with its assumptions and limits stated.
+         */
+        doc rationale /*
+         * Until 2026-12-28 this read "what share of likely releases": no release spot is likelier
+         * than another unless the user weights the regions (Alex, 2026-12-28).
          */
     }
 

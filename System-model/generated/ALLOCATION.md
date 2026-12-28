@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash b271cc9a805c073e). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash dd7c741a18b7e66a). Do not edit by hand. -->
 # Allocation of the physical parts to the functions
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `b271cc9a805c073e`
+- Model hash: `dd7c741a18b7e66a`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The logical layer (`CFD_Logical::CleanRoomTool`, prompt 115): what the system does, independent of the code that does it. Each part of the system (`CFD_Architecture::CleanRoomSimulation`) is allocated to a function; a capability is satisfied by a function, a design constraint by a part (`docs/model_migration/logical_layer.md`).
@@ -94,5 +94,5 @@ Each link is a dependency from the function that receives to the function that p
 | representTheRoomOnAGrid | RepresentTheRoomOnAGrid | Turns the room into the cells and faces the solvers work on, and classifies each cell as air or solid. Holds no field values. |
 | runAScenario | RunAScenario | Coordinates a run: the timeline of events, the airflow state each interval uses, the hand-over between intervals, checkpoints and restarts, and the order in which particles move, sensors read and records are written each step. |
 | solveTheAirflow | SolveTheAirflow | Finds the room's airflow for each state the scenario needs: the face velocities, and with the turbulence model the eddy viscosity, that conserve mass at every cell. States the regime it solved (a steady mean, or time-resolved) and refuses to hand on a state that did not meet its stopping rule. |
-| supportDecisions | SupportDecisions | Answers the questions a director acts on: where sensors should go, what share of likely releases a layout detects, where a detected release could have come from, and how long until the whole room is clean again, each answer with its assumptions and limits stated. |
+| supportDecisions | SupportDecisions | Answers the questions a director acts on: where sensors should go, what share of simulated releases a layout detects, where a detected release could have come from, and how long until the whole room is clean again, each answer with its assumptions and limits stated. |
 | watchTheSensors | WatchTheSensors | Reads each sensor's channels from the concentration fields without changing them, raises and clears alerts against the class limits, and reports detection latency. |

@@ -162,7 +162,7 @@ At one unit on prompt 113's records (the ladder's reading): median 43.7 s, 90th 
 
 ## The headline sentence
 
-> On this room's simulated releases, at the default noise floor and a release of one unit read on the 0.5 um channel, the best four sensors detect 45.7% of likely releases when scored on releases held out from their choice (5-fold cross-validation, 20 repeats; sd 4.7% over the folds), 46.9% when scored on the releases they were chosen on, against 20.4% for the room's configured four; under the candidate rules of `configs/decision/page.yaml` (nothing below 0.5 m, no stand over a floor return, on a door's leaf or within 1 m of a door, nothing in a gap under 0.5 m) and the scope and limits the page states.
+> On this room's simulated releases, at the default noise floor and a release of one unit read on the 0.5 um channel, the best four sensors detect 45.7% of simulated releases when scored on releases held out from their choice (5-fold cross-validation, 20 repeats; sd 4.7% over the folds), 46.9% when scored on the releases they were chosen on, against 20.4% for the room's configured four; under the candidate rules of `configs/decision/page.yaml` (nothing below 0.5 m, no stand over a floor return, on a door's leaf or within 1 m of a door, nothing in a gap under 0.5 m) and the scope and limits the page states.
 
 ## T5. Preamble c: the chained parity test's margin
 

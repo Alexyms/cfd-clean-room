@@ -555,7 +555,7 @@ def headline_sentence(new: dict) -> list[str]:
     return [
         "> On this room's simulated releases, at the default noise floor and a release of one unit "
         f"read on the 0.5 um channel, the best four sensors detect {pct(cv['best_mean'])} of "
-        f"likely releases when scored on releases held out from their choice (5-fold "
+        f"simulated releases when scored on releases held out from their choice (5-fold "
         f"cross-validation, 20 repeats; sd {pct(cv['best_sd'])} over the folds), "
         f"{pct(ins['best']['coverage'])} when scored on the releases they were chosen on, against "
         f"{pct(ins['configured']['coverage'])} for the room's configured four; under the candidate "
