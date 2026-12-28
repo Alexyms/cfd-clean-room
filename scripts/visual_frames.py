@@ -32,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.config import (  # noqa: E402 -- follows sys.path.insert
+    EventSpec,
     Initial,
     Replace,
     Set,
@@ -51,9 +52,10 @@ from src.scenarios import ScenarioManager  # noqa: E402 -- follows sys.path.inse
 from src.solver_transport import MassBudget  # noqa: E402 -- follows sys.path.insert
 
 SETTINGS_PATH = REPO_ROOT / "configs" / "display" / "visualize.yaml"
-# The layouts' names on every frame (prompt 109).
+# The layouts' keys (REQ-V03), and their names on every frame (prompt 123).
 CONFIGURED = "configured"
 SEARCHED = "searched"
+LAYOUT_LABELS = {CONFIGURED: "Original four", SEARCHED: "Best four"}
 # A playback instant within this many seconds after a stored frame's time
 # shows that frame: the clock's sums of a step land on a stored time only to
 # rounding, and a frame shown one video frame late by rounding is a frame the
@@ -84,6 +86,7 @@ _SETTINGS_KEYS = (
     "video",
     "motion",
     "searched_layout",
+    "labels",
     "deposition_sizes",
     "scenarios",
 )
@@ -198,6 +201,8 @@ class Settings:
         The searched layout.
     searched_source : str
         Where the searched layout comes from.
+    labels : Mapping[str, str]
+        What a frame calls each obstacle and event, by its configured name.
     deposition_sizes : tuple[float, ...]
         The diameters compared by deposited share, metres.
     scenarios : tuple[ScenarioSettings, ...]
@@ -218,6 +223,7 @@ class Settings:
     motion: MotionSettings
     searched: tuple[SensorPosition, ...]
     searched_source: str
+    labels: Mapping[str, str]
     deposition_sizes: tuple[float, ...]
     scenarios: tuple[ScenarioSettings, ...]
 
@@ -435,6 +441,11 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
     if len({sensor.name for sensor in sensors}) != len(sensors):
         raise ValueError("searched_layout.sensors repeats a name")
 
+    labels = {
+        _text(name, "a label's configured name"): _text(label, f"labels.{name}")
+        for name, label in _mapping(raw["labels"], "labels").items()
+    }
+
     sizes_raw = raw["deposition_sizes"]
     if not isinstance(sizes_raw, list) or len(sizes_raw) != 2:
         raise ValueError("deposition_sizes must list two diameters")
@@ -487,6 +498,7 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         motion=motion,
         searched=tuple(sensors),
         searched_source=_text(layout["source"], "searched_layout.source"),
+        labels=labels,
         deposition_sizes=sizes,
         scenarios=tuple(scenarios),
     )
@@ -1181,10 +1193,11 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
         If the run file does not exist, naming its path.
     ValueError
         If the file's ``/arrival/`` is not of the cumulative counting, the
-        shown channel is not a configured class, or a sensor's cell is SOLID.
+        shown channel is not a configured class, a sensor's cell is SOLID, or
+        a stored frame lights a sensor before its ``/arrival/`` does.
     KeyError
         If the file has no frames, no ``/arrival/`` or no flow state of an
-        interval.
+        interval, or the settings give an obstacle or event no label.
     """
     path = settings.run_path(name)
     if not path.exists():
@@ -1194,6 +1207,13 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
     config = SimConfig.from_dict(mapping)
     if config.scenario is None:
         raise ValueError(f"{path} records no scenario section")
+    unlabelled = [
+        named.name
+        for named in (*config.obstacles, *contaminating(config))
+        if named.name not in settings.labels
+    ]
+    if unlabelled:
+        raise KeyError(f"labels gives {', '.join(unlabelled)} of {path} no words")
     mesh = Mesh(config)
     live = mesh.cell_type != SOLID
 
@@ -1240,6 +1260,7 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
     }
     latencies = {name: lat[:, k] for name, lat in at_cells.items()}
     first_alarms = {name: lat.min(axis=2) for name, lat in at_cells.items()}
+    check_first_lights(times, states, layouts, arrival.first_above[:, k])
     onsets = contaminating_events(config.scenario)
     by_name = {event.name: event for event in config.scenario.events}
     starts_dirty = any(
@@ -1292,79 +1313,126 @@ def load_scenario(settings: Settings, name: str) -> ScenarioFrames:
     )
 
 
+def contaminating(config: SimConfig) -> tuple[EventSpec, ...]:
+    """The run's events that bring contamination in after its start."""
+    assert config.scenario is not None
+    return tuple(
+        event
+        for event in config.scenario.events
+        if carries_contamination(event) and not isinstance(event.change, Initial)
+    )
+
+
+def check_first_lights(
+    times: np.ndarray,
+    states: Mapping[str, np.ndarray],
+    layouts: Sequence[Layout],
+    first_above: np.ndarray,
+) -> None:
+    """Refuse a stored frame that lights a sensor the arrival map has not lit yet.
+
+    The two are written apart: the map at every step of the march, the frames
+    at the output interval. The converse is allowed: a crossing shorter than
+    the interval between frames is in the map alone.
+
+    Parameters
+    ----------
+    times : np.ndarray
+        The stored frames' times, seconds, [frames].
+    states : Mapping[str, np.ndarray]
+        Each layout's sensors' states, [frames, sensors] bool.
+    layouts : Sequence[Layout]
+        The layouts, with their sensors' cells.
+    first_above : np.ndarray
+        [events, ny, nx]: when each cell first reached the limit on the shown
+        channel at or after each event's onset, seconds; inf where never.
+
+    Raises
+    ------
+    ValueError
+        Naming the first sensor and frame that disagree.
+    """
+    for layout in layouts:
+        for s, (j, i) in enumerate(layout.cells):
+            lit = np.nonzero(states[layout.name][:, s])[0]
+            earliest = float(first_above[:, j, i].min())
+            if lit.size and times[lit[0]] < earliest:
+                raise ValueError(
+                    f"the {layout.name} layout's sensor {layout.sensors[s]} is on in "
+                    f"the frame at {times[lit[0]]:.3f} s, before its first arrival "
+                    f"at {earliest:.3f} s"
+                )
+
+
 def _scientific(value: float) -> str:
     """VALUE to four significant figures as 1.234e-5 (no padded exponent)."""
     mantissa, exponent = f"{value:.3e}".split("e")
     return f"{mantissa}e{int(exponent)}"
 
 
-def _alarm(scenario: ScenarioFrames, layout: str) -> str:
-    """A layout's first alarm on the shown channel as the table prints it."""
+def _first(scenario: ScenarioFrames, layout: str) -> str:
+    """When a layout's first sensor lights and which, as the table prints it."""
     if scenario.starts_dirty:
-        return "none printed"
+        return "lit at the start"
     first = scenario.first_alarm(layout)
-    return "never" if math.isinf(first) else f"{first:.3f}"
+    if math.isinf(first):
+        return "never"
+    sensor = int(np.argmin(scenario.latencies[layout][0]))
+    x, _ = scenario.layout(layout).positions[sensor]
+    return f"{first:.2f} s after onset, the sensor at x = {x:.2f} m"
+
+
+def _last(scenario: ScenarioFrames, layout: str) -> str:
+    """The last stored frame with a sensor of the layout lit, as the table prints it."""
+    lit = np.nonzero(scenario.states[layout].any(axis=1))[0]
+    return f"{scenario.times[lit[-1]]:.2f}" if lit.size else "none"
 
 
 def table_text(scenarios: Sequence[ScenarioFrames], settings: Settings) -> str:
-    """The pass's control table, generated from the derived frames.
+    """What each layout does in each scenario, generated from the derived frames.
 
     Parameters
     ----------
     scenarios : Sequence[ScenarioFrames]
         The scenarios, in the table's order.
     settings : Settings
-        Supplies the deposition sizes.
+        Supplies the frames' names and the deposition sizes.
 
     Returns
     -------
     str
-        A Markdown table: per scenario, each layout's first alarm on the
+        Two Markdown tables: per scenario and layout, the first alarm on the
         shown channel (from ``/arrival/``), the stored frames on which each
-        searched sensor is on and the two classes' deposited shares; then
-        the frames each configured sensor is on where the room starts dirty,
-        and the searched layout's worst first alarm over every channel and
-        every release event.
+        sensor is lit and the last of them; and per scenario, the two
+        classes' deposited shares (REQ-V02).
     """
     first = scenarios[0]
-    channel_um = first.config.particle_sizes[first.channel] * 1.0e6
     small, large = (
         first.config.particle_sizes[class_of(first.config, d)] * 1.0e6
         for d in settings.deposition_sizes
     )
     lines = [
-        f"| Scenario | First alarm, configured | First alarm, searched, {channel_um:g} um "
-        f"channel (s) | Frames each searched sensor is on | Deposited share, "
-        f"{small:g} um | Deposited share, {large:g} um |",
+        "| Scenario | Layout | First sensor lit | Stored frames each sensor is lit "
+        "| Of | Last lit frame (s) |",
         "|---|---|---|---|---|---|",
     ]
-    notes = []
-    worst = -math.inf
-    units = 0
     for scenario in scenarios:
-        on = scenario.states[SEARCHED].sum(axis=0)
+        for layout in scenario.layouts:
+            on = scenario.states[layout.name].sum(axis=0)
+            lines.append(
+                f"| {scenario.name} | {LAYOUT_LABELS[layout.name]} | "
+                f"{_first(scenario, layout.name)} | {', '.join(str(n) for n in on)} | "
+                f"{scenario.times.size} | {_last(scenario, layout.name)} |"
+            )
+    lines += [
+        "",
+        f"| Scenario | Deposited share, {small:g} um | Deposited share, {large:g} um |",
+        "|---|---|---|",
+    ]
+    for scenario in scenarios:
         shares = [
             _scientific(scenario.deposited[class_of(scenario.config, d)])
             for d in settings.deposition_sizes
         ]
-        lines.append(
-            f"| {scenario.name} | {_alarm(scenario, CONFIGURED)} | "
-            f"{_alarm(scenario, SEARCHED)} | {', '.join(str(n) for n in on)} | "
-            f"{shares[0]} | {shares[1]} |"
-        )
-        if scenario.starts_dirty:
-            counts = scenario.states[CONFIGURED].sum(axis=0)
-            listed = ", ".join(str(n) for n in counts[:-1])
-            notes.append(
-                f"The {scenario.name} scenario's configured sensors are on for "
-                f"{listed} and {counts[-1]} frames."
-            )
-        else:
-            alarms = scenario.first_alarms[SEARCHED]
-            worst = max(worst, float(alarms.max()))
-            units += alarms.size
-    notes.append(
-        f"Over all {units} units (release event and channel), the searched "
-        f"layout's worst first alarm is {worst:.4f} s."
-    )
-    return "\n".join(lines) + "\n\n" + "\n".join(notes) + "\n"
+        lines.append(f"| {scenario.name} | {shares[0]} | {shares[1]} |")
+    return "\n".join(lines) + "\n"
