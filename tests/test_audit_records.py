@@ -113,7 +113,12 @@ class TestTheRound3Tables:
 
 @pytest.mark.unit
 class TestTheTimeStepSpread:
-    """P8's spread reads the peak times of the detecting sensors only."""
+    """P8 scores every point with a positive peak, as committed before the runs.
+
+    The rule is ``85b9024``'s; the split into detecting sensors and quiet
+    points is reported beside it and does not change the score. Each test names
+    the plant that makes it fail.
+    """
 
     @staticmethod
     def _record() -> dict:
@@ -128,25 +133,68 @@ class TestTheTimeStepSpread:
                 "points": {
                     "seen": point(1.0, 1.0e4, 30.0),
                     "quiet": point(None, 1.0e-100, 50.0),
+                    "dark": point(None, 0.0, 0.0),
                 },
                 "room_clean": {"1": 90.0},
             }
         return {"runs": runs}
 
-    def test_a_quiet_points_peak_time_is_kept_apart(self) -> None:
+    def test_a_quiet_points_peak_time_counts_in_the_score(self) -> None:
+        """Fails if the score reads the detecting sensors alone (1033f15's rule)."""
         record = self._record()
         record["runs"]["0.1"]["points"]["quiet"]["peak_time"] = 51.0
         spread = _load("tables122").cfl_spread(record)
-        assert spread["peak_time"] == 0.0
+        assert spread["peak_time"] == pytest.approx(1.0)
         assert spread["peak_time_quiet"] == pytest.approx(1.0)
+        assert spread["peak_time_detecting"] == 0.0
         assert spread["peak_quiet"] == pytest.approx(1.0e-100)
 
     def test_a_detecting_sensors_peak_time_counts(self) -> None:
+        """Fails if the detecting sensors are left out of the score or of their own spread."""
         record = self._record()
         record["runs"]["0.1"]["points"]["seen"]["peak_time"] = 31.0
         spread = _load("tables122").cfl_spread(record)
         assert spread["peak_time"] == pytest.approx(1.0)
+        assert spread["peak_time_detecting"] == pytest.approx(1.0)
         assert spread["peak_time_quiet"] == 0.0
+
+    def test_a_point_with_no_peak_is_left_out(self) -> None:
+        """Fails if a point the release never reaches (peak 0) enters the score."""
+        record = self._record()
+        record["runs"]["0.1"]["points"]["dark"]["peak_time"] = 5.0
+        spread = _load("tables122").cfl_spread(record)
+        assert spread["peak_time"] == 0.0
+        assert spread["peak_time_quiet"] == 0.0
+
+
+class TestTheSpotClock:
+    """The batch record's account of why the spot walls sum past the batch."""
+
+    @staticmethod
+    def _rows() -> list[dict]:
+        # Two trial spots before the batch's start, then four of the batch: in
+        # its first hour the walls are 1.1 of the date clock's time between the
+        # stamps, in its second 0.9 (set-up between spots).
+        stamps = [
+            ("2026-12-26T09:58:00", 50.0),
+            ("2026-12-26T09:59:00", 50.0),
+            ("2026-12-26T10:10:00", 600.0),
+            ("2026-12-26T10:20:00", 660.0),
+            ("2026-12-26T11:10:00", 2700.0),
+            ("2026-12-26T11:20:00", 540.0),
+        ]
+        return [{"finished": t, "wall_seconds": w} for t, w in stamps]
+
+    def test_the_trial_and_the_hours_are_kept_apart(self) -> None:
+        """Fails if the trial's spots are counted in the batch, or an hour's ratio is off."""
+        clock = _load("batch122").spot_clock(self._rows(), "2026-12-26T10:00:00-08:00")
+        assert (clock["trial_spots"], clock["trial_walls"]) == (2, 100.0)
+        assert (clock["batch_spots"], clock["batch_walls"]) == (4, 4500.0)
+        assert clock["batch_date_span"] == 4800.0
+        hours = [(h["hour"], h["spots"]) for h in clock["by_hour"]]
+        assert hours == [(0, 1), (1, 2)]
+        assert clock["by_hour"][0]["walls_per_date_second"] == pytest.approx(1.1)
+        assert clock["by_hour"][1]["walls_per_date_second"] == pytest.approx(0.9)
 
 
 @pytest.mark.integration

@@ -50,5 +50,59 @@
   "windows_seconds": 71.58938598632812,
   "wsl_per_windows": 1.0136006993334161,
   "end": "flow end exit 0"
+ },
+ "spot_clock": {
+  "trial_spots": 2,
+  "trial_walls": 162.370038087,
+  "batch_spots": 420,
+  "batch_walls": 30554.983627291967,
+  "batch_date_span": 29284.0,
+  "by_hour": [
+   {
+    "hour": 0,
+    "spots": 55,
+    "walls_per_date_second": 1.0796565041303965
+   },
+   {
+    "hour": 1,
+    "spots": 54,
+    "walls_per_date_second": 1.081001138206753
+   },
+   {
+    "hour": 2,
+    "spots": 53,
+    "walls_per_date_second": 1.0794461323368416
+   },
+   {
+    "hour": 3,
+    "spots": 61,
+    "walls_per_date_second": 1.0713086389936326
+   },
+   {
+    "hour": 4,
+    "spots": 50,
+    "walls_per_date_second": 1.0530223149627973
+   },
+   {
+    "hour": 5,
+    "spots": 47,
+    "walls_per_date_second": 0.9968648151734413
+   },
+   {
+    "hour": 6,
+    "spots": 49,
+    "walls_per_date_second": 0.9962028054603793
+   },
+   {
+    "hour": 7,
+    "spots": 44,
+    "walls_per_date_second": 0.9966633375746374
+   },
+   {
+    "hour": 8,
+    "spots": 6,
+    "walls_per_date_second": 0.9941002986465005
+   }
+  ]
  }
 }

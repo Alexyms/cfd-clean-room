@@ -14,6 +14,7 @@ WSL2's clock ran at against Windows' over the same stretch (prompt 122, 2d).
 
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import h5py
@@ -106,7 +107,51 @@ def build(log: Path, spots: Path, records: Path) -> str:
         "batch": stretch(found, "batch start ", "batch end"),
         "flow": stretch(found, "flow start", "flow end"),
     }
+    record["spot_clock"] = spot_clock(rows, record["batch"]["from"])
     return json.dumps(record, indent=1) + "\n"
+
+
+def spot_clock(rows: list[dict], batch_from: str) -> dict:
+    """Why the spot runs' walls sum past the batch: the trial's spots, and the two clocks.
+
+    A spot's wall is WSL2's ``perf_counter``; its ``finished`` stamp, and the
+    batch's own start and end, are WSL2's date clock (whole seconds). The
+    spots run one after another (``run_batch`` is one loop in one process),
+    so between two ``finished`` stamps the later spot's wall plus the set-up
+    between the two is all that passes. Each hour of the batch gives the
+    ratio of the walls to the date clock's time between the stamps: below one
+    by the set-up where the two clocks agree.
+    """
+    start = datetime.fromisoformat(batch_from).replace(tzinfo=None)
+    since = [
+        (datetime.fromisoformat(r["finished"]) - start).total_seconds() for r in rows
+    ]
+    walls = [r["wall_seconds"] for r in rows]
+    trial = [w for w, t in zip(walls, since, strict=True) if t <= 0.0]
+    batch = [n for n, t in enumerate(since) if t > 0.0]
+    by_hour = []
+    for hour in range(int(since[-1] // 3600.0) + 1):
+        picked = [
+            n for n in batch[1:] if hour * 3600.0 < since[n] <= (hour + 1) * 3600.0
+        ]
+        if not picked:
+            continue
+        span = since[picked[-1]] - since[picked[0] - 1]
+        by_hour.append(
+            {
+                "hour": hour,
+                "spots": len(picked),
+                "walls_per_date_second": sum(walls[n] for n in picked) / span,
+            }
+        )
+    return {
+        "trial_spots": len(trial),
+        "trial_walls": float(sum(trial)),
+        "batch_spots": len(batch),
+        "batch_walls": float(sum(walls[n] for n in batch)),
+        "batch_date_span": since[batch[-1]],
+        "by_hour": by_hour,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

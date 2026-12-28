@@ -63,16 +63,18 @@ def size_row(clean: dict, size: float) -> dict:
 def cfl_spread(cfl: dict) -> dict:
     """The largest spread between the three runs, and at CFL 0.4 against 0.1, of each time.
 
-    Peak times are those of the detecting sensors, the points that reach the
-    default floor (level "1") in all three runs, as P8 is worded; a point the
-    release never brings to the floor peaks at a reading tens of orders below
-    it, whose time is kept apart (``peak_time_quiet``) and bears on nothing.
+    ``peak_time`` is P8's scoring rule as committed with the scripts at
+    ``85b9024``, before the runs: every point with a positive peak at CFL 0.4.
+    It is also split in two for the reader: ``peak_time_detecting``, the points
+    that reach the default floor (level "1") in all three runs, and
+    ``peak_time_quiet``, the rest, whose largest peak is ``peak_quiet``.
     """
     runs = cfl["runs"]
     out = {
         "first_reach": 0.0,
         "first_reach_04_01": 0.0,
         "peak_time": 0.0,
+        "peak_time_detecting": 0.0,
         "peak_time_quiet": 0.0,
         "peak_quiet": 0.0,
         "clean": 0.0,
@@ -90,10 +92,13 @@ def cfl_spread(cfl: dict) -> dict:
                 out["first_reach_04_01"], abs(values[0] - values[2])
             )
         peaks = [runs[c]["points"][name]["peak_time"] for c in CFLS]
+        if runs["0.4"]["points"][name]["peak"] <= 0.0:
+            continue
+        out["peak_time"] = max(out["peak_time"], max(peaks) - min(peaks))
         detects = all(
             runs[c]["points"][name]["first_reach"]["1"] is not None for c in CFLS
         )
-        key = "peak_time" if detects else "peak_time_quiet"
+        key = "peak_time_detecting" if detects else "peak_time_quiet"
         out[key] = max(out[key], max(peaks) - min(peaks))
         if not detects:
             quiet = max(runs[c]["points"][name]["peak"] for c in CFLS)
@@ -174,10 +179,12 @@ def predictions(base: dict, new: dict, cfl: dict, batch: dict) -> list[str]:
         ),
         (
             "P8",
-            "Time-step study: arrival, peak and clean times at the detecting sensors",
+            "Time-step study: arrival, peak and clean times",
             f"each within one frame at CFL 0.4 ({spread['frame_04']:.3f} s)",
-            f"arrival {spread['first_reach']:.3f} s, peak time {spread['peak_time']:.3f} s, "
-            f"clean {spread['clean']:.3f} s",
+            f"arrival {spread['first_reach']:.3f} s; peak time {spread['peak_time']:.3f} s "
+            f"(the quiet points: {spread['peak_time_quiet']:.3f} s, at peaks of "
+            f"{spread['peak_quiet']:.1e} per m3 or less; the detecting sensors: "
+            f"{spread['peak_time_detecting']:.3f} s); clean {spread['clean']:.3f} s",
             max(spread["first_reach"], spread["peak_time"], spread["clean"])
             <= spread["frame_04"],
         ),
@@ -189,10 +196,16 @@ def predictions(base: dict, new: dict, cfl: dict, batch: dict) -> list[str]:
             7.0 <= hours <= 11.0,
         ),
     ]
-    return table(
-        ["", "Quantity", "Predicted", "Recorded", "Verdict"],
-        [[n, q, p, r, "holds" if ok else "MISSES"] for n, q, p, r, ok in rows],
-    )
+    return [
+        *table(
+            ["", "Quantity", "Predicted", "Recorded", "Verdict"],
+            [[n, q, p, r, "holds" if ok else "MISSES"] for n, q, p, r, ok in rows],
+        ),
+        "P8 is scored by the rule committed with this script before the runs (`85b9024`: "
+        "every point with a positive peak). Commit `1033f15`, labelled `docs`, narrowed that "
+        "rule to the detecting sensors after the result; the closing fixes of 2026-12-28 put it back.",
+        "",
+    ]
 
 
 def batch_table(batch: dict, new: dict) -> list[str]:
@@ -237,11 +250,30 @@ def batch_table(batch: dict, new: dict) -> list[str]:
         [
             "Spot runs, WSL2's perf_counter (the batch's own)",
             f"median {batch['spot_wall_wsl']['median']:.1f} s, {batch['spot_wall_wsl']['min']:.1f} "
-            f"to {batch['spot_wall_wsl']['max']:.1f} s, sum {batch['spot_wall_wsl']['sum'] / 3600.0:.2f} hours "
-            "(approximate on Windows' clock: WSL2's ran at the rate above)",
+            f"to {batch['spot_wall_wsl']['max']:.1f} s, sum {batch['spot_wall_wsl']['sum'] / 3600.0:.2f} hours",
         ],
     ]
-    return table(["Item", "Record"], rows)
+    lines = table(["Item", "Record"], rows)
+    clock = batch["spot_clock"]
+    ratios = [h["walls_per_date_second"] for h in clock["by_hour"]]
+    fast = [h["hour"] for h in clock["by_hour"] if h["walls_per_date_second"] > 1.0]
+    lines += [
+        "Why the spot runs sum past the whole batch: the sum holds the trial's "
+        f"{clock['trial_spots']} spots ({clock['trial_walls']:.0f} s), and the walls are WSL2's "
+        "`perf_counter`, where the batch's times above are WSL2's date clock, which kept with "
+        f"Windows'. The {clock['batch_spots']} spots of the batch sum {clock['batch_walls']:.0f} s "
+        f"of `perf_counter` against {clock['batch_date_span']:.0f} s of the date clock from the "
+        "batch's start to the last spot's end. The spots ran one at a time (one loop in one "
+        "process), so they did not overlap. Hour by hour, the walls ran "
+        f"{min(r for r in ratios if r > 1.0):.3f} to {max(ratios):.3f} s per date second in hours "
+        f"{fast[0]} to {fast[-1]} of the batch and {min(ratios):.3f} to "
+        f"{max(r for r in ratios if r <= 1.0):.3f} after, short of one by the set-up between "
+        "spots. The records show `perf_counter` running fast against the date clock for those "
+        "hours; why it did is not in them. The spot walls are therefore not times on Windows' "
+        "clock, and no prediction or decision is read from them.",
+        "",
+    ]
+    return lines
 
 
 def cfl_table(cfl: dict) -> list[str]:
@@ -283,7 +315,7 @@ def cfl_table(cfl: dict) -> list[str]:
     lines.append(
         f"Spread between the three: arrival {spread['first_reach']:.3f} s (CFL 0.4 against 0.1: "
         f"{spread['first_reach_04_01']:.3f} s), peak time at the detecting sensors "
-        f"{spread['peak_time']:.3f} s, room clean {spread['clean']:.3f} s; a frame at CFL 0.4 "
+        f"{spread['peak_time_detecting']:.3f} s, room clean {spread['clean']:.3f} s; a frame at CFL 0.4 "
         f"is {spread['frame_04']:.4f} s. At the points the release never brings to the floor "
         f"the peak's time spreads by {spread['peak_time_quiet']:.3f} s, at peaks of "
         f"{spread['peak_quiet']:.1e} per m3 or less for a unit release."
