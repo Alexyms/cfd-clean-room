@@ -12,6 +12,12 @@
   {"name": "Page plants on the product (percentile_rank_off, spread_first_only, interval_latest_wrong)", "result": "each caught"},
   {"name": "Reference plants (np.percentile for nearest rank, the first pair for the widest)", "result": "each caught"},
   {"name": "Spread rule (a quiet point's peak time kept apart)", "result": "the old rule fails its unit test"},
-  {"name": "ruff format --check, ruff check; tests/test_ci_workflow.py", "result": "clean; 7 passed"}
+  {"name": "ruff format --check, ruff check; tests/test_ci_workflow.py", "result": "clean; 7 passed"},
+  {"name": "Closing fixes (2026-12-28): collected, Windows at 65ce42f", "result": "4262 (4254 and the 8 new tests)"},
+  {"name": "Closing fixes: collected, WSL2 at 65ce42f in a fresh clone", "result": "12250, the tester's 12242 and the 8 new tests; the 10375 above is not what the same command gives now"},
+  {"name": "Closing fixes: CI-like test job on Linux at 65ce42f, four parts", "result": "4181 passed, 94 skipped, 0 failed"},
+  {"name": "Closing fixes: model validate, views --check and reconcile against that job and 0882e8d's core job (core and its tests unchanged since but one docstring)", "result": "0 errors, 0 warnings; current; PASS on every check; REQ-D08 UNVERIFIED, as before; system map current"},
+  {"name": "Closing fixes: the decision page, audit records, core flow and reference tests on Windows on this round's product records", "result": "255 passed, 1 skipped, 0 failed"},
+  {"name": "Closing fixes: plants (P8's narrowed rule, the trial counted in the batch, four on air_changes, floor for round, five scope words)", "result": "12 of 12 caught"}
  ]
 }

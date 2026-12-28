@@ -192,3 +192,9 @@ Each the largest over the test's cases of max|core - reference| / (level one x m
 | Reference plants (np.percentile for nearest rank, the first pair for the widest) | each caught |
 | Spread rule (a quiet point's peak time kept apart) | the old rule fails its unit test |
 | ruff format --check, ruff check; tests/test_ci_workflow.py | clean; 7 passed |
+| Closing fixes (2026-12-28): collected, Windows at 65ce42f | 4262 (4254 and the 8 new tests) |
+| Closing fixes: collected, WSL2 at 65ce42f in a fresh clone | 12250, the tester's 12242 and the 8 new tests; the 10375 above is not what the same command gives now |
+| Closing fixes: CI-like test job on Linux at 65ce42f, four parts | 4181 passed, 94 skipped, 0 failed |
+| Closing fixes: model validate, views --check and reconcile against that job and 0882e8d's core job (core and its tests unchanged since but one docstring) | 0 errors, 0 warnings; current; PASS on every check; REQ-D08 UNVERIFIED, as before; system map current |
+| Closing fixes: the decision page, audit records, core flow and reference tests on Windows on this round's product records | 255 passed, 1 skipped, 0 failed |
+| Closing fixes: plants (P8's narrowed rule, the trial counted in the batch, four on air_changes, floor for round, five scope words) | 12 of 12 caught |

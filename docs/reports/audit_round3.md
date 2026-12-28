@@ -1,6 +1,6 @@
 # Audit round 3: the decision tools on the new code
 
-**Date:** 2026-12-20 to 2026-12-27
+**Date:** 2026-12-20 to 2026-12-28
 **Prompt:** `docs/prompts/cc-prompt-122-audit-decisions.md`
 **Branch:** `fix/audit-decisions` off `4fd2c64`, unpushed
 **Predictions:** `docs/reports/audit_round3_predictions.md`, committed alone at `bc9ada7` before the
@@ -31,11 +31,15 @@ step.
 | `5e1e89c` | 5: the page's scope and limits, the clean time's tail, the tracings' spread and interval, the one-sensor warning; Node parity and page tests |
 | `72d0dc2` | The model's generated views for VAL-025 and OBL-T03-2 |
 | `85b9024` | The batch, time-step and tables scripts |
-| `1033f15` | The records of the batch, the headline tables and the time-step study |
+| `1033f15` | The records of the batch, the headline tables and the time-step study; labelled `docs`, it also narrowed P8's scoring rule in `tables122.py` (see The predictions, scored) |
 | `267e13b` | The product page tests read records that carry their flow |
 | `0882e8d` | The tables and their record tests |
 | `1cdb99b` | The page's scope line on in-sample coverage, with its test |
-| this commit | The reports: this one, the errata, `docs/STATUS.md` |
+| `ace97c6` | The reports: this one, the errata, `docs/STATUS.md` |
+| `6ee4c0c` | Closing fixes (Alex, 2026-12-28, on the review and test): P8 scored a miss by the rule committed before the runs; T2's spot times explained from the records |
+| `2c8e4b4` | Closing fixes: the page's VAL-021 status and coverage figures; tests of `air_changes` and of each scope item's words; 472.5 is 473 everywhere |
+| `65ce42f` | Closing fixes: the parity test's docstring keeps to what was measured |
+| this commit | Closing fixes: this report, `docs/STATUS.md`, T6's checks |
 
 The runs of record are from `85b9024`, its tracked tree clean but for `tests/test_audit_records.py`
 (T2's provenance; `runs.log` lists the file at the batch's start), which no run reads.
@@ -58,12 +62,17 @@ The runs of record are from `85b9024`, its tracked tree clean but for `tests/tes
 
 ## The predictions, scored
 
-T1. All nine hold. P8 is scored on the detecting sensors, as the prediction is worded ("each
-detecting sensor's first reach ... the peak times"). The script as committed at `85b9024` counted
-the peak time of every point with a positive peak, and so scored P8 a miss on points the release
-never brings within 60 orders of the floor, whose peak times spread by 0.46 s; `1033f15` keeps
-those apart and T3 states their spread beside the detecting sensors'. This is a change to a
-scoring script after the run; it is listed under Decisions I made, with the reason.
+T1. Eight hold and P8 misses. P8 is scored by the rule committed with the scoring script at
+`85b9024`, before the runs: the peak time of every point with a positive peak. On that rule the
+peak time spreads by 0.457 s against a frame of 0.362 s at CFL 0.4; the spread comes from the
+points the release never brings to the floor (peaks of 5.2e-63 per m3 or less), and at the
+detecting sensors it is 0.183 s. T1's row states both. No first reach or clean time moves by a
+frame, so the prompt's stop (a detection or clean time moved by more than a frame) is not reached.
+
+When P8 first scored a miss I narrowed its rule to the detecting sensors and scored it "holds".
+That change went in with `1033f15`, a commit labelled `docs` that also changed the scoring script,
+after the result. Alex ruled on 2026-12-28 that P8 is scored as first scored, a miss, and the
+rule committed before the runs is back in `tables122.py`.
 
 ## The batch
 
@@ -71,7 +80,11 @@ T2. 422 spots of 422, no restart after an error 719, the flow stopped by rule v6
 `flow_stop_reason`, `flow_rule_version` and `flow_sha256` attributes the page converter reads).
 The trial ran first, from the same commit. Wall times carry their clock: the batch's on Windows'
 and WSL2's, with the rate WSL2's ran at over the same stretch; the spot runs' on WSL2's
-`perf_counter` alone, labelled approximate on Windows'. The records are
+`perf_counter` alone. Those walls sum past the whole batch, and T2's note says why from the
+records: the sum holds the trial's two spots, and for the batch's first five hours `perf_counter`
+ran fast against WSL2's date clock, which kept with Windows'. The spots ran one at a time, so they
+did not overlap; why `perf_counter` ran fast is not in the records, and no prediction or decision
+reads the spot walls. The records are
 `results/decision/release_records_122.h5` (local); prompt 113's file is kept beside it as the
 baseline of `headline_base.json`.
 
@@ -142,20 +155,17 @@ Windows suite.
 
 ## Decisions I made
 
-1. **P8 read on the detecting sensors.** The committed prediction names each detecting sensor's
-   first reach and "the peak times"; the script counted every point with a positive peak, which
-   includes points whose peak is 1e-63 per m3 or less, a numerical tail. I read "the peak times" as
-   the detecting sensors', changed the script to that after seeing the miss, kept the other
-   points' spread in T3, and added a unit test of the rule. A reviewer who reads the prediction as
-   every point should score P8 a miss on peak time alone; no detection or clean time moved by a
-   frame, so the prompt's own stop does not apply either way.
+1. **P8 read on the detecting sensors, withdrawn.** I narrowed P8's scoring rule to the
+   detecting sensors after it missed (in `1033f15`). Alex ruled on 2026-12-28 that it is scored as
+   first scored; the committed rule is back and P8 is a miss (The predictions, scored).
 2. **The time-step spot**, (1.2, 0.8) m, is one I chose, before the runs, from the spots whose
    run is not capped and that a best-four sensor and a configured sensor both detect: the two
    detections come 1.6 s and 6.7 s after the release, so the study reads an early and a later
    arrival in one run.
 3. **The page's coverage stays in sample.** The page computes coverage for any layout the reader
    draws, so it cannot cross-validate it; a scope line (`scope-coverage`) says the share is scored
-   on the releases the best layout is chosen on, that held out it is a little less and that a
+   on the releases the best layout is chosen on, gives the best four's 46.9% in sample and 45.7%
+   held out at the default settings (the headline record's, which a page test reads), says that a
    layout does not carry to a part of the room its choice did not see, and points here. The
    headline sentence with its cross-validated figure is the reports', not the page's.
 4. **Percentiles by nearest rank** (`dr.percentile`), the same in the page, so the p90 of 422
@@ -175,12 +185,20 @@ Windows suite.
 9. **Commit order.** The headline script and its baseline (`faa2e7d`) came before the predictions,
    so the predictions were made against the baseline the prompt names; the configuration change
    and every run of record came after them.
+10. **One rounding of the room's 472.5 air changes an hour: 473.** The page rounds a half up
+    (`Math.round`), and a unit test holds the room at 472.5 and the page's rounding to 473; the
+    audit's "472 ACH" (`docs/reports/audit_2026-12.md`, three places) and the adapted-room
+    report's "about 470" now say 473 (closing fixes, 2026-12-28).
+11. **T2's spot walls.** The records settle that the trial's two spots are in the sum and that the
+    spots did not overlap; they do not say why `perf_counter` ran fast against the date clock for
+    five hours, and T2 says so rather than naming a cause.
 
 ## Decisions escalated
 
-None in this pass. No stop condition came up: the flow stopped by rule v6, the cross-validated
-best four are above the configured four in every fold, every headline prediction held, and the
-time-step study moved no detection or clean time by a frame.
+None in the build. No stop condition came up: the flow stopped by rule v6, the cross-validated
+best four are above the configured four in every fold, every prediction on a headline quantity
+held (P1 to P7), and the time-step study moved no detection or clean time by a frame. P8's
+scoring went to Alex through the review and test, and Alex settled it (2026-12-28).
 
 ## Known limits
 
@@ -190,6 +208,15 @@ time-step study moved no detection or clean time by a frame.
 - The spots never shown clean are at the room's right end; their clean time is a lower bound.
 - The parity margin (preamble c) is measured on this machine's arithmetic and the runner's
   emulated settings, not on CI's runner itself.
+
+## Lessons
+
+- **Freeze the scoring script with the predictions.** The predictions were committed alone and
+  first, but the script that scores them was committed separately and could still be changed after
+  a result; P8's rule was. The next round commits the scoring code in the predictions' commit and
+  changes it after a run only as a new, labelled finding, with the first score kept.
+- **A commit's type says what it changes.** `1033f15` was labelled `docs` and changed a scoring
+  script; a reviewer reading subjects would not have looked there.
 
 ## Model feedback
 
