@@ -61,9 +61,22 @@ def size_row(clean: dict, size: float) -> dict:
 
 
 def cfl_spread(cfl: dict) -> dict:
-    """The largest spread between the three runs, and at CFL 0.4 against 0.1, of each time."""
+    """The largest spread between the three runs, and at CFL 0.4 against 0.1, of each time.
+
+    Peak times are those of the detecting sensors, the points that reach the
+    default floor (level "1") in all three runs, as P8 is worded; a point the
+    release never brings to the floor peaks at a reading tens of orders below
+    it, whose time is kept apart (``peak_time_quiet``) and bears on nothing.
+    """
     runs = cfl["runs"]
-    out = {"first_reach": 0.0, "first_reach_04_01": 0.0, "peak_time": 0.0, "clean": 0.0}
+    out = {
+        "first_reach": 0.0,
+        "first_reach_04_01": 0.0,
+        "peak_time": 0.0,
+        "peak_time_quiet": 0.0,
+        "peak_quiet": 0.0,
+        "clean": 0.0,
+    }
     for name, point in runs["0.4"]["points"].items():
         for level in point["first_reach"]:
             times = [runs[c]["points"][name]["first_reach"][level] for c in CFLS]
@@ -77,8 +90,14 @@ def cfl_spread(cfl: dict) -> dict:
                 out["first_reach_04_01"], abs(values[0] - values[2])
             )
         peaks = [runs[c]["points"][name]["peak_time"] for c in CFLS]
-        if runs["0.4"]["points"][name]["peak"] > 0.0:
-            out["peak_time"] = max(out["peak_time"], max(peaks) - min(peaks))
+        detects = all(
+            runs[c]["points"][name]["first_reach"]["1"] is not None for c in CFLS
+        )
+        key = "peak_time" if detects else "peak_time_quiet"
+        out[key] = max(out[key], max(peaks) - min(peaks))
+        if not detects:
+            quiet = max(runs[c]["points"][name]["peak"] for c in CFLS)
+            out["peak_quiet"] = max(out["peak_quiet"], quiet)
     for size in runs["0.4"]["room_clean"]:
         values = [_num(runs[c]["room_clean"][size]) for c in CFLS]
         if all(math.isfinite(v) for v in values):
@@ -155,7 +174,7 @@ def predictions(base: dict, new: dict, cfl: dict, batch: dict) -> list[str]:
         ),
         (
             "P8",
-            "Time-step study: arrival, peak and clean times",
+            "Time-step study: arrival, peak and clean times at the detecting sensors",
             f"each within one frame at CFL 0.4 ({spread['frame_04']:.3f} s)",
             f"arrival {spread['first_reach']:.3f} s, peak time {spread['peak_time']:.3f} s, "
             f"clean {spread['clean']:.3f} s",
@@ -263,8 +282,11 @@ def cfl_table(cfl: dict) -> list[str]:
     spread = cfl_spread(cfl)
     lines.append(
         f"Spread between the three: arrival {spread['first_reach']:.3f} s (CFL 0.4 against 0.1: "
-        f"{spread['first_reach_04_01']:.3f} s), peak time {spread['peak_time']:.3f} s, room clean "
-        f"{spread['clean']:.3f} s; a frame at CFL 0.4 is {spread['frame_04']:.4f} s."
+        f"{spread['first_reach_04_01']:.3f} s), peak time at the detecting sensors "
+        f"{spread['peak_time']:.3f} s, room clean {spread['clean']:.3f} s; a frame at CFL 0.4 "
+        f"is {spread['frame_04']:.4f} s. At the points the release never brings to the floor "
+        f"the peak's time spreads by {spread['peak_time_quiet']:.3f} s, at peaks of "
+        f"{spread['peak_quiet']:.1e} per m3 or less for a unit release."
     )
     lines.append("")
     return lines
