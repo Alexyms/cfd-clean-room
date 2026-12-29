@@ -35,6 +35,7 @@ import json
 import math
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
@@ -73,6 +74,100 @@ SEED, FOLDS, REPEATS = 122, 5, 20
 EXAMPLE = (3.05, 1.65)  # metres along and up: the page's demonstration spot
 SAME_SPOT = 0.01  # metres: a spot this close to EXAMPLE is it
 RESIDUAL_DIGITS = 6  # significant figures of a residual, for a plotted curve
+
+
+# The points no rule reads: outside the candidates of the room the rules are read in.
+NOT_A_CANDIDATE = "not_a_candidate"
+
+
+@dataclass(frozen=True)
+class RoomRecords:
+    """One room's batch with its candidate rules applied, as the site's scripts read it.
+
+    Parameters
+    ----------
+    config : SimConfig
+        The room the releases were run in.
+    records : ReleaseRecords
+        With ``point_usable`` set.
+    cells : np.ndarray
+        [points, 2] int, (j, i).
+    left_out : dict[str, np.ndarray]
+        [points] bool per rule, by its name in ``CANDIDATE_RULES``; under
+        another room's rules also ``NOT_A_CANDIDATE``, the points that room
+        does not have.
+    attrs : dict[str, object]
+        The batch file's attributes.
+    """
+
+    config: SimConfig
+    records: dr.ReleaseRecords
+    cells: np.ndarray
+    left_out: dict[str, np.ndarray]
+    attrs: dict[str, object]
+
+
+def room_records(
+    path: Path, batch: Path, rules_from: Path | None = None
+) -> RoomRecords:
+    """Read a batch file and apply the page's candidate rules to its points.
+
+    Parameters
+    ----------
+    path : Path
+        The release batch's file.
+    batch : Path
+        The batch configuration it was made under.
+    rules_from : Path or None
+        A batch configuration whose room the rules are read in, when that is
+        not the batch's own (prompt 124: the failed room is judged with the
+        places usable in the room as designed). A point that is no candidate
+        there is not usable.
+
+    Returns
+    -------
+    RoomRecords
+
+    Raises
+    ------
+    ValueError
+        If the file was not made under ``batch``.
+    """
+    spec = rb.load_spec(batch)
+    config = rb.room_config(spec)
+    with h5py.File(path, "r") as handle:
+        cells = handle["point_cell"][()]
+        attrs = dict(handle.attrs)
+    made = {"batch_sha256": spec.sha256, "base_sha256": rb.file_sha256(spec.base)}
+    for name, value in made.items():
+        if str(attrs[name]) != value:
+            raise ValueError(f"{path} was not made under {batch}: {name} differs")
+    judged = config if rules_from is None else rb.room_config(rb.load_spec(rules_from))
+    mesh = Mesh(judged)
+    rules = page_data.load_page_spec(PAGE).rules
+    excluded = rb.candidate_exclusions(
+        judged,
+        mesh,
+        cells,
+        rules.door_segments,
+        rules.narrowest,
+        rules.door_clearance,
+    )
+    records = dr.read_records(path)
+    if rules_from is not None:
+        there = {tuple(c) for c in rb.record_points(judged, mesh).cells.tolist()}
+        excluded[NOT_A_CANDIDATE] = np.array(
+            [tuple(c) not in there for c in cells.tolist()]
+        )
+    return RoomRecords(
+        config,
+        dr.with_candidate_rule(records, excluded, PAGE),
+        cells,
+        dr.left_out(
+            records.point_centre, records.point_configured, excluded, rules.lowest
+        ),
+        attrs,
+    )
 
 
 def _seconds(value: float) -> float | None:
@@ -357,24 +452,13 @@ def build(records_path: Path, run_path: Path) -> str:
     KeyError
         If the run file does not hold the flow the batch was released in.
     ValueError
-        If that flow has no convergence record.
+        If that flow has no convergence record, or the batch file was not made
+        under ``BATCH``.
     """
-    rules = page_data.load_page_spec(PAGE).rules
-    config = rb.room_config(rb.load_spec(BATCH))
-    records = dr.read_records(records_path)
-    with h5py.File(records_path, "r") as handle:
-        cells = handle["point_cell"][()]
-        commit = str(handle.attrs["commit"])
-        fingerprint = str(handle.attrs["flow_fingerprint"])
-    excluded = rb.candidate_exclusions(
-        config,
-        Mesh(config),
-        cells,
-        rules.door_segments,
-        rules.narrowest,
-        rules.door_clearance,
-    )
-    records = dr.with_candidate_rule(records, excluded, PAGE)
+    room = room_records(records_path, BATCH)
+    config, records = room.config, room.records
+    commit = str(room.attrs["commit"])
+    fingerprint = str(room.attrs["flow_fingerprint"])
     floor = records.default_floor
     run = RunFile(run_path)
     flow = run.read_flow_state(fingerprint)
