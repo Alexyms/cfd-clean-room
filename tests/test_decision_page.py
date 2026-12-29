@@ -50,7 +50,7 @@ import yaml
 
 from src import decision_reference as dr
 from src import release_batch as rb
-from src.config import MOUNT_SURFACES
+from src.config import MOUNT_SURFACES, SimConfig
 from src.mesh import SOLID, Mesh
 from src.placement import candidates
 
@@ -1304,6 +1304,7 @@ def inlet(
         velocity=speeds.get("velocity"),
         u_velocity=speeds.get("u_velocity"),
         v_velocity=speeds.get("v_velocity"),
+        recirculate_from=None,
     )
 
 
@@ -1359,6 +1360,12 @@ class TestTheAirChanges:
         floating = inlet("top", 0.0, 8.0, velocity=1.0)
         floating.location = None
         assert page_data.air_changes(room(outlet, floating)) == 0.0
+
+    def test_returned_air_is_no_supply(self) -> None:
+        """Prompt 124: a rack's fan moves the room's own air. Fails if it is counted."""
+        config = SimConfig(CONFIGS / "clean_room_vents.yaml")
+        assert config.boundaries["rack_discharge"].recirculate_from == "rack_intake"
+        assert page_data.air_changes(config) == pytest.approx(472.5)
 
     def test_the_room_of_record_is_472_5_and_the_page_shows_473(self) -> None:
         """The product room's 0.45 m/s over 7 m: 472.5 an hour, shown 473 (``Math.round``).

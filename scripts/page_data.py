@@ -332,11 +332,14 @@ def air_changes(config: SimConfig) -> float:
 
     The supply is every velocity inlet, its speed normal to its edge times its
     span; the volume is the room's width times its height (prompt 122,
-    AUD-13: the scope block names the one room the records are of).
+    AUD-13: the scope block names the one room the records are of). An inlet
+    that returns what an outlet drew (``recirculate_from``) brings in no air.
     """
     supplied = 0.0
     for segment in config.boundaries.values():
         if segment.type != "velocity_inlet" or segment.location is None:
+            continue
+        if segment.recirculate_from is not None:
             continue
         if segment.location in ("top", "bottom"):
             span = segment.x_end - segment.x_start
