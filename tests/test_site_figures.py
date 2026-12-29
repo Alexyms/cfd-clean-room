@@ -129,6 +129,16 @@ class TestTheParts:
         assert got["matching_median"] == np.median([3] * 3 + [5] * 5 + [2] * 2)
         assert got["spread_median"] == np.median([1.0] * 3 + [2.0] * 5 + [0.5] * 2)
 
+    def test_the_traced_size_is_the_ladders_nearest_one_unit(self) -> None:
+        """At floor 10 the ladder 10^(k/4) serves 10^(1 - k/4) units: one unit is on it.
+
+        At floor 12 the sizes are 12 / 10^(k/4), and 1.2 is nearer one than
+        0.675. Defect caught: the size of the default release written down.
+        """
+        records = records_of(np.ones((2, 2), dtype=bool))
+        assert sf.traced_size(records, 10.0) == (4, pytest.approx(1.0))
+        assert sf.traced_size(records, 12.0) == (4, pytest.approx(1.2))
+
     def test_the_example_is_the_spot_named(self, monkeypatch: object) -> None:
         """The release at EXAMPLE and no other; refused where there is none or none detects it."""
         hits = np.zeros((6, 2), dtype=bool)
@@ -219,6 +229,9 @@ class TestTheCommittedFigures:
         example = figures["example"]
         assert (round(example["x"], 2), round(example["y"], 2)) == (3.05, 1.65)
         assert len(example["matching"]) == 59
+        # The page's demonstration is of the recorded size nearest one unit.
+        assert figures["release_units"] == 1.0
+        assert f"{figures['traced_release_units']:.4f}" == "0.9424"
         assert f"{example['spread']:.2f}" == "2.97"
 
     def test_the_round_3_tables(self, figures: dict) -> None:

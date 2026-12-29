@@ -21,7 +21,9 @@ sections of the JSON:
 - ``clean``: each spot's clean time at one unit, null where the run ended
   before the room was shown clean;
 - ``tracing``: the backtracking demonstration on each layout size;
-- ``example``: one release traced on the best four;
+- ``example``: one release traced on the best four; both of a release of
+  ``traced_release_units``, the size on the records' ladder nearest one unit,
+  whose delays are recorded, not interpolated;
 - ``convergence``: the residual at every outer iteration, the values the rule
   read at the stop and their limits.
 """
@@ -139,6 +141,26 @@ def held_out(
     ]
 
 
+def traced_size(records: dr.ReleaseRecords, floor: float) -> tuple[int, float]:
+    """The release the demonstration traces: the ladder's size nearest one unit.
+
+    Parameters
+    ----------
+    records : ReleaseRecords
+    floor : float
+        Particles per cubic metre.
+
+    Returns
+    -------
+    tuple[int, float]
+        Its level's index, and the size in units.
+    """
+    return min(
+        dr.ladder_sizes(records, floor, records.size_range),
+        key=lambda pair: (abs(math.log(pair[1] / SIZE)), pair[1]),
+    )
+
+
 def traced(
     records: dr.ReleaseRecords, layout: tuple[int, ...], spot: int, floor: float
 ) -> tuple[dict[int, float], dr.Backtrack] | None:
@@ -159,13 +181,10 @@ def traced(
     tuple[dict[int, float], Backtrack] or None
         The sensors that detect it with their delays, seconds, and what is
         consistent with them; None where none does. The release is of the
-        batch's own size nearest one unit, whose delays are recorded, and
-        the watch runs to the end of the spot's run.
+        batch's own size nearest one unit (``traced_size``), whose delays
+        are recorded, and the watch runs to the end of the spot's run.
     """
-    level, _ = min(
-        dr.ladder_sizes(records, floor, records.size_range),
-        key=lambda pair: (abs(math.log(pair[1] / SIZE)), pair[1]),
-    )
+    level, _ = traced_size(records, floor)
     delays = records.first_reach[spot, list(layout), level]
     seen = {
         p: float(d) for p, d in zip(layout, delays, strict=True) if math.isfinite(d)
@@ -378,6 +397,7 @@ def build(records_path: Path, run_path: Path) -> str:
         },
         "noise_floor_per_m3": floor,
         "release_units": SIZE,
+        "traced_release_units": traced_size(records, floor)[1],
         "spots": [
             {"x": float(x), "y": float(y), "original": bool(d)}
             for (x, y), d in zip(records.spot_centre, seen.detected, strict=True)
