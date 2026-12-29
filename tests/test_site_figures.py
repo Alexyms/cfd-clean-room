@@ -10,12 +10,14 @@ file regenerates to the same bytes.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
 import sys
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 
@@ -26,6 +28,7 @@ import site_figures as sf  # noqa: E402 -- scripts/ is not a package; path set a
 
 from src import decision_reference as dr  # noqa: E402 -- follows the scripts path
 from src import release_batch as rb  # noqa: E402 -- follows the scripts path
+from src.mesh import Mesh  # noqa: E402 -- follows the scripts path
 from src.solver_staggered import ConvergenceRecord  # noqa: E402
 
 FIGURES = ROOT / "docs" / "reports" / "probe123" / "site_figures.json"
@@ -66,6 +69,22 @@ def records_of(hits: np.ndarray) -> dr.ReleaseRecords:
     )
 
 
+def written(path: Path, batch: Path, **changed: str) -> Path:
+    """A batch file of ``batch``'s room: every recorded point, one spot, nothing detected."""
+    spec = rb.load_spec(batch)
+    config = rb.room_config(spec)
+    cells = rb.record_points(config, Mesh(config)).cells
+    attrs = {
+        "batch_sha256": spec.sha256,
+        "base_sha256": rb.file_sha256(spec.base),
+        **changed,
+    }
+    with h5py.File(path, "w") as handle:
+        handle["point_cell"] = cells
+        handle.attrs.update(attrs)
+    return path
+
+
 def greedy_by_hand(hits: np.ndarray, spots: np.ndarray, count: int) -> list[int]:
     """The points chosen one at a time for the most new spots of SPOTS, first on a tie."""
     chosen: list[int] = []
@@ -81,6 +100,60 @@ def greedy_by_hand(hits: np.ndarray, spots: np.ndarray, count: int) -> list[int]
         chosen.append(best)
         seen |= {int(s) for s in spots if hits[s, best]}
     return chosen
+
+
+@pytest.mark.unit
+class TestTheReaderOfARoom:
+    """``room_records``: the batch file, its room and the rules it is judged by (prompt 124)."""
+
+    FAILED = sf.BATCH.with_name("release_batch_vents_failed.yaml")
+    DESIGNED = sf.BATCH.with_name("release_batch_vents.yaml")
+
+    @pytest.fixture
+    def records(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The records of whichever file is read: its own points, no answer in them."""
+
+        def read(path: Path) -> dr.ReleaseRecords:
+            with h5py.File(path, "r") as handle:
+                cells = handle["point_cell"][()]
+            made = records_of(np.zeros((1, len(cells)), dtype=bool))
+            mesh = Mesh(rb.room_config(rb.load_spec(self.DESIGNED)))
+            centre = np.stack([mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]], axis=1)
+            configured = np.arange(len(cells)) >= len(cells) - 4
+            return dataclasses.replace(
+                made, point_centre=centre, point_configured=configured
+            )
+
+        monkeypatch.setattr(sf.dr, "read_records", read)
+
+    @pytest.mark.parametrize("name", ["batch_sha256", "base_sha256"])
+    def test_a_file_made_under_another_configuration_is_refused(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        path = written(tmp_path / "r.h5", self.FAILED, **{name: "0" * 64})
+        with pytest.raises(ValueError, match=f"not made under .*: {name} differs"):
+            sf.room_records(path, self.FAILED)
+
+    def test_the_failed_room_is_judged_with_the_designed_rooms_places(
+        self, tmp_path: Path, records: None
+    ) -> None:
+        """The same cells usable in both rooms, and none that the designed room lacks."""
+        failed = written(tmp_path / "f.h5", self.FAILED)
+        designed = written(tmp_path / "d.h5", self.DESIGNED)
+        own = sf.room_records(designed, self.DESIGNED)
+        judged = sf.room_records(failed, self.FAILED, self.DESIGNED)
+        alone = sf.room_records(failed, self.FAILED)
+
+        def usable(room: sf.RoomRecords) -> set[tuple[int, int]]:
+            return {tuple(c) for c in room.cells[room.records.point_usable].tolist()}
+
+        assert usable(judged) == usable(own) != usable(alone)
+        # The points the failed room alone has are named, not dropped in silence.
+        there = {tuple(c) for c in own.cells.tolist()}
+        lacking = [tuple(c) not in there for c in judged.cells.tolist()]
+        assert judged.left_out[sf.NOT_A_CANDIDATE].tolist() == lacking
+        assert 0 < sum(lacking) == len(judged.cells) - len(own.cells)
+        assert sf.NOT_A_CANDIDATE not in own.left_out
 
 
 @pytest.mark.unit
