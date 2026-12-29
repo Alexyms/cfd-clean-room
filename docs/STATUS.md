@@ -300,6 +300,15 @@ the clean time's tail and the tracings' spread, and warns when one sensor alone 
 every detection of the best four. Spatial block cross-validation, a stress test, shows the best
 four chosen on one part of the room do not carry to another.
 
+The website's assets (prompt 123, 2026-12-28, `docs/reports/phase7_site_assets.md`) change no
+computed answer. The decision page is laid out for someone who has never seen the project: the
+placement answers and their map first, every setting's value and default and three short limits
+beside them, the full limits below, and every file, check and record name in one closed block at
+the end. The five scenario videos are redrawn from the current solver's runs with the best four
+beside the original four, in plain words; at the class limit the best four see the dust release
+and the breached panel, and neither layout sees the open door or the leaking seal.
+`scripts/site_figures.py` writes the website's figures from the release records.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the
