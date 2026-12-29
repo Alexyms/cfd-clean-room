@@ -60,14 +60,12 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 import page_data  # noqa: E402 -- scripts/ is not a package; path set above
+import site_figures  # noqa: E402 -- as page_data
 
-# The product batch's file; CFD_DECISION_RECORDS names another copy (a
-# planted tree outside the checkout reads the checkout's).
-PRODUCT = Path(
-    os.environ.get(
-        "CFD_DECISION_RECORDS", ROOT / "results" / "decision" / "release_records.h5"
-    )
-)
+# The product batch's file, the one the page is built from (site_figures.py's
+# default too); CFD_DECISION_RECORDS names another copy (a planted tree outside
+# the checkout reads the checkout's).
+PRODUCT = Path(os.environ.get("CFD_DECISION_RECORDS", site_figures.RECORDS))
 COARSE = {"nx": 80, "ny": 30}
 # ADR-011 G's imbalance tolerance on 80x30 at the base's t_end, as the other
 # 80x30 scenario tests state it.

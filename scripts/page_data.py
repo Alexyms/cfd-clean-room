@@ -3,7 +3,7 @@
 
 Run from the repository root with the project's interpreter:
 
-    python scripts/page_data.py results/decision/release_records.h5 \\
+    python scripts/page_data.py results/decision/release_records_122.h5 \\
         --config configs/decision/page.yaml --out site/decision_tools/data
 
 The page (``site/decision_tools/index.html``) loads its data as a script file
