@@ -4,6 +4,9 @@
 # of record. An upgrade is its own pull request with a parity run (Alex, 2026-11-24).
 numpy~=2.4.4
 pyyaml>=6.0
-matplotlib>=3.8
+# Pinned to the minor: 3.11 brings a newer FreeType, which draws text larger, so the
+# videos' labels would overlap and their frames differ from the published ones. An
+# upgrade is its own pull request with the videos drawn again (2026-12-28).
+matplotlib~=3.10.8
 h5py>=3.10
 threadpoolctl>=3.2
