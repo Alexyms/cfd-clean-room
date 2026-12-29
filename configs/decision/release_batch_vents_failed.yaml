@@ -1,0 +1,44 @@
+# The release batch of the vented room after two failures
+# (configs/clean_room_vents_failed.yaml; prompt 124; REQ-D01).
+#
+# The default room's batch (release_batch.yaml), whose comments give each
+# value's source, with its own base: the same lattice, ladder, counter, run
+# lengths and hold, so the rooms' records are read side by side. Two of the
+# default batch's extra spots are left out, (1.6, 2.0) and (2.1, 2.0): in both
+# venting rooms their boxes lie on the server rack's fan discharge, where the
+# batch refuses a release (src/release_batch.py, release_spots).
+#
+# The two venting rooms' files differ in base alone.
+batch:
+  base: ../clean_room_vents_failed.yaml
+  scenario: ../scenario_equipment_dust.yaml
+  backend: cuda
+  spacing: 0.2
+  # The default batch's extra spots but the two on the rack's discharge.
+  extra_spots:
+    - [3.3, 2.0]
+    - [3.8, 2.0]
+    - [4.3, 2.0]
+    - [5.1, 2.0]
+    - [5.4, 2.0]
+    - [6.5, 0.9]
+    - [7.4, 0.9]
+  channel_diameter: 0.5e-6
+  ladder:
+    lowest_floor: 1.0
+    sizes: [0.01, 100.0]
+    levels_per_decade: 8
+  counter:
+    flow_rate: 4.71667e-4
+    sample_time: 60.0
+    count: 20
+  run:
+    first_end: 120.0
+    extension: 120.0
+    cap: 600.0
+    hold: 60.0
+    output_interval: 100
+    release_size: 1.0
+  backtracking:
+    tolerance: 60.0
+  device_retries: 2
