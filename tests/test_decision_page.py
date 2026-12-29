@@ -437,6 +437,24 @@ class TestTheConverter:
         assert configured.sum() < len(keep) < len(cells), "the control: some thinned"
         assert meta["thinning"]["kept"] == len(keep)
 
+    @pytest.mark.parametrize("value", [None, "", 3, "../../clean-room", "javascript:x"])
+    def test_a_link_back_that_is_no_page_is_refused(
+        self, trial: dict, tmp_path: Path, value: object
+    ) -> None:
+        """Prompt 123: the link's address is one setting, and must name an .html page."""
+        document = yaml.safe_load(
+            (trial["folder"] / "page.yaml").read_text(encoding="utf-8")
+        )
+        document["page"]["back_link"] = value
+        path = tmp_path / "page.yaml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        with pytest.raises(page_data.PageDataError, match="back_link"):
+            page_data.load_page_spec(path)
+        del document["page"]["back_link"]
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        with pytest.raises(page_data.PageDataError, match="back_link is missing"):
+            page_data.load_page_spec(path)
+
     def test_a_spacing_off_the_grid_is_refused(self, trial: dict) -> None:
         with pytest.raises(page_data.PageDataError, match="whole number of cells"):
             page_data.build(trial["records"], replace(trial["page"], spacing=0.15))
@@ -637,9 +655,9 @@ class TestTheCandidateRules:
         )
         assert raised.lowest == 0.8
         rows = drive(raised, [snap("default")])["snapshots"][0]["rows"]["fixed-body"]
-        (candidates_row,) = [row for row in rows if row[0] == "Sensor candidates"]
+        (candidates_row,) = [row for row in rows if row[0] == "Where a sensor may go"]
         (expected,) = [
-            row for row in fixed_rows(raised) if row[0] == "Sensor candidates"
+            row for row in fixed_rows(raised) if row[0] == "Where a sensor may go"
         ]
         assert candidates_row == expected and "below 0.8 m" in candidates_row[1]
 
@@ -1416,6 +1434,7 @@ class TestNoNetwork:
 
 PAGE_JS = ROOT / "tests" / "js" / "page.mjs"
 # The maps' colours, as the page's legends name them.
+# In the light setting, the default of the stand-in as of a browser.
 INK, BLUE, ACCENT, RULED_OUT, WHITE = (
     "#1A1A18",
     "#0072B2",
@@ -1426,19 +1445,21 @@ INK, BLUE, ACCENT, RULED_OUT, WHITE = (
 # Each input's message when no answer can use it.
 MESSAGES = {
     "size": "Release size (units) must be a positive number.",
-    "floor": "Noise floor (particles per m3) must be a positive number.",
+    "floor": "Noise floor (particles per cubic metre) must be a positive number.",
     "floor_low": (
-        "Noise floor (particles per m3) must be at least {lowest}, the lowest the "
-        "records cover."
+        "Noise floor (particles per cubic metre) must be at least {lowest}, the lowest "
+        "the records cover."
     ),
-    "tolerance": "Timing tolerance (s) must be zero or a positive number.",
-    "window": "Watched after the first detection (s) must be zero or a positive number.",
+    "tolerance": "Timing tolerance (seconds) must be zero or a positive number.",
+    "window": (
+        "Watched after the first detection (seconds) must be zero or a positive number."
+    ),
     "range": (
         "Release sizes traced (units) must be two positive numbers, "
         "the second at least the first."
     ),
     "count": "Best layout's sensors must be a whole number from 1 to {n}.",
-    "budget": "Time budget (s) must be a positive number when it is ticked.",
+    "budget": "Time budget (seconds) must be a positive number when it is ticked.",
 }
 ANSWERS = ("placement", "coverage", "backtrack", "clean")
 DETAILS = ("placement-detail", "backtrack-detail", "clean-detail")
@@ -1511,23 +1532,23 @@ def scope_words() -> dict[str, tuple[str, ...]]:
         ),
         "scope-turbulence": (
             "standard k-epsilon",
-            "too much turbulence where a jet strikes a surface (VAL-020)",
-            "recirculation behind a step that ends too soon (VAL-019)",
+            "too much turbulence where a jet strikes a surface",
+            "recirculation behind a step that ends too soon",
         ),
         "scope-validation": (
             "No particle concentration has been checked against a measured room",
-            "VAL-021, closed as a documented gap: no measured case fits a 2D slice",
+            "because no measured case fits a 2D slice",
             "stand on the model, not on measurements",
         ),
         "scope-deposition": (
-            "checked against their curves to 3 cm/s",
-            "used beyond that, to the room's 0.28 m/s",
-            "outside the model's tracer assumption",
+            "checked against its authors' curves to 3 centimetres a second",
+            "used beyond that, to the room's 0.28 metres a second",
+            "outside the model's assumption that particles follow the air",
         ),
         "scope-detection": (
             "reaches the noise floor at that instant",
-            "on the 0.5 um channel alone",
-            "a counter's 60 s sample, which averages a passing plume, is not modelled",
+            "counting particles of 0.5 micrometres and larger alone",
+            "a counter's 60 second sample, which averages a passing plume, is not modelled",
         ),
         "scope-coverage": (
             "scored on the same simulated releases the best layout is chosen on",
@@ -1597,6 +1618,7 @@ class Shown:
     clearance: float
     rules: list[tuple[str, int, str]]
     left_out: int
+    back_link: str
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1758,6 +1780,7 @@ def read_shown(
             for name, mask in rule_masks(records_path, batch_path, page_path).items()
         ],
         left_out=int(low.sum()),
+        back_link=str(page_section["back_link"]),
     )
 
 
@@ -1804,6 +1827,38 @@ def page_command(data: Path, folder: Path, steps: list[dict]) -> list[str]:
     return [node, str(PAGE_JS), str(PAGE), str(data), str(path)]
 
 
+# What no text outside the technical block may name (prompt 123, section 2):
+# each kind, and an example its pattern must find.
+IDENTIFIERS = {
+    "a prompt": (r"\bprompts?\s+\d+", "changed in prompt 122"),
+    "a requirement or a check": (r"\b[A-Z]{2,4}-[A-Z]?\d+\b", "VAL-021"),
+    "a file": (
+        r"\w\.(?:py|md|ya?ml|js|json|h5|html|sysml|css)\b|\b(?:configs|docs|scripts)/",
+        "see page.yaml",
+    ),
+    "a configuration key": (r"\b[A-Za-z0-9]+_\w+", "near_door"),
+    "a person": (r"\bAlex\b|\bNazaroff\b", "decided by Alex"),
+    "a date": (r"\b20\d\d-\d\d-\d\d\b", "on 2026-12-11"),
+    "a hash": (r"\b(?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,}\b", "at 85b9024"),
+    "a record's name": (r"\bcommit\b|\bsha-?256\b|\bfingerprint\b", "commit"),
+    "a unit in code": (r"\bum\b|\bm[23]\b|\bL/min\b|\b[cm]?m/s\b", "0.5 um"),
+}
+
+
+def identifiers(shown: Shown, texts: list[str]) -> list[tuple[str, str]]:
+    """Every identifier the texts name: its kind and the text."""
+    names = {*shown.spot_names, *shown.sensor_names, shown.fingerprint[:12]}
+    found = [
+        (kind, text)
+        for text in texts
+        for kind, (pattern, _) in IDENTIFIERS.items()
+        if re.search(pattern, text)
+    ]
+    return found + [
+        ("a name in the records", t) for t in texts for n in names if n in t
+    ]
+
+
 def drive(shown: Shown, steps: list[dict]) -> dict:
     """Run the page in tests/js/page.mjs through ``steps``; what it showed, with no error."""
     done = subprocess.run(
@@ -1817,6 +1872,9 @@ def drive(shown: Shown, steps: list[dict]) -> dict:
     out = json.loads(done.stdout.strip().splitlines()[-1])
     assert out["errors"] == [], out["errors"]
     assert len(out["snapshots"]) == sum(s["do"] == "snapshot" for s in steps)
+    # In every state any test here drives the page to (prompt 123, section 2).
+    for snapshot in out["snapshots"]:
+        assert identifiers(shown, snapshot["readable"]) == [], snapshot["name"]
     return out
 
 
@@ -1973,13 +2031,14 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
         best = dr.greedy(r, state["count"], floor, size, weights, budget)
         within = "" if budget is None else f" within {js_round(budget)} s"
         missed = int((~cov.detected).sum())
+        by = ", weighted by region" if len(set(weights.tolist())) > 1 else ""
         texts["placement"] = (
             f"The best {state['count']} places for sensors, marked on the map, detect "
-            f"{percent(best.shares[-1])} of likely releases{within}."
+            f"{percent(best.shares[-1])} of simulated releases{within}{by}."
         )
         texts["coverage"] = (
             f"These {n} sensor{'' if n == 1 else 's'} detect {percent(cov.share)} "
-            f"of likely releases{within}; {missed} of {every} release spots go unseen."
+            f"of simulated releases{within}{by}; {missed} of {every} release spots go unseen."
         )
         texts["placement-detail"] = (
             f"Your layout: {n} sensor{'' if n == 1 else 's'}. The best {state['count']} "
@@ -2065,12 +2124,65 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
             f"within the run{tail}"
         )
         texts["clean-detail"] = (
-            f"Selected spot: {shown.spot_names[s]}, {shown.clean_words(s, clean[s])}."
+            f"Selected spot: {shown.spot_words(s)}, {shown.clean_words(s, clean[s])}."
         )
         drawn.update(clean=every - capped, capped=capped)
     for key in ANSWERS:
-        texts[f"answer-{key}"] = texts[f"lead-{key}"] = texts.pop(key)
+        texts[f"answer-{key}"] = texts.pop(key)
+    texts.update(strip_texts(shown, state))
     return texts, drawn
+
+
+def four_figures(value: float) -> str:
+    """``Number(value.toPrecision(4)).toString()``."""
+    exact = Decimal(value)
+    if not exact:
+        return "0"
+    step = Decimal(1).scaleb(exact.adjusted() - 3)
+    return js_number(float(exact.quantize(step, rounding=ROUND_HALF_UP)))
+
+
+def strip_words(shown: Shown, state: dict) -> dict[str, str]:
+    """Each changeable setting's value in ``state``, as the strip beside the map writes it."""
+    low, high = state["size_range"]
+    apart = [
+        f"{name} {js_number(w)}"
+        for (name, _, _), w in zip(shown.regions, state["weights"], strict=True)
+        if w != 1.0
+    ]
+    budget, count = state["budget"], state["count"]
+    return {
+        "size": f"{four_figures(state['size'])} unit{'' if state['size'] == 1 else 's'}",
+        "floor": f"{four_figures(state['floor'])} per cubic metre",
+        "budget": "none" if budget is None else f"{four_figures(budget)} s",
+        "weights": f"{', '.join(apart)}, the rest 1" if apart else "1 everywhere",
+        "tolerance": f"{four_figures(state['tolerance'])} s",
+        "window": f"{four_figures(state['window'])} s",
+        "range": f"{four_figures(low)} to {four_figures(high)} units",
+        "count": f"{count} sensor{'' if count == 1 else 's'}",
+    }
+
+
+def strip_texts(shown: Shown, state: dict) -> dict[str, str]:
+    """The strip's lines by id: each setting's value now and its default (REQ-U02)."""
+    now = strip_words(shown, state)
+    usual = strip_words(shown, default_state(shown))
+    width, height, _, _ = shown.room
+    lines = {
+        f"strip-{key}": (
+            f"{words} (default)"
+            if words == usual[key]
+            else f"{words} (default {usual[key]})"
+        )
+        for key, words in now.items()
+    }
+    lines["strip-flow"] = "normal operation (fixed)"
+    lines["strip-slice"] = (
+        f"2D slice, {js_number(width)} m by {js_number(height)} m (fixed)"
+    )
+    lines["strip-cap"] = f"at most {js_number(shown.cap / 60.0)} minutes (fixed)"
+    lines["count-value"] = js_number(state["count"])
+    return lines
 
 
 def tracing(shown: Shown, state: dict, texts: dict) -> tuple[str, int, int | None]:
@@ -2171,42 +2283,42 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
     confirmed = shown.cap - shown.onset - shown.hold
     return [
         [
-            "Flow state",
+            "Airflow",
             "normal operation: the ceiling's HEPA supply, the four floor returns and the "
             "hood exhaust running",
-            f"the batch's stored flow, fingerprint {shown.fingerprint[:12]}",
+            "fixed: the one airflow every release was simulated in",
         ],
         [
             "2D slice",
             f"a vertical section of the room, {js_number(width)} m by {js_number(height)} m, "
             f"per metre of depth, on {nx} by {ny} cells",
-            "configs/clean_room_default.yaml",
+            "fixed: how the room was simulated",
         ],
         [
-            "Cap",
+            "Length of each run",
             f"each run ends {js_number(shown.cap / 60.0)} minutes after its start "
             f"({js_number(shown.cap - shown.onset)} s after the release); a room must stay "
             f"clean for the {js_number(shown.hold)} s hold before the run ends, so a run "
             f"shows a room clean only up to {js_number(confirmed)} s after the release, "
             f'and beyond it the page says "{shown.not_shown(confirmed)}"',
-            "configs/decision/release_batch.yaml (Alex, 2026-12-11)",
+            "fixed: chosen before the releases were simulated",
         ],
         [
-            "Sensor candidates",
+            "Where a sensor may go",
             "every point the runs read on a wall, the ceiling, furniture or a stand, but "
             f"the {shown.left_out} a rule leaves out: "
             + "; ".join(
                 f"{count} {RULE_WORDS[name].format(lowest=js_number(shown.lowest), narrowest=js_number(shown.narrowest), clearance=js_number(shown.clearance))} ({reason})"
                 for name, count, reason in shown.rules
             ),
-            "configs/decision/page.yaml (Alex, 2026-12-15; prompt 120)",
+            "fixed: what is practical to install, to service and to walk past",
         ],
         [
             "What is counted",
-            f"particles of {js_number(shown.channel_diameter * 1e6)} um and larger, counted "
-            f"cumulatively; the class limit is {en_gb(shown.class_limit)} per m3 "
-            "(ISO 14644-1 class 5)",
-            "ISO 14644-1; configs/clean_room_default.yaml",
+            f"particles of {js_number(shown.channel_diameter * 1e6)} micrometres and larger, "
+            f"counted together; the class limit is {en_gb(shown.class_limit)} per cubic "
+            "metre (ISO 14644-1 class 5)",
+            "fixed: ISO 14644-1, the clean room standard",
         ],
     ]
 
@@ -2249,9 +2361,8 @@ def assert_no_answer(snapshot: dict, message: str) -> None:
     assert not snapshot["hidden"]["status"], snapshot["name"]
     assert snapshot["texts"]["status"] == message, snapshot["name"]
     for key in ANSWERS:
-        for place in ("answer", "lead"):
-            assert snapshot["texts"][f"{place}-{key}"] == f"No answer: {message}", key
-            assert not snapshot["hidden"][f"{place}-{key}"]
+        assert snapshot["texts"][f"answer-{key}"] == f"No answer: {message}", key
+        assert not snapshot["hidden"][f"answer-{key}"]
     for key in DETAILS:
         assert snapshot["texts"][key] == "", key
     assert set(drawn_results(snapshot).values()) == {0}, drawn_results(snapshot)
@@ -2301,9 +2412,9 @@ class TestWhatThePageShows:
         flow, sample, count = shown.counter
         texts = default["texts"]
         assert texts["floor-default"] == (
-            f"{js_fixed(shown.floor, 1)} per m3: ISO 14644-1 Annex A.4.4, "
+            f"{js_fixed(shown.floor, 1)} per cubic metre: ISO 14644-1 Annex A.4.4, "
             f"{js_number(count)} particles in one sample of a counter drawing "
-            f"{js_fixed(flow * 60000.0, 1)} L/min for {js_number(sample)} s"
+            f"{js_fixed(flow * 60000.0, 1)} litres a minute for {js_number(sample)} s"
         )
         assert (
             texts["tolerance-default"]
@@ -2329,16 +2440,19 @@ class TestWhatThePageShows:
         assert default["regions"] == [
             [*box, weight] for _, box, weight in shown.regions
         ]
-        # The configured sensors: the layout drawn, and named in the table.
+        # The configured sensors: the layout drawn, and placed in the table.
         assert default["maps"]["map-placement"][f"arc-fill:{INK}"] == len(
             shown.sensor_names
         )
-        names = [row[0].split(" (")[0] for row in default["rows"]["detections-body"]]
-        assert names == shown.sensor_names
+        places = [row[0] for row in default["rows"]["detections-body"]]
+        assert places == [
+            f"Sensor at {js_fixed(x, 2)} m along, {js_fixed(y, 2)} m up"
+            for x, y in shown.records.point_centre[shown.configured]
+        ]
         # The demonstration's release spot and the clean-time spot.
         spot = demonstration_spot(shown)
         assert texts["clean-detail"].startswith(
-            f"Selected spot: {shown.spot_names[spot]},"
+            f"Selected spot: {shown.spot_words(spot)},"
         )
         assert (
             f"the true release, at {shown.spot_words(spot)},"
@@ -2621,6 +2735,245 @@ class TestWhatThePageShows:
         texts, _ = expect(shown, state)
         assert "is not among them." in texts["answer-backtrack"]
         assert out["answers"][0]["backtrack"] == texts["answer-backtrack"]
+
+
+# The earlier wording, kept in the model's rationales with its date.
+HISTORY = re.compile(r"Until 2026-12-28 .*?\(Alex, 2026-12-28\)")
+
+
+def one_line(path: Path) -> str:
+    """A text's words on one line, comment stars and line breaks dropped."""
+    text = re.sub(r"\n\s*\*(?!/)", " ", path.read_text(encoding="utf-8"))
+    return re.sub(r"\s+", " ", text)
+
+
+def current_texts() -> list[Path]:
+    """Every text that states what the tool answers today; past passes' reports are history."""
+    folders = {
+        "site/decision_tools": ("*.html", "*.js", "*.css"),
+        "System-model": ("*.sysml", "generated/*.md"),
+        "src": ("**/*.py",),
+        "scripts": ("**/*.py",),
+        "configs": ("**/*.yaml",),
+        "docs/reports/probe122": ("tables122.*",),
+        ".": ("README.md", "CLAUDE.md", "docs/CHARTER.md", "docs/PROJECT_PLAN.md"),
+    }
+    return [
+        path
+        for folder, patterns in folders.items()
+        for pattern in patterns
+        for path in sorted((ROOT / folder).glob(pattern))
+    ]
+
+
+@pytest.mark.unit
+class TestTheWording:
+    """Prompt 123, section 1: a share is of simulated releases, never of likely ones."""
+
+    def test_no_text_calls_a_release_likely(self) -> None:
+        """No spot is likelier than another by default, so nothing claims "likely releases"."""
+        texts = current_texts()
+        assert len(texts) > 60
+        for path in texts:
+            words = HISTORY.sub("", one_line(path))
+            assert not re.search(r"likely releases?\b", words, re.IGNORECASE), path
+
+    @pytest.mark.parametrize(
+        ("name", "said", "history"),
+        [
+            (
+                "05_requirements.sysml",
+                [
+                    "These 4 sensors detect N% of simulated releases. The best 4 detect M%.",
+                    "the share of simulated releases a layout of a given count detects",
+                ],
+                2,
+            ),
+            (
+                "03_logical.sysml",
+                ["what share of simulated releases a layout detects"],
+                1,
+            ),
+        ],
+    )
+    def test_the_models_texts_say_simulated(
+        self, name: str, said: list[str], history: int
+    ) -> None:
+        """REQ-U01, REQ-D08 and SupportDecisions, each with its earlier wording dated."""
+        words = one_line(ROOT / "System-model" / name)
+        for phrase in said:
+            assert words.count(phrase) == 1, phrase
+        assert len(HISTORY.findall(words)) == history
+
+
+@pytest.mark.integration
+class TestAVisitorsPage:
+    """Prompt 123, section 2: what someone who has never seen the project finds, and where."""
+
+    @pytest.fixture(scope="class")
+    def default(self, shown: Shown) -> dict:
+        return drive(shown, [snap("default")])["snapshots"][0]
+
+    def test_the_parts_in_their_order(self, default: dict) -> None:
+        """The answers, their map, the strip and the short limits; tracing; clean time; settings; limits."""
+        order = default["order"]
+        parts = [
+            "back-link",
+            "answer-placement",
+            "answer-coverage",
+            "map-placement",
+            "use-configured",
+            "count",
+            "strip",
+            "short-limits",
+            "answer-backtrack",
+            "map-backtrack",
+            "answer-clean",
+            "map-clean",
+            "settings",
+            "scope",
+            "technical",
+        ]
+        assert [part for part in order if part in parts] == parts
+
+    def test_the_link_back_goes_where_the_configuration_says(
+        self, shown: Shown, default: dict
+    ) -> None:
+        assert default["links"]["Clean room project"] == shown.back_link
+
+    def test_the_strip_and_the_three_limits_show_at_load(self, default: dict) -> None:
+        """Nothing opened, nothing clicked; the settings and the limits in full likewise (AUD-13)."""
+        hidden, readable = default["hidden"], default["readable"]
+        for limit in (
+            "One simulated room.",
+            "A 2D slice through it, in normal operation.",
+            "Particle results not checked against a measured room.",
+        ):
+            assert limit in readable
+        lines = [key for key in default["texts"] if key.startswith("strip-")]
+        assert len(lines) == 12  # the list itself and its eleven settings
+        for key in [*lines, "strip", "short-limits", "settings", "scope", "size"]:
+            assert not hidden[key], key
+        for key in scope_words():
+            assert not hidden[key], key
+
+    def test_the_strip_follows_a_change(self, shown: Shown) -> None:
+        """Every setting off its default: the value now beside the default (REQ-U02)."""
+        steps = [
+            set_box("size", "2"),
+            set_box("floor", "1234.56"),
+            {"do": "check", "id": "budget-on", "value": True},
+            set_box("weight-0", "3"),
+            set_box("tolerance", "30"),
+            set_box("window", "300"),
+            set_box("size-low", "0.5"),
+            set_box("size-high", "50"),
+            set_box("count", "6"),
+        ]
+        view = drive(shown, [*steps, snap("changed")])["snapshots"][0]
+        weights = [3.0, *(w for _, _, w in shown.regions[1:])]
+        state = {
+            **default_state(shown),
+            "size": 2.0,
+            "floor": 1234.56,
+            "budget": 60.0,
+            "weights": weights,
+            "tolerance": 30.0,
+            "window": 300.0,
+            "size_range": (0.5, 50.0),
+            "count": 6,
+        }
+        want = strip_texts(shown, state)
+        assert {key: view["texts"][key] for key in want} == want
+        assert view["texts"]["strip-floor"] == (
+            f"1235 per cubic metre (default {four_figures(shown.floor)} per cubic metre)"
+        )
+        changed = [key for key in want if "(default " in want[key]]
+        assert len(changed) == 8
+
+    def test_the_technical_details_are_closed_and_hold_the_identifiers(
+        self, shown: Shown, default: dict
+    ) -> None:
+        """The record's hash, its commit, the configurations and the spots' names, in one block."""
+        texts = default["texts"]
+        assert default["hidden"]["technical-body"]
+        assert "Technical details" in default["readable"]
+        spot = shown.spot_names[demonstration_spot(shown)]
+        assert texts["technical-spots"] == f"traced: {spot}; clean time: {spot}"
+        for words in (
+            shown.fingerprint,
+            "configs/clean_room_default.yaml",
+            "configs/decision/page.yaml",
+            *shown.sensor_names,
+        ):
+            assert words in texts["technical-body"], words
+
+    def test_every_kind_of_identifier_is_found(self, shown: Shown) -> None:
+        """The control of ``drive``'s check: each kind's example, and a name of the records'."""
+        for kind, (_, example) in IDENTIFIERS.items():
+            assert kind in {k for k, _ in identifiers(shown, [example])}, kind
+        name = shown.spot_names[0]
+        assert ("a name in the records", f"at {name}") in identifiers(
+            shown, [f"at {name}"]
+        )
+
+    def test_the_maps_take_the_dark_settings_colours(
+        self, shown: Shown, default: dict
+    ) -> None:
+        """The reader's setting turned dark, then light again: the style sheet's colours both times."""
+        style = (PAGE / "style.css").read_text(encoding="utf-8")
+        light, dark = (
+            dict(re.findall(r"(--map-[\w-]+):\s*([^;]+);", part))
+            for part in style.split("@media (prefers-color-scheme: dark)", 1)
+        )
+        assert light.keys() == dark.keys() >= {"--map-air", "--map-ink", "--map-blue"}
+        steps = [
+            {"do": "scheme", "value": "dark"},
+            snap("dark"),
+            {"do": "scheme", "value": "light"},
+            snap("light"),
+        ]
+        in_dark, back = drive(shown, steps)["snapshots"]
+        assert back["maps"] == default["maps"]
+        for name in ("map-placement", "map-backtrack", "map-clean"):
+            drawn = in_dark["maps"][name]
+            assert sum(drawn.values()) == sum(default["maps"][name].values()), name
+            assert drawn[f"rect-fill:{dark['--map-air']}"] >= 1
+            for value in set(light.values()) - set(dark.values()):
+                assert not [op for op in drawn if op.endswith(f":{value}")], value
+        # The words are the same but for how long the answers took.
+        timed = {"timing": "", "technical": ""}
+        assert in_dark["texts"] | timed == default["texts"] | timed
+
+    def test_a_fingertip_on_a_sensor_removes_it(self, shown: Shown) -> None:
+        """A touch beside a sensor's middle, on another point: the sensor goes, none is added.
+
+        The same click by a mouse, outside the sensor's marker, adds the other
+        point, as it would where the points lie closer than a fingertip.
+        """
+        centre = shown.records.point_centre
+        scale = (960 - 2 * 28) / shown.room[0]
+        free = np.nonzero(~shown.records.point_configured)[0]
+        for p in free:
+            gaps = scale * np.hypot(*(centre[free] - centre[p]).T)
+            beside = free[(gaps > 7.0) & (gaps < 15.0)]
+            if beside.size:
+                break
+        q = int(beside[0])
+        steps = [
+            {"do": "click", "id": "clear-sensors"},
+            {"do": "point", "map": "map-placement", "point": int(p)},
+            {"do": "point", "map": "map-placement", "point": q},
+            snap("mouse"),
+            {"do": "click", "id": "clear-sensors"},
+            {"do": "point", "map": "map-placement", "point": int(p)},
+            {"do": "point", "map": "map-placement", "point": q, "touch": True},
+            snap("touch"),
+        ]
+        mouse, touch = drive(shown, steps)["snapshots"]
+        base = default_state(shown)
+        assert_shows(mouse, shown, {**base, "sensors": [int(p), q]})
+        assert_shows(touch, shown, {**base, "sensors": []})
 
 
 # Each numeric control, the values no answer can use, and the default it

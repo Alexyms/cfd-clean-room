@@ -6,8 +6,8 @@ script only draws. A frame is the room at its true 8 by 3 proportion with
 the 0.5 um channel over its ISO 14644-1 Class 5 limit on one logarithmic
 scale for every scenario, the limit's line, the moving air as short fading
 trails of tracers carried by the flow state in force at the air's speed
-times the playback speed, the two sensor layouts (configured circles,
-searched squares; on filled, off hollow) and, under the room, a strip with a
+times the playback speed, the two sensor layouts (the original four circles,
+the best four squares; lit filled, dark hollow) and, under the room, a strip with a
 row per layout: its first alarm and its sensors' states up to now, the
 event's span shaded.
 
@@ -15,10 +15,10 @@ Run under WSL2 (the run files' ``scenario.base`` is a ``/mnt/c/...`` path):
 
     python scripts/visualize.py stills                    # all five
     python scripts/visualize.py stills --scenario door --at 12.5
-    python scripts/visualize.py videos                    # results/builder109/videos/
+    python scripts/visualize.py videos                    # results/site_assets/videos/
     python scripts/visualize.py deposition                # docs/reports/phase7_deposition.png
     python scripts/visualize.py table                     # the control table
-    python scripts/visualize.py table --check docs/reports/phase7_visualize.md
+    python scripts/visualize.py table --check docs/reports/phase7_site_assets.md
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import visual_frames as vf
 
-OUT_DIR = vf.REPO_ROOT / "results" / "builder109"
+OUT_DIR = vf.REPO_ROOT / "results" / "site_assets"
 TABLE_BEGIN = "<!-- visualize table begin -->"
 TABLE_END = "<!-- visualize table end -->"
 DPI = 100
@@ -88,13 +88,9 @@ COLOURBAR_PX = (1150, 268, 18, 300)
 STRIP_PX = (400, 58, 646, 150)
 LABELS_PX = (30, 58, 360, 150)
 LEGEND_PX = (1080, 58, 190, 150)
-# The searched layout's caveat (prompt 109): chosen on the four release events.
-SEARCHED_NOTE_RELEASE = (
-    "Searched layout: placed by a search over these same four release events."
-)
-SEARCHED_NOTE_CLEAN = (
-    "Searched layout: placed to detect releases, not to declare the room clean."
-)
+# What the best four were chosen for: none of these scenarios (prompt 123).
+SEARCHED_NOTE = "Best four: placed to detect small releases in normal operation."
+NOTE_PX = (30, 14)  # left, bottom
 
 
 def _axes(
@@ -104,11 +100,6 @@ def _axes(
     width, height = size
     left, bottom, w, h = px
     return fig.add_axes((left / width, bottom / height, w / width, h / height))
-
-
-def _pretty(name: str) -> str:
-    """A configured name for the frame: underscores to spaces."""
-    return name.replace("_", " ")
 
 
 def _seconds(value: float) -> str:
@@ -185,7 +176,7 @@ class FrameRenderer:
             label = ax.text(
                 0.5 * (obstacle.x_start + obstacle.x_end),
                 0.5 * (obstacle.y_start + obstacle.y_end),
-                "\n".join(_pretty(obstacle.name).split()),
+                "\n".join(self.settings.labels[obstacle.name].split()),
                 ha="center",
                 va="center",
                 color="white",
@@ -196,7 +187,7 @@ class FrameRenderer:
             # A name wider than its block runs up the block instead.
             room = (obstacle.x_end - obstacle.x_start) * px_per_m - 8.0
             if label.get_window_extent(renderer).width > room:
-                label.set_text(_pretty(obstacle.name))
+                label.set_text(self.settings.labels[obstacle.name])
                 label.set_rotation(90)
         self._draw_boundaries(ax)
 
@@ -239,7 +230,7 @@ class FrameRenderer:
                 label = ax.text(
                     mark.x1 + 0.08,
                     mark.y1 + 0.08,
-                    _pretty(mark.name),
+                    self.settings.labels[mark.name],
                     fontsize=TEXT_PT,
                     ha="left",
                     va="bottom",
@@ -261,7 +252,7 @@ class FrameRenderer:
                     label = ax.text(
                         mark.x0 + 0.1,
                         0.5 * (mark.y0 + mark.y1) + 0.15,
-                        _pretty(mark.name),
+                        self.settings.labels[mark.name],
                         fontsize=TEXT_PT,
                         ha="left",
                         va="bottom",
@@ -271,7 +262,7 @@ class FrameRenderer:
                     label = ax.text(
                         0.5 * (mark.x0 + mark.x1),
                         mark.y0 - 0.1,
-                        _pretty(mark.name),
+                        self.settings.labels[mark.name],
                         fontsize=TEXT_PT,
                         ha="center",
                         va="top",
@@ -331,21 +322,22 @@ class FrameRenderer:
         self.fig.text(
             (COLOURBAR_PX[0] + COLOURBAR_PX[2] / 2) / self.size[0],
             (COLOURBAR_PX[1] + COLOURBAR_PX[3] + 14) / self.size[1],
-            f"{self.settings.channel * 1.0e6:g} um and larger,\ntimes the limit",
+            f"{self.settings.channel * 1.0e6:g} micrometres\nand larger,\n"
+            "times the limit",
             ha="center",
             va="bottom",
             fontsize=SMALL_PT,
         )
 
     def _draw_legend(self) -> None:
-        """The key to the marks: a sensor on and off, the limit, the flow."""
+        """The key to the marks: a sensor lit and dark, the limit, the flow."""
         ax = _axes(self.fig, LEGEND_PX, self.size)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 4)
         ax.axis("off")
         rows = (
-            (3.4, "sensor on"),
-            (2.4, "sensor off"),
+            (3.4, "sensor lit"),
+            (2.4, "sensor dark"),
             (1.4, "the limit"),
             (0.4, "air flow"),
         )
@@ -375,7 +367,7 @@ class FrameRenderer:
         ax.add_collection(key)
 
     def _draw_header(self) -> None:
-        """The title, the searched layout's note and the clock's text."""
+        """The title, what lights a sensor, the best four's note and the clock."""
         width, height = self.size
         self.fig.text(
             30 / width,
@@ -386,13 +378,20 @@ class FrameRenderer:
             ha="left",
             va="top",
         )
-        note = (
-            SEARCHED_NOTE_CLEAN if self.scenario.starts_dirty else SEARCHED_NOTE_RELEASE
+        self.fig.text(
+            NOTE_PX[0] / width,
+            NOTE_PX[1] / height,
+            SEARCHED_NOTE,
+            fontsize=SMALL_PT,
+            ha="left",
+            va="bottom",
+            color="#333333",
         )
         self.fig.text(
             30 / width,
             (height - 50) / height,
-            note,
+            f"A sensor lights at the limit: {self.scenario.limit:,.0f} particles of "
+            f"{self.settings.channel * 1.0e6:g} micrometres and larger per cubic metre.",
             fontsize=SMALL_PT,
             ha="left",
             va="top",
@@ -437,7 +436,9 @@ class FrameRenderer:
             ax.spines[side].set_visible(False)
         ax.tick_params(axis="x", labelsize=SMALL_PT)
         ax.set_xlabel(
-            f"time (s), played at {self.entry.speed:g}x real time", fontsize=SMALL_PT
+            f"seconds, played at {self.entry.speed:g} times real speed",
+            fontsize=SMALL_PT,
+            loc="right",  # clear of the note at the frame's bottom left
         )
         for rows in self.lanes.values():
             for y in rows:
@@ -453,7 +454,7 @@ class FrameRenderer:
             ax.text(
                 mark.start,
                 0.35,
-                f" {_pretty(mark.name)}",
+                f" {self.settings.labels[mark.name]}",
                 fontsize=SMALL_PT,
                 ha="left",
                 va="top",
@@ -480,7 +481,7 @@ class FrameRenderer:
             lab.text(
                 0.08,
                 y_mid + 0.9,
-                layout.name,
+                vf.LAYOUT_LABELS[layout.name],
                 fontsize=BIG_PT,
                 fontweight="bold",
                 ha="left",
@@ -507,20 +508,20 @@ class FrameRenderer:
         on = sc.states[name][index]
         if sc.starts_dirty:
             if on.any():
-                return f"{int(on.sum())} of {on.size} sensors on"
+                return f"{int(on.sum())} of {on.size} sensors lit"
             past = sc.states[name][: index + 1].any(axis=1)
             last_on = np.nonzero(past)[0]
             if last_on.size:
                 cleared = float(sc.times[last_on[-1] + 1])
-                return f"all off from {cleared:.0f} s"
-            return "all off"
+                return f"all dark from {cleared:.0f} s"
+            return "all dark"
         first = sc.first_alarm(name)
         onset = sc.onsets[0][1]
         if np.isinf(first):
-            return "no alarm"
+            return "no sensor lights"
         if t >= onset + first:
-            return f"alarm {_seconds(first)} after onset"
-        return "no alarm yet"
+            return f"first lit {_seconds(first)} after it began"
+        return "none lit yet"
 
     def _move_air(self, t: float, index: int) -> None:
         """Carry the tracers to T and draw their trails over frame INDEX.
@@ -614,7 +615,7 @@ class FrameRenderer:
             self.strip.axvline(t_frame, color="black", linewidth=1.2, zorder=3)
         )
 
-        self.clock.set_text(f"t = {t_frame:.2f} s")
+        self.clock.set_text(f"{t_frame:.2f} seconds")
         share = 100.0 * float(sc.share_above[index])
         self.air.set_text(f"air above the limit: {share:.1f}%")
         return index

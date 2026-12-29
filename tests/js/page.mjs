@@ -13,8 +13,10 @@
 //   {"do": "check", "id"|"selector": ..., "value": bool}   tick or untick (a click when it differs)
 //   {"do": "click", "id"|"selector": ...}                  click a button, a radio or a box
 //   {"do": "point", "map": id, "point": p}                 click where the map draws point p
+//                                                          ("touch": true for a fingertip)
 //   {"do": "spot", "map": id, "spot": s}                   click where the map draws spot s's centre
 //   {"do": "resize"}                                       the window resized
+//   {"do": "scheme", "value": "light"|"dark"}              the reader's setting changed
 //   {"do": "answer", "state": {...}}                       Decision.answer on the page's state with
 //                                                          these values replaced, its sentences kept
 //   {"do": "snapshot", "name": ...}                        record what the page shows
@@ -22,9 +24,13 @@
 // After each step every timer and frame the page asked for runs before the
 // next. A snapshot holds every element's text by id, every input's value,
 // checked and disabled flags, whether each element with an id is hidden
-// (itself or an ancestor), the labels' text and, for each canvas, what was
-// drawn on it since it was last cleared, counted by kind and colour, and the
-// region boxes and weights in the page's state, which no element shows.
+// (itself or an ancestor, a closed <details> included), the ids in the
+// document's order, every text a visitor reads with nothing opened (the
+// elements' own, their labels for a screen reader, the title and the words
+// drawn on the maps), the links' addresses, the labels' text and, for each
+// canvas, what was drawn on it since it was last cleared, counted by kind and
+// colour, and the region boxes and weights in the page's state, which no
+// element shows.
 //
 // The stand-in fails closed. An id that neither index.html nor the page's own
 // innerHTML provides is not found (getElementById returns null). An error
@@ -172,6 +178,7 @@ class Context2D {
   }
   clear() {
     this.ops = [];
+    this.words = [];
     this.state = { fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, font: "10px sans-serif", textAlign: "start" };
     this.stack = [];
     this.path = { arcs: 0, lines: 0, closed: false };
@@ -196,6 +203,7 @@ class Context2D {
   clearRect() {
     // The page clears only whole canvases: what was drawn before is gone.
     this.ops = [];
+    this.words = [];
   }
   fillRect() { this.ops.push(`rect-fill:${this.state.fillStyle}`); }
   strokeRect() { this.ops.push(`rect-stroke:${this.state.strokeStyle}`); }
@@ -209,7 +217,10 @@ class Context2D {
     const kind = this.path.arcs ? "arc" : this.path.closed ? "poly" : "line";
     this.ops.push(`${kind}-stroke:${this.state.strokeStyle}`);
   }
-  fillText() { this.ops.push("text"); }
+  fillText(text) {
+    this.ops.push("text");
+    this.words.push(String(text));
+  }
   measureText(text) { return { width: 6 * String(text).length }; }
 }
 
@@ -233,6 +244,7 @@ class Element extends Target {
     this._checked = this.attrs.has("checked");
   }
   get id() { return this.attrs.get("id") ?? ""; }
+  set id(v) { this.attrs.set("id", String(v)); }
   get className() { return this.attrs.get("class") ?? ""; }
   set className(v) { this.attrs.set("class", String(v)); }
   get type() { return (this.attrs.get("type") ?? (this.localName === "input" ? "text" : "")).toLowerCase(); }
@@ -385,6 +397,32 @@ class Window extends Target {
     super();
     this.devicePixelRatio = 1;
   }
+  matchMedia(query) {
+    if (query !== DARK) throw new Error(`media query not modelled: ${query}`);
+    return scheme;
+  }
+}
+
+/** The reader's setting, as the page's one media query sees it. */
+const DARK = "(prefers-color-scheme: dark)";
+class Scheme extends Target {
+  constructor() {
+    super();
+    this.matches = false;
+  }
+}
+const scheme = new Scheme();
+
+/** The custom properties of each `:root` rule: the light ones, and the dark setting's over them. */
+function rootProperties(css) {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const properties = { light: new Map(), dark: new Map() };
+  const dark = bare.indexOf(`@media ${DARK}`);
+  for (const rule of bare.matchAll(/:root\s*\{([^}]*)\}/g)) {
+    const into = dark >= 0 && rule.index > dark ? properties.dark : properties.light;
+    for (const p of rule[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) into.set(p[1], p[2].trim());
+  }
+  return properties;
 }
 
 // ---------------------------------------------------------------------------
@@ -395,6 +433,7 @@ const document = new Document();
 const window = new Window();
 parseInto(document, fs.readFileSync(path.join(pageDir, "index.html"), "utf8"));
 
+const rootStyle = { light: new Map(), dark: new Map() };
 // A style rule that hides would hide what the snapshot reports as shown.
 for (const link of document.querySelectorAll("link")) {
   if (link.getAttribute("rel") !== "stylesheet") continue;
@@ -402,6 +441,8 @@ for (const link of document.querySelectorAll("link")) {
   if (/display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])/i.test(css)) {
     record("stylesheet", new Error("a rule hides elements, which the stand-in does not model"));
   }
+  const found = rootProperties(css);
+  for (const key of ["light", "dark"]) for (const [name, value] of found[key]) rootStyle[key].set(name, value);
 }
 
 let frames = [];
@@ -409,6 +450,16 @@ Object.assign(globalThis, {
   document,
   window,
   location: { hash: "", href: "file:///index.html" },
+  getComputedStyle: (element) => {
+    if (element !== document.documentElement) throw new Error("only the root's style is modelled");
+    return {
+      getPropertyValue: (name) => {
+        const value = (scheme.matches ? rootStyle.dark.get(name) : undefined) ?? rootStyle.light.get(name);
+        if (value === undefined) throw new Error(`the style sheet sets no ${name}`);
+        return value;
+      },
+    };
+  },
   requestAnimationFrame: (callback) => {
     frames.push(callback);
     return frames.length;
@@ -462,8 +513,29 @@ function find(step) {
 }
 
 function hiddenFlag(element) {
-  for (let node = element; node && node !== document; node = node.parentNode) if (node.hidden) return true;
+  let below = null;
+  for (let node = element; node && node !== document; node = node.parentNode) {
+    if (node.hidden) return true;
+    // A closed <details> shows its <summary> alone.
+    if (node.localName === "details" && !node.hasAttribute("open") && below && below.localName !== "summary") return true;
+    below = node;
+  }
   return false;
+}
+
+/** Every text a visitor reads with nothing opened: one entry an element, its own text alone. */
+function readable() {
+  const texts = [];
+  for (const element of document._walk()) {
+    if (["script", "style"].includes(element.localName) || hiddenFlag(element)) continue;
+    const own = element.childNodes.filter((n) => n instanceof Text).map((n) => n.data.trim()).filter(Boolean);
+    if (own.length) texts.push(own.join(" "));
+    for (const name of ["aria-label", "title", "placeholder", "alt"]) {
+      if (element.hasAttribute(name)) texts.push(element.getAttribute(name));
+    }
+    if (element._context) texts.push(...element._context.words);
+  }
+  return texts;
 }
 
 function snapshot(name) {
@@ -497,7 +569,10 @@ function snapshot(name) {
   // no element shows a box, so the state is read where the answers read it.
   const state = globalThis.decisionPage && globalThis.decisionPage.page.state;
   const regions = state ? state.regions : null;
-  return { name, texts, hidden, maps, inputs, labels, rows, regions, errors: errors.slice() };
+  const order = [...document._walk()].filter((element) => element.id).map((element) => element.id);
+  const links = {};
+  for (const link of document.querySelectorAll("a")) links[link.textContent] = link.getAttribute("href");
+  return { name, texts, hidden, order, readable: readable(), links, maps, inputs, labels, rows, regions, errors: errors.slice() };
 }
 
 const steps = JSON.parse(fs.readFileSync(stepsPath, "utf8"));
@@ -530,11 +605,15 @@ for (const step of steps) {
         const R = globalThis.decisionPage.page.R;
         const centre = step.do === "point" ? R.pointCentre : R.spotCentre;
         const n = step.do === "point" ? step.point : step.spot;
-        canvas.dispatchEvent(makeEvent("click", { clientX: view.x(centre[2 * n]), clientY: view.y(centre[2 * n + 1]) }));
+        canvas.dispatchEvent(makeEvent("click", { clientX: view.x(centre[2 * n]), clientY: view.y(centre[2 * n + 1]), pointerType: step.touch ? "touch" : "mouse" }));
         break;
       }
       case "resize":
         window._fire(makeEvent("resize"));
+        break;
+      case "scheme":
+        scheme.matches = step.value === "dark";
+        scheme._fire(makeEvent("change"));
         break;
       case "answer": {
         const page = globalThis.decisionPage.page;

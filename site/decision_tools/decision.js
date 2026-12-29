@@ -805,19 +805,20 @@
       problems.push("Release size (units) must be a positive number.");
     }
     if (!positive(state.floor)) {
-      problems.push("Noise floor (particles per m3) must be a positive number.");
+      problems.push("Noise floor (particles per cubic metre) must be a positive number.");
     } else if (state.floor < R.lowestFloor) {
       // Prompt 114: the records' ladder starts at the lowest floor over the
       // largest size, so a floor below it is outside what the runs cover.
       problems.push(
-        `Noise floor (particles per m3) must be at least ${R.lowestFloor}, the lowest the records cover.`
+        `Noise floor (particles per cubic metre) must be at least ${R.lowestFloor}, the lowest the ` +
+          "records cover."
       );
     }
     if (!(Number.isFinite(state.tolerance) && state.tolerance >= 0)) {
-      problems.push("Timing tolerance (s) must be zero or a positive number.");
+      problems.push("Timing tolerance (seconds) must be zero or a positive number.");
     }
     if (!(Number.isFinite(state.window) && state.window >= 0)) {
-      problems.push("Watched after the first detection (s) must be zero or a positive number.");
+      problems.push("Watched after the first detection (seconds) must be zero or a positive number.");
     }
     const [low, high] = state.sizeRange;
     if (!(positive(low) && positive(high) && high >= low)) {
@@ -830,7 +831,7 @@
       problems.push(`Best layout's sensors must be a whole number from 1 to ${most}.`);
     }
     if (state.budget !== null && !positive(state.budget)) {
-      problems.push("Time budget (s) must be a positive number when it is ticked.");
+      problems.push("Time budget (seconds) must be a positive number when it is ticked.");
     }
     return problems;
   }
@@ -890,13 +891,14 @@
       let missed = 0;
       for (let s = 0; s < R.nSpots; s++) if (!out.coverage.detected[s]) missed++;
       const within = state.budget == null ? "" : ` within ${Math.round(state.budget)} s`;
+      const by = weights.some((w) => w !== weights[0]) ? ", weighted by region" : "";
       const n = state.sensors.length;
       out.sentences.placement =
         `The best ${state.count} places for sensors, marked on the map, detect ` +
-        `${percent(out.greedy.shares[state.count - 1])} of likely releases${within}.`;
+        `${percent(out.greedy.shares[state.count - 1])} of simulated releases${within}${by}.`;
       out.sentences.coverage =
         `These ${n} sensor${n === 1 ? "" : "s"} detect ${percent(out.coverage.share)} ` +
-        `of likely releases${within}; ${missed} of ${R.nSpots} release spots go unseen.`;
+        `of simulated releases${within}${by}; ${missed} of ${R.nSpots} release spots go unseen.`;
     }
     out.sentences.backtrack = tracingWords(R, state, out, sized, level);
     if (!sized) {
@@ -1094,6 +1096,7 @@
     countLimit,
     noAnswer,
     insideSizes,
+    spotWords,
     answer,
   };
 });

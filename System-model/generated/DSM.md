@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash b271cc9a805c073e). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash dd7c741a18b7e66a). Do not edit by hand. -->
 # Dependency matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `b271cc9a805c073e`
+- Model hash: `dd7c741a18b7e66a`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.

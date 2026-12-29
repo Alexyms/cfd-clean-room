@@ -114,6 +114,8 @@ class PageSpec:
     rules : CandidateRules
         The rules that leave points out of the candidates (prompt 120,
         AUD-09).
+    back_link : str
+        The address of the page's link back to the project's page.
     """
 
     path: Path
@@ -125,6 +127,7 @@ class PageSpec:
     max_count: int
     window: float
     rules: dr.CandidateRules
+    back_link: str
 
 
 def _positive(value: object, where: str) -> float:
@@ -144,7 +147,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("batch", "spacing", "regions", "max_count", "window"):
+    for key in ("batch", "spacing", "regions", "max_count", "window", "back_link"):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -157,6 +160,12 @@ def load_page_spec(path: str | Path) -> PageSpec:
     max_count = page["max_count"]
     if isinstance(max_count, bool) or not isinstance(max_count, int) or max_count < 1:
         raise PageDataError(f"{path}: page.max_count must be a positive int")
+    back_link = page["back_link"]
+    if not isinstance(back_link, str) or not back_link.endswith(".html"):
+        raise PageDataError(
+            f"{path}: page.back_link must be the address of an .html page, "
+            f"got {back_link!r}"
+        )
     return PageSpec(
         path=path,
         batch=(path.parent / str(page["batch"])).resolve(),
@@ -171,6 +180,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
         max_count=max_count,
         window=_positive(page["window"], "page.window"),
         rules=dr.candidate_rules(path),
+        back_link=back_link,
     )
 
 
@@ -557,7 +567,11 @@ def build(
         "surfaces": {name: bit for name, (bit, _) in SURFACES.items()}
         | {"configured": CONFIGURED_BIT},
         "regions": regions(config, spec),
-        "page": {"max_count": spec.max_count, "window": spec.window},
+        "page": {
+            "max_count": spec.max_count,
+            "window": spec.window,
+            "back_link": spec.back_link,
+        },
         "room": geometry(config),
         "release": {
             "unit": (

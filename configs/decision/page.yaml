@@ -8,6 +8,10 @@ page:
   # and the release are read from its base and scenario, and their hashes are
   # checked against the records' own.
   batch: release_batch.yaml
+  # Where the page's "Clean room project" link goes (prompt 123): an address
+  # relative to the folder the page is served from, projects/clean-room/tool/
+  # on the website, so the page itself names no network address.
+  back_link: ../../clean-room.html
   # Metres between the candidate sensor points kept along each mounting
   # surface and, in both directions, for stands. null keeps every candidate:
   # the whole record fits the page's 20 MB (docs/reports/phase7_decision_page.md,

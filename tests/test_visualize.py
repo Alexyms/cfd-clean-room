@@ -11,6 +11,8 @@ while the flags said one).
 
 from __future__ import annotations
 
+import itertools
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -21,6 +23,7 @@ import pytest
 import yaml
 from matplotlib.collections import LineCollection
 from matplotlib.patches import FancyArrowPatch
+from matplotlib.text import Text
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -214,6 +217,15 @@ def settings_mapping(tmp_path: Path, names: tuple[str, ...]) -> dict:
                 {"name": "litho_east", "x": 3.738, "y": 2.038},
             ],
         },
+        "labels": {
+            "server_rack": "Server rack",
+            "litho_tool": "Lithography tool",
+            "etch_chamber": "Etch chamber",
+            "hood_bench": "Hood bench",
+            "dust": "Dust release",
+            "door_open": "Open door",
+            "panel_leak": "Leaking filter panel",
+        },
         "deposition_sizes": [0.1e-6, 5.0e-6],
         "scenarios": {
             name: {
@@ -287,7 +299,7 @@ class TestChannel:
             fields[3] = np.where(live, 0.5 * LIMIT, 0.0)
             return fields
 
-        write_run(tmp_path, "sum", [DUST], (0.0, 1.0, 2.0, 3.0), halves)
+        write_run(tmp_path, "sum", [DUST], (1.0, 2.0, 3.0), halves, 1.0)
         sc = load(tmp_path, "sum")
         assert sc.members == (4, 3, 2)
         assert sc.limit == LIMIT
@@ -309,7 +321,7 @@ class TestChannel:
                 fields[2] = np.where(live, LIMIT, 0.0)
             return fields
 
-        write_run(tmp_path, "edge", [DUST], (0.0, 1.0, 2.0, 3.0), at_limit)
+        write_run(tmp_path, "edge", [DUST], (0.0, 1.0, 2.0, 3.0), at_limit, 2.0)
         sc = load(tmp_path, "edge")
         for name in (vf.CONFIGURED, vf.SEARCHED):
             assert sc.states[name].tolist() == [[False] * 4] * 2 + [[True] * 4] * 2
@@ -337,10 +349,11 @@ class TestChannel:
         def per_cell(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
             fields = zero_fields(t, live)
             for (j, i), count in on_for.items():
-                fields[2][j, i] = 2 * LIMIT if t < count else 0.5 * LIMIT
+                fields[2][j, i] = 2 * LIMIT if t < 2 + count else 0.5 * LIMIT
             return fields
 
-        frames = tuple(float(n) for n in range(8))
+        # Every frame after the map's last crossing, as a march's would be.
+        frames = tuple(float(2 + n) for n in range(8))
         write_run(tmp_path, "cells", [DUST], frames, per_cell, first_above=crossing)
         sc = load(tmp_path, "cells")
         assert sc.states[vf.CONFIGURED].sum(axis=0).tolist() == [1, 2, 3, 4]
@@ -349,7 +362,15 @@ class TestChannel:
         assert sc.latencies[vf.SEARCHED][0] == pytest.approx([0.5, 0.6, 0.7, 0.8])
         settings = vf.load_settings(tmp_path / "visualize.yaml")
         text = vf.table_text([sc], settings)
-        assert "| cells | 0.100 | 0.500 | 5, 6, 7, 0 |" in text
+        x = [float(lay.positions[0, 0]) for lay in sc.layouts]
+        for label, first, at, on, last in (
+            ("Original four", "0.10", x[0], "1, 2, 3, 4", "5.00"),
+            ("Best four", "0.50", x[1], "5, 6, 7, 0", "8.00"),
+        ):
+            assert (
+                f"| cells | {label} | {first} s after onset, the sensor at "
+                f"x = {at:.2f} m | {on} | 8 | {last} |"
+            ) in text
 
     def test_sensor_states_on_a_planted_reading(self) -> None:
         """One cell just below, at and above the limit; another cell never read."""
@@ -500,12 +521,13 @@ class TestLatency:
             assert sc.first_alarms[name].tolist() == [[expected] * 5]
 
     def test_a_layout_never_reached_has_no_alarm(self, tmp_path: Path) -> None:
-        """An arrival map of inf at every cell: no alarm, printed as never."""
+        """An arrival map of inf at every cell: no alarm, printed as never, and no last frame."""
         write_run(tmp_path, "none", [DUST], (0.0, 3.0))
         sc = load(tmp_path, "none")
         assert np.isinf(sc.first_alarm(vf.SEARCHED))
         text = vf.table_text([sc], vf.load_settings(tmp_path / "visualize.yaml"))
-        assert "| none | never | never | 0, 0, 0, 0 |" in text
+        for label in vf.LAYOUT_LABELS.values():
+            assert f"| none | {label} | never | 0, 0, 0, 0 | 2 | none |" in text
 
     def test_a_room_that_starts_dirty_prints_no_latency(self, tmp_path: Path) -> None:
         """An initial condition: contamination at t = 0, so no first alarm."""
@@ -522,8 +544,47 @@ class TestLatency:
         assert sc.events == ()
         settings = vf.load_settings(tmp_path / "visualize.yaml")
         text = vf.table_text([sc], settings)
-        assert "| clean | none printed | none printed | 2, 2, 2, 2 |" in text
-        assert "configured sensors are on for 2, 2, 2 and 2 frames" in text
+        for label in vf.LAYOUT_LABELS.values():
+            row = f"| clean | {label} | lit at the start | 2, 2, 2, 2 | 4 | 1.00 |"
+            assert row in text
+
+    def test_a_frame_lit_before_its_arrival_is_refused(self, tmp_path: Path) -> None:
+        """Prompt 123, done 4: the first lights against the arrival map.
+
+        One searched sensor's cell above the limit in the frame at 2.0 s,
+        which its map reaches at 2.3 s, or never; at 2.0 s or before, the two
+        agree. Defect caught: the frames' limit or cells not the map's.
+        """
+        write_run(tmp_path, "dust", [DUST], (0.0, 3.0))
+        j, i = load(tmp_path, "dust").layout(vf.SEARCHED).cells[2]
+
+        def one_cell(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            if t >= 2.0:
+                fields[4][j, i] = 2 * LIMIT
+            return fields
+
+        frames = (0.0, 1.0, 2.0, 3.0)
+        for name, arrives in (("before", 1.7), ("at", 2.0)):
+            write_run(tmp_path, name, [DUST], frames, one_cell, arrives)
+            sc = load(tmp_path, name)
+            assert sc.first_alarm(vf.SEARCHED) == pytest.approx(arrives - 1.0)
+        for name, arrives in (("after", 2.3), ("never", None)):
+            write_run(tmp_path, name, [DUST], frames, one_cell, arrives)
+            with pytest.raises(
+                ValueError, match=r"litho_west is on in the frame at 2\.0"
+            ):
+                load(tmp_path, name)
+
+    @pytest.mark.parametrize("name", ["dust", "etch_chamber"])
+    def test_a_name_with_no_words_is_refused(self, tmp_path: Path, name: str) -> None:
+        """An event or an obstacle the settings give no label: no identifier reaches a frame."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 3.0))
+        mapping = settings_mapping(tmp_path, ("dust",))
+        del mapping["labels"][name]
+        settings = vf.load_settings(write_settings(tmp_path, mapping))
+        with pytest.raises(KeyError, match=f"labels gives {name} "):
+            vf.load_scenario(settings, "dust")
 
 
 @pytest.mark.unit
@@ -632,7 +693,7 @@ class TestMotion:
 @pytest.mark.unit
 class TestTable:
     def test_the_table_rows(self, tmp_path: Path) -> None:
-        """The dust test run's row and its deposited share.
+        """The dust test run's rows and its deposited share.
 
         Both surfaces over initial, inflow and source: 0.75 / 8. Defects
         caught: the source left out of the supply (0.75 / 4), and one
@@ -644,8 +705,25 @@ class TestTable:
         sc = vf.load_scenario(settings, "dust")
         assert sc.deposited.tolist() == [DEPOSITED / SUPPLIED] * 5
         text = vf.table_text([sc], settings)
-        assert "| dust | 0.500 | 0.500 | 0, 0, 0, 0 | 9.375e-2 | 9.375e-2 |" in text
-        assert "worst first alarm is 0.5000 s" in text
+        near_door = float(sc.layouts[0].positions[0, 0])
+        for label, x in (("Original four", near_door), ("Best four", 0.138)):
+            row = (
+                f"| dust | {label} | 0.50 s after onset, the sensor at x = {x:.2f} m | "
+                "0, 0, 0, 0 | 3 | none |"
+            )
+            assert row in text
+        assert "| dust | 9.375e-2 | 9.375e-2 |" in text
+
+    def test_the_first_sensor_is_the_earliest(self, tmp_path: Path) -> None:
+        """The third searched sensor reached first: the table names its position."""
+        write_run(tmp_path, "dust", [DUST], (0.0, 3.0))
+        sc = load(tmp_path, "dust")
+        first_above = np.full(sc.live.shape, 1.9)
+        first_above[sc.layout(vf.SEARCHED).cells[2]] = 1.25
+        write_run(tmp_path, "third", [DUST], (0.0, 3.0), first_above=first_above)
+        sc = load(tmp_path, "third")
+        text = vf.table_text([sc], vf.load_settings(tmp_path / "visualize.yaml"))
+        assert "| Best four | 0.25 s after onset, the sensor at x = 3.19 m |" in text
 
     def test_a_share_with_nothing_supplied_is_nan(self) -> None:
         """No particles supplied: no share."""
@@ -787,7 +865,7 @@ REFUSALS = [
 @pytest.mark.unit
 class TestSettings:
     def test_the_projects_settings_file_loads(self) -> None:
-        """configs/display/visualize.yaml: the five scenarios and table L1's layout."""
+        """configs/display/visualize.yaml: the five scenarios and round 3's best four."""
         settings = vf.load_settings()
         assert [s.name for s in settings.scenarios] == [
             "door",
@@ -797,11 +875,26 @@ class TestSettings:
             "clean",
         ]
         assert [(s.x, s.y) for s in settings.searched] == [
-            (0.138, 0.113),
-            (0.062, 0.562),
-            (3.188, 2.038),
-            (3.738, 2.038),
+            (1.4875, 0.5125),
+            (3.1875, 0.5125),
+            (5.6875, 0.5125),
+            (6.3875, 0.5125),
         ]
+        # As the table the settings name prints them, to its three decimals.
+        tables = vf.REPO_ROOT / settings.searched_source.split(",")[0]
+        row = next(
+            line
+            for line in tables.read_text(encoding="utf-8").splitlines()
+            if line.startswith("| this round's records | 2068 of")
+        )
+        points = [
+            (float(x), float(y))
+            for x, y in re.findall(r"\((\d\.\d+), (\d\.\d+)\)", row)
+        ]
+        assert len(points) == 4
+        for (x, y), sensor in zip(points, settings.searched, strict=True):
+            assert max(abs(x - sensor.x), abs(y - sensor.y)) <= 0.00051
+        assert settings.runs == vf.REPO_ROOT / "results" / "builder121" / "runs"
         assert settings.run_path("door").name == "door_320x120.h5"
         assert settings.scenario("clean").end is None
         # Three quarters of prompt 109's speeds, at 60 frames per second.
@@ -919,7 +1012,72 @@ class TestDrawing:
         finally:
             renderer.close()
         assert labels == ["0.001", "0.01", "0.1", "limit", "10", "100"]
-        assert "1 um and larger,\ntimes the limit" in texts
+        assert "1 micrometres\nand larger,\ntimes the limit" in texts
+        # What lights a sensor, with the run's own limit on that channel.
+        limit = vf.load_scenario(settings, "dust").limit
+        assert (
+            f"A sensor lights at the limit: {limit:,.0f} particles of 1 micrometres "
+            "and larger per cubic metre."
+        ) in texts
+
+    def test_the_words_round_the_room_do_not_overlap(self, tmp_path: Path) -> None:
+        """The title, the rule, the clock, the share, the note and the axis's label apart.
+
+        At the widest each gets: every cell above the limit and the fastest
+        scenario's speed.
+        """
+
+        def full(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
+            fields = zero_fields(t, live)
+            fields[2] = np.where(live, 2 * LIMIT, 0.0)
+            return fields
+
+        write_run(tmp_path, "s", [DIRTY], (0.0, 3.0), full, 0.0)
+        mapping = settings_mapping(tmp_path, ("s",))
+        mapping["scenarios"]["s"].update(
+            speed=12.0, title=vf.load_settings().scenario("clean").title
+        )
+        settings = vf.load_settings(write_settings(tmp_path, mapping))
+        renderer = visualize.FrameRenderer(vf.load_scenario(settings, "s"), settings)
+        try:
+            renderer.draw(1.0)
+            # An axis places its label when the figure is drawn.
+            renderer.fig.canvas.draw()
+            canvas = renderer.fig.canvas.get_renderer()
+            drawn = [*renderer.fig.texts, renderer.strip.xaxis.label]
+            boxes = {t.get_text(): t.get_window_extent(canvas) for t in drawn}
+        finally:
+            renderer.close()
+        assert "air above the limit: 100.0%" in boxes
+        for (a, one), (b, other) in itertools.combinations(boxes.items(), 2):
+            assert not one.overlaps(other), (a, b)
+        assert all(box.x0 >= 0 and box.x1 <= 1280 for box in boxes.values())
+
+    @pytest.mark.parametrize("event", [DUST, DOOR, LEAK, DIRTY])
+    def test_every_word_on_a_frame_is_a_visitors(
+        self, tmp_path: Path, event: dict
+    ) -> None:
+        """Prompt 123: every text drawn, at the event and after it, holds no identifier."""
+        first = None if "initial" not in event else 0.0
+        write_run(tmp_path, "s", [event], (0.0, 1.0, 1.5, 3.0), first_above=first)
+        sc = load(tmp_path, "s")
+        settings = vf.load_settings(tmp_path / "visualize.yaml")
+        renderer = visualize.FrameRenderer(sc, settings)
+        words = []
+        try:
+            for t in (0.5, 1.5, 2.9):
+                renderer.draw(t)
+                words += [text.get_text() for text in renderer.fig.findobj(match=Text)]
+        finally:
+            renderer.close()
+        assert {"Original four", "Best four", "Etch chamber"} <= set(words)
+        named = [o.name for o in sc.config.obstacles] + [event["name"]]
+        for text in words:
+            assert not re.search(r"\w_\w|\bum\b|\bsearched\b|\bconfigured\b", text), (
+                text
+            )
+            assert text not in named
+            assert text.isascii() or text.replace("\N{MINUS SIGN}", "-").isascii()
 
     def test_two_renders_with_one_seed_are_equal(self, tmp_path: Path) -> None:
         """The same still twice is equal to the pixel; another seed is not.
@@ -942,7 +1100,7 @@ class TestDrawing:
         assert not np.array_equal(pictures[0], pictures[2])
 
     def test_the_status_texts(self, tmp_path: Path) -> None:
-        """No alarm, no alarm yet, the alarm, and a dirty room's all-off time."""
+        """None ever, none yet, the first, and a dirty room's sensors and all-dark time."""
 
         def from_149(t: float, live: np.ndarray) -> dict[int, np.ndarray]:
             fields = zero_fields(t, live)
@@ -965,11 +1123,11 @@ class TestDrawing:
         )
         settings = vf.load_settings(path)
         cases = (
-            ("lat", 1.2, vf.SEARCHED, "no alarm yet"),
-            ("lat", 1.5, vf.SEARCHED, "alarm 0.32 s after onset"),
-            ("none", 2.0, vf.SEARCHED, "no alarm"),
-            ("clean", 1.0, vf.CONFIGURED, "4 of 4 sensors on"),
-            ("clean", 2.5, vf.CONFIGURED, "all off from 2 s"),
+            ("lat", 1.2, vf.SEARCHED, "none lit yet"),
+            ("lat", 1.5, vf.SEARCHED, "first lit 0.32 s after it began"),
+            ("none", 2.0, vf.SEARCHED, "no sensor lights"),
+            ("clean", 1.0, vf.CONFIGURED, "4 of 4 sensors lit"),
+            ("clean", 2.5, vf.CONFIGURED, "all dark from 2 s"),
         )
         for name, t, layout, text in cases:
             renderer = visualize.FrameRenderer(

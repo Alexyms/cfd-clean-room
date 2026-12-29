@@ -1,4 +1,4 @@
-# Settings of scripts/visualize.py, the Phase 7 renderer (prompt 109).
+# Settings of scripts/visualize.py, the Phase 7 renderer (prompts 109, 109b, 123).
 #
 # Display settings, not a simulation configuration: this file is not a
 # SimConfig, which is why it sits under configs/display/ (tests/test_config.py
@@ -8,7 +8,7 @@
 
 # The run files: <runs>/<file>_<grid>.h5, read under WSL2 (their scenario.base
 # is a /mnt/c/... path, which SimConfig.from_dict refuses on Windows).
-runs: results/builder108/runs/cuda
+runs: results/builder121/runs
 grid: 320x120
 
 # The channel shown, by its lower size edge (m): the counter channel of every
@@ -56,17 +56,30 @@ motion:
   seed: 109
   white_above: 0.7
 
-# The searched layout: the product layout of docs/reports/cumulative_build.md,
-# table L1 (searched on the cumulative step maps under the worst-case rule over
-# the four release events' twenty units; worst first alarm 2.5616 s), cell
-# centres on 320x120.
+# The searched layout: the four permitted positions that together detect the
+# most of the 422 simulated releases, "Best four" on the frame (prompt 123).
+# The table prints three decimals; these are the points themselves, a tenth of
+# a 25 mm cell's edge from it at most, cell centres on 320x120.
 searched_layout:
-  source: "docs/reports/cumulative_build.md, table L1, the product layout"
+  source: "docs/reports/probe122/tables122.md, table T4a, this round's records"
   sensors:
-    - {name: door_low, x: 0.138, y: 0.113}
-    - {name: door_high, x: 0.062, y: 0.562}
-    - {name: litho_west, x: 3.188, y: 2.038}
-    - {name: litho_east, x: 3.738, y: 2.038}
+    - {name: rack_west, x: 1.4875, y: 0.5125}
+    - {name: litho_west, x: 3.1875, y: 0.5125}
+    - {name: etch_east, x: 5.6875, y: 0.5125}
+    - {name: bench_west, x: 6.3875, y: 0.5125}
+
+# What a frame calls each piece of equipment and each event, by its configured
+# name: a visitor reads the frame, and a configured name is an identifier
+# (prompt 123). A run naming something absent here is refused.
+labels:
+  server_rack: Server rack
+  litho_tool: Lithography tool
+  etch_chamber: Etch chamber
+  hood_bench: Hood bench
+  door_open: Open door
+  litho_dust: Dust release
+  panel_breach: Breached filter panel
+  seal_leak: Leaking door seal
 
 # The two classes compared by their deposited share (REQ-V02): the smallest
 # and the largest, metres.

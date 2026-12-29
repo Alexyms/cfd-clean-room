@@ -1576,7 +1576,7 @@ package CFD_Requirements {
          * The tool shall hold release records for each configured room, each judged against its own
          * ISO 14644-1 class, and the page shall answer the four questions for any configured room
          * and compare two rooms side by side only on measures that mean the same in both: the share
-         * of likely releases a layout of a given count detects, and the time for the whole room to
+         * of simulated releases a layout of a given count detects, and the time for the whole room to
          * fall back below its own class limit, with the share of releases that never exceeded it
          * shown beside.
          */
@@ -1585,7 +1585,8 @@ package CFD_Requirements {
          * purpose-built unidirectional rooms (Alex, 2026-12-15). A comparison on raw concentrations
          * across rooms of different classes would mislead. Added 2026-12-15 (Alex). Waiting on
          * a second room: the adapted room is parked until 3D (Alex, 2026-12-16), and its case
-         * VC-D08 is pending on it.
+         * VC-D08 is pending on it. Until 2026-12-28 the first measure read "the share of likely
+         * releases"; no release spot is likelier than another by default (Alex, 2026-12-28).
          */
         doc verifiedBy /*
          * test (records of two rooms read by the reference and the page; the comparison's measures
@@ -1600,11 +1601,13 @@ package CFD_Requirements {
         doc /*
          * Each of the four answers shall be stated on the page as one plain sentence carrying its
          * number and unit, above the map that supports it (for example: "These 4 sensors detect N%
-         * of likely releases. The best 4 detect M%.", with the numbers the page computes).
+         * of simulated releases. The best 4 detect M%.", with the numbers the page computes).
          */
         doc rationale /*
          * The reader acts on the number; the map is the evidence. A director should not have to read
-         * a colour scale to get the answer. Added 2026-12-14 (Alex).
+         * a colour scale to get the answer. Added 2026-12-14 (Alex). Until 2026-12-28 the example
+         * read "N% of likely releases"; no release spot is likelier than another by default (Alex,
+         * 2026-12-28).
          */
         doc verifiedBy /*
          * inspection (by a reader who did not build the page: each sentence read against the
