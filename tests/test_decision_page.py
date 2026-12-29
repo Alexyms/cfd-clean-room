@@ -115,6 +115,7 @@ def write_specs(folder: Path) -> tuple[Path, Path]:
         (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
     )
     page["page"]["batch"] = str(spec_path)
+    page["page"]["labels"] = str(CONFIGS / "display" / "visualize.yaml")
     page_path = folder / "page.yaml"
     page_path.write_text(yaml.safe_dump(page), encoding="utf-8")
     return spec_path, page_path
@@ -452,6 +453,32 @@ class TestTheConverter:
         path.write_text(yaml.safe_dump(document), encoding="utf-8")
         with pytest.raises(page_data.PageDataError, match="back_link is missing"):
             page_data.load_page_spec(path)
+
+    @pytest.mark.parametrize(
+        ("labels", "named"),
+        [
+            (None, "no 'labels' section"),
+            ({"server_rack": " "}, "labels.server_rack must be a text"),
+            ({"server_rack": "Server rack"}, "gives litho_tool, etch_chamber"),
+        ],
+    )
+    def test_equipment_with_no_words_is_refused(
+        self, trial: dict, tmp_path: Path, labels: object, named: str
+    ) -> None:
+        """Prompt 124: a configured name never reaches the page for want of a label."""
+        document = yaml.safe_load(
+            (trial["folder"] / "page.yaml").read_text(encoding="utf-8")
+        )
+        document["page"]["labels"] = "words.yaml"
+        path = tmp_path / "page.yaml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        with pytest.raises(page_data.PageDataError, match="names no file"):
+            page_data.load_page_spec(path)
+        (tmp_path / "words.yaml").write_text(
+            yaml.safe_dump({"labels": labels}), encoding="utf-8"
+        )
+        with pytest.raises(page_data.PageDataError, match=named):
+            page_data.build(trial["records"], page_data.load_page_spec(path))
 
     def test_a_spacing_off_the_grid_is_refused(self, trial: dict) -> None:
         with pytest.raises(page_data.PageDataError, match="whole number of cells"):
@@ -1699,6 +1726,9 @@ def read_shown(
     )["scenario"]
     page_section = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]
     page = page_section["regions"]
+    labels = yaml.safe_load(
+        (page_path.parent / page_section["labels"]).read_text(encoding="utf-8")
+    )["labels"]
     counter = batch["counter"]
     flow, sample, count = (
         float(counter["flow_rate"]),
@@ -1707,7 +1737,7 @@ def read_shown(
     )
     regions = [
         (
-            f"{o['name'].replace('_', ' ')} top",
+            f"{labels[o['name']]} top",
             [
                 o["x_start"],
                 o["x_end"],
@@ -2838,6 +2868,30 @@ class TestAVisitorsPage:
         self, shown: Shown, default: dict
     ) -> None:
         assert default["links"]["Clean room project"] == shown.back_link
+
+    def test_the_equipment_has_the_videos_names(
+        self, shown: Shown, default: dict
+    ) -> None:
+        """Each label of the renderer's settings drawn on the maps, no configured name (prompt 124).
+
+        A name too wide for its box is drawn a word to a line.
+        """
+        settings = yaml.safe_load(
+            (CONFIGS / "display" / "visualize.yaml").read_text(encoding="utf-8")
+        )
+        room = yaml.safe_load(
+            (CONFIGS / "clean_room_default.yaml").read_text(encoding="utf-8")
+        )
+        readable = default["readable"]
+        names = [o["name"] for o in room["obstacles"]]
+        assert len(names) == 4
+        for name in names:
+            label = settings["labels"][name]
+            assert label in readable or set(label.split()) <= set(readable), label
+            assert name.replace("_", " ") not in " | ".join(readable), name
+        assert [name for name, _, _ in shown.regions[:4]] == [
+            f"{settings['labels'][name]} top" for name in names
+        ]
 
     def test_the_strip_and_the_three_limits_show_at_load(self, default: dict) -> None:
         """Nothing opened, nothing clicked; the settings and the limits in full likewise (AUD-13)."""

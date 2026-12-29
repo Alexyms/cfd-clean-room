@@ -12,6 +12,10 @@ page:
   # relative to the folder the page is served from, projects/clean-room/tool/
   # on the website, so the page itself names no network address.
   back_link: ../../clean-room.html
+  # The renderer's settings, whose labels section names each piece of equipment
+  # in words: the page's maps and regions take the same names as the videos
+  # (prompt 124). Relative to this file.
+  labels: ../display/visualize.yaml
   # Metres between the candidate sensor points kept along each mounting
   # surface and, in both directions, for stands. null keeps every candidate:
   # the whole record fits the page's 20 MB (docs/reports/phase7_decision_page.md,
