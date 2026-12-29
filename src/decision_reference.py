@@ -420,12 +420,15 @@ ON_DOOR_LEAVES = "on_door_leaves"
 IN_NARROW_GAPS = "in_narrow_gaps"
 # Prompt 121 (Alex, 2026-12-19): the door's swing and a clear exit path.
 STANDS_NEAR_DOORS = "stands_near_doors"
+# Prompt 124: the openings machines blow out of or draw in through.
+ON_MACHINE_VENTS = "on_machine_vents"
 CANDIDATE_RULES = (
     BELOW_HEIGHT,
     ON_FLOOR_RETURNS,
     ON_DOOR_LEAVES,
     IN_NARROW_GAPS,
     STANDS_NEAR_DOORS,
+    ON_MACHINE_VENTS,
 )
 
 
@@ -454,8 +457,9 @@ class CandidateRules:
 
     Notes
     -----
-    The second rule, a stand over a floor return, takes no value: the
-    returns are the configuration's floor openings.
+    Two rules take no value. The returns a stand may not stand over are the
+    configuration's floor openings, and the machine vents (prompt 124) are
+    its openings on obstacles' faces, kept clear by the placement's standoff.
     """
 
     lowest: float
@@ -530,7 +534,7 @@ def left_out(
     2026-12-15, for stands; prompt 120 for every surface), so a point below
     ``lowest`` metres is left out wherever it is. The rules that read the
     room's geometry (a stand over a floor return, a door's leaf, a narrow
-    gap, a stand near a door) are worked out from the configuration by
+    gap, a stand near a door, a machine's vent) are worked out from the configuration by
     ``release_batch.candidate_exclusions`` and handed in.
 
     Parameters

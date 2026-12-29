@@ -392,6 +392,68 @@ class TestTheCandidateRules:
         )
         assert np.allclose(got, [2.0, math.hypot(0.8, 1.0)])
 
+    def test_points_on_a_machines_vent(self) -> None:
+        """Prompt 124: the default room's points, under the room whose machines vent.
+
+        The vents from the file's own numbers: the rack's intake on its left
+        face, its discharge on its top, the etch chamber's exhaust on its right
+        face. The default room has no vent, so there the rule finds nothing.
+        """
+        _, mesh, cells, default = self.room()
+        assert not default[dr.ON_MACHINE_VENTS].any()
+        config = SimConfig(CONFIGS / "clean_room_vents.yaml")
+        raw = yaml.safe_load((CONFIGS / "clean_room_vents.yaml").read_text("utf-8"))
+        boxes = {o["name"]: o for o in raw["obstacles"]}
+        lines = []
+        for b in raw["boundaries"].values():
+            if b["location"] != "obstacle":
+                continue
+            box, face = boxes[b["obstacle"]], b["face"]
+            if face in ("left", "right"):
+                at = box["x_start" if face == "left" else "x_end"]
+                lines.append((at, at, b["y_start"], b["y_end"]))
+            else:
+                at = box["y_start" if face == "bottom" else "y_end"]
+                lines.append((b["x_start"], b["x_end"], at, at))
+        assert sorted(lines) == [
+            (1.5, 1.5, 0.2, 1.4),
+            (1.6, 2.2, 2.0, 2.0),
+            (5.6, 5.6, 1.0, 1.4),
+        ]
+        standoff = raw["placement"]["standoff"]
+        want = np.zeros((len(lines), len(cells)), dtype=bool)
+        for m, (x0, x1, y0, y1) in enumerate(lines):
+            for n, (j, i) in enumerate(cells):
+                x, y = float(mesh.xc[i]), float(mesh.yc[j])
+                near = (min(max(x, x0), x1), min(max(y, y0), y1))
+                want[m, n] = math.dist((x, y), near) <= standoff + 1e-9
+        found = rb.candidate_exclusions(
+            config, mesh, cells, ["door"], self.WIDTH, self.CLEARANCE
+        )
+        assert np.array_equal(found[dr.ON_MACHINE_VENTS], want.any(axis=0))
+        # What makes it bite: every vent has points, and its machine's other
+        # faces and the rest of its own face keep theirs.
+        assert want.any(axis=1).all()
+        x, y = mesh.xc[cells[:, 1]], mesh.yc[cells[:, 0]]
+        above = (np.abs(x - 1.475) < 0.03) & (y > 1.5) & (y < 2.0)
+        assert above.any() and not found[dr.ON_MACHINE_VENTS][above].any()
+
+    def test_a_cell_one_standoff_from_a_vent_is_on_it(self) -> None:
+        """On 80x30 the centres sit exactly at the standoff, 0.05 m, from a face."""
+        raw = yaml.safe_load((CONFIGS / "clean_room_vents.yaml").read_text("utf-8"))
+        raw["domain"].update(nx=80, ny=30)
+        config = SimConfig.from_dict(raw)
+        mesh = Mesh(config)
+        cells = np.argwhere(mesh.cell_type != SOLID)
+        found = rb.candidate_exclusions(
+            config, mesh, cells, ["door"], self.WIDTH, self.CLEARANCE
+        )[dr.ON_MACHINE_VENTS]
+        on = {(int(j), int(i)) for j, i in cells[found]}
+        intake = {(j, 14) for j in range(2, 14)}
+        discharge = {(20, i) for i in range(16, 22)}
+        exhaust = {(j, 56) for j in range(10, 14)}
+        assert on == intake | discharge | exhaust
+
     def test_a_door_that_is_not_a_boundary_is_refused(self) -> None:
         config, mesh, cells, _ = self.room()
         with pytest.raises(ValueError, match="'gate' is not a boundary"):
@@ -444,6 +506,31 @@ class TestTheCandidateRulesPlants:
             '        across = x if door.location == "left" else width - x',
             "        across = x",
             "test_the_stand_reaches_from_the_floor_to_the_point",
+        ),
+        (
+            "        ON_MACHINE_VENTS: _on_vents(config, x, y, placement.standoff),",
+            "        ON_MACHINE_VENTS: np.zeros(len(cells), dtype=bool),",
+            "test_points_on_a_machines_vent",
+        ),
+        (
+            '        if segment.location != "obstacle":',
+            '        if segment.location != "obstacle" or segment.type != "velocity_inlet":',
+            "test_points_on_a_machines_vent",
+        ),
+        (
+            '            face = box.x_start if segment.face == "left" else box.x_end',
+            "            face = box.x_start",
+            "test_points_on_a_machines_vent",
+        ),
+        (
+            "        beyond = np.maximum(0.0, np.maximum(low - along, along - high))",
+            "        beyond = np.zeros_like(along)",
+            "test_points_on_a_machines_vent",
+        ),
+        (
+            "        on |= np.hypot(across, beyond) <= standoff * (1.0 + STANDOFF_RTOL)",
+            "        on |= np.hypot(across, beyond) < standoff",
+            "test_a_cell_one_standoff_from_a_vent_is_on_it",
         ),
     )
 

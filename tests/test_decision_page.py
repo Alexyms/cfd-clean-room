@@ -182,6 +182,7 @@ RULE_ORDER = (
     "on_door_leaves",
     "in_narrow_gaps",
     "stands_near_doors",
+    "on_machine_vents",
 )
 
 
@@ -198,8 +199,10 @@ def rule_masks(
     point only a stand holds whose stand, from the floor up to it, comes
     within page.yaml's distance of a door's leaf (the product's door is on
     the left wall, so the gap across is x and the gap along is the leaf's
-    distance from the stand's span of heights). No configured sensor is in
-    any.
+    distance from the stand's span of heights). The page's room has no
+    machine's vent (prompt 124), so that rule's points are none; a room that
+    has one is refused here rather than read wrongly. No configured sensor is
+    in any.
     """
     config = rb.room_config(rb.load_spec(batch_path))
     mesh = Mesh(config)
@@ -243,6 +246,7 @@ def rule_masks(
         for b in config.boundaries.values()
         if b.location == "bottom" and b.type != "wall"
     ]
+    assert not any(b.location == "obstacle" for b in config.boundaries.values())
     doors = [config.boundaries[name] for name in rules["on_door_leaves"]["segments"]]
     clearance = float(rules["stands_near_doors"]["distance"])
     floor = float(mesh.y[0])
@@ -2309,6 +2313,7 @@ RULE_WORDS = {
     "on_door_leaves": "on a door's leaf",
     "in_narrow_gaps": "in a gap narrower than {narrowest} m",
     "stands_near_doors": "on stands within {clearance} m of a door",
+    "on_machine_vents": "on a machine's vent",
 }
 
 

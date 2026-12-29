@@ -743,6 +743,7 @@
       on_door_leaves: "on a door's leaf",
       in_narrow_gaps: `in a gap narrower than ${t.narrowest} m`,
       stands_near_doors: `on stands within ${t.door_clearance} m of a door`,
+      on_machine_vents: "on a machine's vent",
     }[rule.name];
   }
 
