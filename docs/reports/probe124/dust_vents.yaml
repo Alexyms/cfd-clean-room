@@ -1,0 +1,28 @@
+# The gate's run of prompt 124: the room with vents as designed
+# (configs/clean_room_vents.yaml) on its own 320x120 grid, with the equipment dust
+# scenario's release (configs/scenario_equipment_dust.yaml: the same source,
+# onset and duration) on the device. The run holds the flow state the release
+# batch starts from and the frames the site data draws. Its keys are those of
+# the default room's run of record (prompt 122): t_end 120 s, the Courant number
+# 0.4, a frame every 100 steps.
+
+scenario:
+  base: ../../../configs/clean_room_vents.yaml
+  events:
+    - name: litho_dust
+      start: 10.0
+      duration: 30.0
+      source:
+        x_start: 3.80
+        x_end: 3.90
+        y_start: 2.00
+        y_end: 2.10
+        emission: [1.0e+4, 1.0e+4, 1.0e+4, 1.0e+4, 1.0e+4]
+
+solver:
+  t_end: 120.0
+  output_interval: 100
+  backend: cuda
+
+transport:
+  cfl_number: 0.4
