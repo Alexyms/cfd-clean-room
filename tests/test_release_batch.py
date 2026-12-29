@@ -30,7 +30,7 @@ import json
 import math
 import re
 import shutil
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -211,6 +211,39 @@ class TestTheRoom:
         for x, y in spec.extra_spots:
             assert rb.spot_name(x, y) in spots.names
         assert int(spots.extra.sum()) == len(spec.extra_spots)
+
+    @pytest.mark.parametrize("room", ["vents", "vents_failed"])
+    def test_a_venting_rooms_batch_is_the_defaults_in_its_own_room(
+        self, room: str
+    ) -> None:
+        """Prompt 124: read side by side, the rooms' records may differ in the room alone.
+
+        The two extra spots left out are the ones the rack's fan discharge
+        covers: put back, the batch refuses them.
+        """
+        folder = CONFIGS / "decision"
+
+        def read(name: str) -> dict:
+            text = (folder / f"{name}.yaml").read_text(encoding="utf-8")
+            return yaml.safe_load(text)["batch"]
+
+        default, venting = read("release_batch"), read(f"release_batch_{room}")
+        assert venting.pop("base") == f"../clean_room_{room}.yaml"
+        default.pop("base")
+        every, kept = default.pop("extra_spots"), venting.pop("extra_spots")
+        assert venting == default
+        left_out = [spot for spot in every if spot not in kept]
+        assert left_out == [[1.6, 2.0], [2.1, 2.0]]
+        assert kept == [spot for spot in every if spot not in left_out]
+        spec = rb.load_spec(folder / f"release_batch_{room}.yaml")
+        config = rb.room_config(spec)
+        mesh = Mesh(config)
+        assert int(rb.release_spots(spec, config, mesh).extra.sum()) == len(kept)
+        for spot in left_out:
+            with pytest.raises(ValueError, match="SOLID cell or an opening"):
+                rb.release_spots(
+                    replace(spec, extra_spots=(tuple(spot),)), config, mesh
+                )
 
     def test_an_extra_spot_inside_a_tool_is_refused(self, tmp_path: Path) -> None:
         """The plant: an extra spot inside the litho tool."""
