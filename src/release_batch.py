@@ -691,8 +691,9 @@ def _on_vents(
 
     A vent is a segment on an obstacle's face, which the configuration allows
     to blow in or draw out but not to be a wall; it lies on the face's line,
-    over its own span, and the distance is to the nearest point of it. The tolerance is the placement's own: a cell centre may sit
-    exactly one standoff from a face.
+    over its own span, and the distance is to the nearest point of it. The
+    tolerance is the placement's own: a cell centre may sit exactly one
+    standoff from a face.
     """
     obstacles = {o.name: o for o in config.obstacles}
     on = np.zeros(x.shape, dtype=bool)
