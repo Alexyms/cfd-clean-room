@@ -690,4 +690,55 @@ package CFD_Views {
         interface recordToPageData : ReleaseRecordContract
             connect release_batch.recordOut to page_data.recordIn;
     }
+
+    part def SiteFiguresView {
+        doc /*
+         * The script that writes the website's figures (prompt 124), and what it
+         * reads of the other parts.
+         */
+        part site_figures;
+        part decision_reference;
+        part page_data;
+        part io_manager;
+        part solver_staggered;
+        part pressure;
+        part boundary_staggered;
+
+        dependency siteFiguresAskTheReference from site_figures to decision_reference;
+        dependency siteFiguresReadThePagesRules from site_figures to page_data;
+        dependency siteFiguresReadRunFiles from site_figures to io_manager;
+        dependency siteFiguresReadTheConvergence from site_figures to solver_staggered;
+        dependency siteFiguresScaleTheImbalance from site_figures to pressure;
+        dependency siteFiguresBuildTheBoundary from site_figures to boundary_staggered;
+    }
+
+    part def SiteFiguresInputsView {
+        doc /*
+         * What the website's figures are given: the configuration and the mesh.
+         * The release record is SiteFiguresRecordView's, which keeps each
+         * drawing under the renderer's limit.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part site_figures {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToSiteFigures : ConfigurationContract
+            connect config.configOut to site_figures.configIn;
+        interface gridToSiteFigures : GridContract
+            connect mesh.gridOut to site_figures.gridIn;
+    }
+
+    part def SiteFiguresRecordView {
+        doc /*
+         * The release record the website's figures read from the release batch.
+         */
+        part release_batch { port recordOut : ReleaseRecordPort; }
+        part site_figures { port recordIn : ~ReleaseRecordPort; }
+
+        interface recordToSiteFigures : ReleaseRecordContract
+            connect release_batch.recordOut to site_figures.recordIn;
+    }
 }

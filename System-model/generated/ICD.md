@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash dd7c741a18b7e66a). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 722dade6fa53ac65). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `dd7c741a18b7e66a`
+- Model hash: `722dade6fa53ac65`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -86,6 +86,9 @@
 | `scenarios` | `src/scenarios.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `scenarios` | `src/scenarios.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scenarios` | `src/scenarios.py` | modelled | `planOut` | `IntervalPlanPort` | out `IntervalPlan[1..*]`, read-only |
+| `site_figures` | `scripts/site_figures.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `site_figures` | `scripts/site_figures.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `site_figures` | `scripts/site_figures.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `conditionsIn` | `~VelocityConditionsPort` | in `VelocityConditions`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `solver_staggered` | `src/solver_staggered.py` | modelled | `flowOut` | `FlowStatePort` | out `FlowState`, read-only; out `ConvergenceRecord[0..1]`, read-only; out `WallFriction`, read-only |

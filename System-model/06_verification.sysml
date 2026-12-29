@@ -2095,7 +2095,8 @@ package CFD_Verification {
         doc /*
          * The greedy against every addition scored by brute force, and its tie to the lowest index;
          * the candidate rules of configs/decision/page.yaml (prompt 120, AUD-09: below a height on
-         * any surface, stands over a floor return, a door's leaf, a gap too narrow to reach), each
+         * any surface, stands over a floor return, a door's leaf, a gap too narrow to reach; prompt
+         * 121: stands near a door; prompt 124: a machine's vent), each
          * read from the one configuration, each geometric rule against a computation of its own on
          * the product room with its plant, and the page and the reference leaving out the same
          * points.
@@ -2313,6 +2314,50 @@ package CFD_Verification {
         }
     }
 
+    verification def <'VC-U01-T'> VC_U01_VisitorTrial {
+        doc /*
+         * What someone who has never seen the project finds on the page (prompt 123): the answers
+         * before the map that supports them, the equipment named as in the videos, the identifiers
+         * kept to the technical details; a share said to be of simulated releases in every current
+         * text; and the counts and shares of the website's figures on small records by hand. The
+         * 80x30 trial's runs ([trial]), in CI.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_decision_page.py::TestAVisitorsPage[trial]",
+                "tests/test_decision_page.py::TestTheWording",
+                "tests/test_site_figures.py::TestTheParts"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u01;
+        }
+    }
+
+    verification def <'VC-U01-P'> VC_U01_VisitorProduct {
+        doc /*
+         * The same page on the product's records, and the committed figures of the website against
+         * the round's tables and their own regeneration, on the machine of record, which holds the
+         * records and the run file.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = (
+                "tests/test_decision_page.py::TestAVisitorsPage[product]",
+                "tests/test_site_figures.py::TestTheCommittedFigures"
+            );
+            records = "docs/reports/phase7_site_assets.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u01;
+        }
+    }
+
     verification def <'VC-U02'> VC_U02_Assumptions {
         doc /*
          * Every input that sets an answer shown beside the answers with its value, its default and
@@ -2322,6 +2367,26 @@ package CFD_Verification {
             method = VerificationMethod::Inspection;
             runsOn = RunsOn::review;
             records = "docs/reports/probe113/default_state.png";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u02;
+        }
+    }
+
+    verification def <'VC-U02-T'> VC_U02_StripTrial {
+        doc /*
+         * The strip of assumptions and the three short limits shown when the page loads, with
+         * nothing opened, and every setting moved off its default shown beside that default
+         * (prompt 123). The 80x30 trial's runs, in CI.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_decision_page.py::TestAVisitorsPage::test_the_strip_and_the_three_limits_show_at_load[trial]",
+                "tests/test_decision_page.py::TestAVisitorsPage::test_the_strip_follows_a_change[trial]"
+            );
         }
         subject system : CleanRoomSimulation;
         objective {
@@ -2340,7 +2405,8 @@ package CFD_Verification {
          * in words with no number from the records; and an input no answer can use shown as no
          * answer, with a visible message naming it. The 80x30 trial's runs of these classes
          * ([trial]), run in CI; the product's are VC-U03-P (prompt 120, AUD-22: the case was one,
-         * on the machine of record, which read no pass of the trial's runs in CI).
+         * on the machine of record, which read no pass of the trial's runs in CI). Prompt 124: the
+         * website's figures hold no number for a spot not shown clean.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2353,7 +2419,8 @@ package CFD_Verification {
                 "tests/test_decision_page.py::TestFiredSensorsNeedTimes[trial]",
                 "tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]",
                 "tests/test_decision_page.py::TestTheWindow[trial]",
-                "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references"
+                "tests/test_decision_page.py::TestParity::test_every_answer_is_the_references",
+                "tests/test_site_figures.py::TestTheCommittedFigures::test_the_clean_times_hold_their_summary"
             );
         }
         subject system : CleanRoomSimulation;
