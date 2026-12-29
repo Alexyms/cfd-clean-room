@@ -2912,7 +2912,10 @@ class TestAVisitorsPage:
         """The control of ``drive``'s check: each kind's example, and a name of the records'."""
         for kind, (_, example) in IDENTIFIERS.items():
             assert kind in {k for k, _ in identifiers(shown, [example])}, kind
-        assert identifiers(shown, [f"at {shown.spot_names[0]}"])
+        name = shown.spot_names[0]
+        assert ("a name in the records", f"at {name}") in identifiers(
+            shown, [f"at {name}"]
+        )
 
     def test_the_maps_take_the_dark_settings_colours(
         self, shown: Shown, default: dict
