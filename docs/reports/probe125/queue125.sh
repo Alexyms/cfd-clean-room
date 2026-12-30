@@ -3,7 +3,7 @@
 #
 #   bash docs/reports/probe125/queue125.sh PART...
 #
-# Parts: gate faults develop solver tolerance courant time blocks long. Records go
+# Parts: gate develop faults solver tolerance courant time blocks long. Records go
 # to results/builder125/PART.jsonl, which a part starts afresh; flow states and
 # slices to ~/b125 (slices are copied to results/builder125/). seconds.txt takes
 # each part's start and end by the date clock.
@@ -14,6 +14,8 @@ out=results/builder125
 states="$HOME/b125"
 mkdir -p "$out" "$states"
 sizes=(160 320 480)
+# The tolerance the `tolerance` part chose (the report, "The tolerance").
+rtol=1e-4
 
 run() { bash "$here/run125.sh" "$@" --out "$out/$part.jsonl" > /dev/null; }
 room() {
@@ -75,7 +77,7 @@ faults() {
 
 develop() {
     local n
-    for n in "${sizes[@]}"; do room develop $n --courant 0.4; done
+    for n in "${sizes[@]}"; do room develop $n --courant 0.8; done
 }
 
 # Multigrid alone against multigrid preconditioning conjugate gradients.
@@ -99,6 +101,26 @@ tolerance() {
             done
         done
     done
+}
+
+# Each scheme at rising Courant numbers until the flow blows up; the tables read
+# the growth that stops short of that.
+climb() {
+    local cells="$1" precision="$2" scheme="$3" c
+    shift 3
+    for c in "$@"; do
+        room courant "$cells" --precision "$precision" --scheme "$scheme" --courant "$c" \
+            --rtol "$rtol" --steps 2000
+        if tail -n 1 "$out/$part.jsonl" | grep -q '"blown_up": 1'; then break; fi
+    done
+}
+
+courant() {
+    climb 160 single ab2 0.6 0.8 1.0 1.1 1.2 1.3 1.4
+    climb 160 single rk3 2.0 2.5 3.0 3.5 4.0 4.5 5.0
+    climb 160 double ab2 1.0 1.1 1.2 1.3
+    climb 320 single ab2 0.8 1.0 1.1 1.2 1.3
+    climb 320 single rk3 2.5 3.0 3.5 4.0 4.5
 }
 
 for part in "$@"; do
