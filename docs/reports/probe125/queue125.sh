@@ -6,7 +6,8 @@
 # Parts: gate develop faults solver tolerance courant time blocks long. Records go
 # to results/builder125/PART.jsonl, which a part starts afresh; flow states and
 # slices to ~/b125 (slices are copied to results/builder125/). seconds.txt takes
-# each part's start and end by the date clock.
+# each part's start and end by the date clock. A part that needs a value an earlier
+# part chose asks tables125.py for it, so no measured value is typed here.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 here=docs/reports/probe125
@@ -14,9 +15,8 @@ out=results/builder125
 states="$HOME/b125"
 mkdir -p "$out" "$states"
 sizes=(160 320 480)
-# The tolerance the `tolerance` part chose (the report, "The tolerance").
-rtol=1e-4
 
+setting() { python3 "$here/tables125.py" --setting "$@"; }
 run() { bash "$here/run125.sh" "$@" --out "$out/$part.jsonl" > /dev/null; }
 room() {
     local mode="$1" cells="$2"
@@ -116,16 +116,63 @@ climb() {
 }
 
 courant() {
+    local rtol s c
+    rtol="$(setting tolerance)"
     climb 160 single ab2 0.6 0.8 1.0 1.1 1.2 1.3 1.4
     climb 160 single rk3 2.0 2.5 3.0 3.5 4.0 4.5 5.0
     climb 160 double ab2 1.0 1.1 1.2 1.3
     climb 320 single ab2 0.8 1.0 1.1 1.2 1.3
     climb 320 single rk3 2.5 3.0 3.5 4.0 4.5
+    # The largest grid is run at the Courant number it is timed at, not climbed.
+    for s in ab2 rk3; do
+        c="$(setting courant 480 $s)"
+        climb 480 single $s "$c"
+    done
+}
+
+# Named apart from its part, `time`, which is a word of the shell.
+time_steps() {
+    local rtol n p s c
+    rtol="$(setting tolerance)"
+    for n in "${sizes[@]}"; do
+        for s in ab2 rk3; do
+            c="$(setting courant $n $s)"
+            for p in single double; do
+                room time $n --precision $p --scheme $s --courant "$c" --rtol "$rtol"
+            done
+        done
+    done
+}
+
+blocks() {
+    local side border
+    for side in 40 16; do
+        for border in 1 2; do
+            run blocks125 cubes --room "$here/room125.txt" --side $side --border $border
+        done
+    done
+}
+
+# Twenty minutes by the clock at 2.5 cm in the form with the fewest hours, with the
+# device's clock, power and temperature read every five seconds beside it.
+long() {
+    local rtol s c log
+    rtol="$(setting tolerance)"
+    s="$(setting scheme)"
+    c="$(setting courant 320 "$s")"
+    nvidia-smi --query-gpu=timestamp,clocks.sm,power.draw,temperature.gpu \
+        --format=csv,noheader -l 5 > "$out/clock.csv" &
+    log=$!
+    trap 'kill $log 2> /dev/null || true' EXIT
+    room long 320 --precision single --scheme "$s" --courant "$c" --rtol "$rtol" \
+        --minutes 20 --slices "$states/slices.bin"
+    kill $log
+    cp "$states/slices.bin" "$out/slices.bin"
 }
 
 for part in "$@"; do
     rm -f "$out/$part.jsonl"
     begun="$(date +%s.%N)"
-    "$part"
+    if [[ "$part" == time ]]; then time_steps; else "$part"; fi
     echo "$part $begun $(date +%s.%N)" >> "$out/seconds.txt"
 done
