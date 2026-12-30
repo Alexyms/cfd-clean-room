@@ -1,0 +1,26 @@
+# The room prompt 125 times, in metres. Directions: x along the room, y its depth,
+# z up. Every edge sits on a multiple of 0.05 m, so on cell faces at all three
+# cell sizes.
+#
+# size    x y z
+# supply  speed (m/s, down, over the whole ceiling)
+# return  x0 x1 y0 y1 (a strip of the floor; the strips share the supply's flow at
+#         one speed)
+# box     name x0 x1 y0 y1 z0 z1
+#
+# The boxes are the default room's four machines (configs/clean_room_vents.yaml):
+# their x and z extents are that file's, their y extents are this file's. The
+# strips stand where that room's returns do, and are 2.95 m wide together so that
+# they draw at 1.220 m/s, near that room's 1.227 m/s. That room's exhaust hood and
+# equipment vents are left out.
+size 8 6 3
+supply 0.45
+return 0.30 1.30 0 6
+return 2.40 3.10 0 6
+return 4.60 4.95 0 6
+return 5.70 6.30 0 6
+return 7.70 8.00 0 6
+box server_rack  1.5 2.3  1.0 2.2  0.0 2.0
+box litho_tool   3.2 4.5  1.5 4.0  0.0 2.0
+box etch_chamber 5.0 5.6  3.0 4.0  0.0 2.0
+box hood_bench   6.4 7.6  2.5 4.5  0.0 0.9
