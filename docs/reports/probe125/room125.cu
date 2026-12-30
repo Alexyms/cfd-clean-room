@@ -125,12 +125,19 @@ void develop(const options& o, flow<T>& f, record& r) {
         }
     });
     f.set_velocity(start);
+    // The first solve turns still air into the flow the openings force at once. Its
+    // pressure is that impulse over the time step and says nothing of the next
+    // step's, so it is dropped. The time step then grows from a small one, by at
+    // most a tenth a step, to the Courant number asked for.
+    const double first_dt = 1e-3;
+    f.step(first_dt);
+    check(cudaMemset(f.p.data, 0, sizeof(T) * std::size_t(f.cells)), "memset");
     // Windows of one simulated second. The work has levelled off when the mean of
     // the last three windows' cycles per step is within 5 percent of the three
     // before, and the supply air has had time to cross the room's height.
     std::vector<double> cycles, energies, speeds, step_counts, most;
-    double dt = 0.0;
-    long steps = 0;
+    double dt = first_dt, wanted = first_dt;
+    long steps = 1;
     const double begun = date_seconds();
     bool level = false;
     while (!level && f.time < longest) {
@@ -139,13 +146,15 @@ void develop(const options& o, flow<T>& f, record& r) {
         double energy = 0.0, speed = 0.0;
         int samples = 0, worst = 0;
         while (f.time < window_end) {
-            if (window_steps % 20 == 0) {
+            // The speeds rise fast at first and are read every step.
+            if (cycles.empty() || window_steps % 20 == 0) {
                 const room_state s = f.state();
-                dt = courant * f.g.h / std::max(s.speed_sum, 1.0);
+                wanted = courant * f.g.h / s.speed_sum;
                 energy += s.kinetic_energy;
                 speed += s.speed_sum;
                 ++samples;
             }
+            dt = std::min(1.1 * dt, wanted);
             const step_report report = f.step(dt);
             window_cycles += report.cycles;
             worst = std::max(worst, report.most_cycles);
@@ -166,6 +175,10 @@ void develop(const options& o, flow<T>& f, record& r) {
         }
     }
     const std::size_t w = cycles.size();
+    if (w < 3 || !(energies.back() < 100.0)) {
+        std::fprintf(stderr, "room125: the flow grew without bound while developing\n");
+        std::exit(4);
+    }
     state_header header{{f.g.n[0], f.g.n[1], f.g.n[2]}, f.time, 0.0, 0.0};
     for (std::size_t m = w - 3; m < w; ++m) {
         header.speed_sum += speeds[m] / 3.0;
