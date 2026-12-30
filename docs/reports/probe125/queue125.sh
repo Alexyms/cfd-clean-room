@@ -3,7 +3,7 @@
 #
 #   bash docs/reports/probe125/queue125.sh PART...
 #
-# Parts: gate develop faults tolerance courant alone solver time blocks long. Records go
+# Parts: gate develop faults tolerance courant alone solver time blocks long tight. Records go
 # to results/builder125/PART.jsonl, which a part starts afresh; flow states and
 # slices to ~/b125 (slices are copied to results/builder125/). seconds.txt takes
 # each part's start and end by the date clock. A part that needs a value an earlier
@@ -154,6 +154,20 @@ time_steps() {
                 room time $n --precision $p --scheme $s --courant "$c" --rtol "$rtol" \
                     --solver "$solver"
             done
+        done
+    done
+}
+
+# The timed form at the next tighter tolerance: at the timed Courant numbers the
+# chosen one left more than the margin it was chosen for.
+tight() {
+    local solver n s c
+    solver="$(setting solver)"
+    for n in "${sizes[@]}"; do
+        for s in ab2 rk3; do
+            c="$(setting courant $n $s)"
+            room time $n --precision single --scheme $s --courant "$c" --rtol 1e-4 \
+                --solver "$solver"
         done
     done
 }

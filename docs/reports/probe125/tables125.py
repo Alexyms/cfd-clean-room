@@ -49,6 +49,12 @@ SWEEPS = 2
 TOLERANCES = ("1e-3", "1e-4", "1e-6")
 MASS_MARGIN = 0.1
 
+# The Courant number at which central differences with the three-stage scheme stop
+# being stable in a uniform flow, where every cell has the largest speed: sqrt(3).
+UNIFORM_LIMIT = math.sqrt(3.0)
+# The memory rate prediction P1 was made with, bytes per s.
+PREDICTED_RATE = 230.0e9
+
 # The gate's thresholds (the report, "How the gate is scored").
 LEAST_ORDER = 1.8
 SINGLE_WITHIN = 0.10
@@ -830,6 +836,130 @@ def prediction_table(times: list[Record], blocks: list[Record]) -> str:
     )
 
 
+def limit_table(courant: list[Record]) -> str:
+    """Return each scheme's Courant limit and the next number tried above it."""
+    rows = []
+    for cells in ("160", "320"):
+        for scheme, name in SCHEMES.items():
+            limit = courant_limit(courant, cells, scheme)
+            runs = pick(
+                courant, "courant", cells=cells, scheme=scheme, precision="single"
+            )
+            above = [c for r in runs if (c := float(r["option_courant"])) > limit]
+            rows.append(
+                [
+                    SIZES[cells],
+                    name,
+                    f"{limit:g}",
+                    f"{min(above):g}" if above else "none",
+                    f"{SAFETY * limit:.2f}",
+                ]
+            )
+    head = ["Cell", "Scheme", "Largest without growth", "Grew at", "Timed at"]
+    return table(head, rows)
+
+
+def moved_table(times: list[Record]) -> str:
+    """Return the bytes a step can move at the rate prediction P1 assumed."""
+    r = one(times, "time", cells="320", precision="single", scheme="ab2")
+    step, part = median(r["step_seconds"]), parts_of(r)
+    cells = math.prod(r["grid"])
+    rows = [
+        [name, ms(seconds), f"{seconds * PREDICTED_RATE / cells:,.0f}"]
+        for name, seconds in (("The step", step), ("Its pressure", part["pressure"]))
+    ]
+    return table(["2.5 cm, single, two-step", "ms", "Bytes per cell"], rows)
+
+
+def busy_table(first: list[Record], again: list[Record]) -> str:
+    """Return the pressure's time while other programs used the processor, and after."""
+    rows = []
+    for cells, size in SIZES.items():
+        for solver, name in SOLVERS.items():
+            busy, quiet = (
+                one(records, "tolerance", cells=cells, solver=solver, sweeps=SWEEPS)[
+                    "pressure_seconds_per_step"
+                ]
+                for records in (first, again)
+            )
+            rows.append([size, name, ms(busy), ms(quiet), f"{busy / quiet:.2f}"])
+    return table(["Cell", "Solver", "Busy, ms", "Quiet, ms", "Ratio"], rows)
+
+
+def margin_table(times: list[Record], first: list[Record], again: list[Record]) -> str:
+    """Return the hours the decision is read from, and the same made worse."""
+    slow = max(
+        one(first, "tolerance", cells=n, solver=s, sweeps=SWEEPS)[
+            "pressure_seconds_per_step"
+        ]
+        / one(again, "tolerance", cells=n, solver=s, sweeps=SWEEPS)[
+            "pressure_seconds_per_step"
+        ]
+        for n in SIZES
+        for s in SOLVERS
+    )
+    held = SAFETY * UNIFORM_LIMIT
+    measured, lower = [], []
+    for precision in PRECISIONS:
+        r = one(times, "time", cells="320", precision=precision, scheme="rk3")
+        low = {
+            **r,
+            "option_courant": str(held),
+            "dt": r["dt"] * held / float(r["option_courant"]),
+        }
+        measured.append(answer(r)["carried_hours"])
+        lower.append(answer(low)["carried_hours"])
+    cases = [
+        ("As measured", measured),
+        ("At 80 percent of a uniform flow's Courant limit", lower),
+        (
+            f"That, slowed {slow:.2f} times, the busy machine's worst",
+            [slow * h for h in lower],
+        ),
+    ]
+    return table(
+        ["2.5 cm, three-stage, three carried quantities: hours", *PRECISIONS],
+        [[name, *(f"{h:.2f}" for h in hours)] for name, hours in cases],
+    )
+
+
+def tight_table(times: list[Record], tight: list[Record]) -> str:
+    """Return the chosen form's leftover and hours at 1e-3 and at 1e-4."""
+    rows = []
+    for r in tight:
+        loose = one(
+            times,
+            "time",
+            cells=r["option_cells"],
+            precision=r["option_precision"],
+            scheme=r["option_scheme"],
+        )
+        for record in (loose, r):
+            rows.append(
+                [
+                    SIZES[record["option_cells"]],
+                    SCHEMES[record["option_scheme"]],
+                    record["option_rtol"],
+                    f"{median(record['cycles_per_step']):.0f}",
+                    sci(record["summed_imbalance_over_supply"]),
+                    ms(median(record["step_seconds"])),
+                    f"{answer(record)['carried_hours']:.2f}",
+                ]
+            )
+    return table(
+        [
+            "Cell",
+            "Scheme",
+            "Tolerance",
+            "Cycles a step",
+            "Summed, of the supply",
+            "Step, ms",
+            "Hours, with three carried quantities",
+        ],
+        rows,
+    )
+
+
 def device_table() -> str:
     """Return the device's time by part."""
     rows, total = [], 0.0
@@ -843,7 +973,9 @@ def device_table() -> str:
 
 def render() -> dict[str, str]:
     """Return every table by name."""
-    names = "gate alone faults solver tolerance courant time blocks long"
+    names = (
+        "gate alone faults solver_first solver tolerance courant time blocks long tight"
+    )
     records = {part: load(part) for part in names.split()}
     times = records["time"]
     return {
@@ -854,6 +986,11 @@ def render() -> dict[str, str]:
         **long_tables(records["long"][0], clock_log(RESULTS / "clock.csv")),
         "blocks": block_table(records["blocks"]),
         "predictions": prediction_table(times, records["blocks"]),
+        "limits": limit_table(records["courant"]),
+        "moved": moved_table(times),
+        "busy": busy_table(records["solver_first"], records["solver"]),
+        "tight": tight_table(times, records["tight"]),
+        "margin": margin_table(times, records["solver_first"], records["solver"]),
         "device": device_table(),
     }
 
