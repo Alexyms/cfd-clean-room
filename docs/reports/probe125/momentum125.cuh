@@ -37,6 +37,18 @@ PROBE_SHARED inline bool at_wall(unsigned faces, int d, int s, int high) {
     return (faces >> (faces_per_direction * d + 1 + 2 * s + high)) & 1u;
 }
 
+// The last bit is set in the cells over a return. Air leaves through the floor
+// there and takes its sideways velocity with it, so beyond the floor that velocity
+// is read as the face's own, not as a wall's.
+constexpr unsigned over_return = 1u << 15;
+
+// The velocity along a wall at the point beyond it, over the velocity at the face:
+// `slip`, or 1 below a cell over a return. t: the direction the wall lies in.
+template <class T>
+PROBE_SHARED T beyond_wall(unsigned faces, int t, int high, T slip) {
+    return t == 2 && high == 0 && (faces & over_return) != 0 ? T(1) : slip;
+}
+
 // The acceleration of the low face normal to D of a cell by advection and
 // viscosity, m/s^2: central differences of the momentum fluxes u_D u_t and of the
 // stresses (nu + nu_t)(du_D/dx_t + du_t/dx_D), over the box centred on the face.
@@ -64,8 +76,8 @@ PROBE_SHARED T acceleration(const velocity_view<T>& v, unsigned faces, int c, co
         const int t = (D + 1 + s) % 3;
         const bool wall_low = at_wall(faces, D, s, 0);
         const bool wall_high = at_wall(faces, D, s, 1);
-        const T low = wall_low ? slip * here : u[face - v.fs[D][t]];
-        const T high = wall_high ? slip * here : u[face + v.fs[D][t]];
+        const T low = wall_low ? beyond_wall(faces, t, 0, slip) * here : u[face - v.fs[D][t]];
+        const T high = wall_high ? beyond_wall(faces, t, 1, slip) * here : u[face + v.fs[D][t]];
         // The velocity along t at the two edges: its faces either side of each.
         const T* w = v.u[t];
         const int edge = b[t];

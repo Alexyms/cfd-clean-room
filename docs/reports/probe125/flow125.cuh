@@ -79,6 +79,9 @@ struct geometry {
                 }
                 words[c] |= std::uint16_t(bits << (faces_per_direction * d));
             }
+            if (k == 0 && !boundary[2].empty() && boundary[2][face(2, i, j, 0)] < 0.0) {
+                words[c] |= std::uint16_t(over_return);
+            }
         });
         return words;
     }
@@ -262,6 +265,7 @@ struct flow {
         const auto where = locate();
         const auto* o = open.data;
         const auto* f = fluid.data;
+        const auto* words = faces.data;
         const T per_h = T(1.0 / g.h), wall = slip;
         const T length2 = T(smagorinsky * g.h * smagorinsky * g.h);
         T* out = nu_t.data;
@@ -278,8 +282,9 @@ struct flow {
                 for (int s = 1; s < 3; ++s) {
                     const int t = (d + s) % 3;
                     const int low = b[d] - v.fs[d][t], high = b[d] + v.fs[d][t];
-                    const T under = is_open(o[c], t, 0) ? T(0.5) * (w[low] + w[low + across])
-                                                        : wall * centre;
+                    const T under = is_open(o[c], t, 0)
+                                        ? T(0.5) * (w[low] + w[low + across])
+                                        : beyond_wall(words[c], t, 0, wall) * centre;
                     const T over = is_open(o[c], t, 1) ? T(0.5) * (w[high] + w[high + across])
                                                        : wall * centre;
                     gradient[d][t] = T(0.5) * per_h * (over - under);

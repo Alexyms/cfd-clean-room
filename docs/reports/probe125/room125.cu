@@ -112,7 +112,7 @@ void add_mass(record& r, const flow<T>& f, const room& room_) {
 }
 
 template <class T>
-void develop(const options& o, flow<T>& f, record& r) {
+void develop(const options& o, flow<T>& f, record& r, const room& room_) {
     const double courant = o.number("courant", 0.4);
     const double longest = o.number("longest", 40.0), shortest = o.number("shortest", 7.0);
     std::array<std::vector<double>, 3> start = f.g.boundary;
@@ -139,7 +139,7 @@ void develop(const options& o, flow<T>& f, record& r) {
     double dt = first_dt, wanted = first_dt;
     long steps = 1;
     const double begun = date_seconds();
-    bool level = false;
+    bool level = false, grown = false;
     while (!level && f.time < longest) {
         const double window_end = std::floor(f.time + 1e-9) + 1.0;
         long window_steps = 0, window_cycles = 0;
@@ -150,6 +150,9 @@ void develop(const options& o, flow<T>& f, record& r) {
             if (cycles.empty() || window_steps % 20 == 0) {
                 const room_state s = f.state();
                 wanted = courant * f.g.h / s.speed_sum;
+                // Forty times the fastest air a return draws: no flow of this room's.
+                grown = !(s.speed_sum < 40.0 * room_.return_speed);
+                if (grown) break;
                 energy += s.kinetic_energy;
                 speed += s.speed_sum;
                 ++samples;
@@ -160,6 +163,7 @@ void develop(const options& o, flow<T>& f, record& r) {
             worst = std::max(worst, report.most_cycles);
             ++window_steps;
         }
+        if (grown) break;
         steps += window_steps;
         cycles.push_back(double(window_cycles) / window_steps);
         energies.push_back(energy / samples);
@@ -167,7 +171,6 @@ void develop(const options& o, flow<T>& f, record& r) {
         step_counts.push_back(double(window_steps));
         most.push_back(worst);
         const std::size_t w = cycles.size();
-        if (!(energies.back() < 100.0)) break;
         if (w >= 6 && f.time >= shortest) {
             const double last = cycles[w - 1] + cycles[w - 2] + cycles[w - 3];
             const double before = cycles[w - 4] + cycles[w - 5] + cycles[w - 6];
@@ -175,11 +178,12 @@ void develop(const options& o, flow<T>& f, record& r) {
         }
     }
     const std::size_t w = cycles.size();
-    if (w < 3 || !(energies.back() < 100.0)) {
-        std::fprintf(stderr, "room125: the flow grew without bound while developing\n");
+    state_header header{{f.g.n[0], f.g.n[1], f.g.n[2]}, f.time, 0.0, 0.0};
+    if (grown || w < 3) {
+        write_state(f, header, o.text("state", "state.bin"));
+        std::fprintf(stderr, "room125: the flow grew without bound at %g s\n", f.time);
         std::exit(4);
     }
-    state_header header{{f.g.n[0], f.g.n[1], f.g.n[2]}, f.time, 0.0, 0.0};
     for (std::size_t m = w - 3; m < w; ++m) {
         header.speed_sum += speeds[m] / 3.0;
         header.energy += energies[m] / 3.0;
@@ -447,7 +451,7 @@ int run(const options& o) {
     record r(o, "room125");
     add_common(r, f, room_, free_bytes);
     if (o.mode == "develop") {
-        develop(o, f, r);
+        develop(o, f, r, room_);
     } else {
         const state_header start = read_state(f, o.text("state", "state.bin"));
         r.add("state_speed_sum", start.speed_sum);
