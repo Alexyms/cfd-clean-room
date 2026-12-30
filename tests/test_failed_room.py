@@ -14,6 +14,7 @@ import re
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +97,53 @@ class TestTheReport:
         assert "5.6 to 6.4" in tb.region(6.3, 0.1)
         assert "behind the hood bench" in tb.region(7.7, 0.8)
         assert "over the hood bench" in tb.region(7.7, 0.9)
+
+
+@pytest.mark.unit
+class TestTheGaps:
+    """The flow into the gaps between machines, and the speed near their floors."""
+
+    @pytest.fixture(scope="class")
+    def mesh(self) -> Mesh:
+        """The failed room's mesh."""
+        return Mesh(tb.sf.SimConfig(ROOT / "configs" / "clean_room_vents_failed.yaml"))
+
+    def test_only_the_downward_flow_enters(self, mesh: Mesh) -> None:
+        """Down at 0.4 m/s over 0.6 m of the gap's top and up at 0.1 over the other 0.3 m."""
+        u, v = np.zeros((120, 321)), np.zeros((121, 320))
+        v[80, 92:116], v[80, 116:128] = -0.4, 0.1
+        v[80, 91] = v[80, 128] = v[79, 92:128] = v[
+            81, 92:128
+        ] = -7.0  # not the gap's top
+        flow = tb.gap_flow(mesh, u, v, 2.3, 3.2)
+        assert flow["entering"] == pytest.approx(0.24)
+        assert flow["leaving"] == pytest.approx(0.03)
+
+    def test_the_speed_is_the_lower_metres(self, mesh: Mesh) -> None:
+        """3 and 4 m/s across and down in half the lower metre, still air in the other half."""
+        u, v = np.zeros((120, 321)), np.zeros((121, 320))
+        u[:20, 92:129], v[:21, 92:128] = 3.0, -4.0
+        v[20, 92:128] = 0.0
+        u[40:, :], v[41:, :] = 9.0, 9.0  # above the metre
+        u[:, 130:], v[:, 130:] = 9.0, 9.0  # beside the gap
+        # Nineteen rows at 5 m/s, and one whose top face is still: (3, 2) at its centre.
+        expected = (19 * 5.0 + np.hypot(3.0, 2.0)) / 40
+        assert tb.gap_flow(mesh, u, v, 2.3, 3.2)["speed"] == pytest.approx(expected)
+
+    def test_a_wall_off_the_faces_is_refused(self, mesh: Mesh) -> None:
+        u, v = np.zeros((120, 321)), np.zeros((121, 320))
+        with pytest.raises(ValueError, match="not on a face"):
+            tb.gap_flow(mesh, u, v, 2.31, 3.2)
+
+    def test_a_gap_passes_on_what_its_return_takes(self, rooms: dict) -> None:
+        """Continuity: in less out is the return's speed by its width, and nothing once blocked."""
+        widths = {"Server rack to litho tool": 0.55, "Litho tool to etch chamber": 0.3}
+        for name, open_ in (("default", 1.0), ("designed", 1.0), ("failed", 0.0)):
+            flow = rooms[name]["flow"]
+            for gap, width in widths.items():
+                net = flow["gaps"][gap]["entering"] - flow["gaps"][gap]["leaving"]
+                taken = open_ * flow["return_speed"] * width
+                assert net == pytest.approx(taken, abs=1e-6), (name, gap)
 
 
 @pytest.mark.integration

@@ -7,7 +7,19 @@
    "cap": 15000,
    "air_changes": 472.5,
    "return_speed": 1.227272727273,
-   "commit": "85b9024"
+   "commit": "85b9024",
+   "gaps": {
+    "Server rack to litho tool": {
+     "entering": 0.6749999999999987,
+     "leaving": 0.0,
+     "speed": 0.7998982564926235
+    },
+    "Litho tool to etch chamber": {
+     "entering": 0.36818181818181744,
+     "leaving": 0.0,
+     "speed": 0.7420748827860284
+    }
+   }
   },
   "spots": 422,
   "points": 8286,
@@ -216,7 +228,19 @@
    "cap": 15000,
    "air_changes": 472.5,
    "return_speed": 1.181818181818,
-   "commit": "2a32865"
+   "commit": "2a32865",
+   "gaps": {
+    "Server rack to litho tool": {
+     "entering": 0.6500000000000002,
+     "leaving": 0.0,
+     "speed": 0.7517744729505711
+    },
+    "Litho tool to etch chamber": {
+     "entering": 0.3545454545454538,
+     "leaving": 0.0,
+     "speed": 0.7154115746985985
+    }
+   }
   },
   "spots": 407,
   "points": 8092,
@@ -425,7 +449,19 @@
    "cap": 15000,
    "air_changes": 378.0,
    "return_speed": 1.459259259259,
-   "commit": "2a32865"
+   "commit": "2a32865",
+   "gaps": {
+    "Server rack to litho tool": {
+     "entering": 0.02833332168852366,
+     "leaving": 0.02833332168850367,
+     "speed": 0.0007410162656563624
+    },
+    "Litho tool to etch chamber": {
+     "entering": 0.005025709643892198,
+     "leaving": 0.005025709644159887,
+     "speed": 0.01365195275837287
+    }
+   }
   },
   "spots": 412,
   "points": 8092,

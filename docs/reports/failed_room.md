@@ -47,6 +47,23 @@ version 6, within the cap.
 The returns that are left carry the machines' room air faster, and less air comes in. The air
 change rate counts supply and leaves out the rack's returned air, which is the room's own.
 
+What the two blocked returns do to the gaps above them, from the same two stored flows. The air
+entering is the downward part of the flow through the gap's top, per metre of depth; the speed is
+the mean over the gap from the floor to 1.0 m.
+
+<!-- table gaps -->
+| Gap between machines | With vents, as designed | After two failures |
+| --- | --- | --- |
+| Server rack to litho tool: air entering from above, at y 2.0 m | 0.650 m^2/s | 0.028 m^2/s |
+| Server rack to litho tool: mean speed in the lower metre | 0.7518 m/s | 0.0007 m/s |
+| Litho tool to etch chamber: air entering from above, at y 2.0 m | 0.355 m^2/s | 0.005 m^2/s |
+| Litho tool to etch chamber: mean speed in the lower metre | 0.7154 m/s | 0.0137 m/s |
+<!-- end gaps -->
+
+As designed all the air at a gap's top goes down, and it is what the return below takes. With the
+return blocked, what enters goes out again through the same top, and the air near the floor is
+almost still. Most of the spots not shown clean are in these two gaps (the table of places below).
+
 ## The batches
 
 The three batch specifications differ in the base room and in two release spots: (1.6, 2.0) and
@@ -274,9 +291,9 @@ One field of the site's present files is not written: `seen`, an all-cells estim
 releases a position detects, which the page shows only where no point is recorded. No record holds
 it. The page falls back to the recorded points without it.
 
-## REQ-D04's candidate rule, for Alex's approval
+## REQ-D04's candidate rule
 
-Built as the prompt directs and not in the requirement yet. Proposed text, to add to REQ-D04:
+Alex approved this sentence on 2026-12-30, and REQ-D04 now holds it:
 
 > No layout is proposed with a sensor on a machine's vent: a point within the placement's standoff
 > of an opening in a machine's face is not a candidate.
@@ -297,15 +314,15 @@ room has no vent in a machine, and its usable places are the 2,068 they were.
 | Tables and numbers regenerate | `tables124.py --check`, current |
 | Site files regenerate, and read back to the records' values | `site_data.py --check`, current; `tests/test_site_data.py`, all three rooms |
 | The earlier tables this branch's code reaches | `tables122.py --check` and `site_figures.py --check`, current |
-| Tests collected, Windows | 4,307 on main, 4,352 here |
-| Tests collected, Linux | 12,295 on main, 12,340 here |
+| Tests collected, Windows | 4,307 on main, 4,356 here |
+| Tests collected, Linux | 12,295 on main, 12,344 here |
 | Suite on Windows (at `567f97a`) | 4,000 passed, 71 skipped, 1 failed; the failure (`test_the_headline_record`) was fixed in `c95b661` and its module rerun, all passed |
 | Suite on Linux without the device's modules (at `1d18e2d`) | 10,296 passed, 169 skipped, 1 failed; the failure (the model's part list) was fixed in `91f560b` and its class rerun, all passed |
 | The device's parity modules on Linux, `CFD_REQUIRE_CUDA=1` | 1,863 passed, 4 skipped (prompt 92's captures are not in the clone) |
 | The model | 0 errors, 0 warnings; views and 26 diagrams current; the reconciliation passes |
 
-`core/` is untouched. The full suites were not run again after the last two code commits; what those
-commits touch was.
+`core/` is untouched. The full suites were not run again after the commits they name; the tests of
+what the later commits touch were.
 
 One earlier script does not run: `docs/reports/probe120/tables120.py --check` stops with a
 `TypeError`, because `candidate_exclusions` has taken the door's clearance since prompt 121
@@ -327,23 +344,23 @@ One earlier script does not run: `docs/reports/probe120/tables120.py --check` st
 
 ## Model feedback
 
-Changed in the model on this branch, for Alex to approve; no requirement's text changed:
+Changed in the model on this branch, approved by Alex on 2026-12-30:
 
+- REQ-D04's sentence on machines' vents, above. `VC-D04` already names the vent rule's tests.
 - The part `site_figures` (`scripts/site_figures.py`), with its views.
 - The visitor tests and the site figures' tests, named in the verification cases `VC-U01-T`,
   `VC-U01-P`, `VC-U02-T` and `VC-U03-T`.
 
 For the strategy chat:
 
-1. REQ-D04 needs the clause above, and a verification case naming the vent rule's tests.
-2. `scripts/site_data.py` is a new part that reads the release records, a run file and the
+1. `scripts/site_data.py` is a new part that reads the release records, a run file and the
    placement. Its tests, `tests/test_site_data.py`, are named by no verification case.
-3. Named by no verification case either: `tests/test_failed_room.py`, the shared reader's tests in
+2. Named by no verification case either: `tests/test_failed_room.py`, the shared reader's tests in
    `tests/test_site_figures.py`, the comparison of the two rooms' configurations in
    `tests/test_config.py`, and the batch specifications' test in `tests/test_release_batch.py`.
-4. The page's data has two new fields: `meta.room.obstacles[].label` and `page.labels`.
-5. The air change rate now leaves out air a machine returns to the room. The default room has none,
+3. The page's data has two new fields: `meta.room.obstacles[].label` and `page.labels`.
+4. The air change rate now leaves out air a machine returns to the room. The default room has none,
    so its rate is as it was.
-6. The page's text on airflow says "the four floor returns", which is true of the default room only.
-7. REQ-D08 waits on a second room. These are three rooms' records on one grid; whether the
-   comparison here is the relation it asks for is the strategy chat's to say.
+5. The page's text on airflow says "the four floor returns", which is true of the default room only.
+6. REQ-D08 stays open (Alex, 2026-12-30): it was written for a converted room, which waits for
+   3D. The comparison here does not close it.

@@ -35,6 +35,7 @@ from src import decision_reference as dr  # noqa: E402 -- follows sys.path
 from src.boundary_staggered import StaggeredBoundary  # noqa: E402 -- follows sys.path
 from src.io_manager import RunFile  # noqa: E402 -- follows sys.path
 from src.mesh import Mesh  # noqa: E402 -- follows sys.path
+from src.staggered import to_cell_centers  # noqa: E402 -- follows sys.path
 
 HERE = Path(__file__).resolve().parent
 VALUES = HERE / "rooms.json"
@@ -54,6 +55,13 @@ RULES = {
     dr.STANDS_NEAR_DOORS: "no stand within a metre of the door",
     dr.ON_MACHINE_VENTS: "nothing on a machine's vent",
 }
+# The gaps between the machines whose returns the failures block: the walls' x, metres.
+GAPS = {
+    "Server rack to litho tool": (2.3, 3.2),
+    "Litho tool to etch chamber": (4.5, 5.0),
+}
+GAP_TOP = 2.0  # m, the top of the machines on either side
+LOWER = 1.0  # m, the height the mean speed is taken over, from the floor
 # The predictions' centres and ranges (predictions.md): (centre, low, high).
 PREDICTED = {
     "designed": {
@@ -103,13 +111,60 @@ def finite(value: float) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+def gap_flow(
+    mesh: Mesh, u: np.ndarray, v: np.ndarray, x_start: float, x_end: float
+) -> dict[str, float]:
+    """The air a gap between two machines takes from above, and its speed near the floor.
+
+    Parameters
+    ----------
+    mesh : Mesh
+        The room's mesh; the gap's walls and both heights lie on its faces.
+    u, v : np.ndarray
+        The flow's face velocities, m/s, [ny, nx+1] and [ny+1, nx].
+    x_start, x_end : float
+        The gap's walls, m.
+
+    Returns
+    -------
+    dict
+        ``entering`` and ``leaving``, the downward and the upward flow through
+        the gap's top, each m^2/s and not negative, and ``speed``, the mean
+        speed at the cell centres of the gap's lower metre, by area, m/s.
+
+    Raises
+    ------
+    ValueError
+        If a wall or a height is not on a face of the mesh.
+    """
+
+    def face(faces: np.ndarray, at: float) -> int:
+        n = int(np.argmin(np.abs(faces - at)))
+        if not math.isclose(faces[n], at, abs_tol=1e-9):
+            raise ValueError(f"{at} m is not on a face of the mesh")
+        return n
+
+    across = slice(face(mesh.x, x_start), face(mesh.x, x_end))
+    lower = slice(0, face(mesh.y, LOWER))
+    width = mesh.dx_cell[across]
+    down = -v[face(mesh.y, GAP_TOP), across]
+    speed = np.hypot(*to_cell_centers(u, v))[lower, across]
+    area = np.outer(mesh.dy_cell[lower], width)
+    return {
+        "entering": float((np.maximum(down, 0.0) * width).sum()),
+        "leaving": float((np.maximum(-down, 0.0) * width).sum()),
+        "speed": float((speed * area).sum() / area.sum()),
+    }
+
+
 def flow_of(name: str, read: sf.RoomRecords) -> dict:
     """The room's flow: its stop, its openings' numbers and its air changes."""
     config = read.config
     stop = RunFile(site_data.ROOMS[name].run).read_flow_state(
         str(read.attrs["flow_fingerprint"])
     )
-    boundary = StaggeredBoundary(Mesh(config), config)
+    mesh = Mesh(config)
+    boundary = StaggeredBoundary(mesh, config)
     # The floor returns state no velocity, so they share one.
     (speed,) = {
         round(boundary.fixed_flow_velocities()[name], 12)
@@ -124,6 +179,10 @@ def flow_of(name: str, read: sf.RoomRecords) -> dict:
         "air_changes": page_data.air_changes(config),
         "return_speed": speed,
         "commit": str(read.attrs["commit"]),
+        "gaps": {
+            gap: gap_flow(mesh, stop.state.u, stop.state.v, *walls)
+            for gap, walls in GAPS.items()
+        },
     }
 
 
@@ -407,6 +466,24 @@ def render(rooms: dict) -> dict[str, str]:
         ],
     )
     failed = rooms["failed"]
+    pair = ("designed", "failed")
+    out["gaps"] = table(
+        ["Gap between machines", *(TITLES[n] for n in pair)],
+        [
+            [f"{gap}: {words}", *(read(rooms[n]["flow"]["gaps"][gap]) for n in pair)]
+            for gap in GAPS
+            for words, read in (
+                (
+                    "air entering from above, at y 2.0 m",
+                    lambda g: f"{g['entering']:.3f} m^2/s",
+                ),
+                (
+                    "mean speed in the lower metre",
+                    lambda g: f"{g['speed']:.4f} m/s",
+                ),
+            )
+        ],
+    )
     out["moved"] = table(
         ["Layout, scored in the room after two failures", "Share detected"],
         [

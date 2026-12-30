@@ -315,8 +315,9 @@ a run of ceiling filters missing and two floor returns blocked. The failed room 
 and many more of its releases are not shown clean, most of them in the two aisles whose returns
 are blocked. The configured four and the room's own best four detect more there, because the dust
 spreads. No layout is proposed with
-a sensor on a machine's vent, a clause of REQ-D04 that waits for Alex's approval.
-`scripts/site_data.py` writes each room's data file for the website.
+a sensor on a machine's vent, a sentence of REQ-D04 since 2026-12-30 (Alex). REQ-D08 stays open: it
+was written for a converted room, which waits for 3D. `scripts/site_data.py` writes each room's
+data file for the website.
 
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
