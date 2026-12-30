@@ -1507,11 +1507,13 @@ package CFD_Requirements {
         doc /*
          * For a sensor count, the tool shall propose a layout from the mountable set chosen greedily
          * for coverage, report its coverage at each added sensor, and report it beside any layout the
-         * user gives.
+         * user gives. No layout is proposed with a sensor on a machine's vent: a point within the
+         * placement's standoff of an opening in a machine's face is not a candidate.
          */
         doc rationale /*
          * Greedy is a stated heuristic, not an optimum; the page shows the user's own layout against
-         * it. Added 2026-12-11 (Alex).
+         * it. Added 2026-12-11 (Alex). Amended 2026-12-30 (Alex; prompt 124): the sentence on
+         * machines' vents, where a sensor would read the machine's own air.
          */
         doc verifiedBy /*
          * test.

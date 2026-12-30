@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 722dade6fa53ac65). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 9b93c19aaafb38a9). Do not edit by hand. -->
 # Components and the source tree
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `722dade6fa53ac65`
+- Model hash: `9b93c19aaafb38a9`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Components
