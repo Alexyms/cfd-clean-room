@@ -32,7 +32,10 @@ struct level_view {
     T per_h2;                  // finest level only: 1 / h^2
     const std::uint8_t* open;  // finest level only, else null
     const T* face[3];          // coarser levels: the low faces' coefficients, 1/m^2
-    const std::uint8_t* fluid;
+    const std::uint8_t* fluid;  // coarser levels only
+
+    // Whether a cell holds air. On the finest level a fluid cell has an open face.
+    PROBE_SHARED bool has_air(int c) const { return open != nullptr ? open[c] != 0 : fluid[c] != 0; }
 
     PROBE_SHARED void position(int c, int at[3]) const {
         at[0] = c % n[0];
@@ -98,8 +101,7 @@ struct pressure_solver {
     array<T> inverse;  // the coarsest level's, dense, row-major
     array<T> r, z, p, ap;
     bool conjugate = true;
-    int sweeps = 1;             // red-black sweeps before and after each coarse visit
-    double relaxation = 1.0;    // of a sweep
+    int sweeps = 2;  // red-black sweeps before and after each coarse visit
     int cycle_limit = 200;
 
     static constexpr int dense_cells = 1500;
@@ -246,29 +248,28 @@ struct pressure_solver {
         inverse.upload(std::vector<T>(a.begin(), a.end()));
     }
 
-    // One cell of a sweep; from_zero as `half_sweep` takes it.
-    PROBE_SHARED static void relax(const level_view<T>& l, T* x, const T* b, int c, T omega,
-                                   int from_zero) {
-        if (!l.fluid[c]) return;
+    // One cell of a sweep: x_c so that its own equation holds.
+    PROBE_SHARED static void relax(const level_view<T>& l, T* x, const T* b, int c,
+                                   bool from_zero) {
+        if (!l.has_air(c)) return;
         T diagonal, neighbours;
         l.gather(x, c, diagonal, neighbours);
-        if (from_zero == 1) neighbours = 0;
-        const T relaxed = (b[c] + neighbours) / diagonal;
-        x[c] = from_zero != 0 ? omega * relaxed : x[c] + omega * (relaxed - x[c]);
+        if (from_zero) neighbours = 0;
+        x[c] = (b[c] + neighbours) / diagonal;
     }
 
     // Half a red-black sweep: the cells whose coordinates' sum has this colour.
-    // from_zero 1: x is taken as zero everywhere (the first half sweep of a
-    // cycle); 2: as zero at this colour (the second).
-    static void half_sweep(const level_view<T>& l, T* x, const T* b, int colour, T omega,
-                           int from_zero) {
+    // from_zero: x is read as zero everywhere (the first half sweep of a cycle,
+    // which so clears what the last cycle left; the second reads these cells alone).
+    static void half_sweep(const level_view<T>& l, T* x, const T* b, int colour,
+                           bool from_zero) {
         const int half = (l.n[0] + 1) / 2;
         for_each(half * l.n[1] * l.n[2], [=] __device__(int index) {
             const int row = index / half;
             const int j = row % l.n[1], k = row / l.n[1];
             const int i = 2 * (index % half) + ((j + k + colour) & 1);
             if (i >= l.n[0]) return;
-            relax(l, x, b, i + l.n[0] * row, omega, from_zero);
+            relax(l, x, b, i + l.n[0] * row, from_zero);
         });
     }
 
@@ -288,7 +289,7 @@ struct pressure_solver {
                 for (int dj = 0; dj < r1; ++dj) {
                     for (int di = 0; di < r0; ++di) {
                         const int c = first + di + dj * l.stride[1] + dk * l.stride[2];
-                        if (!l.fluid[c]) continue;
+                        if (!l.has_air(c)) continue;
                         T diagonal, neighbours;
                         l.gather(x, c, diagonal, neighbours);
                         sum += b[c] - (diagonal * x[c] - neighbours);
@@ -306,7 +307,7 @@ struct pressure_solver {
         const int r0 = fine.ratio[0], r1 = fine.ratio[1], r2 = fine.ratio[2];
         const T* e = coarse.x.data;
         for_each(fine.cells, [=] __device__(int c) {
-            if (!l.fluid[c]) return;
+            if (!l.has_air(c)) return;
             const int ratio[3] = {r0, r1, r2};
             int at[3], up[3], side[3];
             T weight[3];
@@ -348,18 +349,17 @@ struct pressure_solver {
             });
             return;
         }
-        const T omega = T(relaxation);
         for (int s = 0; s < sweeps; ++s) {
-            half_sweep(l.view, x, b, 0, omega, s == 0 ? 1 : 0);
-            half_sweep(l.view, x, b, 1, omega, s == 0 ? 2 : 0);
+            half_sweep(l.view, x, b, 0, s == 0);
+            half_sweep(l.view, x, b, 1, false);
         }
         level<T>& coarse = *levels[index + 1];
         restrict_residual(l, x, b, coarse);
         cycle(index + 1, coarse.x.data, coarse.b.data);
         prolong(l, x, coarse);
         for (int s = 0; s < sweeps; ++s) {
-            half_sweep(l.view, x, b, 1, omega, 0);
-            half_sweep(l.view, x, b, 0, omega, 0);
+            half_sweep(l.view, x, b, 1, false);
+            half_sweep(l.view, x, b, 0, false);
         }
     }
 
@@ -394,7 +394,7 @@ struct pressure_solver {
                     dir[c] = beta == 0 ? zed[c] : zed[c] + beta * dir[c];
                 });
                 const auto curvature = reduce<1, sum_of>(cells, [=] __device__(int c, double* s) {
-                    if (!l.fluid[c]) return;
+                    if (!l.has_air(c)) return;
                     T diagonal, neighbours;
                     l.gather(dir, c, diagonal, neighbours);
                     image[c] = diagonal * dir[c] - neighbours;
@@ -409,7 +409,7 @@ struct pressure_solver {
                       }).value[0];
             } else {
                 now = reduce<1, sum_of>(cells, [=] __device__(int c, double* s) {
-                          if (!l.fluid[c]) return;
+                          if (!l.has_air(c)) return;
                           T diagonal, neighbours;
                           l.gather(zed, c, diagonal, neighbours);
                           x[c] += zed[c];

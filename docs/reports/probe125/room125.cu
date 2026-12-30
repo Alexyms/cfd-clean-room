@@ -12,7 +12,7 @@
 //       one long run, its rate through it, and two slices of the flow at its end
 //
 // All take --precision single|double, --scheme ab2|rk3, --solver cg|mg, --rtol,
-// --sweeps, --relaxation, --room FILE and --out FILE. Each writes one record.
+// --sweeps, --room FILE and --out FILE. Each writes one record.
 //
 // The Courant number is dt / h times the largest, over the fluid cells, of
 // |u| + |v| + |w|, each the larger of the cell's two face speeds. A run's time
@@ -443,8 +443,7 @@ int run(const options& o) {
     const room room_ = read_room(o.text("room", "room125.txt"), o.integer("cells", 160));
     flow<T> f;
     f.solver.conjugate = o.text("solver", "cg") == "cg";
-    f.solver.sweeps = o.integer("sweeps", 1);
-    f.solver.relaxation = o.number("relaxation", 1.0);
+    f.solver.sweeps = o.integer("sweeps", 2);
     f.build(room_.g, kinematic_viscosity, smagorinsky_constant, -1.0);
     f.method = o.text("scheme", "ab2") == "rk3" ? scheme::three_stage : scheme::two_step;
     f.rtol = o.number("rtol", 1e-4);

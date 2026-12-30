@@ -45,7 +45,7 @@ struct cubes {
     int n[3];                     // cubes each way
     array<T> u[3], next[3], history[3], nu_t, p, x, b;
     array<std::uint16_t> faces;
-    array<std::uint8_t> open, fluid;
+    array<std::uint8_t> open;
     array<border_cell> flat, flat_and_edges;  // the border's faces; with its edges
 
     void build(const geometry& g, int cube_side, int cube_border) {
@@ -65,7 +65,6 @@ struct cubes {
         for (array<T>* field : {&nu_t, &p, &x, &b}) field->allocate(values);
         faces.allocate(values);
         open.allocate(values);
-        fluid.allocate(values);
         std::vector<border_cell> one, two;
         for (int k = 0; k < width; ++k) {
             for (int j = 0; j < width; ++j) {
@@ -188,7 +187,6 @@ struct cubes {
         l.stride[2] = width * width;
         l.per_h2 = per_h2;
         l.open = open.data;
-        l.fluid = fluid.data;
         const auto where = locate();
         const int m = side, half = side / 2, cells = half * side * side;
         T* field = x.data;
@@ -197,7 +195,7 @@ struct cubes {
             const int local = index % cells;
             const int j = local / half % m, k = local / half / m;
             const int i = 2 * (local % half) + ((j + k + colour) & 1);
-            pressure_solver<T>::relax(l, field, right, where(index / cells, i, j, k), T(1), 0);
+            pressure_solver<T>::relax(l, field, right, where(index / cells, i, j, k), false);
         });
     }
 };
@@ -290,13 +288,12 @@ int main(int argc, char** argv) {
     k.b.upload(k.divide(g, right, cell_reach, cell_index));
     k.faces.upload(k.divide(g, words, cell_reach, cell_index));
     k.open.upload(k.divide(g, open, cell_reach, cell_index));
-    k.fluid.upload(k.divide(g, is_fluid, cell_reach, cell_index));
 
     const auto grid_momentum = [&](const stage<T>& s) { f.predict(s, no_force{}); };
     const auto grid_sweep = [&] {
         for (int colour : {0, 1}) {
             pressure_solver<T>::half_sweep(f.solver.levels[0]->view, f.phi.data, f.solver.r.data,
-                                           colour, T(1), 0);
+                                           colour, false);
         }
     };
     const auto cube_momentum = [&](const stage<T>& s) {
