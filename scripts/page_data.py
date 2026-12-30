@@ -3,7 +3,7 @@
 
 Run from the repository root with the project's interpreter:
 
-    python scripts/page_data.py results/decision/release_records.h5 \\
+    python scripts/page_data.py results/decision/release_records_122.h5 \\
         --config configs/decision/page.yaml --out site/decision_tools/data
 
 The page (``site/decision_tools/index.html``) loads its data as a script file
@@ -40,7 +40,7 @@ import hashlib
 import json
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -116,6 +116,9 @@ class PageSpec:
         AUD-09).
     back_link : str
         The address of the page's link back to the project's page.
+    labels : dict[str, str]
+        What a reader sees for each piece of equipment, by its configured
+        name: the renderer's own labels (prompt 124).
     """
 
     path: Path
@@ -128,6 +131,28 @@ class PageSpec:
     window: float
     rules: dr.CandidateRules
     back_link: str
+    labels: dict[str, str]
+
+
+def equipment_labels(path: Path) -> dict[str, str]:
+    """The ``labels`` section of the renderer's settings: words by configured name.
+
+    Raises
+    ------
+    PageDataError
+        If the file or its section is missing, or a label is not a
+        non-empty text.
+    """
+    if not path.is_file():
+        raise PageDataError(f"page.labels names no file: {path}")
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    section = document.get("labels") if isinstance(document, dict) else None
+    if not isinstance(section, dict):
+        raise PageDataError(f"{path}: no 'labels' section")
+    for name, label in section.items():
+        if not isinstance(label, str) or not label.strip():
+            raise PageDataError(f"{path}: labels.{name} must be a text")
+    return {str(name): label for name, label in section.items()}
 
 
 def _positive(value: object, where: str) -> float:
@@ -147,7 +172,15 @@ def load_page_spec(path: str | Path) -> PageSpec:
     if not isinstance(document, dict) or not isinstance(document.get("page"), dict):
         raise PageDataError(f"{path}: no 'page' section")
     page = document["page"]
-    for key in ("batch", "spacing", "regions", "max_count", "window", "back_link"):
+    for key in (
+        "batch",
+        "labels",
+        "spacing",
+        "regions",
+        "max_count",
+        "window",
+        "back_link",
+    ):
         if key not in page:
             raise PageDataError(f"{path}: page.{key} is missing")
     regions = page["regions"]
@@ -181,6 +214,7 @@ def load_page_spec(path: str | Path) -> PageSpec:
         window=_positive(page["window"], "page.window"),
         rules=dr.candidate_rules(path),
         back_link=back_link,
+        labels=equipment_labels((path.parent / str(page["labels"])).resolve()),
     )
 
 
@@ -273,7 +307,7 @@ def regions(config: SimConfig, spec: PageSpec) -> list[dict]:
     for obstacle in config.obstacles:
         found.append(
             {
-                "name": f"{obstacle.name.replace('_', ' ')} top",
+                "name": f"{spec.labels[obstacle.name]} top",
                 "box": [
                     obstacle.x_start,
                     obstacle.x_end,
@@ -298,11 +332,14 @@ def air_changes(config: SimConfig) -> float:
 
     The supply is every velocity inlet, its speed normal to its edge times its
     span; the volume is the room's width times its height (prompt 122,
-    AUD-13: the scope block names the one room the records are of).
+    AUD-13: the scope block names the one room the records are of). An inlet
+    that returns what an outlet drew (``recirculate_from``) brings in no air.
     """
     supplied = 0.0
     for segment in config.boundaries.values():
         if segment.type != "velocity_inlet" or segment.location is None:
+            continue
+        if segment.recirculate_from is not None:
             continue
         if segment.location in ("top", "bottom"):
             span = segment.x_end - segment.x_start
@@ -315,8 +352,11 @@ def air_changes(config: SimConfig) -> float:
     return 3600.0 * supplied / (config.room_width * config.room_height)
 
 
-def geometry(config: SimConfig) -> dict:
-    """What the page draws: the room, its obstacles, openings, door and sensors."""
+def geometry(config: SimConfig, labels: Mapping[str, str]) -> dict:
+    """What the page draws: the room, its obstacles, openings, door and sensors.
+
+    ``labels`` gives each obstacle the words the page shows for it.
+    """
     openings = []
     for name, segment in config.boundaries.items():
         if segment.location is None:
@@ -340,6 +380,7 @@ def geometry(config: SimConfig) -> dict:
         "obstacles": [
             {
                 "name": o.name,
+                "label": labels[o.name],
                 "box": [o.x_start, o.x_end, o.y_start, o.y_end],
             }
             for o in config.obstacles
@@ -408,11 +449,14 @@ def build(
     PageDataError
         If the records were not made under the configuration's batch, base and
         scenario (their SHA-256 differ from the records' attributes), their
-        flow state is not shown converged, or a point reaches a level above
-        its peak.
+        flow state is not shown converged, a piece of equipment has no
+        label, or a point reaches a level above its peak.
     """
     batch = rb.load_spec(spec.batch)
     config = rb.room_config(batch)
+    unlabelled = [o.name for o in config.obstacles if o.name not in spec.labels]
+    if unlabelled:
+        raise PageDataError(f"page.labels gives {', '.join(unlabelled)} no words")
     mesh = Mesh(config)
     with h5py.File(records_path, "r") as handle:
         attrs = {key: _attribute(handle.attrs[key]) for key in sorted(handle.attrs)}
@@ -572,7 +616,7 @@ def build(
             "window": spec.window,
             "back_link": spec.back_link,
         },
-        "room": geometry(config),
+        "room": geometry(config, spec.labels),
         "release": {
             "unit": (
                 "the equipment dust scenario's release: "

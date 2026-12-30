@@ -21,7 +21,9 @@ sections of the JSON:
 - ``clean``: each spot's clean time at one unit, null where the run ended
   before the room was shown clean;
 - ``tracing``: the backtracking demonstration on each layout size;
-- ``example``: one release traced on the best four;
+- ``example``: one release traced on the best four; both of a release of
+  ``traced_release_units``, the size on the records' ladder nearest one unit,
+  whose delays are recorded, not interpolated;
 - ``convergence``: the residual at every outer iteration, the values the rule
   read at the stop and their limits.
 """
@@ -33,6 +35,7 @@ import json
 import math
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
@@ -71,6 +74,100 @@ SEED, FOLDS, REPEATS = 122, 5, 20
 EXAMPLE = (3.05, 1.65)  # metres along and up: the page's demonstration spot
 SAME_SPOT = 0.01  # metres: a spot this close to EXAMPLE is it
 RESIDUAL_DIGITS = 6  # significant figures of a residual, for a plotted curve
+
+
+# The points no rule reads: outside the candidates of the room the rules are read in.
+NOT_A_CANDIDATE = "not_a_candidate"
+
+
+@dataclass(frozen=True)
+class RoomRecords:
+    """One room's batch with its candidate rules applied, as the site's scripts read it.
+
+    Parameters
+    ----------
+    config : SimConfig
+        The room the releases were run in.
+    records : ReleaseRecords
+        With ``point_usable`` set.
+    cells : np.ndarray
+        [points, 2] int, (j, i).
+    left_out : dict[str, np.ndarray]
+        [points] bool per rule, by its name in ``CANDIDATE_RULES``; under
+        another room's rules also ``NOT_A_CANDIDATE``, the points that room
+        does not have.
+    attrs : dict[str, object]
+        The batch file's attributes.
+    """
+
+    config: SimConfig
+    records: dr.ReleaseRecords
+    cells: np.ndarray
+    left_out: dict[str, np.ndarray]
+    attrs: dict[str, object]
+
+
+def room_records(
+    path: Path, batch: Path, rules_from: Path | None = None
+) -> RoomRecords:
+    """Read a batch file and apply the page's candidate rules to its points.
+
+    Parameters
+    ----------
+    path : Path
+        The release batch's file.
+    batch : Path
+        The batch configuration it was made under.
+    rules_from : Path or None
+        A batch configuration whose room the rules are read in, when that is
+        not the batch's own (prompt 124: the failed room is judged with the
+        places usable in the room as designed). A point that is no candidate
+        there is not usable.
+
+    Returns
+    -------
+    RoomRecords
+
+    Raises
+    ------
+    ValueError
+        If the file was not made under ``batch``.
+    """
+    spec = rb.load_spec(batch)
+    config = rb.room_config(spec)
+    with h5py.File(path, "r") as handle:
+        cells = handle["point_cell"][()]
+        attrs = dict(handle.attrs)
+    made = {"batch_sha256": spec.sha256, "base_sha256": rb.file_sha256(spec.base)}
+    for name, value in made.items():
+        if str(attrs[name]) != value:
+            raise ValueError(f"{path} was not made under {batch}: {name} differs")
+    judged = config if rules_from is None else rb.room_config(rb.load_spec(rules_from))
+    mesh = Mesh(judged)
+    rules = page_data.load_page_spec(PAGE).rules
+    excluded = rb.candidate_exclusions(
+        judged,
+        mesh,
+        cells,
+        rules.door_segments,
+        rules.narrowest,
+        rules.door_clearance,
+    )
+    records = dr.read_records(path)
+    if rules_from is not None:
+        there = {tuple(c) for c in rb.record_points(judged, mesh).cells.tolist()}
+        excluded[NOT_A_CANDIDATE] = np.array(
+            [tuple(c) not in there for c in cells.tolist()]
+        )
+    return RoomRecords(
+        config,
+        dr.with_candidate_rule(records, excluded, PAGE),
+        cells,
+        dr.left_out(
+            records.point_centre, records.point_configured, excluded, rules.lowest
+        ),
+        attrs,
+    )
 
 
 def _seconds(value: float) -> float | None:
@@ -139,6 +236,26 @@ def held_out(
     ]
 
 
+def traced_size(records: dr.ReleaseRecords, floor: float) -> tuple[int, float]:
+    """The release the demonstration traces: the ladder's size nearest one unit.
+
+    Parameters
+    ----------
+    records : ReleaseRecords
+    floor : float
+        Particles per cubic metre.
+
+    Returns
+    -------
+    tuple[int, float]
+        Its level's index, and the size in units.
+    """
+    return min(
+        dr.ladder_sizes(records, floor, records.size_range),
+        key=lambda pair: (abs(math.log(pair[1] / SIZE)), pair[1]),
+    )
+
+
 def traced(
     records: dr.ReleaseRecords, layout: tuple[int, ...], spot: int, floor: float
 ) -> tuple[dict[int, float], dr.Backtrack] | None:
@@ -159,13 +276,10 @@ def traced(
     tuple[dict[int, float], Backtrack] or None
         The sensors that detect it with their delays, seconds, and what is
         consistent with them; None where none does. The release is of the
-        batch's own size nearest one unit, whose delays are recorded, and
-        the watch runs to the end of the spot's run.
+        batch's own size nearest one unit (``traced_size``), whose delays
+        are recorded, and the watch runs to the end of the spot's run.
     """
-    level, _ = min(
-        dr.ladder_sizes(records, floor, records.size_range),
-        key=lambda pair: (abs(math.log(pair[1] / SIZE)), pair[1]),
-    )
+    level, _ = traced_size(records, floor)
     delays = records.first_reach[spot, list(layout), level]
     seen = {
         p: float(d) for p, d in zip(layout, delays, strict=True) if math.isfinite(d)
@@ -338,24 +452,13 @@ def build(records_path: Path, run_path: Path) -> str:
     KeyError
         If the run file does not hold the flow the batch was released in.
     ValueError
-        If that flow has no convergence record.
+        If that flow has no convergence record, or the batch file was not made
+        under ``BATCH``.
     """
-    rules = page_data.load_page_spec(PAGE).rules
-    config = rb.room_config(rb.load_spec(BATCH))
-    records = dr.read_records(records_path)
-    with h5py.File(records_path, "r") as handle:
-        cells = handle["point_cell"][()]
-        commit = str(handle.attrs["commit"])
-        fingerprint = str(handle.attrs["flow_fingerprint"])
-    excluded = rb.candidate_exclusions(
-        config,
-        Mesh(config),
-        cells,
-        rules.door_segments,
-        rules.narrowest,
-        rules.door_clearance,
-    )
-    records = dr.with_candidate_rule(records, excluded, PAGE)
+    room = room_records(records_path, BATCH)
+    config, records = room.config, room.records
+    commit = str(room.attrs["commit"])
+    fingerprint = str(room.attrs["flow_fingerprint"])
     floor = records.default_floor
     run = RunFile(run_path)
     flow = run.read_flow_state(fingerprint)
@@ -378,6 +481,7 @@ def build(records_path: Path, run_path: Path) -> str:
         },
         "noise_floor_per_m3": floor,
         "release_units": SIZE,
+        "traced_release_units": traced_size(records, floor)[1],
         "spots": [
             {"x": float(x), "y": float(y), "original": bool(d)}
             for (x, y), d in zip(records.spot_centre, seen.detected, strict=True)

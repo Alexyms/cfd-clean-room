@@ -1654,7 +1654,8 @@ class TestPressureKeys:
         (docs/reports/val022/tables68.md, V8), and 1e-8 since prompt 121 (Alex,
         2026-12-19), so each step meets mass_imbalance_tol. The line source (VAL-024, prompt 71)
         carries the product setting, as the other turbulent validation cases do.
-        The adapted room and its release (prompt 114) carry the product setting.
+        The adapted room and its release (prompt 114) carry the product setting,
+        and so does the vented room after two failures (prompt 124).
         """
         turbulent = {
             "clean_room_adapted_downjets.yaml": 1e-4,
@@ -1662,6 +1663,7 @@ class TestPressureKeys:
             "clean_room_l1_return3_closed.yaml": 1e-4,
             "clean_room_l2_left_supply.yaml": 1e-4,
             "clean_room_vents.yaml": 1e-4,
+            "clean_room_vents_failed.yaml": 1e-4,
             "scenario_clean_out.yaml": 1e-4,
             "scenario_door_leak.yaml": 1e-4,
             "scenario_equipment_dust.yaml": 1e-4,
@@ -2929,6 +2931,33 @@ def test_the_vents_file_is_the_default_room_with_three_vents() -> None:
         intake.velocity * (intake.y_end - intake.y_start), rel=1e-12
     )
     assert config.boundaries["etch_exhaust"].face == "right"
+
+
+@pytest.mark.unit
+def test_the_failed_room_is_the_vents_file_after_two_failures() -> None:
+    """configs/clean_room_vents_failed.yaml (prompt 124): only the supply and two returns.
+
+    The filters over x 3.4 to 4.8 m are out, so the supply is two segments that
+    keep the face velocity and the inlet turbulence; the returns at x 2.4 and
+    4.6 m are blocked. Fails if any other key differs from the room as designed.
+    """
+    rooms = []
+    for name in ("clean_room_vents.yaml", "clean_room_vents_failed.yaml"):
+        with open(CONFIG_DIR / name, encoding="utf-8") as handle:
+            rooms.append(yaml.safe_load(handle))
+    designed, failed = rooms
+    supply = designed["boundaries"].pop("hepa_supply")
+    del designed["boundaries"]["floor_return_2"]
+    del designed["boundaries"]["floor_return_3"]
+    halves = [
+        failed["boundaries"].pop(name)
+        for name in ("hepa_supply_left", "hepa_supply_right")
+    ]
+    assert failed == designed
+    assert halves == [
+        {**supply, "x_start": 0.5, "x_end": 3.4},
+        {**supply, "x_start": 4.8, "x_end": 7.5},
+    ]
 
 
 @pytest.mark.unit

@@ -812,6 +812,26 @@ package CFD_Architecture {
         port recordIn : ~ReleaseRecordPort;
     }
 
+    part def SiteFigures {
+        doc /*
+         * Writes the website's figures (prompt 123) as one file of numbers:
+         * the coverage of the original and the best layouts, in sample and on
+         * spots not chosen on, every spot's clean time, the tracing's counts
+         * and one release traced, from the release record through the decision
+         * reference, and the flow solve's convergence record from a run file
+         * (REQ-V04). Its answers are the reference's; the held-out draw is its
+         * own. The file regenerates to the same bytes, and a check compares
+         * them.
+         */
+        @ModuleAllocation {
+            module = "scripts/site_figures.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port recordIn : ~ReleaseRecordPort;
+    }
+
     part def VisualFrames {
         doc /*
          * The data side of the Phase 7 renderer: reads a scenario's run file
@@ -859,7 +879,8 @@ package CFD_Architecture {
          * device's lock, and migration slice 4's eight (prompt 119): the
          * compiled core, its CUDA port and their backend, and the scripts that
          * run a scenario, run and convert the release batch and draw the
-         * frames.
+         * frames. Prompt 124 adds the script that writes the website's
+         * figures.
          */
 
         part particles : ParticlePhysics;
@@ -901,6 +922,7 @@ package CFD_Architecture {
         part run_scenario : ScenarioRunner;
         part release_batch_runner : ReleaseBatchRunner;
         part page_data : PageDataConverter;
+        part site_figures : SiteFigures;
         part visual_frames : VisualFrames;
         part visualize : Visualizer;
 
@@ -1279,6 +1301,12 @@ package CFD_Architecture {
             connect mesh.gridOut to page_data.gridIn;
         interface recordToPageData : ReleaseRecordContract
             connect release_batch.recordOut to page_data.recordIn;
+        interface configToSiteFigures : ConfigurationContract
+            connect config.configOut to site_figures.configIn;
+        interface gridToSiteFigures : GridContract
+            connect mesh.gridOut to site_figures.gridIn;
+        interface recordToSiteFigures : ReleaseRecordContract
+            connect release_batch.recordOut to site_figures.recordIn;
         interface configToFrames : ConfigurationContract
             connect config.configOut to visual_frames.configIn;
         interface gridToFrames : GridContract
@@ -1478,6 +1506,42 @@ package CFD_Architecture {
             doc /*
              * The converter reads placement's candidate cells (candidates) to thin the
              * record's points along each mounting surface. A function, no item.
+             */
+        }
+        dependency siteFiguresAskTheReference from site_figures to decision_reference {
+            doc /*
+             * The figures are the decision reference's answers (coverage, greedy,
+             * clean_times, backtrack and their summaries). Functions, no item.
+             */
+        }
+        dependency siteFiguresReadThePagesRules from site_figures to page_data {
+            doc /*
+             * The figures read the page's configuration through the converter's own
+             * reader (load_page_spec), so the website and the page leave out the same
+             * candidates. Functions, no item.
+             */
+        }
+        dependency siteFiguresReadRunFiles from site_figures to io_manager {
+            doc /*
+             * The convergence figure is the record a run file keeps of its flow state
+             * (RunFile).
+             */
+        }
+        dependency siteFiguresReadTheConvergence from site_figures to solver_staggered {
+            doc /*
+             * The convergence record is the flow solver's (ConvergenceRecord). A type.
+             */
+        }
+        dependency siteFiguresScaleTheImbalance from site_figures to pressure {
+            doc /*
+             * The summed imbalance is shown over the through-flow the stopping rule
+             * scales it by (PressureCorrector.flux_scale).
+             */
+        }
+        dependency siteFiguresBuildTheBoundary from site_figures to boundary_staggered {
+            doc /*
+             * The pressure corrector is built on the room's velocity boundary
+             * (StaggeredBoundary), to read its flux scale.
              */
         }
         dependency framesReadRunFiles from visual_frames to io_manager {

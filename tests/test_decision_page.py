@@ -50,7 +50,7 @@ import yaml
 
 from src import decision_reference as dr
 from src import release_batch as rb
-from src.config import MOUNT_SURFACES
+from src.config import MOUNT_SURFACES, SimConfig
 from src.mesh import SOLID, Mesh
 from src.placement import candidates
 
@@ -60,14 +60,12 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 import page_data  # noqa: E402 -- scripts/ is not a package; path set above
+import site_figures  # noqa: E402 -- as page_data
 
-# The product batch's file; CFD_DECISION_RECORDS names another copy (a
-# planted tree outside the checkout reads the checkout's).
-PRODUCT = Path(
-    os.environ.get(
-        "CFD_DECISION_RECORDS", ROOT / "results" / "decision" / "release_records.h5"
-    )
-)
+# The product batch's file, the one the page is built from (site_figures.py's
+# default too); CFD_DECISION_RECORDS names another copy (a planted tree outside
+# the checkout reads the checkout's).
+PRODUCT = Path(os.environ.get("CFD_DECISION_RECORDS", site_figures.RECORDS))
 COARSE = {"nx": 80, "ny": 30}
 # ADR-011 G's imbalance tolerance on 80x30 at the base's t_end, as the other
 # 80x30 scenario tests state it.
@@ -117,6 +115,7 @@ def write_specs(folder: Path) -> tuple[Path, Path]:
         (CONFIGS / "decision" / "page.yaml").read_text(encoding="utf-8")
     )
     page["page"]["batch"] = str(spec_path)
+    page["page"]["labels"] = str(CONFIGS / "display" / "visualize.yaml")
     page_path = folder / "page.yaml"
     page_path.write_text(yaml.safe_dump(page), encoding="utf-8")
     return spec_path, page_path
@@ -183,6 +182,7 @@ RULE_ORDER = (
     "on_door_leaves",
     "in_narrow_gaps",
     "stands_near_doors",
+    "on_machine_vents",
 )
 
 
@@ -199,8 +199,10 @@ def rule_masks(
     point only a stand holds whose stand, from the floor up to it, comes
     within page.yaml's distance of a door's leaf (the product's door is on
     the left wall, so the gap across is x and the gap along is the leaf's
-    distance from the stand's span of heights). No configured sensor is in
-    any.
+    distance from the stand's span of heights). The page's room has no
+    machine's vent (prompt 124), so that rule's points are none; a room that
+    has one is refused here rather than read wrongly. No configured sensor is
+    in any.
     """
     config = rb.room_config(rb.load_spec(batch_path))
     mesh = Mesh(config)
@@ -244,6 +246,7 @@ def rule_masks(
         for b in config.boundaries.values()
         if b.location == "bottom" and b.type != "wall"
     ]
+    assert not any(b.location == "obstacle" for b in config.boundaries.values())
     doors = [config.boundaries[name] for name in rules["on_door_leaves"]["segments"]]
     clearance = float(rules["stands_near_doors"]["distance"])
     floor = float(mesh.y[0])
@@ -454,6 +457,32 @@ class TestTheConverter:
         path.write_text(yaml.safe_dump(document), encoding="utf-8")
         with pytest.raises(page_data.PageDataError, match="back_link is missing"):
             page_data.load_page_spec(path)
+
+    @pytest.mark.parametrize(
+        ("labels", "named"),
+        [
+            (None, "no 'labels' section"),
+            ({"server_rack": " "}, "labels.server_rack must be a text"),
+            ({"server_rack": "Server rack"}, "gives litho_tool, etch_chamber"),
+        ],
+    )
+    def test_equipment_with_no_words_is_refused(
+        self, trial: dict, tmp_path: Path, labels: object, named: str
+    ) -> None:
+        """Prompt 124: a configured name never reaches the page for want of a label."""
+        document = yaml.safe_load(
+            (trial["folder"] / "page.yaml").read_text(encoding="utf-8")
+        )
+        document["page"]["labels"] = "words.yaml"
+        path = tmp_path / "page.yaml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        with pytest.raises(page_data.PageDataError, match="names no file"):
+            page_data.load_page_spec(path)
+        (tmp_path / "words.yaml").write_text(
+            yaml.safe_dump({"labels": labels}), encoding="utf-8"
+        )
+        with pytest.raises(page_data.PageDataError, match=named):
+            page_data.build(trial["records"], page_data.load_page_spec(path))
 
     def test_a_spacing_off_the_grid_is_refused(self, trial: dict) -> None:
         with pytest.raises(page_data.PageDataError, match="whole number of cells"):
@@ -1279,6 +1308,7 @@ def inlet(
         velocity=speeds.get("velocity"),
         u_velocity=speeds.get("u_velocity"),
         v_velocity=speeds.get("v_velocity"),
+        recirculate_from=None,
     )
 
 
@@ -1334,6 +1364,12 @@ class TestTheAirChanges:
         floating = inlet("top", 0.0, 8.0, velocity=1.0)
         floating.location = None
         assert page_data.air_changes(room(outlet, floating)) == 0.0
+
+    def test_returned_air_is_no_supply(self) -> None:
+        """Prompt 124: a rack's fan moves the room's own air. Fails if it is counted."""
+        config = SimConfig(CONFIGS / "clean_room_vents.yaml")
+        assert config.boundaries["rack_discharge"].recirculate_from == "rack_intake"
+        assert page_data.air_changes(config) == pytest.approx(472.5)
 
     def test_the_room_of_record_is_472_5_and_the_page_shows_473(self) -> None:
         """The product room's 0.45 m/s over 7 m: 472.5 an hour, shown 473 (``Math.round``).
@@ -1701,6 +1737,9 @@ def read_shown(
     )["scenario"]
     page_section = yaml.safe_load(page_path.read_text(encoding="utf-8"))["page"]
     page = page_section["regions"]
+    labels = yaml.safe_load(
+        (page_path.parent / page_section["labels"]).read_text(encoding="utf-8")
+    )["labels"]
     counter = batch["counter"]
     flow, sample, count = (
         float(counter["flow_rate"]),
@@ -1709,7 +1748,7 @@ def read_shown(
     )
     regions = [
         (
-            f"{o['name'].replace('_', ' ')} top",
+            f"{labels[o['name']]} top",
             [
                 o["x_start"],
                 o["x_end"],
@@ -2274,6 +2313,7 @@ RULE_WORDS = {
     "on_door_leaves": "on a door's leaf",
     "in_narrow_gaps": "in a gap narrower than {narrowest} m",
     "stands_near_doors": "on stands within {clearance} m of a door",
+    "on_machine_vents": "on a machine's vent",
 }
 
 
@@ -2840,6 +2880,30 @@ class TestAVisitorsPage:
         self, shown: Shown, default: dict
     ) -> None:
         assert default["links"]["Clean room project"] == shown.back_link
+
+    def test_the_equipment_has_the_videos_names(
+        self, shown: Shown, default: dict
+    ) -> None:
+        """Each label of the renderer's settings drawn on the maps, no configured name (prompt 124).
+
+        A name too wide for its box is drawn a word to a line.
+        """
+        settings = yaml.safe_load(
+            (CONFIGS / "display" / "visualize.yaml").read_text(encoding="utf-8")
+        )
+        room = yaml.safe_load(
+            (CONFIGS / "clean_room_default.yaml").read_text(encoding="utf-8")
+        )
+        readable = default["readable"]
+        names = [o["name"] for o in room["obstacles"]]
+        assert len(names) == 4
+        for name in names:
+            label = settings["labels"][name]
+            assert label in readable or set(label.split()) <= set(readable), label
+            assert name.replace("_", " ") not in " | ".join(readable), name
+        assert [name for name, _, _ in shown.regions[:4]] == [
+            f"{settings['labels'][name]} top" for name in names
+        ]
 
     def test_the_strip_and_the_three_limits_show_at_load(self, default: dict) -> None:
         """Nothing opened, nothing clicked; the settings and the limits in full likewise (AUD-13)."""

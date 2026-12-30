@@ -903,6 +903,28 @@ class TestSettings:
         with pytest.raises(KeyError, match="no scenario"):
             settings.scenario("fire")
 
+    def test_the_projects_labels_are_plain_words(self) -> None:
+        """Every label of configs/display/visualize.yaml reads as words (test 123, S-T1).
+
+        A capital, then lower-case words apart by single spaces, and never the
+        configured name again. Each piece of equipment and each contaminating
+        event of the five scenarios has one. Defect caught: ``litho_tool:
+        litho_tool``.
+        """
+        labels = vf.load_settings().labels
+        for name, label in labels.items():
+            assert re.fullmatch(r"[A-Z][a-z]+( [a-z]+)*", label), (name, label)
+            assert label != name
+        named = set()
+        for path in CONFIGS.glob("scenario_*.yaml"):
+            if path.name == "scenario_equipment_dust_downjets.yaml":
+                continue  # the parked room's, drawn in no video
+            config = SimConfig(path)
+            named |= {o.name for o in config.obstacles}
+            named |= {event.name for event in vf.contaminating(config)}
+        assert named == set(labels)
+        assert len(named) == 8
+
     def test_a_valid_mapping_loads(self, tmp_path: Path) -> None:
         """The test mapping with an end: it loads, the end kept."""
         mapping = settings_mapping(tmp_path, ("s",))
@@ -1078,6 +1100,36 @@ class TestDrawing:
             )
             assert text not in named
             assert text.isascii() or text.replace("\N{MINUS SIGN}", "-").isascii()
+
+    def test_the_note_about_the_best_four_is_on_every_frame(
+        self, tmp_path: Path
+    ) -> None:
+        """What the best four were placed for, whole and shown before, at and after the event.
+
+        The only words that say the best four were not chosen for the event
+        drawn (test 123, S-T2). Defect caught: the note empty.
+        """
+        write_run(tmp_path, "s", [DUST], (0.0, 1.0, 1.5, 3.0))
+        sc = load(tmp_path, "s")
+        renderer = visualize.FrameRenderer(
+            sc, vf.load_settings(tmp_path / "visualize.yaml")
+        )
+        try:
+            for t in (0.5, 1.5, 2.9):
+                renderer.draw(t)
+                notes = [
+                    text
+                    for text in renderer.fig.texts
+                    if text.get_text().startswith("Best four: ")
+                ]
+                assert len(notes) == 1
+                assert len(notes[0].get_text().split()) > 4
+                assert notes[0].get_visible()
+                canvas = renderer.fig.canvas.get_renderer()
+                box = notes[0].get_window_extent(canvas)
+                assert box.width > 0 and box.x0 >= 0 and box.y0 >= 0
+        finally:
+            renderer.close()
 
     def test_two_renders_with_one_seed_are_equal(self, tmp_path: Path) -> None:
         """The same still twice is equal to the pixel; another seed is not.

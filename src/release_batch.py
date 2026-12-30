@@ -71,12 +71,13 @@ from src.decision_reference import (
     IN_NARROW_GAPS,
     ON_DOOR_LEAVES,
     ON_FLOOR_RETURNS,
+    ON_MACHINE_VENTS,
     STANDS_NEAR_DOORS,
 )
 from src.io_manager import RunFile, required_stop
 from src.mesh import SOLID, Mesh
 from src.monitor import channel_sum, sensor_cells
-from src.placement import candidates
+from src.placement import STANDOFF_RTOL, candidates
 from src.scenarios import flow_fingerprint
 
 # The record files' formats: the assembled batch and one spot's.
@@ -683,6 +684,36 @@ def _stand_to_door(
     return np.hypot(across, along)
 
 
+def _on_vents(
+    config: SimConfig, x: np.ndarray, y: np.ndarray, standoff: float
+) -> np.ndarray:
+    """[points] bool: the points within ``standoff`` metres of a machine's vent.
+
+    A vent is a segment on an obstacle's face, which the configuration allows
+    to blow in or draw out but not to be a wall; it lies on the face's line,
+    over its own span, and the distance is to the nearest point of it. The
+    tolerance is the placement's own: a cell centre may sit exactly one
+    standoff from a face.
+    """
+    obstacles = {o.name: o for o in config.obstacles}
+    on = np.zeros(x.shape, dtype=bool)
+    for segment in config.boundaries.values():
+        if segment.location != "obstacle":
+            continue
+        box = obstacles[segment.obstacle]
+        if segment.face in ("left", "right"):
+            face = box.x_start if segment.face == "left" else box.x_end
+            across, along = x - face, y
+            low, high = segment.y_start, segment.y_end
+        else:
+            face = box.y_start if segment.face == "bottom" else box.y_end
+            across, along = y - face, x
+            low, high = segment.x_start, segment.x_end
+        beyond = np.maximum(0.0, np.maximum(low - along, along - high))
+        on |= np.hypot(across, beyond) <= standoff * (1.0 + STANDOFF_RTOL)
+    return on
+
+
 def candidate_exclusions(
     config: SimConfig,
     mesh: Mesh,
@@ -706,7 +737,11 @@ def candidate_exclusions(
     ``door_clearance`` of a door, for the door's swing and a clear exit path
     (a point only a stand holds whose stand, from the floor to the point,
     comes within that distance of a named door segment's leaf,
-    ``_stand_to_door``). The names are ``decision_reference``'s rules; the
+    ``_stand_to_door``). Prompt 124: no sensor on a machine's vent (a point
+    within the placement's standoff of an obstacle's opening, ``_on_vents``);
+    the mounting search already leaves these out of a room's own candidates
+    (``placement.candidates``), so the rule bites where points come from
+    another room's records. The names are ``decision_reference``'s rules; the
     height rule is the reference's own.
 
     Parameters
@@ -764,6 +799,7 @@ def candidate_exclusions(
         ON_DOOR_LEAVES: doors,
         IN_NARROW_GAPS: gaps[j, i] | (stands & footed[j, i]),
         STANDS_NEAR_DOORS: near_doors,
+        ON_MACHINE_VENTS: _on_vents(config, x, y, placement.standoff),
     }
 
 

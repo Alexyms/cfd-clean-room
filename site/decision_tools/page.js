@@ -113,7 +113,7 @@
       ctx.fillRect(v.x(x0), v.y(y1), (x1 - x0) * v.scale, (y1 - y0) * v.scale);
       ctx.fillStyle = colour.ink;
       ctx.textAlign = "center";
-      boxLabel(v, o.name.replace(/_/g, " "), x0, x1, y0, y1);
+      boxLabel(v, o.label, x0, x1, y0, y1);
     }
     ctx.strokeStyle = colour.ink;
     ctx.lineWidth = 1;
@@ -743,6 +743,7 @@
       on_door_leaves: "on a door's leaf",
       in_narrow_gaps: `in a gap narrower than ${t.narrowest} m`,
       stands_near_doors: `on stands within ${t.door_clearance} m of a door`,
+      on_machine_vents: "on a machine's vent",
     }[rule.name];
   }
 

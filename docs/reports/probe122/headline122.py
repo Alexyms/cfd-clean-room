@@ -59,6 +59,9 @@ NEAR = 0.25  # metres: a bootstrap sensor this close to an in-sample one counts 
 FLOORS = (10.0, 100.0, None, 3520.0)  # None: the records' default floor
 SIZE = 1.0
 COUNT = 4
+# Rules added after this round (prompt 124): listed only where they leave a point
+# out, so the record of round 3 stands unless one of them changes an answer.
+RULES_SINCE = (dr.ON_MACHINE_VENTS,)
 PERCENTS = (50, 90, 95)
 # The spatial blocks, (name, x0, x1, y0, y1) in metres, over the 8 m by 3 m room;
 # a spot belongs to the first block holding its centre (x0 <= x < x1, y0 <= y < y1).
@@ -162,6 +165,7 @@ def in_sample(room: Room) -> dict:
             room.excluded,
             room.spec.rules.lowest,
         ).items()
+        if name not in RULES_SINCE or mask.any()
     }
     return out
 

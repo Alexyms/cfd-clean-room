@@ -2266,6 +2266,7 @@ def test_another_room_is_not_the_product_room() -> None:
     others = {}
     for name in (
         "clean_room_vents.yaml",
+        "clean_room_vents_failed.yaml",
         "clean_room_l1_return3_closed.yaml",
         "clean_room_l2_left_supply.yaml",
     ):

@@ -4697,6 +4697,7 @@ class TestThroughTheKernel:
             "run_scenario",
             "scalar_scheme",
             "scenarios",
+            "site_figures",
             "solver_staggered",
             "solver_transport",
             "staggered",

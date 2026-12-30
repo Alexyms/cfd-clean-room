@@ -12,6 +12,10 @@ page:
   # relative to the folder the page is served from, projects/clean-room/tool/
   # on the website, so the page itself names no network address.
   back_link: ../../clean-room.html
+  # The renderer's settings, whose labels section names each piece of equipment
+  # in words: the page's maps and regions take the same names as the videos
+  # (prompt 124). Relative to this file.
+  labels: ../display/visualize.yaml
   # Metres between the candidate sensor points kept along each mounting
   # surface and, in both directions, for stands. null keeps every candidate:
   # the whole record fits the page's 20 MB (docs/reports/phase7_decision_page.md,
@@ -36,7 +40,9 @@ page:
   # candidate_exclusions). The records keep every point. Prompt 114 (Alex,
   # 2026-12-15) set the height for stands; prompt 120 (AUD-09) applies it to
   # every surface and adds the next three; prompt 121 (Alex, 2026-12-19) adds
-  # the door's clearance, for the doors on_door_leaves names.
+  # the door's clearance, for the doors on_door_leaves names; prompt 124 adds
+  # the machines' vents, within the placement's standoff of one. This page's
+  # room has none, so there the rule leaves no point out.
   candidates:
     below_height:
       height: 0.5
@@ -52,6 +58,8 @@ page:
     stands_near_doors:
       distance: 1.0
       reason: a stand this close to a door would be in the door's swing and in the way of a clear exit path
+    on_machine_vents:
+      reason: a sensor on a machine's vent would read what the machine blows out or draws in, not the room, and would block it
   # The regions a reader can weight up. Each spot's weight is the weight of
   # the last region listed whose box holds its centre, edges included, and 1
   # elsewhere (REQ-D03: uniform unless the user weights regions). The boxes
