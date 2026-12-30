@@ -3,7 +3,7 @@
 #
 #   bash docs/reports/probe125/queue125.sh PART...
 #
-# Parts: gate develop faults solver tolerance courant time blocks long. Records go
+# Parts: gate develop faults tolerance courant alone solver time blocks long. Records go
 # to results/builder125/PART.jsonl, which a part starts afresh; flow states and
 # slices to ~/b125 (slices are copied to results/builder125/). seconds.txt takes
 # each part's start and end by the date clock. A part that needs a value an earlier
@@ -54,6 +54,18 @@ gate() {
     # Where rounding stops the error falling in single precision.
     for n in 256 512; do
         run gate125 vortex --cells $n --orientation 0 --scheme ab2 --precision single
+    done
+}
+
+# Check c with multigrid alone.
+alone() {
+    local n p r
+    for p in double single; do
+        for n in "${sizes[@]}"; do
+            for r in 1e-4 1e-6; do
+                run gate125 pressure --cells $n --rtol $r --precision $p --solver mg
+            done
+        done
     done
 }
 
@@ -132,13 +144,15 @@ courant() {
 
 # Named apart from its part, `time`, which is a word of the shell.
 time_steps() {
-    local rtol n p s c
+    local rtol solver n p s c
     rtol="$(setting tolerance)"
+    solver="$(setting solver)"
     for n in "${sizes[@]}"; do
         for s in ab2 rk3; do
             c="$(setting courant $n $s)"
             for p in single double; do
-                room time $n --precision $p --scheme $s --courant "$c" --rtol "$rtol"
+                room time $n --precision $p --scheme $s --courant "$c" --rtol "$rtol" \
+                    --solver "$solver"
             done
         done
     done
@@ -156,8 +170,9 @@ blocks() {
 # Twenty minutes by the clock at 2.5 cm in the form with the fewest hours, with the
 # device's clock, power and temperature read every five seconds beside it.
 long() {
-    local rtol s c log
+    local rtol solver s c log
     rtol="$(setting tolerance)"
+    solver="$(setting solver)"
     s="$(setting scheme)"
     c="$(setting courant 320 "$s")"
     nvidia-smi --query-gpu=timestamp,clocks.sm,power.draw,temperature.gpu \
@@ -165,7 +180,7 @@ long() {
     log=$!
     trap 'kill $log 2> /dev/null || true' EXIT
     room long 320 --precision single --scheme "$s" --courant "$c" --rtol "$rtol" \
-        --minutes 20 --slices "$states/slices.bin"
+        --solver "$solver" --minutes 20 --slices "$states/slices.bin"
     kill $log
     cp "$states/slices.bin" "$out/slices.bin"
 }

@@ -5,7 +5,7 @@
     python docs/reports/probe125/tables125.py --setting NAME ...   # for queue125.sh
 
 A setting is a value that one part's records choose for the parts after it:
-``tolerance``, ``courant CELLS SCHEME`` or ``scheme``.
+``tolerance``, ``courant CELLS SCHEME``, ``solver`` or ``scheme``.
 
 Every measured number in ``docs/reports/phase8_speed_probe.md`` stands in one of
 these tables, between ``<!-- table NAME -->`` and ``<!-- end NAME -->``. The records
@@ -19,7 +19,7 @@ import math
 import statistics
 import sys
 from datetime import datetime
-from itertools import pairwise
+from itertools import pairwise, product
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +40,10 @@ SIMULATED = 600.0
 CARRIED = 3
 # The limited scheme's bound on the Courant number of one of its passes (ADR-011 B).
 CARRIED_BOUND = 0.5
+# The two pressure solvers, and the sweeps on each side of a coarser level that the
+# program is fixed at.
+SOLVERS = {"cg": "Conjugate gradients", "mg": "Multigrid alone"}
+SWEEPS = 2
 # The tolerances tried, loosest first, and the share of the mass limit the chosen
 # one may leave (the report, "How it is scored").
 TOLERANCES = ("1e-3", "1e-4", "1e-6")
@@ -209,6 +213,19 @@ def chosen_courant(records: list[Record], cells: str, scheme: str) -> float:
     return SAFETY * min(courant_limit(records, size, scheme) for size in sizes)
 
 
+def chosen_solver(records: list[Record]) -> str:
+    """Return the faster solver: the lower product of its times at the three sizes."""
+    return min(
+        SOLVERS,
+        key=lambda solver: math.prod(
+            one(records, "tolerance", cells=n, solver=solver, sweeps=SWEEPS)[
+                "pressure_seconds_per_step"
+            ]
+            for n in SIZES
+        ),
+    )
+
+
 def chosen_scheme(times: list[Record]) -> str:
     """Return the scheme with fewer hours at 2.5 cm, single, three carried."""
     return min(
@@ -225,6 +242,8 @@ def setting(name: str, *of: str) -> str:
         return chosen_tolerance(load("tolerance"))
     if name == "courant":
         return f"{chosen_courant(load('courant'), *of):.4g}"
+    if name == "solver":
+        return chosen_solver(load("solver"))
     if name == "scheme":
         return chosen_scheme(load("time"))
     raise ValueError(f"no setting {name}")
@@ -264,7 +283,9 @@ def clock_log(path: Path) -> list[tuple[float, float, float, float]]:
     return samples
 
 
-def gate_tables(gate: list[Record], times: list[Record]) -> dict[str, str]:
+def gate_tables(
+    gate: list[Record], alone: list[Record], times: list[Record]
+) -> dict[str, str]:
     """Return the gate's tables."""
     rows, floor, pressure, carried = [], [], [], []
     for precision in PRECISIONS[::-1]:
@@ -301,25 +322,29 @@ def gate_tables(gate: list[Record], times: list[Record]) -> dict[str, str]:
         strict=True,
     ):
         floor.append([str(n), sci(e), "" if p is None else f"{p:.2f}"])
-    for cells, size in SIZES.items():
-        for precision in PRECISIONS:
-            for rtol in ("1e-4", "1e-6"):
-                r = one(gate, "pressure", cells=cells, precision=precision, rtol=rtol)
-                scored = precision == "double" or rtol == "1e-4"
-                pressure.append(
-                    [
-                        size,
-                        precision,
-                        rtol,
-                        str(r["cycles"]),
-                        sci(r["residual_in_solve"]),
-                        sci(r["residual_of_answer"]),
-                        sci(r["error_rms"]),
-                        yes(r["residual_of_answer"] <= float(rtol))
-                        if scored
-                        else "not scored",
-                    ]
-                )
+    asked = product(SOLVERS, SIZES, PRECISIONS, ("1e-4", "1e-6"))
+    for solver, cells, precision, rtol in asked:
+        r = one(
+            gate if solver == "cg" else alone,
+            "pressure",
+            cells=cells,
+            precision=precision,
+            rtol=rtol,
+        )
+        scored = precision == "double" or rtol == "1e-4"
+        pressure.append(
+            [
+                SOLVERS[solver],
+                SIZES[cells],
+                precision,
+                rtol,
+                str(r["cycles"]),
+                sci(r["residual_in_solve"]),
+                sci(r["residual_of_answer"]),
+                sci(r["error_rms"]),
+                yes(r["residual_of_answer"] <= float(rtol)) if scored else "not scored",
+            ]
+        )
     for precision in PRECISIONS:
         runs = [
             one(gate, "carried", cells=n, precision=precision) for n in (32, 64, 128)
@@ -369,6 +394,7 @@ def gate_tables(gate: list[Record], times: list[Record]) -> dict[str, str]:
         "gate_floor": table(["Cells a side", "Error", "Order"], floor),
         "gate_pressure": table(
             [
+                "Solver",
                 "Cell",
                 "Precision",
                 "Asked",
@@ -442,7 +468,7 @@ def work_tables(records: dict[str, list[Record]]) -> dict[str, str]:
     """Return the tables of the pressure solve's work and the Courant runs."""
     solver, tolerance, courant = [], [], []
     for cells, size in SIZES.items():
-        for name, label in (("cg", "Conjugate gradients"), ("mg", "Multigrid alone")):
+        for name, label in SOLVERS.items():
             row = [size, label]
             for sweeps in (1, 2, 3):
                 r = one(
@@ -817,11 +843,11 @@ def device_table() -> str:
 
 def render() -> dict[str, str]:
     """Return every table by name."""
-    names = "gate faults solver tolerance courant time blocks long"
+    names = "gate alone faults solver tolerance courant time blocks long"
     records = {part: load(part) for part in names.split()}
     times = records["time"]
     return {
-        **gate_tables(records["gate"], times),
+        **gate_tables(records["gate"], records["alone"], times),
         "faults": fault_table(records["faults"]),
         **work_tables(records),
         **time_tables(times),
