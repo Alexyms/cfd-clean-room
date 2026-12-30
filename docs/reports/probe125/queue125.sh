@@ -184,14 +184,14 @@ blocks() {
 # Twenty minutes by the clock at 2.5 cm in the form with the fewest hours, with the
 # device's clock, power and temperature read every five seconds beside it.
 long() {
-    local rtol solver s c log
+    local rtol solver s c
     rtol="$(setting tolerance)"
     solver="$(setting solver)"
     s="$(setting scheme)"
     c="$(setting courant 320 "$s")"
     nvidia-smi --query-gpu=timestamp,clocks.sm,power.draw,temperature.gpu \
         --format=csv,noheader -l 5 > "$out/clock.csv" &
-    log=$!
+    log=$!  # not local: the trap reads it after this function has ended
     trap 'kill $log 2> /dev/null || true' EXIT
     room long 320 --precision single --scheme "$s" --courant "$c" --rtol "$rtol" \
         --solver "$solver" --minutes 20 --slices "$states/slices.bin"

@@ -677,9 +677,11 @@ def long_tables(run: Record, samples: list[tuple]) -> dict[str, str]:
             [
                 f"{first} to {first + 2}",
                 ms(median([run["window_step_seconds"][m] for m in windows])),
+                ms(max(run["window_step_seconds"][m] for m in windows)),
                 f"{median([s[1] for s in inside]):.0f}",
                 f"{min(s[1] for s in inside):.0f}",
                 f"{median([s[2] for s in inside]):.0f}",
+                f"{min(s[2] for s in inside):.0f}",
                 f"{max(s[3] for s in inside):.0f}",
                 f"{median([run['window_speed_sum'][m] for m in windows]):.2f}",
             ]
@@ -699,10 +701,12 @@ def long_tables(run: Record, samples: list[tuple]) -> dict[str, str]:
         "long": table(
             [
                 "Minutes",
-                "Step, ms",
+                "Step, ms, median",
+                "Slowest 15 s",
                 "Clock, MHz, median",
                 "Clock, lowest",
-                "Power, W",
+                "Power, W, median",
+                "Power, lowest",
                 "Hottest, C",
                 "Largest speed, m/s",
             ],
