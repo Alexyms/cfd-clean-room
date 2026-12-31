@@ -138,6 +138,6 @@ Static import analysis cannot see a function bound into a registry by a decorato
 |---|---|
 | Scope | the parts' modules and `src/**/*.py` |
 | Files hashed | 159 |
-| Digest | `sha256:6d6d88f73601f575e26daefa45d74d5a47b3ce2e0b765b4a28fc3b2200b20d74` |
+| Digest | `sha256:2563ee70357a8eaedfad6dc9cd166e7cdac9ca833ee78ab83c81070107d4d374` |
 
 A content hash of every file above, path and length included, line endings normalised: `views --check` compares this view byte for byte, so a change to any of them fails it until the view is written again.

@@ -182,7 +182,8 @@ Where the spots not shown clean are:
 | over the hood bench (y 0.9 to 2 m) | 5 of 42 | 5 of 42 | 6 of 42 |
 <!-- end where -->
 
-The runs stop at 600 s, so "not shown clean" means the run did not show the room clean and
+"Over the hood bench" takes in the spots beside the right wall at those heights too. The runs
+stop at 600 s, so "not shown clean" means the run did not show the room clean and
 staying clean for 60 s by then, not that it never clears. In the aisle by the rack the five spots
 that do clear are all in its upper left part.
 
@@ -309,7 +310,7 @@ room has no vent in a machine, and its usable places are the 2,068 they were.
 | Both flows stop by version 6 of the rule | yes, the flows table |
 | The two rooms' configurations compared field by field | `tests/test_config.py`, `test_the_failed_room_is_the_vents_file_after_two_failures`, passes |
 | The vent rule finds a point planted on a vent, and one exactly a standoff away | `tests/test_release_batch.py`, passes |
-| The default room's usable places unchanged by the rule | 2,068 in the coverage table, as in prompt 122's record |
+| The default room's usable places unchanged by the rule | 2,068 in the coverage table, as in prompt 122's record; the 2,072 of prompt 124's text was not reproduced |
 | Predictions committed alone before the trials | `2a32865` |
 | Tables and numbers regenerate | `tables124.py --check`, current |
 | Site files regenerate, and read back to the records' values | `site_data.py --check`, current; `tests/test_site_data.py`, all three rooms |
