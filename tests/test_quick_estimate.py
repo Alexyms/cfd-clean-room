@@ -591,6 +591,25 @@ class TestTheRefusal:
         with pytest.raises(KeyError, match="holds no flow state"):
             qe.settled_flow(path, room(hood_exhaust=None))
 
+    def test_a_laminar_flow_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Nothing in it spreads the dust."""
+        config = room()
+        path = written_flow(
+            tmp_path / "run.h5", config, "error_estimate_and_continuity", 6
+        )
+        read = RunFile.read_flow_state
+
+        def laminar(run: RunFile, *args: object) -> object:
+            stored = read(run, *args)
+            state = dataclasses.replace(stored.state, k=None, eps=None, nu_t=None)
+            return dataclasses.replace(stored, state=state)
+
+        monkeypatch.setattr(RunFile, "read_flow_state", laminar)
+        with pytest.raises(ValueError, match="no eddy viscosity"):
+            qe.settled_flow(path, config)
+
     @pytest.mark.parametrize("what", ["cap", "version"])
     def test_an_unsettled_flow_is_refused(self, tmp_path: Path, what: str) -> None:
         config = room()
@@ -660,6 +679,12 @@ class TestTheStates:
         with pytest.raises(ValueError, match="not all in the room"):
             qe.state_mapping(base, twice)
 
+    def test_a_file_of_something_else_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "states.yaml"
+        path.write_text("- normal\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="no room_states section"):
+            qe.load_states(path)
+
     def test_the_fall_of_the_residual_is_over_the_last_iterations(self) -> None:
         history = [8.0, 100.0, 6.0, 4.0]
         assert qe.residual_fall(history, 2) == 25.0
@@ -681,6 +706,7 @@ class TestTheStates:
             (("estimate", "central_share"), 1.5, ValueError, "central_share is out"),
             (("continued", "to"), 2.0e4, TypeError, "to must be a whole number"),
             (("continued", "fall"), 0.5, ValueError, "fall is out of range"),
+            (("gate",), None, TypeError, "gate must be a mapping"),
             (("gate", "pairs_agree"), None, TypeError, "pairs_agree must be a number"),
             (("gate", "seed"), 1.5, TypeError, "seed must be a whole number"),
             (("gate", "layouts"), 1, ValueError, "layouts must be at least 2"),
@@ -707,6 +733,12 @@ class TestTheStates:
                 {"words": "x", "remove": ["hood_exhaust"]},
                 ValueError,
                 "names a state twice",
+            ),
+            (
+                ("planned", "filters_left_out", "filters_missing"),
+                "0.5 to 1.9",
+                TypeError,
+                "must be a list of .x_start, x_end.",
             ),
             (
                 ("planned", "filters_left_out", "filters_missing"),
