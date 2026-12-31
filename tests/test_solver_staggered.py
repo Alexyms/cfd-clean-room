@@ -561,6 +561,21 @@ class TestStoppingRule:
         assert _build(stepped)[2].rule_version is None
         assert _build(ruled)[2].rule_version == 6
 
+    def test_the_record_reads_the_last_residual_and_none_where_there_is_none(
+        self,
+    ) -> None:
+        """velocity_step's one reading is the residual; an empty series gives no number."""
+        _mesh, _bc, solver = _build(_case("cavity", 6))
+        solver.solve_steady()
+        assert solver.convergence is not None and solver.steady_checkpoint is not None
+        assert solver.convergence.readings == {"residual": solver.residual_history[-1]}
+        ended = solver.steady_checkpoint
+        solver.steady_checkpoint = dataclasses.replace(
+            ended, state=dataclasses.replace(ended.state, outer=0), residual_history=()
+        )
+        faces = np.zeros((6, 7)), np.zeros((7, 6))
+        assert solver._convergence(*faces, None, None).readings == {}
+
     def test_error_estimate_stops_later_with_continuity_met(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

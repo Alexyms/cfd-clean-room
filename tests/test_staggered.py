@@ -10,6 +10,7 @@ from src.config import SimConfig
 from src.mesh import SOLID, Mesh
 from src.staggered import (
     FaceVelocities,
+    WallFriction,
     allocate_fields,
     cell_center_coordinates,
     check_staggered_pair,
@@ -325,3 +326,17 @@ class TestObstacleFaceInputs:
         config = _config(20, 10, obstacles=[floor])
         with pytest.raises(ValueError, match=f"unknown face '{face}'; use top, bottom"):
             obstacle_face_inputs(Mesh(config), config.obstacles[0], face)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", ["u", "v"])
+@pytest.mark.parametrize("bad", [-1.0e-9, math.nan, math.inf])
+def test_a_friction_velocity_below_zero_or_not_finite_is_refused(
+    name: str, bad: float
+) -> None:
+    """One face of either direction; zero, a face that is no wall's, is taken."""
+    faces = {"u": np.zeros((3, 5)), "v": np.zeros((4, 4))}
+    WallFriction(**faces)
+    faces[name][1, 2] = bad
+    with pytest.raises(ValueError, match=rf"WallFriction\.{name} must be finite"):
+        WallFriction(**faces)
