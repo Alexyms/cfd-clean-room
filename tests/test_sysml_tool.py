@@ -4563,6 +4563,18 @@ package Small {
 """
 
 
+@pytest.fixture(scope="class")
+def validated(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The committed model validated once in a scratch copy."""
+    if LAUNCHER is None:
+        pytest.skip("no environment")
+    model_dir = _copy_model(tmp_path_factory.mktemp("model") / "System-model")
+    result = _tool(ROOT, model_dir, "validate")
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert "0 errors, 0 warnings" in result.stdout
+    return model_dir
+
+
 @pytest.mark.integration
 class TestThroughTheKernel:
     """The tool as CI's job runs it, on the committed model and on plants."""
@@ -4577,17 +4589,6 @@ class TestThroughTheKernel:
             if REQUIRED:
                 pytest.fail(f"CFD_REQUIRE_SYSML=1 and {reason}")
             pytest.skip(reason)
-
-    @pytest.fixture(scope="class")
-    def validated(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
-        """The committed model validated once in a scratch copy."""
-        if LAUNCHER is None:
-            pytest.skip("no environment")
-        model_dir = _copy_model(tmp_path_factory.mktemp("model") / "System-model")
-        result = _tool(ROOT, model_dir, "validate")
-        assert result.returncode == 0, result.stderr[-2000:]
-        assert "0 errors, 0 warnings" in result.stdout
-        return model_dir
 
     def test_the_slice_validates_and_its_views_are_current(
         self, validated: Path

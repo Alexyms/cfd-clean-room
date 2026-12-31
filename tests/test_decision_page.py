@@ -1220,13 +1220,15 @@ CONVERTER_PLANT = (
 )
 
 
+@pytest.fixture(scope="class")
+def data(trial: dict) -> Path:
+    """The trial's data file, converted once for the parity tests."""
+    return converted(trial["records"], trial["page"], trial["folder"] / "parity")
+
+
 @pytest.mark.integration
 class TestParity:
     """decision.js's every answer equals the reference's on the 80x30 trial's data."""
-
-    @pytest.fixture(scope="class")
-    def data(self, trial: dict) -> Path:
-        return converted(trial["records"], trial["page"], trial["folder"] / "parity")
 
     def test_every_answer_is_the_references(self, trial: dict, data: Path) -> None:
         summary = run_parity(data, trial["records"], trial["folder"] / "clean_run")
@@ -2414,13 +2416,15 @@ def assert_no_answer(snapshot: dict, message: str) -> None:
     assert set(drawn_results(snapshot).values()) == {0}, drawn_results(snapshot)
 
 
+@pytest.fixture(scope="class")
+def default(shown: Shown) -> dict:
+    """The page as it opens, driven once for each class that reads it."""
+    return drive(shown, [snap("default")])["snapshots"][0]
+
+
 @pytest.mark.integration
 class TestWhatThePageShows:
     """The page's sentences, details and maps against the reference (REQ-U01, REQ-U03)."""
-
-    @pytest.fixture(scope="class")
-    def default(self, shown: Shown) -> dict:
-        return drive(shown, [snap("default")])["snapshots"][0]
 
     def test_the_default_state(self, shown: Shown, default: dict) -> None:
         state = default_state(shown)
@@ -2880,10 +2884,6 @@ class TestTheWording:
 @pytest.mark.integration
 class TestAVisitorsPage:
     """Prompt 123, section 2: what someone who has never seen the project finds, and where."""
-
-    @pytest.fixture(scope="class")
-    def default(self, shown: Shown) -> dict:
-        return drive(shown, [snap("default")])["snapshots"][0]
 
     def test_the_parts_in_their_order(self, default: dict) -> None:
         """The answers, their map, the strip and the short limits; tracing; clean time; settings; limits."""
