@@ -812,3 +812,75 @@ class TestTheScript:
         own = tmp_path / "own.h5"
         assert rs.flow_file(config, own, [run]) == run
         assert rs.flow_file(room(hood_exhaust=None), own, [run]) is None
+
+    def test_each_state_is_solved_once_and_an_unsettled_one_is_named(
+        self, tmp_path: Path, spec: qe.StatesSpec, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The runner is given each state's own room; a capped flow does not stop the rest."""
+        states = [s for s in spec.states if s.name in ("hood_off", "filters_litho_out")]
+        states += [s for s in spec.states if s.name == "normal"]
+        ran: list[str] = []
+
+        def runner(arguments: list[str], log: Path) -> int:
+            scenario, _, out = arguments
+            config = SimConfig(scenario)
+            ran.append(Path(out).stem)
+            (state,) = [s for s in states if s.name == ran[-1]]
+            assert flow_fingerprint(config) == flow_fingerprint(
+                rs.state_config(spec, state)
+            )
+            assert config.backend == "cuda"
+            if state.name == "filters_litho_out":
+                log.write_text(
+                    "error: flow state abc stopped by max_iterations after 15000 "
+                    "outer iterations without converging; ...",
+                    encoding="utf-8",
+                )
+                return 1
+            written_flow(Path(out), config, "error_estimate_and_continuity", 6)
+            return 0
+
+        monkeypatch.setattr(rs.rb, "script_runner", runner)
+        kept = written_flow(
+            tmp_path / "kept.h5",
+            rs.state_config(spec, states[-1]),
+            "error_estimate_and_continuity",
+            6,
+        )
+        out = tmp_path / "out"
+        assert rs.solve(spec, states, out, [kept]) == 1
+        assert ran == ["hood_off", "filters_litho_out"]
+        assert rs.read_unsettled(out) == {
+            "filters_litho_out": {"ended": "max_iterations", "outer": 15000}
+        }
+        # Asked again, only the one without a flow is run.
+        assert rs.solve(spec, states, out, [kept]) == 1
+        assert ran[2:] == ["filters_litho_out"]
+
+    def test_a_refused_run_ends_the_solves(
+        self, tmp_path: Path, spec: qe.StatesSpec, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ran = []
+        monkeypatch.setattr(
+            rs.rb, "script_runner", lambda arguments, log: ran.append(arguments) or 3
+        )
+        assert rs.solve(spec, spec.group(qe.HELD_BACK), tmp_path, []) == 3
+        assert len(ran) == 1
+        assert rs.read_unsettled(tmp_path) == {}
+
+    def test_a_state_without_a_settled_flow_gets_no_estimate(
+        self, tmp_path: Path, spec: qe.StatesSpec, capsys: pytest.CaptureFixture
+    ) -> None:
+        """Named, and no file written: REQ-D09's state without a share."""
+        states = [s for s in spec.states if s.name in ("hood_off", "etch_exhaust_off")]
+        written_flow(
+            tmp_path / "hood_off.h5",
+            rs.state_config(spec, states[1]),
+            "max_iterations",
+            6,
+        )
+        assert states[1].name == "hood_off"
+        assert rs.estimate_states(spec, states, tmp_path, 1) == 1
+        said = capsys.readouterr().out
+        assert "hood_off: no answer" in said and "etch_exhaust_off: no answer" in said
+        assert not list(tmp_path.glob("estimate_*"))

@@ -11,9 +11,9 @@ The states are ``configs/decision/room_states.yaml``'s. ``solve`` writes each
 state's configuration and runs ``scripts/run_scenario.py`` on it for the shortest
 march, since the flow is all that is wanted of the run; that script takes the
 device's lock and resumes after the device's error 719. A state whose flow one of
-the kept run files already holds (``KEPT``) is not solved again. A flow that
-reaches its iteration cap is reported and the next state is solved: the state is
-one the tool gives no answer for.
+the kept run files already holds (``--kept``) is not solved again. A flow that
+its stopping rule did not stop is written to ``unsettled.json`` and the next state
+is solved: the state is one the tool gives no answer for.
 
 ``estimate`` reads each state's flow, refuses one its stopping rule did not stop,
 and writes ``estimate_<state>.h5`` into the same folder: what every recorded point
@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
+import re
 import sys
 import time
 from collections.abc import Iterable
@@ -67,6 +69,14 @@ FAILED_RUN = ROOT / "results" / "builder124" / "runs" / "dust_vents_failed.h5"
 # The planted defect: the designed room's flow averaged onto cells twice as wide.
 COARSE = "coarse"
 FORMAT = "room_state_estimate/1"
+# The flows that did not settle, and the line the runner says it with
+# (time_integration.FlowNotConvergedError).
+UNSETTLED_FILE = "unsettled.json"
+NOT_SETTLED = re.compile(
+    r"flow state (?P<flow>\w+) stopped by (?P<ended>\w+) after (?P<outer>\d+) outer"
+)
+# The runner's exit status for such a flow (scripts/run_scenario.py).
+EXIT_NOT_CONVERGED = 1
 # Seconds of march after the flow is solved: the run's product is its flow.
 MARCH = 0.1
 
@@ -124,8 +134,38 @@ def flow_file(config: SimConfig, own: Path, kept: Iterable[Path] = KEPT) -> Path
     return None
 
 
-def solve(spec: qe.StatesSpec, states: Iterable[qe.RoomState], out: Path) -> int:
+def read_unsettled(out: Path) -> dict[str, dict]:
+    """The states whose flow did not settle, by name: how each ended, after how many iterations."""
+    path = out / UNSETTLED_FILE
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def note_unsettled(out: Path, name: str, log: Path) -> None:
+    """Add a state to the unsettled ones, from the runner's last word on its flow.
+
+    Raises
+    ------
+    RuntimeError
+        If the log does not say that the flow did not settle.
+    """
+    said = NOT_SETTLED.findall(log.read_text(encoding="utf-8"))
+    if not said:
+        raise RuntimeError(f"{name} ended without a flow, and {log} does not say why")
+    _, ended, outer = said[-1]
+    found = read_unsettled(out) | {name: {"ended": ended, "outer": int(outer)}}
+    (out / UNSETTLED_FILE).write_text(
+        json.dumps(found, indent=1) + "\n", encoding="utf-8", newline="\n"
+    )
+
+
+def solve(
+    spec: qe.StatesSpec,
+    states: Iterable[qe.RoomState],
+    out: Path,
+    kept: Iterable[Path] = KEPT,
+) -> int:
     """Solve each state's flow; the exit status."""
+    kept = tuple(kept)
     out.mkdir(parents=True, exist_ok=True)
     batch = rb.load_spec(spec.batch)
     setup = rb.setup(batch)
@@ -133,7 +173,7 @@ def solve(spec: qe.StatesSpec, states: Iterable[qe.RoomState], out: Path) -> int
     for state in states:
         config = state_config(spec, state)
         own = out / f"{state.name}.h5"
-        held = flow_file(config, own)
+        held = flow_file(config, own, kept)
         if held is not None:
             print(f"{state.name}: held in {held}", flush=True)
             continue
@@ -144,21 +184,22 @@ def solve(spec: qe.StatesSpec, states: Iterable[qe.RoomState], out: Path) -> int
         )
         scenario = rb.spot_scenario(batch, setup.spots, 0, MARCH)
         scenario["scenario"]["base"] = str(room.resolve())
+        # The release only has to fit the march; nothing is read of it.
+        (event,) = scenario["scenario"]["events"]
+        event["start"], event["duration"] = 0.0, MARCH
         path = out / f"{state.name}_scenario.yaml"
         path.write_text(yaml.safe_dump(scenario, sort_keys=False), encoding="utf-8")
         start = time.perf_counter()
-        status = rb.script_runner(
-            [str(path), "--out", str(own)], out / f"{state.name}.log"
-        )
+        log = out / f"{state.name}.log"
+        status = rb.script_runner([str(path), "--out", str(own)], log)
         took = time.perf_counter() - start
         print(f"{state.name}: exit {status} after {took:.1f} s", flush=True)
         if status not in (rb.EXIT_DONE, EXIT_NOT_CONVERGED):
             return status
+        if flow_file(config, own, ()) is None:
+            note_unsettled(out, state.name, log)
         worst = max(worst, status)
     return worst
-
-
-EXIT_NOT_CONVERGED = 1
 
 
 def coarsened(flow: qe.SettledFlow, document: dict) -> qe.SettledFlow:
@@ -339,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--states", type=Path, default=STATES)
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument(
+        "--kept", type=Path, nargs="*", default=KEPT, help="run files of solved flows"
+    )
     parser.add_argument("--threads", type=int, default=6)
     args = parser.parse_args(argv)
     spec = qe.load_states(args.states)
@@ -356,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
         s for s in spec.states if s.group in args.group
     ]
     if args.what == "solve":
-        return solve(spec, chosen, args.out)
+        return solve(spec, chosen, args.out, args.kept)
     return estimate_states(spec, chosen, args.out, args.threads)
 
 
