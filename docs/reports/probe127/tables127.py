@@ -170,14 +170,15 @@ def tally(got: list[str]) -> dict[str, int]:
 
 
 def row_of(path: Path) -> dict:
-    """What the report states of one harness row."""
-    (line,) = path.read_text(encoding="utf-8").splitlines()
-    row = json.loads(line)
+    """What the report states of one harness row, which each run of it repeats."""
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    answers = {(r["accuracy"]["value"], r["work"]["outer_iterations"]) for r in rows}
+    if len(answers) != 1:
+        raise ValueError(f"{path}: the row's runs differ: {sorted(answers)}")
+    row = rows[0]
     return {
         "commit": row["git_commit"],
-        "passed": row["accuracy"]["report"].get("passed")
-        if row["accuracy"].get("report")
-        else None,
+        "passed": row["accuracy"].get("passed"),
         "metric": row["accuracy"]["metric"],
         "value": row["accuracy"]["value"],
         "stop": row["outcome"]["stop_reason"],
@@ -199,9 +200,13 @@ def collect() -> dict:
     by_tier = {}
     for system in ("linux", "windows"):
         got = outcomes(sorted(folder.glob(f"{system}_*.xml")))
+        collected = tiers(folder / f"{system}.tiers")
+        absent = [n for names in collected.values() for n in names if n not in got]
+        if absent:
+            raise ValueError(f"{system}: {len(absent)} not run, first {absent[0]}")
         by_tier[system] = {
-            tier: tally([got.get(name, "not run") for name in names])
-            for tier, names in tiers(folder / f"{system}.tiers").items()
+            tier: tally([got[name] for name in names])
+            for tier, names in collected.items()
         }
     rows = {}
     for path in sorted((RUNS / "rows").glob("*.jsonl")):

@@ -113,12 +113,37 @@ The physics changed in all three implementations at prompt 121, so no figure of 
 one here.
 
 <!-- table suites -->
+| Suite | Tests | Passed | Failed | Errors | Skipped |
+| --- | --- | --- | --- | --- | --- |
+| Windows | 4,560 | 4,471 | 0 | 0 | 89 |
+| WSL2, without the device | 10,658 | 10,510 | 0 | 0 | 148 |
+| WSL2, the device's | 1,877 | 1,877 | 0 | 0 | 0 |
+| CTest, all but the device's | 274 | 274 | 0 | 0 | 0 |
+| CTest, the `cuda` label | 166 | 166 | 0 | 0 | 0 |
+| Of the device's, its parity modules | 1,867 | 1,867 | 0 | 0 | 0 |
 <!-- end suites -->
 
 By tier, on each system:
 
 <!-- table tiers -->
+| Tier | On | Tests | Passed | Failed | Errors | Skipped |
+| --- | --- | --- | --- | --- | --- | --- |
+| unit | WSL2 | 3,759 | 3,759 | 0 | 0 | 0 |
+| integration | WSL2 | 8,685 | 8,537 | 0 | 0 | 148 |
+| validation | WSL2 | 90 | 90 | 0 | 0 | 0 |
+| none | WSL2 | 1 | 1 | 0 | 0 | 0 |
+| unit | Windows | 3,759 | 3,717 | 0 | 0 | 42 |
+| integration | Windows | 697 | 663 | 0 | 0 | 34 |
+| validation | Windows | 90 | 90 | 0 | 0 | 0 |
+| none | Windows | 1 | 1 | 0 | 0 | 0 |
 <!-- end tiers -->
+
+What is skipped on one system runs on the other: the decision page's tests need Node, which only
+Windows has here, and the compiled core's, the shell scripts' and the signal tests need Linux.
+The exception is 17 parity cases larger than any slice the budget sums, skipped everywhere, as at
+Phase 6. The device's tests and the validation rows ran at `bf363f7`; between it and the commit above
+only tests and this report's own script changed. One test carries no tier marker,
+`TestTheSpotClock::test_the_trial_and_the_hours_are_kept_apart`.
 
 ### Coverage
 
@@ -126,14 +151,51 @@ Statements and branches of `src/`, both systems' runs combined, child processes 
 [Phase 6's](phase6_gate_report.md).
 
 <!-- table coverage -->
+| Measurement | Statements | Per cent | Branches | Per cent | Lines excluded |
+| --- | --- | --- | --- | --- | --- |
+| Phase 6's gate | 8,395 of 8,395 | 100.00 | 2,996 of 2,996 | 100.00 | 19 |
+| This branch | 10,124 of 10,124 | 100.00 | 3,478 of 3,478 | 100.00 | 19 |
 <!-- end coverage -->
 
 ### Validation Tests
 
 Phase 6's 16 harness rows, run again on each implementation. Each cell gives the verdict, the
-measure's value and the outer iterations.
+measure's value and the outer iterations. "Reported" is not a verdict: the harness scores those rows
+nowhere. VAL-001 and VAL-002 are scored by their tests, in the validation tier above, and VAL-019
+and VAL-020 are compared with experiments and not scored, by Alex's decision of 2026-10-15.
+
+The three implementations agree on every row to better than 1e-9 of the measure's value, and in the
+outer iterations on all but one: VAL-019 with the conjugate gradient solver takes the reference 3,399
+and the other two 3,373, both stopped by the rule. Some rows ran more than once, with the same
+answer to the last bit, and `benchmarks/results.jsonl` holds the first run of each. The machine was
+busy with the test suites, so these rows' times say nothing of speed.
+
+VAL-022, the cylinder's shedding, is not among the 16. Its rows are prompt 121's: Re 60 and Re 100
+pass, and Re 40 fails in one stage, as in every row of it before. Alex's two-stage protocol, which
+runs Re 40 on at a tighter tolerance, passed on 2026-10-28 and was not run again. The case is
+laminar, so of prompt 121's changes only the stopping rule's check on each time step reaches it,
+with the tighter pressure tolerance that check needs
+([plan](../PROJECT_PLAN.md), VAL-022; [round 2](audit_round2.md)).
 
 <!-- table validation -->
+| ID | Case | Method | Measure | Reference | Compiled core | Device |
+| --- | --- | --- | --- | --- | --- | --- |
+| VAL-001 | val001_80x40 | staggered-cg | l2_relative_error_u_midchannel | reported, 0.000410762, 1,569 | reported, 0.000410762, 1,569 | reported, 0.000410762, 1,569 |
+| VAL-001 | val001_80x40 | staggered-mgcg | l2_relative_error_u_midchannel | reported, 0.000410762, 1,569 | reported, 0.000410762, 1,569 | reported, 0.000410762, 1,569 |
+| VAL-001 | val001_80x40_stretched | staggered-cg | l2_relative_error_u_midchannel | reported, 0.00302367, 1,134 | reported, 0.00302367, 1,134 | reported, 0.00302367, 1,134 |
+| VAL-001 | val001_80x40_stretched | staggered-mgcg | l2_relative_error_u_midchannel | reported, 0.00302367, 1,134 | reported, 0.00302367, 1,134 | reported, 0.00302367, 1,134 |
+| VAL-002 | val002_20x20 | staggered-mgcg | max_normalized_centerline_error_cubic | reported, 0.0214362, 979 | reported, 0.0214362, 979 | reported, 0.0214362, 979 |
+| VAL-002 | val002_40x40 | staggered-mgcg | max_normalized_centerline_error_cubic | reported, 0.0045487, 3,444 | reported, 0.0045487, 3,444 | reported, 0.0045487, 3,444 |
+| VAL-002 | val002_80x80 | staggered-cg | max_normalized_centerline_error_cubic | reported, 0.00105721, 12,823 | reported, 0.00105721, 12,823 | reported, 0.00105721, 12,823 |
+| VAL-002 | val002_80x80 | staggered-mgcg | max_normalized_centerline_error_cubic | reported, 0.00105721, 12,823 | reported, 0.00105721, 12,823 | reported, 0.00105721, 12,823 |
+| VAL-017 | val017_216x72 | staggered-cg | rms_u_over_published_rms_scored_lines | PASS, 0.827518, 11,466 | PASS, 0.827518, 11,466 | PASS, 0.827518, 11,466 |
+| VAL-017 | val017_216x72 | staggered-mgcg | rms_u_over_published_rms_scored_lines | PASS, 0.827518, 11,465 | PASS, 0.827518, 11,465 | PASS, 0.827518, 11,465 |
+| VAL-018 | val018_320x120 | staggered-mgcg | outer_iterations_over_cap_report_only | PASS, 0.381067, 5,716 | PASS, 0.381067, 5,716 | PASS, 0.381067, 5,716 |
+| VAL-019 | val019_656x60 | staggered-cg | x_r_relative_departure_report_only | reported, 0.223748, 3,399 | reported, 0.223748, 3,373 | reported, 0.223748, 3,373 |
+| VAL-019 | val019_656x60 | staggered-mgcg | x_r_relative_departure_report_only | reported, 0.223748, 3,337 | reported, 0.223748, 3,337 | reported, 0.223748, 3,337 |
+| VAL-020 | val020_272x90 | staggered-mgcg | centreline_rms_v_over_v0_report_only | reported, 0.0675258, 18,989 | reported, 0.0675258, 18,989 | reported, 0.0675258, 18,989 |
+| VAL-024 | val024_280x50 | staggered-mgcg | largest_scored_width_departure | PASS, 0.147744, 1,389 | PASS, 0.147744, 1,389 | PASS, 0.147744, 1,389 |
+| VAL-024 | val024_560x100 | staggered-mgcg | largest_scored_width_departure | PASS, 0.14843, 2,602 | PASS, 0.14843, 2,602 | PASS, 0.14843, 2,602 |
 <!-- end validation -->
 
 ## Predictions
@@ -168,6 +230,10 @@ near-wall turbulence, deposition or why a flow cycles.
   `scripts/room_states.py` as a part, REQ-D09 in the logical layer's table and the carried-layout
   tests named by a case; and the fan's description in `src/quick_estimate.py` says what it does. No
   computed answer changed.
+- **Tests for the refusals the phase left untested,** so that coverage does not fall. Tests alone: no
+  source line was changed or excluded to raise the figure.
+- **The failed room's numbers are compared to 1e-12.** `tables124.py --check` still compares its files
+  byte by byte, and so passes on Windows, where they were written, and not everywhere.
 - **The status page was cut from about 15,000 words.** What it alone recorded is below (Moved from
   the status page).
 - **The README's picture** is the dust release's still from the website's assets, copied to
@@ -208,6 +274,12 @@ No requirement's text changed.
   picture held ([visualize](phase7_visualize.md)).
 - **The second room never settled.** Its flow cycles, and the diagnosis ties the cycle to the
   turbulence model's coupling, not to a setting. The room was parked, not forced.
+- **Refusals were added without tests.** No report of the phase before this one gives a
+  coverage figure, and it had slipped: about 45 lines, nearly all of them refusals of a bad input,
+  had no test. This pass wrote the tests.
+- **A test held one machine to another's last digit.** The failed room's test compared a file's bytes
+  with a file written on Windows, and it failed under WSL2 in this pass's first run. It now compares
+  the numbers to 1e-12 ([failed room](failed_room.md)).
 
 ## Alex's decisions in the phase
 
@@ -296,12 +368,12 @@ The plan's five for this phase, then CLAUDE.md's six for every phase.
 | Visual outputs reviewed for physical plausibility | Yes | Frames of each video looked at and described ([visualize](phase7_visualize.md), The frames looked at), after the arrowhead defect was removed; the redrawn set in [site assets](phase7_site_assets.md) |
 | Portfolio page published to alexyms.github.io | **No** | The site is Alex's draft until he has read all of it |
 | All phase completion reports committed | Yes, with this one | `docs/reports/` |
-| All validation tests pass | VERDICT-VAL | Validation Tests, above |
+| All validation tests pass | Yes, with one row noted | Validation Tests, above: every test passes, and no harness row that passed before fails. VAL-022 at Re 40 passes under its two-stage protocol and fails in one stage, as since 2026-10-18 |
 | README complete with setup and results | Yes | Its setup was followed in fresh clones on Windows and under WSL2 |
-| All planned validation tests for the phase pass | VERDICT-VAL2 | The phase planned none of its own; prompt 121 added VAL-025 |
-| All unit and integration tests pass | VERDICT-SUITES | Test Results, above |
+| All planned validation tests for the phase pass | Yes | The phase planned none of its own; prompt 121 added VAL-025 |
+| All unit and integration tests pass | Yes | Test Results, above |
 | No ruff errors | Yes | `ruff format --check .` and `ruff check .` at this report's commit |
-| Coverage does not decrease | VERDICT-COV | Coverage, above |
+| Coverage does not decrease | Yes, 100% of statements and branches | Coverage, above |
 | The system model validates, its views are current, its reconciliation passes | Yes | `scripts/sysml_tool.py`, at this report's commit |
 | The report is filled out and committed | Yes | This file |
 
@@ -333,7 +405,16 @@ One requirement of the phase is unverified: REQ-D08, the comparison of two rooms
 
 ## The proposed verdict
 
-VERDICT-HERE
+**CONDITIONAL PASS**, for Alex to decide. The tool does what the phase asked of it, the tests and the
+validation pass on all three implementations, and the coverage is whole. Two things are not met, and
+no further work on this branch would meet them:
+
+1. **The portfolio page is not published.** It is one of the plan's five criteria. The pages are
+   drafts until Alex has read all of them.
+2. **REQ-D08 is unverified.** Comparing two rooms needs a second room whose flow settles, and Alex has
+   parked that until 3D. It is not one of the plan's criteria, and it is carried to Phase 8.
+
+The first condition closes when the site is published. The second closes in Phase 8.
 
 ## The decision
 
