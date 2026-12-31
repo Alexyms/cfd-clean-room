@@ -832,6 +832,26 @@ package CFD_Architecture {
         port recordIn : ~ReleaseRecordPort;
     }
 
+    part def SiteData {
+        doc /*
+         * Writes one room's data file for the website (prompt 124): the
+         * room's drawing, the release records packed small, its flow's
+         * velocity at the cell centres and eddy viscosity as integers, and
+         * one release's plume as grey levels. For a room after failures it
+         * also says what the room lost against the room as designed, whose
+         * places it is judged with. Its answers are the decision
+         * reference's, read as the website's figures read them, and a check
+         * unpacks a file and compares it with the records and the run.
+         */
+        @ModuleAllocation {
+            module = "scripts/site_data.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+        port recordIn : ~ReleaseRecordPort;
+    }
+
     part def VisualFrames {
         doc /*
          * The data side of the Phase 7 renderer: reads a scenario's run file
@@ -880,7 +900,7 @@ package CFD_Architecture {
          * compiled core, its CUDA port and their backend, and the scripts that
          * run a scenario, run and convert the release batch and draw the
          * frames. Prompt 124 adds the script that writes the website's
-         * figures.
+         * figures, and prompt 126 the one that writes its rooms' data.
          */
 
         part particles : ParticlePhysics;
@@ -923,6 +943,7 @@ package CFD_Architecture {
         part release_batch_runner : ReleaseBatchRunner;
         part page_data : PageDataConverter;
         part site_figures : SiteFigures;
+        part site_data : SiteData;
         part visual_frames : VisualFrames;
         part visualize : Visualizer;
 
@@ -1307,6 +1328,12 @@ package CFD_Architecture {
             connect mesh.gridOut to site_figures.gridIn;
         interface recordToSiteFigures : ReleaseRecordContract
             connect release_batch.recordOut to site_figures.recordIn;
+        interface configToSiteData : ConfigurationContract
+            connect config.configOut to site_data.configIn;
+        interface gridToSiteData : GridContract
+            connect mesh.gridOut to site_data.gridIn;
+        interface recordToSiteData : ReleaseRecordContract
+            connect release_batch.recordOut to site_data.recordIn;
         interface configToFrames : ConfigurationContract
             connect config.configOut to visual_frames.configIn;
         interface gridToFrames : GridContract
@@ -1542,6 +1569,31 @@ package CFD_Architecture {
             doc /*
              * The pressure corrector is built on the room's velocity boundary
              * (StaggeredBoundary), to read its flux scale.
+             */
+        }
+        dependency siteDataAsksTheReference from site_data to decision_reference {
+            doc /*
+             * A room's answers are the decision reference's (greedy, clean_times and
+             * its summaries). Functions, no item.
+             */
+        }
+        dependency siteDataReadsThePagesRules from site_data to page_data {
+            doc /*
+             * The room's usable places follow the page's own configuration
+             * (load_page_spec). A function, no item.
+             */
+        }
+        dependency siteDataReadsAsTheFigures from site_data to site_figures {
+            doc /*
+             * A room's records are read, and refused under another configuration, by
+             * the figures' own reader (room_records), so the website has one reading
+             * of a batch file. Functions, no item.
+             */
+        }
+        dependency siteDataReadsRunFiles from site_data to io_manager {
+            doc /*
+             * The velocity, the eddy viscosity and the plume are a run file's
+             * (RunFile).
              */
         }
         dependency framesReadRunFiles from visual_frames to io_manager {

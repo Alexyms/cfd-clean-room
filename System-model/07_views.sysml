@@ -741,4 +741,51 @@ package CFD_Views {
         interface recordToSiteFigures : ReleaseRecordContract
             connect release_batch.recordOut to site_figures.recordIn;
     }
+
+    part def SiteDataView {
+        doc /*
+         * The script that writes a room's data file for the website (prompt
+         * 126), and what it reads of the other parts.
+         */
+        part site_data;
+        part decision_reference;
+        part page_data;
+        part site_figures;
+        part io_manager;
+
+        dependency siteDataAsksTheReference from site_data to decision_reference;
+        dependency siteDataReadsThePagesRules from site_data to page_data;
+        dependency siteDataReadsAsTheFigures from site_data to site_figures;
+        dependency siteDataReadsRunFiles from site_data to io_manager;
+    }
+
+    part def SiteDataInputsView {
+        doc /*
+         * What a room's data file is given: the configuration and the mesh. The
+         * release record is SiteDataRecordView's, which keeps each drawing
+         * under the renderer's limit.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part site_data {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToSiteData : ConfigurationContract
+            connect config.configOut to site_data.configIn;
+        interface gridToSiteData : GridContract
+            connect mesh.gridOut to site_data.gridIn;
+    }
+
+    part def SiteDataRecordView {
+        doc /*
+         * The release record a room's data file reads from the release batch.
+         */
+        part release_batch { port recordOut : ReleaseRecordPort; }
+        part site_data { port recordIn : ~ReleaseRecordPort; }
+
+        interface recordToSiteData : ReleaseRecordContract
+            connect release_batch.recordOut to site_data.recordIn;
+    }
 }

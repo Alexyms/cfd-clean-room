@@ -2119,6 +2119,48 @@ package CFD_Verification {
         }
     }
 
+    verification def <'VC-D04-F'> VC_D04_FailedRoom {
+        doc /*
+         * A layout reported beside others in a room after two failures (prompt 124): the failed
+         * room's configuration is the designed one after those failures alone, its batch the
+         * default's in its own room, its records judged with the designed room's places, and the
+         * report's tables and scored predictions the committed numbers.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_failed_room.py::TestTheReport",
+                "tests/test_failed_room.py::TestTheGaps",
+                "tests/test_failed_room.py::test_the_two_rooms_share_their_usable_places",
+                "tests/test_site_figures.py::TestTheReaderOfARoom",
+                "tests/test_config.py::test_the_failed_room_is_the_vents_file_after_two_failures",
+                "tests/test_release_batch.py::TestTheRoom::test_a_venting_rooms_batch_is_the_defaults_in_its_own_room"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d04;
+        }
+    }
+
+    verification def <'VC-D04-P'> VC_D04_FailedRoomRecords {
+        doc /*
+         * The failed room's committed numbers regenerated from the batch files, on the machine of
+         * record, which holds them.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_failed_room.py::test_the_numbers_are_the_batches";
+            records = "docs/reports/failed_room.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d04;
+        }
+    }
+
     verification def <'VC-D05'> VC_D05_Backtracking {
         doc /*
          * A known release recovered in the consistent set, the set against a search over release
@@ -2319,8 +2361,9 @@ package CFD_Verification {
          * What someone who has never seen the project finds on the page (prompt 123): the answers
          * before the map that supports them, the equipment named as in the videos, the identifiers
          * kept to the technical details; a share said to be of simulated releases in every current
-         * text; and the counts and shares of the website's figures on small records by hand. The
-         * 80x30 trial's runs ([trial]), in CI.
+         * text; the counts and shares of the website's figures on small records by hand; and a
+         * room's data file unpacking to the records, the velocities and the plume it was packed
+         * from (prompt 126). The 80x30 trial's runs ([trial]), in CI.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2328,7 +2371,11 @@ package CFD_Verification {
             tests = (
                 "tests/test_decision_page.py::TestAVisitorsPage[trial]",
                 "tests/test_decision_page.py::TestTheWording",
-                "tests/test_site_figures.py::TestTheParts"
+                "tests/test_site_figures.py::TestTheParts",
+                "tests/test_site_data.py::TestTheRecordsFields",
+                "tests/test_site_data.py::TestTheFlowsFields",
+                "tests/test_site_data.py::TestTheDrawing",
+                "tests/test_site_data.py::test_the_check_refuses_a_file_that_differs"
             );
         }
         subject system : CleanRoomSimulation;
@@ -2340,15 +2387,16 @@ package CFD_Verification {
     verification def <'VC-U01-P'> VC_U01_VisitorProduct {
         doc /*
          * The same page on the product's records, and the committed figures of the website against
-         * the round's tables and their own regeneration, on the machine of record, which holds the
-         * records and the run file.
+         * the round's tables and their own regeneration, and each room's data file unpacked to its
+         * records and run, on the machine of record, which holds the records and the run files.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
             runsOn = RunsOn::machineOfRecord;
             tests = (
                 "tests/test_decision_page.py::TestAVisitorsPage[product]",
-                "tests/test_site_figures.py::TestTheCommittedFigures"
+                "tests/test_site_figures.py::TestTheCommittedFigures",
+                "tests/test_site_data.py::test_a_rooms_file_unpacks_to_its_records_and_run"
             );
             records = "docs/reports/phase7_site_assets.md";
         }

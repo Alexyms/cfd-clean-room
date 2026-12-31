@@ -217,6 +217,7 @@ package CFD_Logical {
     allocate CFD_Architecture::sim.release_batch_runner to tool.supportDecisions;
     allocate CFD_Architecture::sim.page_data to tool.supportDecisions;
     allocate CFD_Architecture::sim.site_figures to tool.supportDecisions;
+    allocate CFD_Architecture::sim.site_data to tool.supportDecisions;
     allocate CFD_Architecture::sim.visual_frames to tool.recordAndPresent;
     allocate CFD_Architecture::sim.visualize to tool.recordAndPresent;
 }
