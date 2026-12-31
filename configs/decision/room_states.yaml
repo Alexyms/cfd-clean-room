@@ -32,6 +32,15 @@ room_states:
     # pilot's value, kept as it was and not tuned against the full batches.
     central_share: 0.95
 
+  # A flow at the room's own iteration cap (the base's max_simple_iter, which is
+  # not changed) goes on to a later one only while it is still settling: when its
+  # residual fell at least this many times over its last iterations. Any other has
+  # no answer. One rule for every state (Alex, 2026-12-30).
+  continued:
+    to: 20000             # outer iterations
+    over: 3000            # the last iterations looked at
+    fall: 10.0            # times
+
   # What the estimate must reproduce of the three full batches before anything is
   # chosen with it (prompt 126, section 0). Shares are fractions.
   gate:
@@ -89,9 +98,10 @@ room_states:
     filters_rack_out:
       words: Filters missing over x 1.9 to 3.4 m
       filters_missing: [[1.9, 3.4]]
-    filters_etch_out:
-      words: Filters missing over x 4.8 to 6.2 m
-      filters_missing: [[4.8, 6.2]]
+    # In the place of x 4.8 to 6.2 m, which has no answer (Alex, 2026-12-30).
+    filters_right_out:
+      words: Filters missing over x 6.2 to 7.5 m
+      filters_missing: [[6.2, 7.5]]
 
   # Scored on and never chosen over.
   held_back:
@@ -109,12 +119,12 @@ room_states:
       words: Floor returns 2 and 3 blocked, the hood's exhaust off
       remove: [floor_return_2, floor_return_3, hood_exhaust]
 
-  # Tried, and given no answer where the flow does not stop by the stopping rule:
-  # neither settled in 15,000 iterations in the pilot.
+  # Given no answer: tried, and at the room's cap the residual of neither was
+  # still falling.
   unsettled:
     filters_litho_out:
       words: Filters missing over x 3.4 to 4.8 m
       filters_missing: [[3.4, 4.8]]
-    filters_right_out:
-      words: Filters missing over x 6.2 to 7.5 m
-      filters_missing: [[6.2, 7.5]]
+    filters_etch_out:
+      words: Filters missing over x 4.8 to 6.2 m
+      filters_missing: [[4.8, 6.2]]

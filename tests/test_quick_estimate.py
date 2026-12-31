@@ -15,6 +15,7 @@ import math
 import sys
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 import scipy.sparse as sp
@@ -28,7 +29,7 @@ from src.config import SimConfig
 from src.io_manager import FlowStateRefusedError, RunFile, required_stop
 from src.mesh import SOLID, Mesh
 from src.scenarios import flow_fingerprint
-from src.solver_staggered import ConvergenceRecord, FlowState
+from src.solver_staggered import ConvergenceRecord, FlowState, SteadyCheckpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -544,6 +545,37 @@ def written_flow(path: Path, config: SimConfig, stop: str, version: int) -> Path
     return path
 
 
+def left_at_cap(path: Path, config: SimConfig, fall: float) -> None:
+    """A run file whose flow stopped at its cap, its residual down ``fall`` times."""
+    ny, nx = Mesh(config).cell_type.shape
+    cap = config.max_simple_iter
+    history = np.full(cap, 1.0e-3)
+    history[-1] = history[-3001] / fall
+    state = FlowState(
+        u=np.zeros((ny, nx + 1)),
+        v=np.zeros((ny + 1, nx)),
+        p=np.zeros((ny, nx)),
+        k=np.ones((ny, nx)),
+        eps=np.ones((ny, nx)),
+        nu_t=np.full((ny, nx), NU_T),
+        stop_reason="max_simple_iter",
+        outer=cap,
+    )
+    checkpoint = SteadyCheckpoint(
+        state=state,
+        residual_history=tuple(history),
+        velocity_steps=(),
+        viscosity_steps=(),
+        rule_version=6,
+        pressure_cap_hits=0,
+        eddy_viscosity_sha256=None,
+        held=0,
+    )
+    with h5py.File(path, "a"):  # the run file the checkpoint file stands beside
+        pass
+    RunFile(path).write_steady_checkpoint(checkpoint, flow_fingerprint(config))
+
+
 @pytest.mark.integration
 class TestTheRefusal:
     """A flow its stopping rule did not stop gives no estimate."""
@@ -575,7 +607,7 @@ class TestTheStates:
     """``configs/decision/room_states.yaml`` and what each state is."""
 
     def test_the_states_are_the_prompts(self, spec: qe.StatesSpec) -> None:
-        """Twelve planned, four held back, two that the pilot could not settle."""
+        """Twelve planned, four held back, two whose flow does not settle."""
         assert [len(spec.group(g)) for g in qe.GROUPS] == [12, 4, 2]
         assert spec.counts == (4, 8)
         assert spec.normal == "normal"
@@ -628,6 +660,13 @@ class TestTheStates:
         with pytest.raises(ValueError, match="not all in the room"):
             qe.state_mapping(base, twice)
 
+    def test_the_fall_of_the_residual_is_over_the_last_iterations(self) -> None:
+        history = [8.0, 100.0, 6.0, 4.0]
+        assert qe.residual_fall(history, 2) == 25.0
+        assert qe.residual_fall(history, 3) == 2.0
+        with pytest.raises(ValueError, match="do not show a fall over the last 4"):
+            qe.residual_fall(history, 4)
+
     @pytest.mark.parametrize(
         ("path", "value", "error", "match"),
         [
@@ -640,6 +679,8 @@ class TestTheStates:
                 "later_step must be a number",
             ),
             (("estimate", "central_share"), 1.5, ValueError, "central_share is out"),
+            (("continued", "to"), 2.0e4, TypeError, "to must be a whole number"),
+            (("continued", "fall"), 0.5, ValueError, "fall is out of range"),
             (("gate", "pairs_agree"), None, TypeError, "pairs_agree must be a number"),
             (("gate", "seed"), 1.5, TypeError, "seed must be a whole number"),
             (("gate", "layouts"), 1, ValueError, "layouts must be at least 2"),
@@ -890,32 +931,35 @@ class TestTheScript:
         assert rs.flow_file(config, own, [run]) == run
         assert rs.flow_file(room(hood_exhaust=None), own, [run]) is None
 
-    def test_each_state_is_solved_once_and_an_unsettled_one_is_named(
+    def test_a_capped_flow_goes_on_only_while_it_settles(
         self, tmp_path: Path, spec: qe.StatesSpec, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The runner is given each state's own room; a capped flow does not stop the rest."""
-        states = [s for s in spec.states if s.name in ("hood_off", "filters_litho_out")]
-        states += [s for s in spec.states if s.name == "normal"]
-        ran: list[str] = []
+        """The runner gets each state's own room; one rule decides at the cap for all.
+
+        Three states meet it. The residual of the first fell tenfold over the last
+        3,000 iterations, and it settles later; that of the second fell a little
+        less, and it is not continued; the third is continued and never settles.
+        """
+        names = ("hood_off", "return_1_blocked", "filters_litho_out", "vents_off")
+        by_name = {s.name: s for s in spec.states}
+        states = [by_name[name] for name in (*names, "normal")]
+        falls = {"return_1_blocked": 10.0, "filters_litho_out": 9.9, "vents_off": 50.0}
+        ran: list[tuple[str, str, int]] = []
 
         def runner(arguments: list[str], log: Path) -> int:
-            scenario, _, out = arguments
+            scenario, how, file = arguments
             config = SimConfig(scenario)
-            ran.append(Path(out).stem)
-            (state,) = [s for s in states if s.name == ran[-1]]
+            name = Path(file).stem
+            ran.append((name, how, config.max_simple_iter))
             assert flow_fingerprint(config) == flow_fingerprint(
-                rs.state_config(spec, state)
+                rs.state_config(spec, by_name[name])
             )
             assert config.backend == "cuda"
-            if state.name == "filters_litho_out":
-                log.write_text(
-                    "error: flow state abc stopped by max_iterations after 15000 "
-                    "outer iterations without converging; ...",
-                    encoding="utf-8",
-                )
-                return 1
-            written_flow(Path(out), config, "error_estimate_and_continuity", 6)
-            return 0
+            if name == "hood_off" or (name, how) == ("return_1_blocked", "--restart"):
+                written_flow(Path(file), config, "error_estimate_and_continuity", 6)
+                return 0
+            left_at_cap(Path(file), config, falls[name])
+            return 1
 
         monkeypatch.setattr(rs.rb, "script_runner", runner)
         kept = written_flow(
@@ -926,13 +970,39 @@ class TestTheScript:
         )
         out = tmp_path / "out"
         assert rs.solve(spec, states, out, [kept]) == 1
-        assert ran == ["hood_off", "filters_litho_out"]
-        assert rs.read_unsettled(out) == {
-            "filters_litho_out": {"ended": "max_iterations", "outer": 15000}
+        assert ran == [
+            ("hood_off", "--out", 15000),
+            ("return_1_blocked", "--out", 15000),
+            ("return_1_blocked", "--restart", 20000),
+            ("filters_litho_out", "--out", 15000),
+            ("vents_off", "--out", 15000),
+            ("vents_off", "--restart", 20000),
+        ]
+        capped = rs.read_capped(out)
+        assert {n: (c["settled"], c["continued"]) for n, c in capped.items()} == {
+            "return_1_blocked": (True, True),
+            "filters_litho_out": (False, False),
+            "vents_off": (False, True),
         }
-        # Asked again, only the one without a flow is run.
+        assert {n: c["fall"] for n, c in capped.items()} == pytest.approx(falls)
+        assert capped["filters_litho_out"]["outer"] == 15000
+        assert capped["vents_off"]["outer"] == 20000
+        # Asked again, nothing is run: each is held, or known not to settle.
         assert rs.solve(spec, states, out, [kept]) == 1
-        assert ran[2:] == ["filters_litho_out"]
+        assert len(ran) == 6
+
+    def test_a_flow_left_at_the_cap_is_judged_without_a_run(
+        self, tmp_path: Path, spec: qe.StatesSpec, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A solve that an earlier call took to the cap: its own history decides."""
+        (state,) = [s for s in spec.states if s.name == "filters_litho_out"]
+        left_at_cap(tmp_path / f"{state.name}.h5", rs.state_config(spec, state), 1.2)
+        monkeypatch.setattr(
+            rs.rb, "script_runner", lambda *a: pytest.fail("no run was due")
+        )
+        assert rs.solve(spec, [state], tmp_path, []) == 1
+        entry = rs.read_capped(tmp_path)[state.name]
+        assert (entry["settled"], entry["seconds"]) == (False, None)
 
     def test_a_refused_run_ends_the_solves(
         self, tmp_path: Path, spec: qe.StatesSpec, monkeypatch: pytest.MonkeyPatch
@@ -943,7 +1013,7 @@ class TestTheScript:
         )
         assert rs.solve(spec, spec.group(qe.HELD_BACK), tmp_path, []) == 3
         assert len(ran) == 1
-        assert rs.read_unsettled(tmp_path) == {}
+        assert rs.read_capped(tmp_path) == {}
 
     def test_a_state_without_a_settled_flow_gets_no_estimate(
         self, tmp_path: Path, spec: qe.StatesSpec, capsys: pytest.CaptureFixture

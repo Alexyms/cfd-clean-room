@@ -85,6 +85,25 @@ class EstimateSpec:
 
 
 @dataclass(frozen=True)
+class ContinueSpec:
+    """When a flow at the room's iteration cap goes on (``still_settling``).
+
+    Parameters
+    ----------
+    to : int
+        The later cap, outer iterations.
+    over : int
+        The last iterations looked at.
+    fall : float
+        The least fall of the residual over them, times.
+    """
+
+    to: int
+    over: int
+    fall: float
+
+
+@dataclass(frozen=True)
 class GateSpec:
     """What the estimate must reproduce of a full batch (prompt 126, section 0).
 
@@ -149,6 +168,7 @@ class StatesSpec:
     path, base, batch : Path
         The file, the room as designed and its release batch.
     estimate : EstimateSpec
+    continued : ContinueSpec
     gate : GateSpec
     counts : tuple[int, ...]
         The numbers of sensors to choose.
@@ -164,6 +184,7 @@ class StatesSpec:
     base: Path
     batch: Path
     estimate: EstimateSpec
+    continued: ContinueSpec
     gate: GateSpec
     counts: tuple[int, ...]
     normal: str
@@ -284,6 +305,13 @@ def load_states(path: str | os.PathLike[str]) -> StatesSpec:
         later_from=_number(march, "later_from", at),
         central_share=_number(march, "central_share", at, most=1.0, open_low=False),
     )
+    later = _section(top, "continued", where)
+    at = f"{where}.continued"
+    continued = ContinueSpec(
+        to=_whole(later, "to", at),
+        over=_whole(later, "over", at),
+        fall=_number(later, "fall", at, least=1.0),
+    )
     limits = _section(top, "gate", where)
     at = f"{where}.gate"
     gate = GateSpec(
@@ -324,12 +352,34 @@ def load_states(path: str | os.PathLike[str]) -> StatesSpec:
         base=base,
         batch=batch,
         estimate=estimate,
+        continued=continued,
         gate=gate,
         counts=tuple(_whole({"n": c}, "n", f"{where}.counts") for c in counts),
         normal=normal,
         normal_weight=_number(top, "normal_weight", where),
         states=tuple(states),
     )
+
+
+def residual_fall(residuals: Sequence[float], over: int) -> float:
+    """How many times the residual fell over its last ``over`` iterations.
+
+    Parameters
+    ----------
+    residuals : sequence of float
+        One per outer iteration, the solve's whole history.
+    over : int
+
+    Raises
+    ------
+    ValueError
+        If the history is not longer than ``over``.
+    """
+    if len(residuals) <= over:
+        raise ValueError(
+            f"{len(residuals)} iterations do not show a fall over the last {over}"
+        )
+    return float(residuals[-1 - over] / residuals[-1])
 
 
 def _without_span(

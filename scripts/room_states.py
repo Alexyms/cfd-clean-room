@@ -12,8 +12,10 @@ state's configuration and runs ``scripts/run_scenario.py`` on it for the shortes
 march, since the flow is all that is wanted of the run; that script takes the
 device's lock and resumes after the device's error 719. A state whose flow one of
 the kept run files already holds (``--kept``) is not solved again. A flow that
-its stopping rule did not stop is written to ``unsettled.json`` and the next state
-is solved: the state is one the tool gives no answer for.
+its stopping rule did not stop by the room's iteration cap goes on to a later one
+if it was still settling (``continued`` in the states file); ``capped.json`` holds
+each such flow and how it ended. One that never settled is a state the tool gives
+no answer for, and the next state is solved.
 
 ``estimate`` reads each state's flow, refuses one its stopping rule did not stop,
 and writes ``estimate_<state>.h5`` into the same folder: what every recorded point
@@ -30,7 +32,6 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import re
 import sys
 import time
 from collections.abc import Iterable
@@ -50,9 +51,13 @@ from src import release_batch as rb  # noqa: E402 -- follows sys.path.insert
 from src.config import SimConfig  # noqa: E402 -- follows sys.path.insert
 from src.io_manager import (  # noqa: E402 -- follows sys.path.insert
     FlowStateRefusedError,
+    RunFile,
 )
 from src.mesh import Mesh  # noqa: E402 -- follows sys.path.insert
 from src.scenarios import flow_fingerprint  # noqa: E402 -- follows sys.path.insert
+from src.solver_staggered import (  # noqa: E402 -- follows sys.path.insert
+    SteadyCheckpoint,
+)
 
 STATES = ROOT / "configs" / "decision" / "room_states.yaml"
 OUT = ROOT / "results" / "room_states"
@@ -69,12 +74,8 @@ FAILED_RUN = ROOT / "results" / "builder124" / "runs" / "dust_vents_failed.h5"
 # The planted defect: the designed room's flow averaged onto cells twice as wide.
 COARSE = "coarse"
 FORMAT = "room_state_estimate/1"
-# The flows that did not settle, and the line the runner says it with
-# (time_integration.FlowNotConvergedError).
-UNSETTLED_FILE = "unsettled.json"
-NOT_SETTLED = re.compile(
-    r"flow state (?P<flow>\w+) stopped by (?P<ended>\w+) after (?P<outer>\d+) outer"
-)
+# The flows that met the room's iteration cap.
+CAPPED_FILE = "capped.json"
 # The runner's exit status for such a flow (scripts/run_scenario.py).
 EXIT_NOT_CONVERGED = 1
 # Seconds of march after the flow is solved: the run's product is its flow.
@@ -134,28 +135,38 @@ def flow_file(config: SimConfig, own: Path, kept: Iterable[Path] = KEPT) -> Path
     return None
 
 
-def read_unsettled(out: Path) -> dict[str, dict]:
-    """The states whose flow did not settle, by name: how each ended, after how many iterations."""
-    path = out / UNSETTLED_FILE
+def read_capped(out: Path) -> dict[str, dict]:
+    """The states whose flow met the room's iteration cap, by name.
+
+    Each holds ``settled``, ``outer`` (the iterations in all), ``fall`` (how many
+    times the residual fell over the last iterations before the room's cap),
+    ``continued``, and ``seconds``, the wall time to the room's cap, None where an
+    earlier call of ``solve`` had taken it there.
+    """
+    path = out / CAPPED_FILE
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
-def note_unsettled(out: Path, name: str, log: Path) -> None:
-    """Add a state to the unsettled ones, from the runner's last word on its flow.
-
-    Raises
-    ------
-    RuntimeError
-        If the log does not say that the flow did not settle.
-    """
-    said = NOT_SETTLED.findall(log.read_text(encoding="utf-8"))
-    if not said:
-        raise RuntimeError(f"{name} ended without a flow, and {log} does not say why")
-    _, ended, outer = said[-1]
-    found = read_unsettled(out) | {name: {"ended": ended, "outer": int(outer)}}
-    (out / UNSETTLED_FILE).write_text(
+def note_capped(out: Path, name: str, entry: dict) -> None:
+    """Add a state to the capped ones."""
+    found = read_capped(out) | {name: entry}
+    (out / CAPPED_FILE).write_text(
         json.dumps(found, indent=1) + "\n", encoding="utf-8", newline="\n"
     )
+
+
+def capped_solve(own: Path, config: SimConfig) -> SteadyCheckpoint | None:
+    """The state's flow as its iteration cap left it; None if the file holds none."""
+    if not own.is_file():
+        return None
+    try:
+        fingerprint, checkpoint = RunFile(own).read_steady_checkpoint()
+    except KeyError:
+        return None
+    if fingerprint != flow_fingerprint(config):
+        return None
+    capped = checkpoint.state.outer >= config.max_simple_iter
+    return checkpoint if capped else None
 
 
 def solve(
@@ -164,7 +175,15 @@ def solve(
     out: Path,
     kept: Iterable[Path] = KEPT,
 ) -> int:
-    """Solve each state's flow; the exit status."""
+    """Solve each state's flow; the exit status.
+
+    Raises
+    ------
+    RuntimeError
+        If a run ended without a flow and not at its cap.
+    ValueError
+        If the later cap is not later than the room's.
+    """
     kept = tuple(kept)
     out.mkdir(parents=True, exist_ok=True)
     batch = rb.load_spec(spec.batch)
@@ -172,10 +191,16 @@ def solve(
     worst = rb.EXIT_DONE
     for state in states:
         config = state_config(spec, state)
+        if spec.continued.to <= config.max_simple_iter:
+            raise ValueError("continued.to must be later than the room's own cap")
         own = out / f"{state.name}.h5"
         held = flow_file(config, own, kept)
         if held is not None:
             print(f"{state.name}: held in {held}", flush=True)
+            continue
+        if state.name in read_capped(out):
+            print(f"{state.name}: did not settle", flush=True)
+            worst = max(worst, EXIT_NOT_CONVERGED)
             continue
         room = out / f"{state.name}.yaml"
         room.write_text(
@@ -189,16 +214,51 @@ def solve(
         event["start"], event["duration"] = 0.0, MARCH
         path = out / f"{state.name}_scenario.yaml"
         path.write_text(yaml.safe_dump(scenario, sort_keys=False), encoding="utf-8")
-        start = time.perf_counter()
-        log = out / f"{state.name}.log"
-        status = rb.script_runner([str(path), "--out", str(own)], log)
-        took = time.perf_counter() - start
-        print(f"{state.name}: exit {status} after {took:.1f} s", flush=True)
-        if status not in (rb.EXIT_DONE, EXIT_NOT_CONVERGED):
-            return status
-        if flow_file(config, own, ()) is None:
-            note_unsettled(out, state.name, log)
-        worst = max(worst, status)
+        log, took = out / f"{state.name}.log", None
+        reached = capped_solve(own, config)
+        if reached is None:
+            start = time.perf_counter()
+            status = rb.script_runner([str(path), "--out", str(own)], log)
+            took = time.perf_counter() - start
+            print(f"{state.name}: exit {status} after {took:.1f} s", flush=True)
+            if status not in (rb.EXIT_DONE, EXIT_NOT_CONVERGED):
+                return status
+            if flow_file(config, own, ()) is not None:
+                continue
+            reached = capped_solve(own, config)
+            if reached is None:
+                raise RuntimeError(f"{state.name} ended without a flow: see {log}")
+        fall = qe.residual_fall(reached.residual_history, spec.continued.over)
+        going = fall >= spec.continued.fall
+        print(f"{state.name}: at the cap, residual down {fall:.1f} times", flush=True)
+        if going:
+            # The cap is the one key of the flow a restart may change (io_manager).
+            scenario["solver"]["max_simple_iter"] = spec.continued.to
+            path.write_text(yaml.safe_dump(scenario, sort_keys=False), encoding="utf-8")
+            status = rb.script_runner(
+                [str(path), "--restart", str(own)], out / f"{state.name}_on.log"
+            )
+            print(f"{state.name}: continued, exit {status}", flush=True)
+            if status not in (rb.EXIT_DONE, EXIT_NOT_CONVERGED):
+                return status
+        settled = flow_file(config, own, ()) is not None
+        if settled:
+            with h5py.File(own, "r") as handle:
+                outer = int(handle["flow"][flow_fingerprint(config)].attrs["outer"])
+        else:
+            outer = RunFile(own).read_steady_checkpoint()[1].state.outer
+            worst = max(worst, EXIT_NOT_CONVERGED)
+        note_capped(
+            out,
+            state.name,
+            {
+                "settled": settled,
+                "outer": outer,
+                "fall": fall,
+                "continued": going,
+                "seconds": took,
+            },
+        )
     return worst
 
 
