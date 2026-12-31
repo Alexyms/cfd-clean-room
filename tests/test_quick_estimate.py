@@ -826,6 +826,18 @@ class TestTheChoice:
         seen = np.array([[False, True, True], [False, True, True]])
         assert qe.choose([seen], 1).places == (1,)
 
+    def test_a_release_counts_when_any_one_sensor_sees_it(self) -> None:
+        """Of three releases, each of two places sees one of its own; no place sees the third."""
+        seen = np.array([[True, False], [False, True], [False, False]])
+        assert qe.share(seen, [0, 1]) == pytest.approx(2 / 3)
+        assert qe.share(seen, [1]) == pytest.approx(1 / 3)
+
+    def test_no_place_is_used_twice(self) -> None:
+        """Place 0 sees every release, so no other place adds one; each is still a new place."""
+        seen = np.array([[True, False, False], [True, False, True]])
+        for count in (2, 3):
+            assert len(set(qe.choose([seen], count).places)) == count
+
     def test_what_it_cannot_choose_over_is_refused(self) -> None:
         states = self.states(1)
         for bad, match in (
