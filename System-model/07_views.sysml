@@ -742,6 +742,42 @@ package CFD_Views {
             connect release_batch.recordOut to site_figures.recordIn;
     }
 
+    part def QuickEstimateView {
+        doc /*
+         * The quick estimate of a room state (prompt 126), and what it reads
+         * of the other parts.
+         */
+        part quick_estimate;
+        part release_batch;
+        part io_manager;
+        part scenarios;
+        part boundary_vents;
+        part boundary_registry;
+
+        dependency quickEstimateReadsTheBatch from quick_estimate to release_batch;
+        dependency quickEstimateReadsRunFiles from quick_estimate to io_manager;
+        dependency quickEstimateReadsFlowFingerprint from quick_estimate to scenarios;
+        dependency quickEstimateFindsTheFans from quick_estimate to boundary_vents;
+        dependency quickEstimateBuildsTheRegistry from quick_estimate to boundary_registry;
+    }
+
+    part def QuickEstimateInputsView {
+        doc /*
+         * What the quick estimate is given: the configuration and the mesh.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part quick_estimate {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToQuickEstimate : ConfigurationContract
+            connect config.configOut to quick_estimate.configIn;
+        interface gridToQuickEstimate : GridContract
+            connect mesh.gridOut to quick_estimate.gridIn;
+    }
+
     part def SiteDataView {
         doc /*
          * The script that writes a room's data file for the website (prompt

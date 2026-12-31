@@ -1,51 +1,53 @@
-<!-- GENERATED from System-model/*.sysml (model hash 9b93c19aaafb38a9). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 467aa87473d7dbb3). Do not edit by hand. -->
 # Dependency matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `9b93c19aaafb38a9`
+- Model hash: `467aa87473d7dbb3`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 Rows provide, columns consume. From the interfaces and dependencies of `CFD_Architecture::CleanRoomSimulation`.
 
-| Provider \ Consumer | boundary_concentration | boundary_registry | boundary_staggered | boundary_vents | config | constants | core_backend | cpu_core | decision_page | decision_reference | device_core | device_lock | forces | io_manager | march_records | mesh | momentum | monitor | multigrid | page_data | particles | placement | pressure | release_batch | release_batch_runner | run_scenario | scalar_scheme | scenarios | site_figures | solver_staggered | solver_transport | staggered | stopping | time_integration | turbulence | visual_frames | visualize |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **boundary_concentration** | -- |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | ConcentrationConditionsContract |  |  |  |  |  |  |
-| **boundary_registry** | CoverageContract | -- | CoverageContract | CoverageContract |  |  | CoverageContract |  |  |  |  |  |  |  |  |  |  |  |  |  |  | CoverageContract |  |  |  |  |  | (dependency) |  |  |  |  |  |  | CoverageContract |  |  |
-| **boundary_staggered** |  |  | -- |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  | VelocityConditionsContract |  |  |  |  |  | VelocityConditionsContract |  |  |  |  |  | (dependency) | VelocityConditionsContract |  |  |  | (dependency) | VelocityConditionsContract |  |  |
-| **boundary_vents** | VelocityConditionsContract |  | VelocityConditionsContract | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | VelocityConditionsContract |  |  |
-| **config** | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | -- |  | ConfigurationContract |  |  |  |  |  | ConfigurationContract |  |  | ConfigurationContract | ConfigurationContract | ConfigurationContract |  | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract |  | ConfigurationContract |  | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract |  | ConfigurationContract | ConfigurationContract | ConfigurationContract |  |
-| **constants** |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ConstantsContract |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **core_backend** |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  | (dependency) |  |  |  |
-| **cpu_core** |  |  |  |  |  |  | (dependency) | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **decision_page** |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **decision_reference** |  |  |  |  |  |  |  |  | (dependency) | -- |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |
-| **device_core** |  |  |  |  |  |  | (dependency) |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **device_lock** |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |
-| **forces** |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ObstacleForceContract |  |  |  |
-| **io_manager** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | -- |  |  |  |  |  |  |  | (dependency) |  | (dependency) |  | (dependency) |  |  | (dependency) |  |  |  |  |  |  | (dependency) |  |
-| **march_records** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |
-| **mesh** | GridContract |  | GridContract | GridContract |  |  | GridContract |  |  |  |  |  | GridContract |  |  | -- | GridContract | GridContract |  | GridContract |  | GridContract | GridContract | GridContract |  |  | GridContract | GridContract | GridContract | GridContract | GridContract | GridContract |  | GridContract | GridContract | GridContract |  |
-| **momentum** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  | (dependency) |  |  |  | (dependency) |  |  | (dependency) |  |  |  |  |  |  |  |
-| **monitor** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | ArrivalRecordContract | (dependency) |  |  | -- |  |  |  | (dependency) |  | (dependency) |  | (dependency) |  |  |  |  |  |  |  | SensorRecordContract |  | (dependency) |  |
-| **multigrid** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **page_data** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |
-| **particles** | ParticlePropertiesContract |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  | (dependency) |  |  | ParticlePropertiesContract |  |  | (dependency) |  |  |  |
-| **placement** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  | -- |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |
-| **pressure** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  | (dependency) | (dependency) |  |  |  |  |  |  |  |
-| **release_batch** |  |  |  |  |  |  |  |  | ReleaseRecordContract | ReleaseRecordContract |  |  |  |  |  |  |  |  |  | ReleaseRecordContract |  |  |  | -- | (dependency) |  |  |  | ReleaseRecordContract |  |  |  |  |  |  |  |  |
-| **release_batch_runner** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |
-| **run_scenario** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |
-| **scalar_scheme** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  | ScalarSchemeContract |  |  |  | ScalarSchemeContract |  |  |
-| **scenarios** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  | (dependency) |  |  |  | -- |  |  |  |  |  | IntervalPlanContract |  | (dependency) |  |
-| **site_figures** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |
-| **solver_staggered** | FlowStateContract |  |  |  |  |  | (dependency) |  |  |  |  |  |  | FlowStateContract |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | (dependency) | -- |  |  |  | FlowStateContract |  |  |  |
-| **solver_transport** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | BudgetContract | (dependency) |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  | -- |  |  | TransportStepContract |  | (dependency) |  |
-| **staggered** | LayoutContract |  | LayoutContract | LayoutContract |  |  | LayoutContract |  |  |  |  |  |  |  |  |  | LayoutContract |  |  |  |  | LayoutContract | LayoutContract |  |  |  |  |  |  | LayoutContract | LayoutContract | -- |  | LayoutContract | LayoutContract |  |  |
-| **stopping** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | -- |  |  |  |  |
-| **time_integration** |  |  |  |  |  |  |  |  |  |  |  |  |  | TransportRecordsContract |  |  |  | ObservedFieldsContract |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  | -- |  |  |  |
-| **turbulence** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | TurbulenceStateContract |  |  |  |  | -- |  |  |
-| **visual_frames** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- | (dependency) |
-| **visualize** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |
+| Provider \ Consumer | boundary_concentration | boundary_registry | boundary_staggered | boundary_vents | config | constants | core_backend | cpu_core | decision_page | decision_reference | device_core | device_lock | forces | io_manager | march_records | mesh | momentum | monitor | multigrid | page_data | particles | placement | pressure | quick_estimate | release_batch | release_batch_runner | run_scenario | scalar_scheme | scenarios | site_data | site_figures | solver_staggered | solver_transport | staggered | stopping | time_integration | turbulence | visual_frames | visualize |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **boundary_concentration** | -- |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  | ConcentrationConditionsContract |  |  |  |  |  |  |
+| **boundary_registry** | CoverageContract | -- | CoverageContract | CoverageContract |  |  | CoverageContract |  |  |  |  |  |  |  |  |  |  |  |  |  |  | CoverageContract |  | (dependency) |  |  |  |  | (dependency) |  |  |  |  |  |  |  | CoverageContract |  |  |
+| **boundary_staggered** |  |  | -- |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  | VelocityConditionsContract |  |  |  |  |  | VelocityConditionsContract |  |  |  |  |  |  |  | (dependency) | VelocityConditionsContract |  |  |  | (dependency) | VelocityConditionsContract |  |  |
+| **boundary_vents** | VelocityConditionsContract |  | VelocityConditionsContract | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  | (dependency) |  |  |  |  |  |  |  | VelocityConditionsContract |  |  |
+| **config** | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | -- |  | ConfigurationContract |  |  |  |  |  | ConfigurationContract |  |  | ConfigurationContract | ConfigurationContract | ConfigurationContract |  | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract |  | ConfigurationContract |  | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract | ConfigurationContract |  | ConfigurationContract | ConfigurationContract | ConfigurationContract |  |
+| **constants** |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ConstantsContract |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **core_backend** |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  | (dependency) |  |  |  |
+| **cpu_core** |  |  |  |  |  |  | (dependency) | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **decision_page** |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **decision_reference** |  |  |  |  |  |  |  |  | (dependency) | -- |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  | (dependency) | (dependency) |  |  |  |  |  |  |  |  |
+| **device_core** |  |  |  |  |  |  | (dependency) |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **device_lock** |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |
+| **forces** |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ObstacleForceContract |  |  |  |
+| **io_manager** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | -- |  |  |  |  |  |  |  | (dependency) |  | (dependency) | (dependency) |  | (dependency) |  |  | (dependency) | (dependency) |  |  |  |  |  |  | (dependency) |  |
+| **march_records** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |
+| **mesh** | GridContract |  | GridContract | GridContract |  |  | GridContract |  |  |  |  |  | GridContract |  |  | -- | GridContract | GridContract |  | GridContract |  | GridContract | GridContract | GridContract | GridContract |  |  | GridContract | GridContract | GridContract | GridContract | GridContract | GridContract | GridContract |  | GridContract | GridContract | GridContract |  |
+| **momentum** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  | (dependency) |  |  |  |  | (dependency) |  |  |  | (dependency) |  |  |  |  |  |  |  |
+| **monitor** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | ArrivalRecordContract | (dependency) |  |  | -- |  |  |  | (dependency) |  |  | (dependency) |  | (dependency) |  |  |  |  |  |  |  |  | SensorRecordContract |  | (dependency) |  |
+| **multigrid** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **page_data** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  | (dependency) | (dependency) |  |  |  |  |  |  |  |  |
+| **particles** | ParticlePropertiesContract |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  | (dependency) |  |  |  | ParticlePropertiesContract |  |  | (dependency) |  |  |  |
+| **placement** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  | -- |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |
+| **pressure** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  | (dependency) | (dependency) |  |  |  |  |  |  |  |
+| **quick_estimate** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **release_batch** |  |  |  |  |  |  |  |  | ReleaseRecordContract | ReleaseRecordContract |  |  |  |  |  |  |  |  |  | ReleaseRecordContract |  |  |  | (dependency) | -- | (dependency) |  |  |  | ReleaseRecordContract | ReleaseRecordContract |  |  |  |  |  |  |  |  |
+| **release_batch_runner** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **run_scenario** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |  |  |  |
+| **scalar_scheme** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  | ScalarSchemeContract |  |  |  | ScalarSchemeContract |  |  |
+| **scenarios** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  | (dependency) | (dependency) |  |  |  | -- |  |  |  |  |  |  | IntervalPlanContract |  | (dependency) |  |
+| **site_data** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |  |  |  |  |  |  |  |  |  |
+| **site_figures** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) | -- |  |  |  |  |  |  |  |  |
+| **solver_staggered** | FlowStateContract |  |  |  |  |  | (dependency) |  |  |  |  |  |  | FlowStateContract |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  | (dependency) | -- |  |  |  | FlowStateContract |  |  |  |
+| **solver_transport** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  | BudgetContract | (dependency) |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  | -- |  |  | TransportStepContract |  | (dependency) |  |
+| **staggered** | LayoutContract |  | LayoutContract | LayoutContract |  |  | LayoutContract |  |  |  |  |  |  |  |  |  | LayoutContract |  |  |  |  | LayoutContract | LayoutContract |  |  |  |  |  |  |  |  | LayoutContract | LayoutContract | -- |  | LayoutContract | LayoutContract |  |  |
+| **stopping** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | (dependency) |  |  | -- |  |  |  |  |
+| **time_integration** |  |  |  |  |  |  |  |  |  |  |  |  |  | TransportRecordsContract |  |  |  | ObservedFieldsContract |  |  |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  | -- |  |  |  |
+| **turbulence** |  |  |  |  |  |  | (dependency) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | TurbulenceStateContract |  |  |  |  | -- |  |  |
+| **visual_frames** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- | (dependency) |
+| **visualize** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | -- |
 
 ## Connections
 
@@ -59,6 +61,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `coverageToVents` | interface | `boundary_registry.coverageOut` | `boundary_vents.coverageIn` | `CoverageContract` |
 | `coverageToCoreBackend` | interface | `boundary_registry.coverageOut` | `core_backend.coverageIn` | `CoverageContract` |
 | `coverageToPlacement` | interface | `boundary_registry.coverageOut` | `placement.coverageIn` | `CoverageContract` |
+| `quickEstimateBuildsTheRegistry` | dependency | `boundary_registry` | `quick_estimate` | It builds the state's boundary registry and hands it to the vents' runs. It reads no coverage itself, so no item flows to it. |
 | `scenariosBuildTheRegistry` | dependency | `boundary_registry` | `scenarios` | The scenario manager builds each interval's boundary registry from the interval's configuration and hands it to the vents' runs and to the concentration boundary. It reads no coverage itself, so no item flows to it (prompt 118). |
 | `coverageToTurbulence` | interface | `boundary_registry.coverageOut` | `turbulence.coverageIn` | `CoverageContract` |
 | `backendReadsVelocityBoundary` | dependency | `boundary_staggered` | `core_backend` | The backend reads a StaggeredBoundary's tangential conditions, outlet faces, wall faces and vents for the core's predictor, corrector and walls, in the edges' orders the core holds. A type and its methods, no item. |
@@ -70,6 +73,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `conditionsToTurbulence` | interface | `boundary_staggered.conditionsOut` | `turbulence.conditionsIn` | `VelocityConditionsContract` |
 | `ventsToConcentrationBoundary` | interface | `boundary_vents.conditionsOut` | `boundary_concentration.ventsIn` | `VelocityConditionsContract` |
 | `ventsToVelocityBoundary` | interface | `boundary_vents.conditionsOut` | `boundary_staggered.ventsIn` | `VelocityConditionsContract` |
+| `quickEstimateFindsTheFans` | dependency | `boundary_vents` | `quick_estimate` | A machine's fan returns the dust it draws at its discharge: the faces of each are the vents' runs (vent_runs). |
 | `scenariosCheckTheVents` | dependency | `boundary_vents` | `scenarios` | The scenario manager derives each interval's vent faces once, to refuse a replacement vent that covers no face of the mesh before a run. It keeps nothing of them, so no item flows to it (prompt 118). |
 | `ventsToTurbulence` | interface | `boundary_vents.conditionsOut` | `turbulence.ventsIn` | `VelocityConditionsContract` |
 | `configToBoundary` | interface | `config.configOut` | `boundary_concentration.configIn` | `ConfigurationContract` |
@@ -85,9 +89,11 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `configToParticles` | interface | `config.configOut` | `particles.configIn` | `ConfigurationContract` |
 | `configToPlacement` | interface | `config.configOut` | `placement.configIn` | `ConfigurationContract` |
 | `configToPressure` | interface | `config.configOut` | `pressure.configIn` | `ConfigurationContract` |
+| `configToQuickEstimate` | interface | `config.configOut` | `quick_estimate.configIn` | `ConfigurationContract` |
 | `configToBatch` | interface | `config.configOut` | `release_batch.configIn` | `ConfigurationContract` |
 | `configToRunner` | interface | `config.configOut` | `run_scenario.configIn` | `ConfigurationContract` |
 | `configToScenarios` | interface | `config.configOut` | `scenarios.configIn` | `ConfigurationContract` |
+| `configToSiteData` | interface | `config.configOut` | `site_data.configIn` | `ConfigurationContract` |
 | `configToSiteFigures` | interface | `config.configOut` | `site_figures.configIn` | `ConfigurationContract` |
 | `configToFlowSolver` | interface | `config.configOut` | `solver_staggered.configIn` | `ConfigurationContract` |
 | `configToTransport` | interface | `config.configOut` | `solver_transport.configIn` | `ConfigurationContract` |
@@ -101,14 +107,17 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `backendCallsTheCpuCore` | dependency | `cpu_core` | `core_backend` | The backend imports _cfdcore inside the functions that call it and builds the CPU core's modules from the reference's arguments (Grid2, ScalarScheme2, TransportSolver2, March2, MomentumPredictor2, PressureCorrector2, KEpsilon2, TurbulenceBoundary2, StoppingRule2, Flow2), handing them arrays and scalars and mapping the plain data and the statuses they return to the reference's types and exceptions. The binding is a compiled module, not a file under src/, so no import of the source graph shows this connection. |
 | `pageFollowsReference` | dependency | `decision_reference` | `decision_page` | The page's answers equal the reference's on the same records, within a stated float tolerance (REQ-D07). |
 | `pageDataReadsTheReference` | dependency | `decision_reference` | `page_data` | The converter reads the candidate rules the decision reference reads (candidate_rules, left_out; prompt 120), so the page and the reference leave out the same points. A function, no item. |
+| `siteDataAsksTheReference` | dependency | `decision_reference` | `site_data` | A room's answers are the decision reference's (greedy, clean_times and its summaries). Functions, no item. |
 | `siteFiguresAskTheReference` | dependency | `decision_reference` | `site_figures` | The figures are the decision reference's answers (coverage, greedy, clean_times, backtrack and their summaries). Functions, no item. |
 | `backendCallsTheDevice` | dependency | `device_core` | `core_backend` | Under solver.backend cuda the backend builds the device's march (DeviceMarch2) and flow solve (DeviceFlow2 on the device's predictor, corrector, turbulence model and walls) through the same _cfdcore module, built with CFD_CORE_CUDA, and maps a _cfdcore.DeviceError to the place the run stood. No import of the source graph shows it, as for the CPU core. |
 | `runnerHoldsTheDevice` | dependency | `device_lock` | `run_scenario` | A cuda run takes the device's lock before its child starts and hands the child the lock's file (DeviceLock, hold_for_device, INHERITED_FD_ENV): the DeviceClaim item. No contract of the model carries the claim, so this is a dependency. |
 | `forcesToMarch` | interface | `forces.forcesOut` | `time_integration.forcesIn` | `ObstacleForceContract` |
 | `backendWritesRunFiles` | dependency | `io_manager` | `core_backend` | The backend's march writes each batch's rows through the run's RunFile, as the reference's march writes them one by one. It reads no file of its own. |
 | `placementReadsRunFiles` | dependency | `io_manager` | `placement` | Placement reads each scored run's file: its arrival maps, or its stored frames when the maps are absent or refused, the configuration it records, and its frames again for the all-clear units. It writes nothing to it, and the checks of the thresholds, the onsets and the real numbers it applies are the run file's own. |
+| `quickEstimateReadsRunFiles` | dependency | `io_manager` | `quick_estimate` | A state's flow is read from the run file that kept it, and refused unless its rule stopped it (RunFile.read_flow_state, required_stop). |
 | `batchReadsRunFiles` | dependency | `io_manager` | `release_batch` | The batch reads each run's /transport/ frames, TransportFrames as the run file writes them, after scripts/run_scenario.py has made the run. It does not import the run file's module. |
 | `runnerReadsRunFiles` | dependency | `io_manager` | `run_scenario` | The runner reads the run file it summarises and its recovery record (RunFile, RecoveryRecord). |
+| `siteDataReadsRunFiles` | dependency | `io_manager` | `site_data` | The velocity, the eddy viscosity and the plume are a run file's (RunFile). |
 | `siteFiguresReadRunFiles` | dependency | `io_manager` | `site_figures` | The convergence figure is the record a run file keeps of its flow state (RunFile). |
 | `framesReadRunFiles` | dependency | `io_manager` | `visual_frames` | The renderer's data side reads a run file's frames, maps, budgets and configuration (RunFile) and refuses maps of another counting (CUMULATIVE). It writes nothing to it. |
 | `backendSharesMarchRecords` | dependency | `march_records` | `core_backend` | The backend steps the march's IntervalPlan, hands on_step a MarchStep, copies the budgets with copies_of and reads the recovery tracker through RecoveryTrackerView, the records both runs share so that neither imports the other. Types and constants. |
@@ -123,9 +132,11 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `gridToPageData` | interface | `mesh.gridOut` | `page_data.gridIn` | `GridContract` |
 | `gridToPlacement` | interface | `mesh.gridOut` | `placement.gridIn` | `GridContract` |
 | `gridToPressure` | interface | `mesh.gridOut` | `pressure.gridIn` | `GridContract` |
+| `gridToQuickEstimate` | interface | `mesh.gridOut` | `quick_estimate.gridIn` | `GridContract` |
 | `gridToBatch` | interface | `mesh.gridOut` | `release_batch.gridIn` | `GridContract` |
 | `gridToScheme` | interface | `mesh.gridOut` | `scalar_scheme.gridIn` | `GridContract` |
 | `gridToScenarios` | interface | `mesh.gridOut` | `scenarios.gridIn` | `GridContract` |
+| `gridToSiteData` | interface | `mesh.gridOut` | `site_data.gridIn` | `GridContract` |
 | `gridToSiteFigures` | interface | `mesh.gridOut` | `site_figures.gridIn` | `GridContract` |
 | `gridToFlowSolver` | interface | `mesh.gridOut` | `solver_staggered.gridIn` | `GridContract` |
 | `gridToTransport` | interface | `mesh.gridOut` | `solver_transport.gridIn` | `GridContract` |
@@ -146,6 +157,7 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `framesReadTheChannels` | dependency | `monitor` | `visual_frames` | The renderer's data side reads the channels by the monitor's rule (channel_sum), the sensors' cells (sensor_cells) and the contaminating events (carries_contamination, contaminating_events), so what it draws is what the sensors read. Functions, no item. |
 | `backendReadsMultigridConstants` | dependency | `multigrid` | `core_backend` | The backend reads the multigrid's four constants and hands them to the core's corrector. Constants, no item. |
 | `pressurePreconditionedByMultigrid` | dependency | `multigrid` | `pressure` | The pressure correction builds the multigrid hierarchy from its five-point coefficients once per correction and preconditions each conjugate gradient iteration with one V-cycle; under the jacobi key it does not call it. Inside the outer loop. |
+| `siteDataReadsThePagesRules` | dependency | `page_data` | `site_data` | The room's usable places follow the page's own configuration (load_page_spec). A function, no item. |
 | `siteFiguresReadThePagesRules` | dependency | `page_data` | `site_figures` | The figures read the page's configuration through the converter's own reader (load_page_spec), so the website and the page leave out the same candidates. Functions, no item. |
 | `propertiesToBoundary` | interface | `particles.propertiesOut` | `boundary_concentration.propertiesIn` | `ParticlePropertiesContract` |
 | `backendBuildsParticlePhysics` | dependency | `particles` | `core_backend` | The backend builds ParticlePhysics from the configuration for the core's class step, as the march does. A type, no item. |
@@ -161,15 +173,19 @@ Rows provide, columns consume. From the interfaces and dependencies of `CFD_Arch
 | `recordToPage` | interface | `release_batch.recordOut` | `decision_page.recordIn` | `ReleaseRecordContract` |
 | `recordToReference` | interface | `release_batch.recordOut` | `decision_reference.recordIn` | `ReleaseRecordContract` |
 | `recordToPageData` | interface | `release_batch.recordOut` | `page_data.recordIn` | `ReleaseRecordContract` |
+| `quickEstimateReadsTheBatch` | dependency | `release_batch` | `quick_estimate` | The estimate releases at the batch's own spots, over its sources' footprints, for its hold and cap, and reads at its places (load_spec, BatchSetup, footprint), so its answers stand beside the records'. Functions and types, no item. |
 | `batchRunnerRunsTheBatch` | dependency | `release_batch` | `release_batch_runner` | The runner loads the batch's specification, sets up its work folder, runs each spot and writes the batch file through the release batch's functions (load_spec, setup, run_batch, write_batch). |
+| `recordToSiteData` | interface | `release_batch.recordOut` | `site_data.recordIn` | `ReleaseRecordContract` |
 | `recordToSiteFigures` | interface | `release_batch.recordOut` | `site_figures.recordIn` | `ReleaseRecordContract` |
 | `schemeToTransport` | interface | `scalar_scheme.scheme` | `solver_transport.schemeClient` | `ScalarSchemeContract` |
 | `schemeToTurbulence` | interface | `scalar_scheme.scheme` | `turbulence.schemeClient` | `ScalarSchemeContract` |
 | `backendRunsTheScenario` | dependency | `scenarios` | `core_backend` | The backend's march reads the scenario manager's intervals (Interval) and the manager itself where the reference's march does. |
 | `placementReadsFlowFingerprint` | dependency | `scenarios` | `placement` | Placement reads each interval's flow fingerprint (flow_fingerprint) to find the times an event's end changes the scenario's flow state, and marks a latency that falls after such a switch. A function, no item. |
+| `quickEstimateReadsFlowFingerprint` | dependency | `scenarios` | `quick_estimate` | A flow is found in a run file by the state's own fingerprint (flow_fingerprint). A function, no item. |
 | `batchReadsFlowFingerprint` | dependency | `scenarios` | `release_batch` | The batch records the flow state's fingerprint (flow_fingerprint) in the record's provenance. |
 | `planToMarch` | interface | `scenarios.planOut` | `time_integration.planIn` | `IntervalPlanContract` |
 | `framesReadTheTimeline` | dependency | `scenarios` | `visual_frames` | The renderer's data side reads the scenario manager's intervals for the flow state in force at a time and where each event enters the room (ScenarioManager). |
+| `siteDataReadsAsTheFigures` | dependency | `site_figures` | `site_data` | A room's records are read, and refused under another configuration, by the figures' own reader (room_records), so the website has one reading of a batch file. Functions, no item. |
 | `flowToBoundary` | interface | `solver_staggered.flowOut` | `boundary_concentration.flowIn` | `FlowStateContract` |
 | `backendSolvesTheFlow` | dependency | `solver_staggered` | `core_backend` | The backend's CoreSolver subclasses StaggeredSolver, replaces solve_steady with the core's outer iteration and keeps the reference's set-up, checkpoints, log lines and FlowState; it refuses solve_transient. |
 | `flowToRunFile` | interface | `solver_staggered.flowOut` | `io_manager.flowIn` | `FlowStateContract` |
@@ -209,30 +225,31 @@ Generated from the connections above, in place of the archived SYSTEM.md 3.2's h
 | Changed part | Check these parts | Through |
 |---|---|---|
 | `boundary_concentration` | `core_backend`, `scenarios`, `solver_transport` | `(dependency)`, `ConcentrationFaces` |
-| `boundary_registry` | `boundary_concentration`, `boundary_staggered`, `boundary_vents`, `core_backend`, `placement`, `scenarios`, `turbulence` | `(dependency)`, `EdgeCoverage` |
+| `boundary_registry` | `boundary_concentration`, `boundary_staggered`, `boundary_vents`, `core_backend`, `placement`, `quick_estimate`, `scenarios`, `turbulence` | `(dependency)`, `EdgeCoverage` |
 | `boundary_staggered` | `core_backend`, `momentum`, `pressure`, `site_figures`, `solver_staggered`, `time_integration`, `turbulence` | `(dependency)`, `VelocityConditions` |
-| `boundary_vents` | `boundary_concentration`, `boundary_staggered`, `scenarios`, `turbulence` | `(dependency)`, `VelocityConditions` |
-| `config` | `boundary_concentration`, `boundary_registry`, `boundary_staggered`, `boundary_vents`, `core_backend`, `forces`, `mesh`, `momentum`, `monitor`, `page_data`, `particles`, `placement`, `pressure`, `release_batch`, `run_scenario`, `scenarios`, `site_figures`, `solver_staggered`, `solver_transport`, `staggered`, `time_integration`, `turbulence`, `visual_frames` | `Configuration` |
+| `boundary_vents` | `boundary_concentration`, `boundary_staggered`, `quick_estimate`, `scenarios`, `turbulence` | `(dependency)`, `VelocityConditions` |
+| `config` | `boundary_concentration`, `boundary_registry`, `boundary_staggered`, `boundary_vents`, `core_backend`, `forces`, `mesh`, `momentum`, `monitor`, `page_data`, `particles`, `placement`, `pressure`, `quick_estimate`, `release_batch`, `run_scenario`, `scenarios`, `site_data`, `site_figures`, `solver_staggered`, `solver_transport`, `staggered`, `time_integration`, `turbulence`, `visual_frames` | `Configuration` |
 | `constants` | `particles` | `PhysicalConstants` |
 | `core_backend` | `run_scenario`, `time_integration` | `(dependency)` |
 | `cpu_core` | `core_backend` | `(dependency)` |
-| `decision_reference` | `decision_page`, `page_data`, `site_figures` | `(dependency)` |
+| `decision_reference` | `decision_page`, `page_data`, `site_data`, `site_figures` | `(dependency)` |
 | `device_core` | `core_backend` | `(dependency)` |
 | `device_lock` | `run_scenario` | `(dependency)` |
 | `forces` | `time_integration` | `ObstacleForceSeries` |
-| `io_manager` | `core_backend`, `placement`, `release_batch`, `run_scenario`, `site_figures`, `time_integration`, `visual_frames` | `(dependency)`, `MarchCheckpoint` |
+| `io_manager` | `core_backend`, `placement`, `quick_estimate`, `release_batch`, `run_scenario`, `site_data`, `site_figures`, `time_integration`, `visual_frames` | `(dependency)`, `MarchCheckpoint` |
 | `march_records` | `core_backend`, `time_integration` | `(dependency)` |
-| `mesh` | `boundary_concentration`, `boundary_staggered`, `boundary_vents`, `core_backend`, `forces`, `momentum`, `monitor`, `page_data`, `placement`, `pressure`, `release_batch`, `scalar_scheme`, `scenarios`, `site_figures`, `solver_staggered`, `solver_transport`, `staggered`, `time_integration`, `turbulence`, `visual_frames` | `Grid` |
+| `mesh` | `boundary_concentration`, `boundary_staggered`, `boundary_vents`, `core_backend`, `forces`, `momentum`, `monitor`, `page_data`, `placement`, `pressure`, `quick_estimate`, `release_batch`, `scalar_scheme`, `scenarios`, `site_data`, `site_figures`, `solver_staggered`, `solver_transport`, `staggered`, `time_integration`, `turbulence`, `visual_frames` | `Grid` |
 | `momentum` | `pressure`, `scalar_scheme`, `solver_staggered` | `(dependency)` |
 | `monitor` | `core_backend`, `io_manager`, `march_records`, `placement`, `release_batch`, `run_scenario`, `time_integration`, `visual_frames` | `(dependency)`, `AlertTable`, `ArrivalRecord`, `SensorReadings` |
 | `multigrid` | `core_backend`, `pressure` | `(dependency)` |
-| `page_data` | `site_figures` | `(dependency)` |
+| `page_data` | `site_data`, `site_figures` | `(dependency)` |
 | `particles` | `boundary_concentration`, `core_backend`, `scenarios`, `solver_transport`, `time_integration` | `(dependency)`, `ParticleProperties` |
 | `placement` | `page_data`, `release_batch`, `visual_frames` | `(dependency)` |
 | `pressure` | `core_backend`, `site_figures`, `solver_staggered` | `(dependency)` |
-| `release_batch` | `decision_page`, `decision_reference`, `page_data`, `release_batch_runner`, `site_figures` | `(dependency)`, `ReleaseRecord` |
+| `release_batch` | `decision_page`, `decision_reference`, `page_data`, `quick_estimate`, `release_batch_runner`, `site_data`, `site_figures` | `(dependency)`, `ReleaseRecord` |
 | `scalar_scheme` | `solver_transport`, `turbulence` | `AdvectiveFlux`, `ImplicitResult` |
-| `scenarios` | `core_backend`, `placement`, `release_batch`, `time_integration`, `visual_frames` | `(dependency)`, `IntervalPlan` |
+| `scenarios` | `core_backend`, `placement`, `quick_estimate`, `release_batch`, `time_integration`, `visual_frames` | `(dependency)`, `IntervalPlan` |
+| `site_figures` | `site_data` | `(dependency)` |
 | `solver_staggered` | `boundary_concentration`, `core_backend`, `io_manager`, `run_scenario`, `site_figures`, `time_integration` | `(dependency)`, `ConvergenceRecord`, `FlowState`, `WallFriction` |
 | `solver_transport` | `core_backend`, `io_manager`, `march_records`, `run_scenario`, `scalar_scheme`, `time_integration`, `visual_frames` | `(dependency)`, `ClassField`, `MassBudget`, `SchemeInputs`, `StableStep` |
 | `staggered` | `boundary_concentration`, `boundary_staggered`, `boundary_vents`, `core_backend`, `momentum`, `placement`, `pressure`, `solver_staggered`, `solver_transport`, `time_integration`, `turbulence` | `EdgeCellInputs`, `StaggeredLayout` |
@@ -261,6 +278,13 @@ Derived from the import statements under `src/` by `scripts/gen_system_map.py`'s
 | `scripts/run_scenario.py` | `src/solver_staggered.py` | `runnerReadsTransientFailures` (dependency) |
 | `scripts/run_scenario.py` | `src/solver_transport.py` | `runnerReadsConservationBreaches` (dependency) |
 | `scripts/run_scenario.py` | `src/time_integration.py` | `runnerRunsTheMarch` (dependency) |
+| `scripts/site_data.py` | `scripts/page_data.py` | `siteDataReadsThePagesRules` (dependency) |
+| `scripts/site_data.py` | `scripts/site_figures.py` | `siteDataReadsAsTheFigures` (dependency) |
+| `scripts/site_data.py` | `src/config.py` | `configToSiteData` (interface) |
+| `scripts/site_data.py` | `src/decision_reference.py` | `siteDataAsksTheReference` (dependency) |
+| `scripts/site_data.py` | `src/io_manager.py` | `siteDataReadsRunFiles` (dependency) |
+| `scripts/site_data.py` | `src/mesh.py` | `gridToSiteData` (interface) |
+| `scripts/site_data.py` | `src/release_batch.py` | `recordToSiteData` (interface) |
 | `scripts/site_figures.py` | `scripts/page_data.py` | `siteFiguresReadThePagesRules` (dependency) |
 | `scripts/site_figures.py` | `src/boundary_staggered.py` | `siteFiguresBuildTheBoundary` (dependency) |
 | `scripts/site_figures.py` | `src/config.py` | `configToSiteFigures` (interface) |
@@ -340,6 +364,13 @@ Derived from the import statements under `src/` by `scripts/gen_system_map.py`'s
 | `src/pressure.py` | `src/momentum.py` | `pressureReadsThePrediction` (dependency) |
 | `src/pressure.py` | `src/multigrid.py` | `pressurePreconditionedByMultigrid` (dependency) |
 | `src/pressure.py` | `src/staggered.py` | `layoutToPressure` (interface) |
+| `src/quick_estimate.py` | `src/boundary_registry.py` | `quickEstimateBuildsTheRegistry` (dependency) |
+| `src/quick_estimate.py` | `src/boundary_vents.py` | `quickEstimateFindsTheFans` (dependency) |
+| `src/quick_estimate.py` | `src/config.py` | `configToQuickEstimate` (interface) |
+| `src/quick_estimate.py` | `src/io_manager.py` | `quickEstimateReadsRunFiles` (dependency) |
+| `src/quick_estimate.py` | `src/mesh.py` | `gridToQuickEstimate` (interface) |
+| `src/quick_estimate.py` | `src/release_batch.py` | `quickEstimateReadsTheBatch` (dependency) |
+| `src/quick_estimate.py` | `src/scenarios.py` | `quickEstimateReadsFlowFingerprint` (dependency) |
 | `src/release_batch.py` | `src/config.py` | `configToBatch` (interface) |
 | `src/release_batch.py` | `src/decision_reference.py` | `recordToReference` (interface) |
 | `src/release_batch.py` | `src/io_manager.py` | `batchReadsRunFiles` (dependency) |

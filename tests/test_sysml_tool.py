@@ -88,8 +88,8 @@ SLICE_REQUIREMENTS = (
 # is their only copy, and SYSTEM.md's register has no row for them.
 RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
 # The decision tools' requirements (Alex, 2026-12-11; prompt 112; REQ-D08
-# 2026-12-15, prompt 114): the model alone.
-DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 9)]
+# 2026-12-15, prompt 114; REQ-D09 2026-12-30, prompt 126): the model alone.
+DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 10)]
 # The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
 USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
 # Approved with the logical layer (Alex, 2026-12-16; prompt 115): the model alone.
@@ -115,6 +115,14 @@ SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
 # The design prompt 119 builds to: the compiled core's and the scripts' parts and
 # requirements, and SYSTEM.md retired.
 SLICE_CORE = ROOT / "docs" / "model_migration" / "slice_core_retire.md"
+
+
+# The requirements approved after the logical layer's table was written, each with
+# the kind and the satisfier the model gives it. The table is the strategy chat's
+# and is not edited (REQ-D09: Alex, 2026-12-30; prompt 126).
+AFTER_THE_LOGICAL_LAYER: dict[str, tuple[str, frozenset[str]]] = {
+    "REQ-D09": (st.KIND_CAPABILITY, frozenset({"supportDecisions"})),
+}
 
 
 # Prompt 120 (AUD-24, its item 4e): satisfy links added after the designs' tables
@@ -3506,7 +3514,7 @@ class TestTheClassification:
         design names them (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows))
+        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
@@ -3553,7 +3561,7 @@ class TestTheClassification:
     ) -> None:
         """The controls: one kind or one satisfy link of the committed model changed."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows))
+        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         target = obligations if identifier.startswith("OBL-") else register
         first, by = target[identifier]
@@ -3649,7 +3657,7 @@ class TestTheFoundationSlice:
         table's "the core" is read as its two parts (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows))
+        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
@@ -4693,6 +4701,7 @@ class TestThroughTheKernel:
             "particles",
             "placement",
             "pressure",
+            "quick_estimate",
             "release_batch",
             "release_batch_runner",
             "run_scenario",
@@ -4741,7 +4750,7 @@ class TestThroughTheKernel:
             for link in facts.function_links
         ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows))
+        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
         assert {f.usage for f in facts.functions} == functions
         register = {
             r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))

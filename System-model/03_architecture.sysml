@@ -607,7 +607,7 @@ package CFD_Architecture {
         port claimOut : DeviceClaimPort;
     }
 
-    /* --- The decision tools (prompt 112; REQ-D01 to REQ-D07) --- */
+    /* --- The decision tools (prompt 112; REQ-D01 to REQ-D07; prompt 126: REQ-D09) --- */
 
     part def ReleaseBatch {
         doc /*
@@ -649,6 +649,29 @@ package CFD_Architecture {
             role = ModuleRole::modelled;
         }
         port recordIn : ~ReleaseRecordPort;
+    }
+
+    part def QuickEstimate {
+        doc /*
+         * Estimates every release of the batch's lattice in one room state
+         * in about a minute, on the processor, from the state's settled flow
+         * alone (prompt 126): one implicit march of the transport equation,
+         * its matrix factored once and solved for many releases together. It
+         * gives which places reach the noise floor and when the room falls
+         * back below its class limit, is judged against the full batches by
+         * the gate configs/decision/room_states.yaml states, and chooses one
+         * sensor layout over many states: the places added one at a time,
+         * then exchanged while an exchange helps.
+         *
+         * A flow its stopping rule did not stop is refused. Its shares are
+         * estimates; only a full batch's are quoted (REQ-D09).
+         */
+        @ModuleAllocation {
+            module = "src/quick_estimate.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
     }
 
     part def DecisionPage {
@@ -900,7 +923,8 @@ package CFD_Architecture {
          * compiled core, its CUDA port and their backend, and the scripts that
          * run a scenario, run and convert the release batch and draw the
          * frames. Prompt 124 adds the script that writes the website's
-         * figures, and prompt 126 the one that writes its rooms' data.
+         * figures, and prompt 126 the one that writes its rooms' data
+         * and the quick estimate of a room state.
          */
 
         part particles : ParticlePhysics;
@@ -931,6 +955,7 @@ package CFD_Architecture {
         part release_batch : ReleaseBatch;
         part decision_reference : DecisionReference;
         part decision_page : DecisionPage;
+        part quick_estimate : QuickEstimate;
 
         part placement : SensorPlacement;
         part march_records : MarchRecords;
@@ -1328,6 +1353,10 @@ package CFD_Architecture {
             connect mesh.gridOut to site_figures.gridIn;
         interface recordToSiteFigures : ReleaseRecordContract
             connect release_batch.recordOut to site_figures.recordIn;
+        interface configToQuickEstimate : ConfigurationContract
+            connect config.configOut to quick_estimate.configIn;
+        interface gridToQuickEstimate : GridContract
+            connect mesh.gridOut to quick_estimate.gridIn;
         interface configToSiteData : ConfigurationContract
             connect config.configOut to site_data.configIn;
         interface gridToSiteData : GridContract
@@ -1569,6 +1598,38 @@ package CFD_Architecture {
             doc /*
              * The pressure corrector is built on the room's velocity boundary
              * (StaggeredBoundary), to read its flux scale.
+             */
+        }
+        dependency quickEstimateReadsTheBatch from quick_estimate to release_batch {
+            doc /*
+             * The estimate releases at the batch's own spots, over its sources'
+             * footprints, for its hold and cap, and reads at its places (load_spec,
+             * BatchSetup, footprint), so its answers stand beside the records'.
+             * Functions and types, no item.
+             */
+        }
+        dependency quickEstimateReadsRunFiles from quick_estimate to io_manager {
+            doc /*
+             * A state's flow is read from the run file that kept it, and refused
+             * unless its rule stopped it (RunFile.read_flow_state, required_stop).
+             */
+        }
+        dependency quickEstimateReadsFlowFingerprint from quick_estimate to scenarios {
+            doc /*
+             * A flow is found in a run file by the state's own fingerprint
+             * (flow_fingerprint). A function, no item.
+             */
+        }
+        dependency quickEstimateFindsTheFans from quick_estimate to boundary_vents {
+            doc /*
+             * A machine's fan returns the dust it draws at its discharge: the faces
+             * of each are the vents' runs (vent_runs).
+             */
+        }
+        dependency quickEstimateBuildsTheRegistry from quick_estimate to boundary_registry {
+            doc /*
+             * It builds the state's boundary registry and hands it to the vents'
+             * runs. It reads no coverage itself, so no item flows to it.
              */
         }
         dependency siteDataAsksTheReference from site_data to decision_reference {

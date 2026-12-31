@@ -2251,6 +2251,56 @@ package CFD_Verification {
         }
     }
 
+    verification def <'VC-D09'> VC_D09_PlannedFailures {
+        doc /*
+         * One layout over many room states (prompt 126): on small rooms, the dust released in the
+         * air or gone by an outlet or a surface, a fan returning what it draws, the march's readings
+         * those of its equations solved directly, a flow its rule did not stop refused, a state
+         * without one named and given no share, and the choice of two places the best of every pair;
+         * and the committed report, its tables the numbers, the gate held in the three rooms and
+         * failed by the coarse grid, every estimate labelled one, and the held-back predictions as
+         * committed.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_quick_estimate.py::TestTheMatrix",
+                "tests/test_quick_estimate.py::TestTheMarch",
+                "tests/test_quick_estimate.py::TestWhatIsReadFromTheBatch",
+                "tests/test_quick_estimate.py::TestTheRefusal",
+                "tests/test_quick_estimate.py::TestTheStates",
+                "tests/test_quick_estimate.py::TestTheChoice",
+                "tests/test_quick_estimate.py::TestTheGate",
+                "tests/test_quick_estimate.py::TestTheScript",
+                "tests/test_planned_failures.py::TestTheReport",
+                "tests/test_planned_failures.py::TestTheGateOnRecord",
+                "tests/test_planned_failures.py::TestTheTables"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d09;
+        }
+    }
+
+    verification def <'VC-D09-P'> VC_D09_PlannedFailuresRecords {
+        doc /*
+         * The report's numbers regenerated from the states' estimates and the three full batches, on
+         * the machine of record, which holds them.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_planned_failures.py::test_the_numbers_are_the_records";
+            records = "docs/reports/planned_failures.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify d09;
+        }
+    }
+
     verification def <'VC-V04'> VC_V04_ConvergenceOnRecord {
         doc /*
          * Built by the flow slice (prompt 117): the convergence record written with a flow state

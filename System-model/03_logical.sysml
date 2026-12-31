@@ -200,6 +200,7 @@ package CFD_Logical {
     allocate CFD_Architecture::sim.release_batch to tool.supportDecisions;
     allocate CFD_Architecture::sim.decision_reference to tool.supportDecisions;
     allocate CFD_Architecture::sim.decision_page to tool.supportDecisions;
+    allocate CFD_Architecture::sim.quick_estimate to tool.supportDecisions;
     allocate CFD_Architecture::sim.placement to tool.supportDecisions;
 
     /* --- Migration slice 4 (prompt 119): the compiled core and the product scripts --- */
