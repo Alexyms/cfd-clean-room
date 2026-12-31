@@ -1,0 +1,816 @@
+{
+ "gate": {
+  "default": {
+   "pairs_agree": 0.9921559453384808,
+   "share_mean": -0.023243243243243242,
+   "share_sd": 0.0069812602152147015,
+   "share_worst": 0.041769041769041726,
+   "median_full": 41.812664190596976,
+   "median_estimate": 42.0,
+   "not_clean_full": 16,
+   "not_clean_estimate": 18,
+   "configured_full": 0.18181818181818182,
+   "configured_estimate": 0.18181818181818182
+  },
+  "designed": {
+   "pairs_agree": 0.9915381404071567,
+   "share_mean": -0.02391891891891892,
+   "share_sd": 0.008879191817332861,
+   "share_worst": 0.04422604422604426,
+   "median_full": 41.60058002900145,
+   "median_estimate": 42.0,
+   "not_clean_full": 16,
+   "not_clean_estimate": 18,
+   "configured_full": 0.20147420147420148,
+   "configured_estimate": 0.19901719901719903
+  },
+  "failed": {
+   "pairs_agree": 0.9932287028552153,
+   "share_mean": -0.010270270270270266,
+   "share_sd": 0.004740550498941617,
+   "share_worst": 0.02211302211302213,
+   "median_full": 73.59621451104101,
+   "median_estimate": 76.0,
+   "not_clean_full": 88,
+   "not_clean_estimate": 89,
+   "configured_full": 0.3857493857493858,
+   "configured_estimate": 0.3808353808353808
+  },
+  "coarse": {
+   "pairs_agree": 0.9737058085295854,
+   "share_mean": 0.034281326781326775,
+   "share_sd": 0.016753666079617237,
+   "share_worst": 0.12039312039312039,
+   "median_full": 41.60058002900145,
+   "median_estimate": 42.5,
+   "not_clean_full": 16,
+   "not_clean_estimate": 21,
+   "configured_full": 0.20147420147420148,
+   "configured_estimate": 0.3808353808353808
+  }
+ },
+ "spots": 407,
+ "places": 1901,
+ "unanswered": {
+  "filters_litho_out": {
+   "words": "Filters missing over x 3.4 to 4.8 m",
+   "group": "unsettled",
+   "outer": 15000,
+   "fall": 0.8711742359204339
+  },
+  "filters_etch_out": {
+   "words": "Filters missing over x 4.8 to 6.2 m",
+   "group": "unsettled",
+   "outer": 15000,
+   "fall": 0.9541012773230221
+  }
+ },
+ "states": {
+  "normal": {
+   "words": "Normal running",
+   "group": "planned",
+   "outer": 6873,
+   "flow_seconds": 37.02614082401851,
+   "estimate_seconds": 73.11426420003409,
+   "threads": 6,
+   "median": 42.0,
+   "not_clean": 18,
+   "shares": {
+    "4": {
+     "chosen": 0.4152334152334152,
+     "normal": 0.4398034398034398,
+     "weighted": 0.4152334152334152,
+     "best": 0.4398034398034398
+    },
+    "8": {
+     "chosen": 0.628992628992629,
+     "normal": 0.6486486486486487,
+     "weighted": 0.6339066339066339,
+     "best": 0.6486486486486487
+    }
+   }
+  },
+  "vents_off": {
+   "words": "Every machine vent off",
+   "group": "planned",
+   "outer": 5716,
+   "flow_seconds": 32.982302584001445,
+   "estimate_seconds": 72.27079270000104,
+   "threads": 6,
+   "median": 42.0,
+   "not_clean": 18,
+   "shares": {
+    "4": {
+     "chosen": 0.41277641277641275,
+     "normal": 0.35135135135135137,
+     "weighted": 0.41277641277641275,
+     "best": 0.42997542997543
+    },
+    "8": {
+     "chosen": 0.6191646191646192,
+     "normal": 0.542997542997543,
+     "weighted": 0.6167076167076168,
+     "best": 0.6363636363636365
+    }
+   }
+  },
+  "rack_fan_off": {
+   "words": "The rack's fan off",
+   "group": "planned",
+   "outer": 5657,
+   "flow_seconds": 32.17514289000246,
+   "estimate_seconds": 106.61358960001962,
+   "threads": 4,
+   "median": 41.5,
+   "not_clean": 18,
+   "shares": {
+    "4": {
+     "chosen": 0.40786240786240785,
+     "normal": 0.3415233415233415,
+     "weighted": 0.40786240786240785,
+     "best": 0.41277641277641275
+    },
+    "8": {
+     "chosen": 0.6216216216216216,
+     "normal": 0.5552825552825553,
+     "weighted": 0.6265356265356266,
+     "best": 0.6289926289926291
+    }
+   }
+  },
+  "etch_exhaust_off": {
+   "words": "The etch chamber's exhaust off",
+   "group": "planned",
+   "outer": 6974,
+   "flow_seconds": 40.41922560900275,
+   "estimate_seconds": 88.28532849997282,
+   "threads": 4,
+   "median": 42.0,
+   "not_clean": 18,
+   "shares": {
+    "4": {
+     "chosen": 0.4176904176904177,
+     "normal": 0.4398034398034398,
+     "weighted": 0.4176904176904177,
+     "best": 0.44717444717444715
+    },
+    "8": {
+     "chosen": 0.6265356265356266,
+     "normal": 0.6265356265356266,
+     "weighted": 0.6240786240786241,
+     "best": 0.6461916461916464
+    }
+   }
+  },
+  "return_1_blocked": {
+   "words": "Floor return 1 (by the door) blocked",
+   "group": "planned",
+   "outer": 6977,
+   "flow_seconds": 39.52389755299373,
+   "estimate_seconds": 108.37993639998604,
+   "threads": 4,
+   "median": 45.0,
+   "not_clean": 41,
+   "shares": {
+    "4": {
+     "chosen": 0.5749385749385749,
+     "normal": 0.6117936117936118,
+     "weighted": 0.5749385749385749,
+     "best": 0.7100737100737101
+    },
+    "8": {
+     "chosen": 0.8697788697788698,
+     "normal": 0.8206388206388207,
+     "weighted": 0.8624078624078624,
+     "best": 0.899262899262899
+    }
+   }
+  },
+  "return_2_blocked": {
+   "words": "Floor return 2 (rack to litho tool) blocked",
+   "group": "planned",
+   "outer": 4770,
+   "flow_seconds": 27.777950288000284,
+   "estimate_seconds": 127.80373070004862,
+   "threads": 4,
+   "median": 47.0,
+   "not_clean": 58,
+   "shares": {
+    "4": {
+     "chosen": 0.48157248157248156,
+     "normal": 0.3095823095823096,
+     "weighted": 0.48157248157248156,
+     "best": 0.606879606879607
+    },
+    "8": {
+     "chosen": 0.6977886977886978,
+     "normal": 0.5577395577395577,
+     "weighted": 0.6977886977886978,
+     "best": 0.7616707616707616
+    }
+   }
+  },
+  "return_3_blocked": {
+   "words": "Floor return 3 (litho tool to etch chamber) blocked",
+   "group": "planned",
+   "outer": 4907,
+   "flow_seconds": 27.846894104004605,
+   "estimate_seconds": 98.71208999998635,
+   "threads": 4,
+   "median": 48.5,
+   "not_clean": 42,
+   "shares": {
+    "4": {
+     "chosen": 0.5233415233415234,
+     "normal": 0.44963144963144963,
+     "weighted": 0.5233415233415234,
+     "best": 0.5356265356265355
+    },
+    "8": {
+     "chosen": 0.6805896805896806,
+     "normal": 0.5872235872235873,
+     "weighted": 0.6855036855036855,
+     "best": 0.7199017199017198
+    }
+   }
+  },
+  "return_4_blocked": {
+   "words": "Floor return 4 (etch chamber to hood bench) blocked",
+   "group": "planned",
+   "outer": 6362,
+   "flow_seconds": 36.418203705005,
+   "estimate_seconds": 105.99263130000327,
+   "threads": 4,
+   "median": 54.0,
+   "not_clean": 42,
+   "shares": {
+    "4": {
+     "chosen": 0.45454545454545453,
+     "normal": 0.36609336609336607,
+     "weighted": 0.45454545454545453,
+     "best": 0.5577395577395577
+    },
+    "8": {
+     "chosen": 0.6191646191646192,
+     "normal": 0.48402948402948404,
+     "weighted": 0.6240786240786241,
+     "best": 0.7493857493857493
+    }
+   }
+  },
+  "hood_off": {
+   "words": "The hood's exhaust off",
+   "group": "planned",
+   "outer": 5145,
+   "flow_seconds": 28.334150037990185,
+   "estimate_seconds": 117.83561629999895,
+   "threads": 4,
+   "median": 43.5,
+   "not_clean": 48,
+   "shares": {
+    "4": {
+     "chosen": 0.49385749385749383,
+     "normal": 0.41277641277641275,
+     "weighted": 0.49385749385749383,
+     "best": 0.5749385749385749
+    },
+    "8": {
+     "chosen": 0.6683046683046683,
+     "normal": 0.5454545454545454,
+     "weighted": 0.6633906633906634,
+     "best": 0.7567567567567566
+    }
+   }
+  },
+  "filters_left_out": {
+   "words": "Filters missing over x 0.5 to 1.9 m",
+   "group": "planned",
+   "outer": 13777,
+   "flow_seconds": 76.44801134399313,
+   "estimate_seconds": 104.48205379996216,
+   "threads": 4,
+   "median": 63.5,
+   "not_clean": 18,
+   "shares": {
+    "4": {
+     "chosen": 0.5773955773955773,
+     "normal": 0.36855036855036855,
+     "weighted": 0.5773955773955773,
+     "best": 0.5823095823095824
+    },
+    "8": {
+     "chosen": 0.7223587223587223,
+     "normal": 0.5847665847665847,
+     "weighted": 0.7297297297297297,
+     "best": 0.7764127764127763
+    }
+   }
+  },
+  "filters_rack_out": {
+   "words": "Filters missing over x 1.9 to 3.4 m",
+   "group": "planned",
+   "outer": 6676,
+   "flow_seconds": 38.79102588800015,
+   "estimate_seconds": 105.582961099979,
+   "threads": 4,
+   "median": 50.0,
+   "not_clean": 19,
+   "shares": {
+    "4": {
+     "chosen": 0.47174447174447176,
+     "normal": 0.41277641277641275,
+     "weighted": 0.47174447174447176,
+     "best": 0.4889434889434889
+    },
+    "8": {
+     "chosen": 0.6363636363636364,
+     "normal": 0.5823095823095823,
+     "weighted": 0.6363636363636364,
+     "best": 0.6658476658476657
+    }
+   }
+  },
+  "filters_right_out": {
+   "words": "Filters missing over x 6.2 to 7.5 m",
+   "group": "planned",
+   "outer": 15671,
+   "flow_seconds": 95.11690997499682,
+   "estimate_seconds": 87.19169520004652,
+   "threads": 4,
+   "median": 56.5,
+   "not_clean": 57,
+   "shares": {
+    "4": {
+     "chosen": 0.4275184275184275,
+     "normal": 0.4520884520884521,
+     "weighted": 0.4275184275184275,
+     "best": 0.5773955773955773
+    },
+    "8": {
+     "chosen": 0.742014742014742,
+     "normal": 0.7321867321867321,
+     "weighted": 0.714987714987715,
+     "best": 0.7813267813267812
+    }
+   }
+  },
+  "returns_1_and_4_blocked": {
+   "words": "Floor returns 1 and 4 blocked",
+   "group": "held_back",
+   "outer": 7013,
+   "flow_seconds": 37.17558292999456,
+   "estimate_seconds": 98.69222520000767,
+   "threads": 4,
+   "median": 40.0,
+   "not_clean": 68,
+   "shares": {
+    "4": {
+     "chosen": 0.4914004914004914,
+     "normal": 0.5503685503685504,
+     "weighted": 0.4914004914004914,
+     "best": 0.6683046683046684
+    },
+    "8": {
+     "chosen": 0.6904176904176904,
+     "normal": 0.6584766584766585,
+     "weighted": 0.6904176904176904,
+     "best": 0.8329238329238329
+    }
+   }
+  },
+  "hood_off_filters_rack_out": {
+   "words": "The hood's exhaust off, filters missing over x 1.9 to 3.4 m",
+   "group": "held_back",
+   "outer": 6116,
+   "flow_seconds": 33.24113586198655,
+   "estimate_seconds": 84.40337720001116,
+   "threads": 4,
+   "median": 62.0,
+   "not_clean": 51,
+   "shares": {
+    "4": {
+     "chosen": 0.5823095823095823,
+     "normal": 0.43243243243243246,
+     "weighted": 0.5823095823095823,
+     "best": 0.6633906633906634
+    },
+    "8": {
+     "chosen": 0.7199017199017199,
+     "normal": 0.5749385749385749,
+     "weighted": 0.7297297297297297,
+     "best": 0.8304668304668305
+    }
+   }
+  },
+  "return_4_blocked_rack_fan_off": {
+   "words": "Floor return 4 blocked, the rack's fan off",
+   "group": "held_back",
+   "outer": 7314,
+   "flow_seconds": 40.08119738700043,
+   "estimate_seconds": 79.45308179996209,
+   "threads": 4,
+   "median": 52.5,
+   "not_clean": 42,
+   "shares": {
+    "4": {
+     "chosen": 0.42997542997543,
+     "normal": 0.36363636363636365,
+     "weighted": 0.42997542997543,
+     "best": 0.5331695331695332
+    },
+    "8": {
+     "chosen": 0.5945945945945946,
+     "normal": 0.48402948402948404,
+     "weighted": 0.597051597051597,
+     "best": 0.7248157248157249
+    }
+   }
+  },
+  "returns_2_and_3_blocked_hood_off": {
+   "words": "Floor returns 2 and 3 blocked, the hood's exhaust off",
+   "group": "held_back",
+   "outer": 10767,
+   "flow_seconds": 61.55916605399398,
+   "estimate_seconds": 96.00736599997617,
+   "threads": 4,
+   "median": 53.5,
+   "not_clean": 114,
+   "shares": {
+    "4": {
+     "chosen": 0.628992628992629,
+     "normal": 0.4398034398034398,
+     "weighted": 0.628992628992629,
+     "best": 0.7616707616707616
+    },
+    "8": {
+     "chosen": 0.7076167076167076,
+     "normal": 0.5503685503685504,
+     "weighted": 0.7100737100737101,
+     "best": 0.8181818181818181
+    }
+   }
+  }
+ },
+ "layouts": {
+  "4": {
+   "chosen": {
+    "positions": [
+     [
+      1.3875,
+      0.7125
+     ],
+     [
+      5.6875,
+      0.5375
+     ],
+     [
+      2.9625,
+      0.5125
+     ],
+     [
+      7.6375,
+      0.9125
+     ]
+    ],
+    "mean": 0.4715397215397215
+   },
+   "normal": {
+    "positions": [
+     [
+      2.3625,
+      0.5125
+     ],
+     [
+      5.6875,
+      0.5375
+     ],
+     [
+      3.1625,
+      0.5125
+     ],
+     [
+      7.6375,
+      0.9125
+     ]
+    ],
+    "mean": 0.4398034398034398
+   },
+   "weighted": {
+    "positions": [
+     [
+      1.3875,
+      0.7125
+     ],
+     [
+      5.6875,
+      0.5375
+     ],
+     [
+      2.9625,
+      0.5125
+     ],
+     [
+      7.6375,
+      0.9125
+     ]
+    ],
+    "mean": 0.4474084474084474
+   }
+  },
+  "8": {
+   "chosen": {
+    "positions": [
+     [
+      1.2625,
+      0.5125
+     ],
+     [
+      5.6875,
+      0.5375
+     ],
+     [
+      2.9625,
+      0.5125
+     ],
+     [
+      7.6375,
+      0.9125
+     ],
+     [
+      4.5875,
+      0.5125
+     ],
+     [
+      7.9625,
+      1.8375
+     ],
+     [
+      6.3125,
+      0.9875
+     ],
+     [
+      2.3875,
+      0.5125
+     ]
+    ],
+    "mean": 0.6777231777231778
+   },
+   "normal": {
+    "positions": [
+     [
+      2.3625,
+      0.5125
+     ],
+     [
+      5.6875,
+      0.5375
+     ],
+     [
+      3.1625,
+      0.5125
+     ],
+     [
+      7.6375,
+      0.9125
+     ],
+     [
+      4.5375,
+      0.5125
+     ],
+     [
+      6.3375,
+      1.1875
+     ],
+     [
+      7.9625,
+      1.8375
+     ],
+     [
+      0.0125,
+      2.1125
+     ]
+    ],
+    "mean": 0.6486486486486487
+   },
+   "weighted": {
+    "positions": [
+     [
+      1.4875,
+      1.9875
+     ],
+     [
+      5.6875,
+      0.5375
+     ],
+     [
+      2.9625,
+      0.5125
+     ],
+     [
+      7.6375,
+      0.9125
+     ],
+     [
+      4.5875,
+      0.5125
+     ],
+     [
+      6.3375,
+      1.1875
+     ],
+     [
+      7.9625,
+      1.8375
+     ],
+     [
+      2.3875,
+      0.5125
+     ]
+    ],
+    "mean": 0.658125658125658
+   }
+  }
+ },
+ "full": {
+  "default": {
+   "4": {
+    "chosen": 0.4201474201474201,
+    "normal": 0.36117936117936117,
+    "weighted": 0.4201474201474201,
+    "best": 0.44717444717444715
+   },
+   "8": {
+    "chosen": 0.6240786240786241,
+    "normal": 0.547911547911548,
+    "weighted": 0.6142506142506142,
+    "best": 0.6437346437346438
+   }
+  },
+  "designed": {
+   "4": {
+    "chosen": 0.4250614250614251,
+    "normal": 0.4398034398034398,
+    "weighted": 0.4250614250614251,
+    "best": 0.45945945945945943
+   },
+   "8": {
+    "chosen": 0.6314496314496314,
+    "normal": 0.6388206388206388,
+    "weighted": 0.6314496314496314,
+    "best": 0.6609336609336609
+   }
+  },
+  "failed": {
+   "4": {
+    "chosen": 0.597051597051597,
+    "normal": 0.43734643734643736,
+    "weighted": 0.597051597051597,
+    "best": 0.6560196560196561
+   },
+   "8": {
+    "chosen": 0.6904176904176904,
+    "normal": 0.5577395577395577,
+    "weighted": 0.6855036855036855,
+    "best": 0.7542997542997542
+   }
+  }
+ },
+ "left_out": {
+  "vents_off": {
+   "4": {
+    "without": 0.41277641277641275,
+    "with": 0.41277641277641275,
+    "normal": 0.35135135135135137
+   },
+   "8": {
+    "without": 0.6191646191646192,
+    "with": 0.6191646191646192,
+    "normal": 0.542997542997543
+   }
+  },
+  "rack_fan_off": {
+   "4": {
+    "without": 0.40786240786240785,
+    "with": 0.40786240786240785,
+    "normal": 0.3415233415233415
+   },
+   "8": {
+    "without": 0.6216216216216216,
+    "with": 0.6216216216216216,
+    "normal": 0.5552825552825553
+   }
+  },
+  "etch_exhaust_off": {
+   "4": {
+    "without": 0.4176904176904177,
+    "with": 0.4176904176904177,
+    "normal": 0.4398034398034398
+   },
+   "8": {
+    "without": 0.6265356265356266,
+    "with": 0.6265356265356266,
+    "normal": 0.6265356265356266
+   }
+  },
+  "return_1_blocked": {
+   "4": {
+    "without": 0.29975429975429974,
+    "with": 0.5749385749385749,
+    "normal": 0.6117936117936118
+   },
+   "8": {
+    "without": 0.714987714987715,
+    "with": 0.8697788697788698,
+    "normal": 0.8206388206388207
+   }
+  },
+  "return_2_blocked": {
+   "4": {
+    "without": 0.48157248157248156,
+    "with": 0.48157248157248156,
+    "normal": 0.3095823095823096
+   },
+   "8": {
+    "without": 0.6977886977886978,
+    "with": 0.6977886977886978,
+    "normal": 0.5577395577395577
+   }
+  },
+  "return_3_blocked": {
+   "4": {
+    "without": 0.5233415233415234,
+    "with": 0.5233415233415234,
+    "normal": 0.44963144963144963
+   },
+   "8": {
+    "without": 0.6805896805896806,
+    "with": 0.6805896805896806,
+    "normal": 0.5872235872235873
+   }
+  },
+  "return_4_blocked": {
+   "4": {
+    "without": 0.4176904176904177,
+    "with": 0.45454545454545453,
+    "normal": 0.36609336609336607
+   },
+   "8": {
+    "without": 0.6191646191646192,
+    "with": 0.6191646191646192,
+    "normal": 0.48402948402948404
+   }
+  },
+  "hood_off": {
+   "4": {
+    "without": 0.49385749385749383,
+    "with": 0.49385749385749383,
+    "normal": 0.41277641277641275
+   },
+   "8": {
+    "without": 0.6683046683046683,
+    "with": 0.6683046683046683,
+    "normal": 0.5454545454545454
+   }
+  },
+  "filters_left_out": {
+   "4": {
+    "without": 0.5773955773955773,
+    "with": 0.5773955773955773,
+    "normal": 0.36855036855036855
+   },
+   "8": {
+    "without": 0.7223587223587223,
+    "with": 0.7223587223587223,
+    "normal": 0.5847665847665847
+   }
+  },
+  "filters_rack_out": {
+   "4": {
+    "without": 0.47174447174447176,
+    "with": 0.47174447174447176,
+    "normal": 0.41277641277641275
+   },
+   "8": {
+    "without": 0.628992628992629,
+    "with": 0.6363636363636364,
+    "normal": 0.5823095823095823
+   }
+  },
+  "filters_right_out": {
+   "4": {
+    "without": 0.3906633906633907,
+    "with": 0.4275184275184275,
+    "normal": 0.4520884520884521
+   },
+   "8": {
+    "without": 0.714987714987715,
+    "with": 0.742014742014742,
+    "normal": 0.7321867321867321
+   }
+  }
+ },
+ "pair": {
+  "search": 0.2757985257985258,
+  "every_pair": 0.2757985257985258
+ }
+}
