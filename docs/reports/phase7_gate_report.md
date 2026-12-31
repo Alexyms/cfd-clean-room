@@ -209,7 +209,7 @@ scored because the room never settled.
 | Coverage, detection and tracing | 23 | 22 | 0 | 1 | 110 (a) to (e); 112 (b); 121 P19; 122 P1, P2, P3, P7; 124 P1, P2, P5, P6; 126 P1 to P8, of which P1 missed |
 | Clean time and recovery | 11 | 10 | 1 | 0 | 112 (c) in part, (d); 121 P20, P21; 122 P4, P5, P6; 124 P3, P4, P7, P8 |
 | Air flow, turbulence and validation rows | 18 | 12 | 2 | 4 | 121 P1 to P14 and P22, of which P2 and P3 missed and P9 held in part; 114 D1 and D3 missed, D2 in part |
-| Deposition | 4 | 1 | 1 | 2 | 121 P15 in part, P16, P17 and P18 missed |
+| Deposition | 4 | 1 | 1 | 2 | 121 P16 held, P15 in part, P17 and P18 missed |
 | Time step | 2 | 1 | 0 | 1 | 121 P23; 122 P8 missed |
 | Run time | 2 | 2 | 0 | 0 | 112 (a); 122 P9 |
 | **All** | **60** | **48** | **4** | **8** | |
