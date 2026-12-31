@@ -2123,8 +2123,9 @@ package CFD_Verification {
         doc /*
          * A layout reported beside others in a room after two failures (prompt 124): the failed
          * room's configuration is the designed one after those failures alone, its batch the
-         * default's in its own room, its records judged with the designed room's places, and the
-         * report's tables and scored predictions the committed numbers.
+         * default's in its own room, its records judged with the designed room's places, a layout
+         * carried from one room to the other by position, and the report's tables and scored
+         * predictions the committed numbers.
          */
         @VerifyMeta {
             method = VerificationMethod::Test;
@@ -2132,8 +2133,9 @@ package CFD_Verification {
             tests = (
                 "tests/test_failed_room.py::TestTheReport",
                 "tests/test_failed_room.py::TestTheGaps",
-                "tests/test_failed_room.py::test_the_two_rooms_share_their_usable_places",
+                "tests/test_failed_room.py::test_the_failed_room_holds_every_recorded_point_of_the_designed",
                 "tests/test_site_figures.py::TestTheReaderOfARoom",
+                "tests/test_site_figures.py::TestCarried",
                 "tests/test_config.py::test_the_failed_room_is_the_vents_file_after_two_failures",
                 "tests/test_release_batch.py::TestTheRoom::test_a_venting_rooms_batch_is_the_defaults_in_its_own_room"
             );

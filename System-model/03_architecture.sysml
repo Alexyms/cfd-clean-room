@@ -875,6 +875,24 @@ package CFD_Architecture {
         port recordIn : ~ReleaseRecordPort;
     }
 
+    part def RoomStates {
+        doc /*
+         * Takes a stated list of room states to their answers (prompt 126,
+         * a part since prompt 127): it solves each state's flow through the
+         * scenario runner, or finds it in a run file that already holds it,
+         * takes a flow still settling at the room's iteration cap to a later
+         * one, and writes each settled flow's quick estimate as a file. A
+         * state whose flow never settles gets no estimate, and
+         * capped.json says how its flow ended.
+         */
+        @ModuleAllocation {
+            module = "scripts/room_states.py";
+            role = ModuleRole::modelled;
+        }
+        port configIn : ~ConfigurationPort;
+        port gridIn : ~GridPort;
+    }
+
     part def VisualFrames {
         doc /*
          * The data side of the Phase 7 renderer: reads a scenario's run file
@@ -923,8 +941,9 @@ package CFD_Architecture {
          * compiled core, its CUDA port and their backend, and the scripts that
          * run a scenario, run and convert the release batch and draw the
          * frames. Prompt 124 adds the script that writes the website's
-         * figures, and prompt 126 the one that writes its rooms' data
-         * and the quick estimate of a room state.
+         * figures, and prompt 126 the one that writes its rooms' data,
+         * the quick estimate of a room state and the script that runs it
+         * over a list of states.
          */
 
         part particles : ParticlePhysics;
@@ -969,6 +988,7 @@ package CFD_Architecture {
         part page_data : PageDataConverter;
         part site_figures : SiteFigures;
         part site_data : SiteData;
+        part room_states : RoomStates;
         part visual_frames : VisualFrames;
         part visualize : Visualizer;
 
@@ -1363,6 +1383,10 @@ package CFD_Architecture {
             connect mesh.gridOut to site_data.gridIn;
         interface recordToSiteData : ReleaseRecordContract
             connect release_batch.recordOut to site_data.recordIn;
+        interface configToRoomStates : ConfigurationContract
+            connect config.configOut to room_states.configIn;
+        interface gridToRoomStates : GridContract
+            connect mesh.gridOut to room_states.gridIn;
         interface configToFrames : ConfigurationContract
             connect config.configOut to visual_frames.configIn;
         interface gridToFrames : GridContract
@@ -1655,6 +1679,38 @@ package CFD_Architecture {
             doc /*
              * The velocity, the eddy viscosity and the plume are a run file's
              * (RunFile).
+             */
+        }
+        dependency roomStatesRunTheEstimate from room_states to quick_estimate {
+            doc /*
+             * The states, their configurations, the settled flow and the estimate
+             * are the quick estimate's (load_states, state_mapping, settled_flow,
+             * march). Functions and types, no item.
+             */
+        }
+        dependency roomStatesReleaseAsTheBatch from room_states to release_batch {
+            doc /*
+             * The spots, the places and the scenario a flow is solved under are the
+             * batch's (setup, spot_scenario), and so is the call of the scenario
+             * runner as a program (script_runner). Functions, no item.
+             */
+        }
+        dependency roomStatesReadRunFiles from room_states to io_manager {
+            doc /*
+             * A state's flow and its solve's checkpoint are read from the run file
+             * that holds them (RunFile).
+             */
+        }
+        dependency roomStatesReadFlowFingerprint from room_states to scenarios {
+            doc /*
+             * A flow is found in a run file by the state's own fingerprint
+             * (flow_fingerprint). A function, no item.
+             */
+        }
+        dependency roomStatesReadTheCheckpoint from room_states to solver_staggered {
+            doc /*
+             * Whether a flow at its cap was still settling is read from the solve's
+             * own checkpoint and its residuals (SteadyCheckpoint). A type, no item.
              */
         }
         dependency framesReadRunFiles from visual_frames to io_manager {

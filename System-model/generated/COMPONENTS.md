@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 467aa87473d7dbb3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 8bb5d238fa950526). Do not edit by hand. -->
 # Components and the source tree
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `467aa87473d7dbb3`
+- Model hash: `8bb5d238fa950526`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Components
@@ -37,6 +37,7 @@ Each part of the system, the module it is allocated to, its lines (a directory's
 | `quick_estimate` | `src/quick_estimate.py` | 1111 | Estimates every release of the batch's lattice in one room state in about a minute, on the processor, from the state's settled flow alone (prompt 126): one implicit march of the transport equation, its matrix factored once and solved for many releases together. It gives which places reach the noise floor and when the room falls back below its class limit, is judged against the full batches by the gate configs/decision/room_states.yaml states, and chooses one sensor layout over many states: the places added one at a time, then exchanged while an exchange helps. A flow its stopping rule did not stop is refused. Its shares are estimates; only a full batch's are quoted (REQ-D09). |
 | `release_batch` | `src/release_batch.py` | 1588 | Runs one release of the equipment dust scenario's source at each spot of a lattice over the air, on the normal operation flow state read from a stored run file, through scripts/run_scenario.py, and reads each run's frames into the release record: per unit release, the first time each candidate point reaches each level of a ladder, and the last time the room was at or above each. It writes one record per spot whole, so a killed batch resumes. Each run goes in segments until the room holds clean or a cap, and the batch file is assembled from the spots' records (REQ-D01). |
 | `release_batch_runner` | `scripts/run_release_batch.py` | 112 | Runs the release batch (REQ-D01) from the command line: each spot without a record in its work folder through scripts/run_scenario.py, which takes the device's lock for a cuda run, its record written whole, so a killed batch is resumed by the same command; then it assembles the batch file and copies it out. The batch, its spots and its records are src/release_batch.py's: it computes nothing of its own. |
+| `room_states` | `scripts/room_states.py` | 468 | Takes a stated list of room states to their answers (prompt 126, a part since prompt 127): it solves each state's flow through the scenario runner, or finds it in a run file that already holds it, takes a flow still settling at the room's iteration cap to a later one, and writes each settled flow's quick estimate as a file. A state whose flow never settles gets no estimate, and capped.json says how its flow ended. |
 | `run_scenario` | `scripts/run_scenario.py` | 997 | Runs a scenario file under tier 1, or a transient file under tier 2, from the command line and summarises it: the intervals, the flow states solved and reused, the steps, each class's budget closure, the recovery outputs, the alerts and each sensor's latency per contaminating event; it continues a run from its checkpoint (--restart) and may reuse another run file's flow states (--flows-from). A cuda run takes the device's lock first and runs the scenario in a child of its own that inherits the lock, resumed from the run file's last checkpoint after the device's error 719, at most twice; an interrupt reaches the runner alone, which passes it on. The run itself is time_integration's: it solves, marches and writes nothing of its own. |
 | `scalar_scheme` | `src/scalar_scheme.py` | 690 | The cell-centred scalar scheme the transport solver and the turbulence model share: QUICK's face value bounded by the UMIST limiter, the advective flux along one axis, and the backward Euler solve of diffusion with a non-negative sink. The flux takes the inflow value or the upwind cell at a domain face; the diffusion solve is Jacobi or, for k and eps, diagonal-preconditioned conjugate gradients that fall back to Jacobi on the cap or a non-positive value, on per-face conductances with one step or a step per cell, with an optional mask of cells held at their value. |
 | `scenarios` | `src/scenarios.py` | 423 | Turns a loaded scenario into its timeline and the intervals between event boundaries (ADR-014 A): an event's start and end are interval boundaries, active from its start and expired at its end. Keys each interval's flow state by a fingerprint of the segment keys the velocity layer reads, so an event that changes only what the transport reads never adds a state, and gives the source rate of every class at a time, an interval's concentration boundary and the initial fields on the mesh, zero in SOLID cells. It solves, marches and writes nothing. |
@@ -51,7 +52,7 @@ Each part of the system, the module it is allocated to, its lines (a directory's
 | `visual_frames` | `scripts/visual_frames.py` | 1438 | The data side of the Phase 7 renderer: reads a scenario's run file and derives what each frame shows, apart from any drawing: one counter channel over its limit, each sensor's state on each stored frame for the configured layout and the searched one, the layouts' first alarms from the step-resolved arrival maps, the playback clock, the flow state in force at a time, the tracers the stored face velocities carry, where each event enters the room and the share of each class deposited. The channel's classes and limit come from the run's own configuration. It draws nothing and writes no run file. |
 | `visualize` | `scripts/visualize.py` | 860 | Draws the Phase 7 scenario frames as stills and videos, and the deposition figure (REQ-V01 to REQ-V03): the room at its true proportion with one channel over its ISO 14644-1 limit on one logarithmic scale, the moving air as tracers, the two sensor layouts with their states, and under the room a strip per layout with its first alarm. What a frame shows comes from scripts/visual_frames.py: it derives nothing itself. |
 
-Total 39 parts, 97870 lines in their modules.
+Total 40 parts, 98338 lines in their modules.
 
 ## The package's import map
 
@@ -136,7 +137,7 @@ Static import analysis cannot see a function bound into a registry by a decorato
 | Property | Value |
 |---|---|
 | Scope | the parts' modules and `src/**/*.py` |
-| Files hashed | 158 |
-| Digest | `sha256:293f837bf6b434cabbc93c061ed93b1e9839ac3023d75db32525074f1bee7ea1` |
+| Files hashed | 159 |
+| Digest | `sha256:284127b5a18bf3ae671f47dc1c7c5b6225dd066ae91ad6f53f59481b3dd0623a` |
 
 A content hash of every file above, path and length included, line endings normalised: `views --check` compares this view byte for byte, so a change to any of them fails it until the view is written again.

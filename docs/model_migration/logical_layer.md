@@ -103,9 +103,10 @@ part named.
 | REQ-D01 to REQ-D06 | C | supportDecisions | |
 | REQ-D07 | DC | decision_page | The page computes in the browser, pinned to the reference. |
 | REQ-D08 | C | supportDecisions | |
+| REQ-D09 | C | supportDecisions | Approved 2026-12-30 (prompt 126), after this table was written. |
 | REQ-U01 to REQ-U04 | C | supportDecisions | |
 
-Counts: 55 capabilities, 19 design constraints, 74 requirements, plus REQ-V04 (approved 2026-12-16), 75 in all.
+Counts: 56 capabilities, 19 design constraints, 75 requirements, plus REQ-V04 (approved 2026-12-16), 76 in all.
 Obligations (OBL) keep their parents; they inherit the kind of the requirement they derive from.
 
 ## Approved with this layer

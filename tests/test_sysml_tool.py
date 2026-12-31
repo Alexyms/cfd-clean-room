@@ -117,14 +117,6 @@ SLICE_OPERATE = ROOT / "docs" / "model_migration" / "slice_operate.md"
 SLICE_CORE = ROOT / "docs" / "model_migration" / "slice_core_retire.md"
 
 
-# The requirements approved after the logical layer's table was written, each with
-# the kind and the satisfier the model gives it. The table is the strategy chat's
-# and is not edited (REQ-D09: Alex, 2026-12-30; prompt 126).
-AFTER_THE_LOGICAL_LAYER: dict[str, tuple[str, frozenset[str]]] = {
-    "REQ-D09": (st.KIND_CAPABILITY, frozenset({"supportDecisions"})),
-}
-
-
 # Prompt 120 (AUD-24, its item 4e): satisfy links added after the designs' tables
 # were written, each design constraint satisfied by the part the archived
 # register linked it to. The tables are the strategy chat's and are not edited;
@@ -3489,12 +3481,12 @@ class TestTheClassification:
     """Every model requirement's kind and satisfy links as the design's table says (prompt 115)."""
 
     def test_the_tables_counts_are_its_own(self) -> None:
-        """The table as read: 74 rows, 55 capabilities and 19 design constraints, and REQ-V04."""
+        """The table as read: 75 rows, 56 capabilities and 19 design constraints, and REQ-V04."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         kinds = [
             kind for identifier, (kind, _) in rows.items() if identifier != "REQ-V04"
         ]
-        assert (len(kinds), kinds.count(st.KIND_CAPABILITY)) == (74, 55)
+        assert (len(kinds), kinds.count(st.KIND_CAPABILITY)) == (75, 56)
         assert rows["REQ-V04"] == (st.KIND_CAPABILITY, frozenset({"recordAndPresent"}))
         assert functions == {
             "defineTheRoom",
@@ -3514,7 +3506,7 @@ class TestTheClassification:
         design names them (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert sorted(register) == sorted(SLICE_REQUIREMENTS + MODEL_ONLY_REQUIREMENTS)
         # 33 before prompt 116, 31 of the foundation, 33 of the flow solve (prompt
@@ -3561,7 +3553,7 @@ class TestTheClassification:
     ) -> None:
         """The controls: one kind or one satisfy link of the committed model changed."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         target = obligations if identifier.startswith("OBL-") else register
         first, by = target[identifier]
@@ -3657,7 +3649,7 @@ class TestTheFoundationSlice:
         table's "the core" is read as its two parts (prompt 119).
         """
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
+        rows = with_audit_links(the_core_as_its_parts(rows))
         register, obligations = view_links(_view("REQUIREMENTS.md"))
         assert classification_differences(rows, functions, register, obligations) == []
         assert classification_differences(
@@ -4704,6 +4696,7 @@ class TestThroughTheKernel:
             "quick_estimate",
             "release_batch",
             "release_batch_runner",
+            "room_states",
             "run_scenario",
             "scalar_scheme",
             "scenarios",
@@ -4750,7 +4743,7 @@ class TestThroughTheKernel:
             for link in facts.function_links
         ) == sorted(foundation_links())
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
-        rows = with_audit_links(the_core_as_its_parts(rows | AFTER_THE_LOGICAL_LAYER))
+        rows = with_audit_links(the_core_as_its_parts(rows))
         assert {f.usage for f in facts.functions} == functions
         register = {
             r.id: (r.kind, frozenset(s.split(".")[-1] for s in r.satisfied_by))

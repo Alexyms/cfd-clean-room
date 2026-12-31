@@ -164,7 +164,7 @@ def _files(name: str) -> tuple[Path, Path]:
 
 
 @pytest.mark.unit
-def test_the_two_rooms_share_their_usable_places() -> None:
+def test_the_failed_room_holds_every_recorded_point_of_the_designed() -> None:
     """The failed room's points hold every point of the room as designed."""
     cells = []
     for name in ("designed", "failed"):
