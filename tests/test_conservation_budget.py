@@ -470,6 +470,10 @@ class TestMassBudgetLeftover:
         n = len(config.particle_sizes)
         with pytest.raises(ValueError, match="leftover is unknown"):
             solver.restore_budgets([_budget(None)] + [_budget(0.0)] * (n - 1))
+        # A budget written before the leftover's absolute sum was booked (prompt 121).
+        older = replace(_budget(0.0), leftover_absolute=None)
+        with pytest.raises(ValueError, match="leftover_absolute is unknown"):
+            solver.restore_budgets([older] + [_budget(0.0)] * (n - 1))
         solver.restore_budgets([_budget(0.25)] * n)
         assert [b.leftover for b in solver.budget] == [0.25] * n
 

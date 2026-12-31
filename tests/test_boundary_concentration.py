@@ -214,6 +214,20 @@ def _build(
     )
 
 
+@pytest.mark.unit
+def test_a_friction_that_is_none_or_of_another_grid_is_refused() -> None:
+    config = _left_obstacle_case()
+    with pytest.raises(TypeError, match="must be a WallFriction, got float"):
+        _build(config, 0.01)  # type: ignore[arg-type]
+    whole = uniform_friction(Mesh(config))
+    for other in (
+        WallFriction(whole.u[:-1], whole.v[:-1]),
+        WallFriction(whole.u[:, :-1], whole.v[:, :-1]),
+    ):
+        with pytest.raises(ValueError, match="friction is of a grid of faces"):
+            _build(config, other)
+
+
 def _expected_surfaces(mesh: Mesh) -> tuple[np.ndarray, np.ndarray]:
     """Surface codes built from the segment ranges and the obstacle extents."""
     ny, nx = mesh.cell_type.shape

@@ -622,6 +622,7 @@ def test_the_stop_waits_for_hold_iterations_in_a_row(hold: int) -> None:
     """
     steps = _geometric(0.5, RATE_WINDOW + 30, 1e-30)
     once = _answers(_held_rule(1), steps)
+    assert _held_rule(hold).hold == hold
     k = once.index(True)
     held = _answers(_held_rule(hold), steps)
     assert held.index(True) == k + hold - 1

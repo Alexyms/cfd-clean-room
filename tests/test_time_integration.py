@@ -1046,6 +1046,12 @@ class TestAStateTheRuleDidNotStopIsRefused:
         again += ["--flows-from", str(kept)]
         assert run_scenario.main(again) == run_scenario.EXIT_REFUSED
         assert "max_simple_iter" in capsys.readouterr().err
+        # The flag on a state its rule did stop: nothing to accept or record.
+        own = tmp_path / "own.h5"
+        argv = [str(scenario), "--out", str(own), "--accept-unconverged-flow"]
+        argv += ["--quiet", "--flows-from", str(clean_out.record.path)]
+        assert run_scenario.main(argv) == run_scenario.EXIT_DONE
+        assert RunFile(own).accepted_flows() == []
 
     @pytest.mark.parametrize(("stop_reason", "rule_version"), MARKS)
     def test_a_restarted_state_is_refused(

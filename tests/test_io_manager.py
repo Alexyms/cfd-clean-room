@@ -290,6 +290,14 @@ class TestTheStopRequired:
             },
         ]
 
+    def test_a_file_with_no_config_records_no_accepted_state(
+        self, tmp_path: Path
+    ) -> None:
+        run = self.stored(tmp_path)
+        assert run.accepted_flows() == []
+        with pytest.raises(KeyError, match="holds no /config"):
+            run.record_accepted_flow(FINGERPRINT, "max_simple_iter", 5)
+
 
 # ---------------------------------------------------------------------------
 # Round trips
@@ -698,6 +706,14 @@ class TestFrames:
         got = run.read_frames().budgets[0]
         assert got[0].leftover is None
         same_budgets(got, (unknown, _budget(4)))
+
+    def test_the_budgets_alone_are_the_frames_budgets(self, tmp_path: Path) -> None:
+        run = RunFile(tmp_path / "run.h5")
+        run.write_config(_room_raw(), **PROVENANCE)
+        with pytest.raises(KeyError, match="holds no /transport/ frames"):
+            run.read_frame_budgets()
+        self._write(run)
+        assert run.read_frame_budgets() == run.read_frames().budgets
 
     def test_a_frame_out_of_order_or_of_other_classes_is_refused(
         self, tmp_path: Path

@@ -275,6 +275,86 @@ class TestTheRoom:
 
 
 @pytest.mark.unit
+class TestTheConfigurationRefused:
+    """A batch's file that says something else is refused by name (prompt 127)."""
+
+    @pytest.mark.parametrize(
+        ("keys", "value", "kind", "named"),
+        [
+            ((), None, ValueError, "no batch section"),
+            (("base",), "", TypeError, "batch.base must be a non-empty string"),
+            (("spacing",), "wide", TypeError, "batch.spacing must be a number"),
+            (("spacing",), True, TypeError, "batch.spacing must be a number"),
+            (("spacing",), 0.0, ValueError, "batch.spacing must be positive"),
+            (("extra_spots",), "none", TypeError, "extra_spots must be a list"),
+            (("extra_spots",), [[3.8]], TypeError, "extra_spots[0] must be [x, y]"),
+            (("ladder",), 3, TypeError, "batch.ladder must be a mapping"),
+            (("ladder", "sizes"), [1.0], TypeError, "sizes must be [smallest"),
+            (("ladder", "sizes"), [2.0, 1.0], ValueError, "smallest first"),
+            (("ladder", "levels_per_decade"), 8.0, TypeError, "must be an int"),
+            (("ladder", "levels_per_decade"), 7, ValueError, "must be at least 8"),
+            (("run", "cap"), 5.0, ValueError, "cap must be at least"),
+            (("scenario",), "absent.yaml", ValueError, "is not a file"),
+        ],
+    )
+    def test_each_by_name(
+        self,
+        tmp_path: Path,
+        keys: tuple[str, ...],
+        value: object,
+        kind: type[Exception],
+        named: str,
+    ) -> None:
+        path = write_spec(tmp_path)
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        section = document
+        if keys:
+            for key in ("batch", *keys[:-1]):
+                section = section[key]
+            section[keys[-1]] = value
+        else:
+            document = {"page": {}}
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        with pytest.raises(kind, match=re.escape(named)):
+            rb.load_spec(path)
+
+    def test_another_spacing_changes_the_spacing_alone(self, tmp_path: Path) -> None:
+        spec = rb.load_spec(write_spec(tmp_path))
+        assert rb.with_spacing(spec, 0.4) == replace(spec, spacing=0.4)
+
+    def test_a_release_scenario_with_two_events_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        spec = rb.load_spec(write_spec(tmp_path))
+        scenario = yaml.safe_load(spec.scenario.read_text(encoding="utf-8"))
+        scenario["scenario"]["events"] *= 2
+        spec.scenario.write_text(yaml.safe_dump(scenario), encoding="utf-8")
+        with pytest.raises(ValueError, match="holds one source event"):
+            rb.source_box(spec)
+
+    def test_two_spots_of_one_name_are_refused(self, tmp_path: Path) -> None:
+        spec = rb.load_spec(write_spec(tmp_path))
+        near = replace(spec, extra_spots=((3.8, 2.0), (3.802, 2.0)))
+        config = rb.room_config(near)
+        with pytest.raises(ValueError, match="two spots share a name"):
+            rb.release_spots(near, config, Mesh(config))
+
+    def test_a_channel_of_no_class_is_refused(self, tmp_path: Path) -> None:
+        config = rb.room_config(rb.load_spec(write_spec(tmp_path)))
+        with pytest.raises(ValueError, match="no class of diameter 7e-07 m"):
+            rb.channel_of(config, 7.0e-7)
+
+    def test_no_stands_where_the_room_mounts_none(self, tmp_path: Path) -> None:
+        config = rb.room_config(rb.load_spec(write_spec(tmp_path)))
+        mesh = Mesh(config)
+        cells = rb.record_points(config, mesh).cells
+        assert rb.stand_only(config, mesh, cells).any()
+        walls = [m for m in config.placement.mount if m != "stand"]
+        config.placement = replace(config.placement, mount=walls)
+        assert not rb.stand_only(config, mesh, cells).any()
+
+
+@pytest.mark.unit
 class TestTheCandidateRules:
     """Prompt 120, AUD-09: the rules that read the room's geometry, on the product room.
 
@@ -746,6 +826,97 @@ class TestTheRuns:
         name = coarse["done"].spots.names[0]
         with pytest.raises(ValueError, match="another configuration"):
             rb.read_spot(coarse["space"].record(name), "0" * 64)
+
+    def test_a_file_that_is_no_record_is_refused(
+        self, coarse: dict, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "other.h5"
+        with h5py.File(path, "w") as handle:
+            handle.attrs["key"] = coarse["done"].key
+        with pytest.raises(ValueError, match="is not a spot record"):
+            rb.read_spot(path, coarse["done"].key)
+
+    def test_a_batch_with_a_spot_missing_is_not_written(
+        self, coarse: dict, tmp_path: Path
+    ) -> None:
+        done, space = coarse["done"], rb.Workspace(tmp_path / "short")
+        space.make()
+        *kept, missing = done.spots.names
+        for name in kept:
+            shutil.copyfile(coarse["space"].record(name), space.record(name))
+        with pytest.raises(rb.BatchError, match=f"1 spots have no record.*{missing}"):
+            rb.write_batch(done, space, tmp_path / "b.h5", COMMIT, coarse["flow"])
+        assert not (tmp_path / "b.h5").exists()
+
+    def test_a_batch_written_into_its_own_directory_is_the_batch(
+        self, coarse: dict, tmp_path: Path
+    ) -> None:
+        done, space = coarse["done"], rb.Workspace(tmp_path / "own")
+        shutil.copytree(coarse["space"].records, space.records)
+        rb.write_batch(done, space, space.root / "b.h5", COMMIT, coarse["flow"])
+        same_files(space.root / "b.h5", coarse["batch"])
+
+    def test_a_lost_device_starts_the_spot_afresh(
+        self, coarse: dict, tmp_path: Path
+    ) -> None:
+        """Lost in the spot's second segment: the second attempt is the unbroken record."""
+        done, space = coarse["done"], rb.Workspace(tmp_path / "lost")
+        done = replace(done, spec=replace(done.spec, device_retries=1))
+        space.make()
+        calls: list[list[str]] = []
+
+        def runner(arguments: list[str], log: Path) -> int:
+            calls.append(arguments)
+            if len(calls) == 2:
+                return rb.EXIT_DEVICE_LOST
+            return rb.script_runner(arguments, log)
+
+        got = rb.run_spot(done, 0, coarse["flow"], space, runner)
+        assert "--restart" in calls[1] and "--out" in calls[2]
+        want = rb.read_spot(coarse["space"].record(done.spots.names[0]), done.key)
+        for field in fields(want):
+            assert np.array_equal(getattr(got, field.name), getattr(want, field.name))
+        (line,) = space.log.read_text(encoding="utf-8").splitlines()
+        assert json.loads(line)["attempts"] == 2
+
+    @pytest.mark.parametrize(("status", "attempts"), [(rb.EXIT_DEVICE_LOST, 3), (1, 1)])
+    def test_a_run_that_fails_ends_the_spot(
+        self, coarse: dict, tmp_path: Path, status: int, attempts: int
+    ) -> None:
+        """A device lost every time is tried again twice; another failure is not."""
+        done, space = coarse["done"], rb.Workspace(tmp_path / "failed")
+        done = replace(done, spec=replace(done.spec, device_retries=2))
+        space.make()
+        calls: list[list[str]] = []
+
+        def runner(arguments: list[str], log: Path) -> int:
+            calls.append(arguments)
+            return status
+
+        with pytest.raises(rb.BatchError, match=f"exited {status}"):
+            rb.run_spot(done, 0, coarse["flow"], space, runner)
+        assert len(calls) == attempts
+
+    def test_a_spot_given_no_attempt_has_no_record(
+        self, coarse: dict, tmp_path: Path
+    ) -> None:
+        """A specification made by hand; the file's own refuses fewer than no retries."""
+        done, space = coarse["done"], rb.Workspace(tmp_path / "none")
+        done = replace(done, spec=replace(done.spec, device_retries=-1))
+        space.make()
+        with pytest.raises(AssertionError, match="unreachable"):
+            rb.run_spot(done, 0, coarse["flow"], space, lambda a, b: 0)
+
+    def test_a_room_held_clean_is_run_no_further(
+        self, coarse: dict, tmp_path: Path
+    ) -> None:
+        """A limit no reading meets: the first segment holds it, and the spot is not capped."""
+        done, space = coarse["done"], rb.Workspace(tmp_path / "clean")
+        space.make()
+        record = rb.run_spot(
+            replace(done, class_limit=1.0e30), 0, coarse["flow"], space
+        )
+        assert record.segments == (done.spec.first_end,) and not record.capped
 
 
 # ---------------------------------------------------------------------------
