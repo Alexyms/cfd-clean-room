@@ -170,6 +170,50 @@ def room_records(
     )
 
 
+def carried(
+    source: dr.ReleaseRecords, target: dr.ReleaseRecords, points: Sequence[int]
+) -> list[int]:
+    """The points of another room's records at the places of ``points``.
+
+    A point is known by its position and by whether it is one of the room's own
+    sensors. A cell does not name one: where a sensor of the configuration sits
+    in a candidate's cell the records hold two points there, at one position.
+
+    Parameters
+    ----------
+    source, target : decision_reference.ReleaseRecords
+        The records ``points`` index, and those of the other room; both with
+        ``point_centre``, at the same cell size.
+    points : sequence of int
+        Point indices into ``source``.
+
+    Returns
+    -------
+    list of int
+        The same places' indices into ``target``, in the order of ``points``.
+
+    Raises
+    ------
+    ValueError
+        If the records hold no positions, or a point is not in ``target``
+        exactly once.
+    """
+    if source.point_centre is None or target.point_centre is None:
+        raise ValueError("a layout is carried by position, which the records lack")
+    found = []
+    for p in points:
+        same = (target.point_centre == source.point_centre[p]).all(axis=1)
+        same &= target.point_configured == source.point_configured[p]
+        (at,) = np.nonzero(same)
+        if at.size != 1:
+            raise ValueError(
+                f"the point at {source.point_centre[p].tolist()} is in the other "
+                f"room's records {at.size} times"
+            )
+        found.append(int(at[0]))
+    return found
+
+
 def _seconds(value: float) -> float | None:
     """A time for JSON: null for never."""
     return float(value) if math.isfinite(value) else None

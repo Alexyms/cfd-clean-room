@@ -186,8 +186,14 @@ def flow_of(name: str, read: sf.RoomRecords) -> dict:
     }
 
 
-def room_values(name: str, designed_best: list[list[int]] | None) -> dict:
-    """Every number of one room's columns."""
+def room_values(
+    name: str, designed: tuple[dr.ReleaseRecords, list[int]] | None
+) -> tuple[dict, tuple[dr.ReleaseRecords, list[int]]]:
+    """Every number of one room's columns, and its records with their best four.
+
+    ``designed`` is the room as designed's own second value, whose best four is
+    then scored in this room too.
+    """
     room = site_data.ROOMS[name]
     read = sf.room_records(room.records, room.batch, room.designed)
     records, floor, size = read.records, read.records.default_floor, sf.SIZE
@@ -251,9 +257,8 @@ def room_values(name: str, designed_best: list[list[int]] | None) -> dict:
             "where": where,
         },
     }
-    if designed_best is not None:
-        index = {tuple(c): n for n, c in enumerate(read.cells.tolist())}
-        moved = [index[tuple(c)] for c in designed_best]
+    if designed is not None:
+        moved = sf.carried(designed[0], records, designed[1])
         values["designed_best_four"] = dr.coverage(records, moved, floor, size).share
     # The spots by name, to compare the rooms on the ones they share.
     detected = {
@@ -268,17 +273,17 @@ def room_values(name: str, designed_best: list[list[int]] | None) -> dict:
         ]
         for s, (x, y) in enumerate(records.spot_centre)
     }
-    return values
+    return values, (records, list(best.sensors[:4]))
 
 
 def compute() -> dict:
     """The rooms' numbers, and the comparison on the spots all three share."""
     rooms: dict[str, dict] = {}
+    best: dict[str, tuple[dr.ReleaseRecords, list[int]]] = {}
     for name in ROOMS:
-        cells = (
-            rooms["designed"]["coverage"]["best_cells"] if name == "failed" else None
+        rooms[name], best[name] = room_values(
+            name, best["designed"] if name == "failed" else None
         )
-        rooms[name] = room_values(name, cells)
     held = {name: rooms[name].pop("by_spot") for name in ROOMS}
     shared = [s for s in held["default"] if all(s in held[n] for n in ROOMS)]
     for name in ROOMS:

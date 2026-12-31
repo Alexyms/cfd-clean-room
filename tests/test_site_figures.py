@@ -157,6 +157,46 @@ class TestTheReaderOfARoom:
 
 
 @pytest.mark.unit
+class TestCarried:
+    """``carried``: a layout from one room's records to another's, by position (prompt 126)."""
+
+    @staticmethod
+    def room(
+        centres: list[tuple[float, float]], configured: list[bool]
+    ) -> dr.ReleaseRecords:
+        """Records of points at CENTRES, some of them the room's own sensors."""
+        made = records_of(np.zeros((1, len(centres)), dtype=bool))
+        return dataclasses.replace(
+            made,
+            point_centre=np.array(centres),
+            point_configured=np.array(configured),
+        )
+
+    def test_two_points_at_one_place_keep_their_kind(self) -> None:
+        """A candidate that shares a sensor's cell is carried as the candidate (review 124, S2)."""
+        source = self.room([(2.0, 1.0), (3.0, 1.0), (2.0, 1.0)], [False, False, True])
+        target = self.room(
+            [(1.0, 1.0), (3.0, 1.0), (2.0, 1.0), (2.0, 1.0)],
+            [False, False, False, True],
+        )
+        assert sf.carried(source, target, [0, 1]) == [2, 1]
+        assert sf.carried(source, target, [2, 0]) == [3, 2]
+
+    def test_a_place_the_other_room_lacks_or_holds_twice_is_refused(self) -> None:
+        source = self.room([(2.0, 1.0)], [False])
+        for centres in ([(2.0, 1.5)], [(2.0, 1.0), (2.0, 1.0)]):
+            target = self.room(centres, [False] * len(centres))
+            with pytest.raises(ValueError, match="in the other room's records"):
+                sf.carried(source, target, [0])
+
+    def test_records_without_positions_are_refused(self) -> None:
+        source = self.room([(2.0, 1.0)], [False])
+        bare = dataclasses.replace(source, point_centre=None)
+        with pytest.raises(ValueError, match="by position"):
+            sf.carried(source, bare, [0])
+
+
+@pytest.mark.unit
 class TestTheParts:
     def test_the_held_out_share_is_on_spots_not_chosen_on(self) -> None:
         """Every fold of table T4b's draw by hand, for three layout sizes.
