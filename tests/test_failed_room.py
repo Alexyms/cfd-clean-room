@@ -99,14 +99,15 @@ class TestTheReport:
         assert "over the hood bench" in tb.region(7.7, 0.9)
 
 
+@pytest.fixture(scope="class")
+def mesh() -> Mesh:
+    """The failed room's mesh."""
+    return Mesh(tb.sf.SimConfig(ROOT / "configs" / "clean_room_vents_failed.yaml"))
+
+
 @pytest.mark.unit
 class TestTheGaps:
     """The flow into the gaps between machines, and the speed near their floors."""
-
-    @pytest.fixture(scope="class")
-    def mesh(self) -> Mesh:
-        """The failed room's mesh."""
-        return Mesh(tb.sf.SimConfig(ROOT / "configs" / "clean_room_vents_failed.yaml"))
 
     def test_only_the_downward_flow_enters(self, mesh: Mesh) -> None:
         """Down at 0.4 m/s over 0.6 m of the gap's top and up at 0.1 over the other 0.3 m."""

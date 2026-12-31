@@ -319,6 +319,16 @@ a sensor on a machine's vent, a sentence of REQ-D04 since 2026-12-30 (Alex). REQ
 was written for a converted room, which waits for 3D. `scripts/site_data.py` writes each room's
 data file for the website.
 
+One layout for the failures the user plans for (prompt 126, 2026-12-30,
+`docs/reports/planned_failures.md`; REQ-D09, Alex) is chosen over a list of room states, each
+answered by a quick estimate (`src/quick_estimate.py`) that passes its gate against all three full
+batches. Four sensors chosen over twelve planned states lose 1.5 points in normal running on the
+full batch and gain 5.9 in the default room and 16.0 after the two failures. The layout protects
+against the failures listed and promises nothing about others: of the four held-back states, one
+pair of planned failures is worse under it than under the layout for normal running. Two states
+whose flow does not settle, filters missing over x 3.4 to 4.8 m and over x 4.8 to 6.2 m, have no
+answer.
+
 The product room itself has never been solved, and on 2026-10-04 it was found that the laminar
 flow solver does not solve it. Its Reynolds number on the room height is
 about ninety thousand and its cell Reynolds number on the product mesh about twelve hundred; the

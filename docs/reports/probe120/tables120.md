@@ -76,10 +76,10 @@ Interim, not published: prompt 122 restates the headline on prompt 121's records
 
 | Region | Usable candidates |
 |---|---|
-| page region: server rack top | 64 |
-| page region: litho tool top | 104 |
-| page region: etch chamber top | 48 |
-| page region: hood bench top | 96 |
+| page region: Server rack top | 64 |
+| page region: Lithography tool top | 104 |
+| page region: Etch chamber top | 48 |
+| page region: Hood bench top | 96 |
 | page region: floor-level air | 0 |
 | tile x 0-2 m, y 0-1.5 m | 808 |
 | tile x 0-2 m, y 1.5-3 m | 188 |

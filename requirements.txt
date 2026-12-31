@@ -10,3 +10,6 @@ pyyaml>=6.0
 matplotlib~=3.10.8
 h5py>=3.10
 threadpoolctl>=3.2
+# The sparse direct solver of the quick estimate (src/quick_estimate.py), which
+# factorises one matrix per room state; nothing else uses SciPy (Alex, 2026-12-30).
+scipy~=1.18.1

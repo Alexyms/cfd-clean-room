@@ -2,7 +2,8 @@
 
 Run from the repository root with the project's interpreter:
 
-    python docs/reports/probe120/tables120.py
+    python docs/reports/probe120/tables120.py            # writes tables120.md
+    python docs/reports/probe120/tables120.py --check    # exit 1 if it is stale
 
 It reads the product's release records (``results/decision/release_records.h5``,
 local) and prompt 108's runs of record (``results/builder108/runs/``, local),
@@ -10,7 +11,9 @@ and writes ``docs/reports/probe120/tables120.md`` beside this script. Main's
 decision reference is loaded from git at ``f2849fb`` (``git show``), so each
 finding's reproduction on main and the branch's answer are computed side by
 side from the same records. Nothing here is a solver: every number is a
-function of the records and the code named in its table.
+function of the records and the code named in its table. The candidate rules
+are the four prompt 120 made: a rule added since is left out, so the tables
+stay that round's.
 """
 
 import itertools
@@ -44,6 +47,8 @@ RUNS = ROOT / "results" / "builder108" / "runs"
 PAGE = ROOT / "configs" / "decision" / "page.yaml"
 BATCH = ROOT / "configs" / "decision" / "release_batch.yaml"
 OUT = Path(__file__).with_name("tables120.md")
+# The geometric candidate rules of prompt 120; later rounds added others.
+RULES_THEN = (dr.ON_FLOOR_RETURNS, dr.ON_DOOR_LEAVES, dr.IN_NARROW_GAPS)
 
 
 def main_reference() -> types.ModuleType:
@@ -90,13 +95,15 @@ class Room:
         with h5py.File(RECORDS, "r") as handle:
             self.cells = handle["point_cell"][()]
         self.stand = rb.stand_only(self.config, self.mesh, self.cells)
-        self.excluded = rb.candidate_exclusions(
+        found = rb.candidate_exclusions(
             self.config,
             self.mesh,
             self.cells,
             self.rules.door_segments,
             self.rules.narrowest,
+            self.rules.door_clearance,
         )
+        self.excluded = {name: found[name] for name in RULES_THEN}
         self.new = dr.with_candidate_rule(self.records, self.excluded, PAGE)
         self.old_ruled = self.main.with_candidate_rule(self.old, self.stand, MAIN_PAGE)
         self.configured = np.nonzero(self.records.point_configured)[0].tolist()
@@ -481,7 +488,8 @@ def leftovers() -> str:
     )
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    """Write the tables, or with ``--check`` compare them; the exit status."""
     write_main_page()
     room = Room()
     parts = [
@@ -515,10 +523,15 @@ def main() -> int:
         "from the stored frames, a lower bound on the steps' own.\n\n",
         leftovers(),
     ]
-    OUT.write_text("".join(parts), encoding="utf-8", newline="\n")
+    text = "".join(parts)
+    if "--check" in argv:
+        stale = OUT.read_text(encoding="utf-8") != text
+        print(f"{OUT.name} is {'stale' if stale else 'current'}")
+        return int(stale)
+    OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {OUT}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

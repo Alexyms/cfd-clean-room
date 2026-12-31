@@ -1,0 +1,130 @@
+# The states of the vented room that one sensor layout is chosen over (prompt 126;
+# REQ-D09), and the quick estimate's own numbers (src/quick_estimate.py).
+#
+# A state is the room of configs/clean_room_vents.yaml with parts removed: a
+# boundary segment by its name (the opening becomes a wall), or the ceiling
+# filters over a span of x. Nothing is moved or resized. Each state is steady: a
+# machine that switches during a release is not covered.
+#
+# Two assumptions stand in for the room's fans, which are not modelled:
+# - a blocked return: the other returns carry its air, at the supply's unchanged
+#   flow (the returns state no velocity, so they share what is left at one face
+#   velocity, as in the base);
+# - a removed filter: its air is missing from the supply. The filters that remain
+#   hold their face velocity, and the returns carry that much less.
+#
+# Every number the estimate shares with the release batches (the release, the
+# spots, the places, the noise floor, the class limit, the run's length) is read
+# from the batch named here, not repeated.
+room_states:
+  base: ../clean_room_vents.yaml
+  batch: release_batch_vents.yaml
+
+  # The estimate's march and its scheme.
+  estimate:
+    # Seconds a step, while the dust is released and spreads and after it.
+    first_step: 0.5
+    later_step: 2.0
+    later_from: 70.0      # s after the release's start: where the later step begins
+    # The share of the central face value in the advective flux; the rest is
+    # upwind. A linear blend, so that one matrix serves every release: the
+    # solver's limited QUICK (ADR-011 C) depends on the field it carries. The
+    # pilot's value, kept as it was and not tuned against the full batches.
+    central_share: 0.95
+
+  # A flow at the room's own iteration cap (the base's max_simple_iter, which is
+  # not changed) goes on to a later one only while it is still settling: when its
+  # residual fell at least this many times over its last iterations. Any other has
+  # no answer. One rule for every state (Alex, 2026-12-30).
+  continued:
+    to: 20000             # outer iterations
+    over: 3000            # the last iterations looked at
+    fall: 10.0            # times
+
+  # What the estimate must reproduce of the three full batches before anything is
+  # chosen with it (prompt 126, section 0). Shares are fractions.
+  gate:
+    pairs_agree: 0.98     # of the place and release pairs, at least
+    share_mean: 0.03      # estimate less full, the mean over the layouts, at most
+    share_sd: 0.015       # and its standard deviation, at most
+    median: 0.05          # of the full batch's median clean time, at most
+    not_clean: 5          # spots not shown clean, estimate against full, at most
+    # The layouts compared: a random first place, then each next one drawn among
+    # the places that add the most, so they are good and unlike one another.
+    layouts: 400
+    sensors: 4
+    drawn_from: 60
+    seed: 126
+
+  # The layouts chosen: how many sensors.
+  counts: [4, 8]
+  # The state the room is in unless something fails or is switched off.
+  normal: normal
+  # The weight of normal running in the report's second weighting (every state
+  # counts the same in the first).
+  normal_weight: 10
+
+  # Chosen over.
+  planned:
+    normal:
+      words: Normal running
+    vents_off:
+      words: Every machine vent off
+      remove: [rack_intake, rack_discharge, etch_exhaust]
+    rack_fan_off:
+      words: The rack's fan off
+      remove: [rack_intake, rack_discharge]
+    etch_exhaust_off:
+      words: The etch chamber's exhaust off
+      remove: [etch_exhaust]
+    return_1_blocked:
+      words: Floor return 1 (by the door) blocked
+      remove: [floor_return_1]
+    return_2_blocked:
+      words: Floor return 2 (rack to litho tool) blocked
+      remove: [floor_return_2]
+    return_3_blocked:
+      words: Floor return 3 (litho tool to etch chamber) blocked
+      remove: [floor_return_3]
+    return_4_blocked:
+      words: Floor return 4 (etch chamber to hood bench) blocked
+      remove: [floor_return_4]
+    hood_off:
+      words: The hood's exhaust off
+      remove: [hood_exhaust]
+    filters_left_out:
+      words: Filters missing over x 0.5 to 1.9 m
+      filters_missing: [[0.5, 1.9]]
+    filters_rack_out:
+      words: Filters missing over x 1.9 to 3.4 m
+      filters_missing: [[1.9, 3.4]]
+    # In the place of x 4.8 to 6.2 m, which has no answer (Alex, 2026-12-30).
+    filters_right_out:
+      words: Filters missing over x 6.2 to 7.5 m
+      filters_missing: [[6.2, 7.5]]
+
+  # Scored on and never chosen over.
+  held_back:
+    returns_1_and_4_blocked:
+      words: Floor returns 1 and 4 blocked
+      remove: [floor_return_1, floor_return_4]
+    hood_off_filters_rack_out:
+      words: The hood's exhaust off, filters missing over x 1.9 to 3.4 m
+      remove: [hood_exhaust]
+      filters_missing: [[1.9, 3.4]]
+    return_4_blocked_rack_fan_off:
+      words: Floor return 4 blocked, the rack's fan off
+      remove: [floor_return_4, rack_intake, rack_discharge]
+    returns_2_and_3_blocked_hood_off:
+      words: Floor returns 2 and 3 blocked, the hood's exhaust off
+      remove: [floor_return_2, floor_return_3, hood_exhaust]
+
+  # Given no answer: tried, and at the room's cap the residual of neither was
+  # still falling.
+  unsettled:
+    filters_litho_out:
+      words: Filters missing over x 3.4 to 4.8 m
+      filters_missing: [[3.4, 4.8]]
+    filters_etch_out:
+      words: Filters missing over x 4.8 to 6.2 m
+      filters_missing: [[4.8, 6.2]]

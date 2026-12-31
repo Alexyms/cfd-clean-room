@@ -174,6 +174,12 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_site_figures.svg", f"{VIEWS_PACKAGE}::SiteFiguresView"),
     ("view_site_figures_inputs.svg", f"{VIEWS_PACKAGE}::SiteFiguresInputsView"),
     ("view_site_figures_record.svg", f"{VIEWS_PACKAGE}::SiteFiguresRecordView"),
+    # Prompt 126: the script of the website's rooms.
+    ("view_site_data.svg", f"{VIEWS_PACKAGE}::SiteDataView"),
+    ("view_site_data_inputs.svg", f"{VIEWS_PACKAGE}::SiteDataInputsView"),
+    ("view_site_data_record.svg", f"{VIEWS_PACKAGE}::SiteDataRecordView"),
+    ("view_quick_estimate.svg", f"{VIEWS_PACKAGE}::QuickEstimateView"),
+    ("view_quick_estimate_inputs.svg", f"{VIEWS_PACKAGE}::QuickEstimateInputsView"),
 )
 # The functions and their links (prompt 115; directed since prompt 116): the
 # logical layer's own definition, drawn whole. It holds eight parts with no

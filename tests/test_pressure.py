@@ -1433,9 +1433,16 @@ class TestConjugateGradient:
 
     @staticmethod
     def _blas_threads() -> int:
-        """The BLAS pool's thread count as the process reports it now."""
+        """The thread count, as the process reports it now, of the BLAS the solver limits.
+
+        SciPy carries a BLAS of its own (prompt 126: the quick estimate loads
+        it), which the pressure solve never calls and does not limit.
+        """
+        limited = {lib["filepath"] for lib in pressure._BLAS_CONTROLLER.info()}
         return max(
-            lib["num_threads"] for lib in threadpool_info() if lib["user_api"] == "blas"
+            lib["num_threads"]
+            for lib in threadpool_info()
+            if lib["user_api"] == "blas" and lib["filepath"] in limited
         )
 
     @pytest.mark.parametrize("path", ["conjugate_gradient", "correct"])

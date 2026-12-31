@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 9b93c19aaafb38a9). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 467aa87473d7dbb3). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `9b93c19aaafb38a9`
+- Model hash: `467aa87473d7dbb3`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -76,6 +76,8 @@
 | `pressure` | `src/pressure.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `pressure` | `src/pressure.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `pressure` | `src/pressure.py` | modelled | `layoutIn` | `~LayoutPort` | in `StaggeredLayout`, read-only; in `EdgeCellInputs[0..*]`, read-only |
+| `quick_estimate` | `src/quick_estimate.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `quick_estimate` | `src/quick_estimate.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `recordOut` | `ReleaseRecordPort` | out `ReleaseRecord`, read-only |
@@ -86,6 +88,9 @@
 | `scenarios` | `src/scenarios.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `scenarios` | `src/scenarios.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scenarios` | `src/scenarios.py` | modelled | `planOut` | `IntervalPlanPort` | out `IntervalPlan[1..*]`, read-only |
+| `site_data` | `scripts/site_data.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `site_data` | `scripts/site_data.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
+| `site_data` | `scripts/site_data.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |
 | `site_figures` | `scripts/site_figures.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `site_figures` | `scripts/site_figures.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `site_figures` | `scripts/site_figures.py` | modelled | `recordIn` | `~ReleaseRecordPort` | in `ReleaseRecord`, read-only |

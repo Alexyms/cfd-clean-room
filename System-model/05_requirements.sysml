@@ -1442,7 +1442,7 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
-    /* --- Decision tools (Alex, 2026-12-11; REQ-D08 2026-12-15): REQ-D01 to REQ-D08 --- */
+    /* --- Decision tools (Alex, 2026-12-11; REQ-D08 2026-12-15; REQ-D09 2026-12-30): REQ-D01 to REQ-D09 --- */
 
     requirement def <'REQ-D01'> REQ_D01 {
         doc /*
@@ -1593,6 +1593,28 @@ package CFD_Requirements {
         doc verifiedBy /*
          * test (records of two rooms read by the reference and the page; the comparison's measures
          * equal the reference's for each room); inspection (the page names each room's class).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-D09'> REQ_D09 {
+        doc /*
+         * For a stated list of room states, the tool shall propose one sensor layout chosen over all
+         * of them, and shall report for each state the share it detects, beside the share of the
+         * layout chosen for normal running. A state whose flow does not stop by the stopping rule
+         * shall be named and given no share. A share from the quick estimate shall be labelled an
+         * estimate.
+         */
+        doc rationale /*
+         * A layout chosen for normal running can lose much of its share when something fails, and an
+         * owner can name the failures the building must ride out: a blocked return, a fan off, a
+         * filter out. The tool protects against the failures listed and promises nothing about
+         * others. Added 2026-12-30 (Alex; prompt 126).
+         */
+        doc verifiedBy /*
+         * test (the estimate against the full batches in three rooms by the stated gate, a planted
+         * defect failing it; the dust it carries conserved; the choice against every pair on a small
+         * case; an unsettled flow refused; the report's shares regenerated from the records).
          */
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
@@ -3341,6 +3363,7 @@ package CFD_Requirements {
     satisfy requirement d06 : REQ_D06 by tool.supportDecisions;
     satisfy requirement d07 : REQ_D07 by sim.decision_page;
     satisfy requirement d08 : REQ_D08 by tool.supportDecisions;
+    satisfy requirement d09 : REQ_D09 by tool.supportDecisions;
 
     satisfy requirement u01 : REQ_U01 by tool.supportDecisions;
     satisfy requirement u02 : REQ_U02 by tool.supportDecisions;

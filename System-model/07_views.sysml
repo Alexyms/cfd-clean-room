@@ -741,4 +741,87 @@ package CFD_Views {
         interface recordToSiteFigures : ReleaseRecordContract
             connect release_batch.recordOut to site_figures.recordIn;
     }
+
+    part def QuickEstimateView {
+        doc /*
+         * The quick estimate of a room state (prompt 126), and what it reads
+         * of the other parts.
+         */
+        part quick_estimate;
+        part release_batch;
+        part io_manager;
+        part scenarios;
+        part boundary_vents;
+        part boundary_registry;
+
+        dependency quickEstimateReadsTheBatch from quick_estimate to release_batch;
+        dependency quickEstimateReadsRunFiles from quick_estimate to io_manager;
+        dependency quickEstimateReadsFlowFingerprint from quick_estimate to scenarios;
+        dependency quickEstimateFindsTheFans from quick_estimate to boundary_vents;
+        dependency quickEstimateBuildsTheRegistry from quick_estimate to boundary_registry;
+    }
+
+    part def QuickEstimateInputsView {
+        doc /*
+         * What the quick estimate is given: the configuration and the mesh.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part quick_estimate {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToQuickEstimate : ConfigurationContract
+            connect config.configOut to quick_estimate.configIn;
+        interface gridToQuickEstimate : GridContract
+            connect mesh.gridOut to quick_estimate.gridIn;
+    }
+
+    part def SiteDataView {
+        doc /*
+         * The script that writes a room's data file for the website (prompt
+         * 126), and what it reads of the other parts.
+         */
+        part site_data;
+        part decision_reference;
+        part page_data;
+        part site_figures;
+        part io_manager;
+
+        dependency siteDataAsksTheReference from site_data to decision_reference;
+        dependency siteDataReadsThePagesRules from site_data to page_data;
+        dependency siteDataReadsAsTheFigures from site_data to site_figures;
+        dependency siteDataReadsRunFiles from site_data to io_manager;
+    }
+
+    part def SiteDataInputsView {
+        doc /*
+         * What a room's data file is given: the configuration and the mesh. The
+         * release record is SiteDataRecordView's, which keeps each drawing
+         * under the renderer's limit.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part site_data {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToSiteData : ConfigurationContract
+            connect config.configOut to site_data.configIn;
+        interface gridToSiteData : GridContract
+            connect mesh.gridOut to site_data.gridIn;
+    }
+
+    part def SiteDataRecordView {
+        doc /*
+         * The release record a room's data file reads from the release batch.
+         */
+        part release_batch { port recordOut : ReleaseRecordPort; }
+        part site_data { port recordIn : ~ReleaseRecordPort; }
+
+        interface recordToSiteData : ReleaseRecordContract
+            connect release_batch.recordOut to site_data.recordIn;
+    }
 }
