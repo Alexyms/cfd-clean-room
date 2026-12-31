@@ -79,4 +79,4 @@ The compiled C++ core and the CUDA device are optional and make long runs practi
 
 ## License
 
-TBD
+MIT. See [LICENSE](LICENSE).
