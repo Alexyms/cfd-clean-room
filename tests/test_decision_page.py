@@ -1655,6 +1655,7 @@ class Shown:
     rules: list[tuple[str, int, str]]
     left_out: int
     back_link: str
+    floor_returns: int
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1820,6 +1821,10 @@ def read_shown(
         ],
         left_out=int(low.sum()),
         back_link=str(page_section["back_link"]),
+        floor_returns=sum(
+            b.get("location") == "bottom" and str(b["type"]).endswith("_outlet")
+            for b in base["boundaries"].values()
+        ),
     )
 
 
@@ -2321,11 +2326,12 @@ def fixed_rows(shown: Shown) -> list[list[str]]:
     """The fixed assumptions' table: name, value and source of each row, from the configuration."""
     width, height, nx, ny = shown.room
     confirmed = shown.cap - shown.onset - shown.hold
+    returns = "return" if shown.floor_returns == 1 else "returns"
     return [
         [
             "Airflow",
-            "normal operation: the ceiling's HEPA supply, the four floor returns and the "
-            "hood exhaust running",
+            "normal operation: the ceiling's HEPA supply, the "
+            f"{shown.floor_returns} floor {returns} and the hood exhaust running",
             "fixed: the one airflow every release was simulated in",
         ],
         [
@@ -2475,6 +2481,7 @@ class TestWhatThePageShows:
             f"second per metre of depth in each of the {len(shown.emission)} sizes for "
             f"{shown.release_duration:g} s"
         )
+        assert shown.floor_returns == 4
         assert default["rows"]["fixed-body"] == fixed_rows(shown)
         # Each region's box and weight as the page hands them to the answers.
         assert default["regions"] == [
@@ -2498,6 +2505,30 @@ class TestWhatThePageShows:
             f"the true release, at {shown.spot_words(spot)},"
             in texts["answer-backtrack"]
         )
+
+    @pytest.mark.parametrize("left", [3, 1])
+    def test_the_floor_returns_are_the_rooms_own(
+        self, trial: dict, tmp_path: Path, left: int
+    ) -> None:
+        """On data for a room with three returns, or one, the airflow row says so (prompt 126)."""
+        meta, blob = page_data.build(trial["records"], trial["page"])
+        returns = [b for b in meta["room"]["boundaries"] if b["edge"] == "bottom"]
+        assert len(returns) == 4
+        for blocked in returns[left:]:
+            meta["room"]["boundaries"].remove(blocked)
+        page_data.write(tmp_path, page_data.render(meta, blob))
+        trial_shown = read_shown(
+            "fewer",
+            tmp_path / page_data.DATA_FILE,
+            trial["records"],
+            trial["folder"] / "batch.yaml",
+            trial["folder"] / "page.yaml",
+        )
+        fewer = replace(trial_shown, floor_returns=left)
+        rows = drive(fewer, [snap("fewer")])["snapshots"][0]["rows"]["fixed-body"]
+        assert rows == fixed_rows(fewer)
+        word = "1 floor return and" if left == 1 else "3 floor returns and"
+        assert word in rows[0][1]
 
     def test_weighted_regions(self, shown: Shown) -> None:
         """Each region weighted by REGION_WEIGHTS through its slider."""

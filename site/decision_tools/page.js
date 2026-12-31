@@ -756,10 +756,13 @@
     setText("spot-count", String(R.nSpots));
     $("back-link").setAttribute("href", R.meta.page.back_link);
     const litres = (a.counter_flow_rate * 60000).toFixed(1);
+    // This room's own floor returns: a room with one blocked or missing has fewer.
+    const returns = room.boundaries.filter((b) => b.edge === "bottom" && b.type.endsWith("_outlet")).length;
     const fixed = [
       [
         "Airflow",
-        "normal operation: the ceiling's HEPA supply, the four floor returns and the hood exhaust running",
+        `normal operation: the ceiling's HEPA supply, the ${returns} floor ` +
+          `${returns === 1 ? "return" : "returns"} and the hood exhaust running`,
         "fixed: the one airflow every release was simulated in",
       ],
       [
