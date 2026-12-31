@@ -442,8 +442,7 @@ The answer below keeps 1e-3, as the rule says. At 1e-4 its conclusion is the sam
 | 2.5 cm | Three-stage | 3.5 | 4 | 2.80 |
 <!-- end limits -->
 
-Each limit is only as fine as the numbers tried, and all but one were climbed in single precision:
-in double, only the two-step scheme at 5 cm was. At 5 cm the two-step scheme's largest speed had
+Each limit is only as fine as the numbers tried. At 5 cm the two-step scheme's largest speed had
 already begun to rise at its limit, without crossing the growth threshold. The 1.67 cm grid was not
 climbed: it was run for 2,000 steps at the Courant numbers it is timed at, 80 percent of the lower
 of the other two grids' limits, and was steady at both.
@@ -521,7 +520,7 @@ dark bands along the floor. Over each box it slows and turns aside, and it leave
 fast sheets that run down beside the box. Between sheet and box is slow, uneven air that turns back
 on itself, widest on the litho tool's left. The level plane shows those pockets around the three
 tall boxes, irregular along the depth, which a 2D model cannot show. Most of the room away from the
-boxes moves at about the supply's speed.
+boxes is quiet.
 
 **There are ripples one cell wide**: faint stripes along the thin sheets above the edges of the
 returns, and grain around the boxes. Central differences make them where a layer is

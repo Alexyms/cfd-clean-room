@@ -318,13 +318,26 @@ No requirement's text changed.
 | --- | --- |
 | Review 124 S3: the starting points of the drawn streamlines are literals in `scripts/site_data.py` | Moving them to a file is a change of the script's inputs, not a wording |
 | Review 124 S7: the website's page does not yet read the rooms' files | The website's repository, Alex's |
-| Review 124 S6, the region label "over the hood bench": it also holds spots beside the wall | The label is in the committed record `probe124/rooms.json`; a note in the report says what it holds |
+| Review 124 S6, the region label "over the hood bench": it also holds spots beside the wall | The label is in the committed record `probe124/rooms.json`; what it holds is under Corrections to past reports, below |
 | Test 125 S2: some sentences of the speed probe restate a table | Phase 8 rewrites them when it opens |
 | Test 126 S6, the march's test of a release that has left | Its two sides differ by one step of one reading, and no short test separates them |
 | Review 126 S6: REQ-D09 does not mention the later cap | Model feedback, below |
 
 Review 124 S2 and S4 and review 126 S2 were already closed by prompt 126, by Alex on 2026-12-30 and
 by test 126.
+
+### Corrections to past reports
+
+A past pass's report is a record and is not rewritten, so what reviews and tests found to correct in
+three of them is written here.
+
+| Report | Where | What it says | Correction |
+| --- | --- | --- | --- |
+| [Failed room](failed_room.md) | Where the spots not shown clean are, the row "over the hood bench (y 0.9 to 2 m)" | 5, 5 and 6 of 42 | The row takes in the spots beside the right wall at those heights too (review 124 S6). |
+| [Failed room](failed_room.md) | Checks, the default room's usable places | 2,068, as in prompt 122's record | 2,068 stands. Prompt 124's text gave 2,072, which was not reproduced, and the report does not say so (review 124 S6). |
+| [Planned failures](planned_failures.md) | Checks | 94 and 18 tests, and 36 planted defects | These are that pass's counts. Tests have been added since, and the count to read is a run's own (review 126 S5). |
+| [Speed probe](phase8_speed_probe.md) | The largest stable steps, "Each limit is only as fine as the numbers tried" | The precision is in the table before it, not in the sentence | All but one were climbed in single precision. In double, only the two-step scheme at 5 cm was (test 125 S1). |
+| [Speed probe](phase8_speed_probe.md) | The picture's description | "Most of the room away from the boxes is quiet." | It moves at about the supply's speed (test 125 S3). |
 
 ### Model feedback
 

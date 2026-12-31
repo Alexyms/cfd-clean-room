@@ -303,15 +303,15 @@ the least a state can cost. A state takes about two to three minutes, against a 
 
 ## Checks
 
-- `tests/test_quick_estimate.py` covers the estimate, the choice and the script on small
+- `tests/test_quick_estimate.py` (94 tests) covers the estimate, the choice and the script on small
   rooms: the dust released is in the air or gone by an outlet, to 1e-10 at three times; a fan returns
   what it draws; the march equals its equations solved directly; an unsettled flow is refused; a
   capped flow goes on only by the rule; and the choice of two equals the best of every pair.
-- Planted defects, each in a copy of the tree, some of them in the iteration rule. The first
+- 36 planted defects, each in a copy of the tree, seven of them in the iteration rule. The first
   round missed four (the central weights reversed, a source spread by cells instead of volume, a place
-  at the floor not counted, a spot dirty at the end called clean). Tests were added, and all
+  at the floor not counted, a spot dirty at the end called clean). Three tests were added, and all 36
   are caught. Every line and branch of `src/quick_estimate.py` is covered.
-- `tests/test_planned_failures.py` holds the report's tables to the numbers, the gate in
+- `tests/test_planned_failures.py` (18 tests) holds the report's tables to the numbers, the gate in
   the three rooms and the coarse grid's failure of it, every estimate to its label, and the held-back
   predictions to the committed file; on the machine of record, the numbers to the records.
 
