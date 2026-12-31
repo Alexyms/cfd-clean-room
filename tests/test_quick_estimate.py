@@ -272,6 +272,54 @@ class TestTheMatrix:
         assert -matrix[b, c] == pytest.approx(1.6 * NU_T / 0.7)
         assert -matrix[a, row[30 * 160 + 3]] == pytest.approx(NU_T / 0.7)
 
+    def test_cells_of_different_sizes_are_weighed_by_their_sizes(
+        self, plan: qe.ReleasePlan
+    ) -> None:
+        """On a stretched mesh the central face value lies on the line between the centres.
+
+        And a release spreads by volume: each cell of its box fills at one rate.
+        """
+        raw = yaml.safe_load((CONFIGS / "clean_room_vents.yaml").read_text("utf-8"))
+        raw["domain"] |= {"nx": 160, "ny": 60}
+        raw["mesh"] = {axis: {"stretch_ratio": 1.03} for axis in ("x", "y")}
+        # The fan's two openings no longer match on these faces.
+        for name in ("rack_intake", "rack_discharge"):
+            del raw["boundaries"][name]
+        config = SimConfig.from_dict(raw)
+        mesh = Mesh(config)
+        ny, nx = mesh.cell_type.shape
+        carried = qe.DustTransport(
+            qe.SettledFlow(
+                config,
+                mesh,
+                np.full((ny, nx + 1), 0.2),
+                np.full((ny + 1, nx), -0.3),
+                np.zeros((ny, nx)),
+            ),
+            central_share=1.0,
+        )
+        j, i = 40, 20
+        here, right, above = carried.rows_of(np.array([(j, i), (j, i + 1), (j + 1, i)]))
+        dx, dy = mesh.dx_cell, mesh.dy_cell
+        assert dx[i] != pytest.approx(dx[i + 1], rel=0.01)
+        assert carried.matrix[here, right] == pytest.approx(
+            0.2 * dy[j] * dx[i] / (dx[i] + dx[i + 1])
+        )
+        assert carried.matrix[here, above] == pytest.approx(
+            -0.3 * dx[i] * dy[j] / (dy[j] + dy[j + 1])
+        )
+        # What the lower cell loses by the face is the upper one's gain.
+        assert -carried.matrix[right, here] == pytest.approx(
+            0.2 * dy[j] * dx[i + 1] / (dx[i] + dx[i + 1])
+        )
+        assert -carried.matrix[above, here] == pytest.approx(
+            -0.3 * dx[i] * dy[j + 1] / (dy[j] + dy[j + 1])
+        )
+        rate = carried.source(few(plan, 1))[:, 0] / carried.volume
+        filled = rate[rate > 0.0]
+        assert np.ptp(carried.volume[rate > 0.0]) > 0.0
+        assert filled == pytest.approx(filled[0])
+
     def test_a_flow_of_another_mesh_is_refused(
         self, flow: qe.SettledFlow, spec: qe.StatesSpec
     ) -> None:
@@ -376,6 +424,35 @@ class TestTheMarch:
         for hold, shown in ((590.0 - clean, clean), (590.5 - clean, math.inf)):
             held = dataclasses.replace(one, hold=hold)
             assert qe.march(transport, held, place, spec.estimate).clean[0] == shown
+
+    def test_a_room_dirty_to_the_end_is_not_shown_clean(
+        self, transport: qe.DustTransport, plan: qe.ReleasePlan, spec: qe.StatesSpec
+    ) -> None:
+        """Never below the limit after its first reading above it: no time, not zero."""
+        one = dataclasses.replace(few(plan, 1), limit=1.0e-300, end=90.0, hold=1.0)
+        made = qe.march(transport, one, np.array([[59, 0]]), spec.estimate)
+        assert made.clean.tolist() == [math.inf]
+
+    def test_a_reading_at_the_floor_detects(
+        self, transport: qe.DustTransport, plan: qe.ReleasePlan, spec: qe.StatesSpec
+    ) -> None:
+        """REQ-D02's "reaches": the floor put at a place's own highest reading, and just above."""
+        one = few(plan, 1)
+        cell = np.argwhere(transport.source(one)[:, 0] > 0.0)[0, 0]
+        place = np.array([np.unravel_index(transport.air[cell], transport.shape)])
+        highest = 0.0
+
+        def watch(
+            time: float, step: float, active: np.ndarray, field: np.ndarray
+        ) -> None:
+            nonlocal highest
+            highest = max(highest, *field[cell].tolist())
+
+        qe.march(transport, one, place, spec.estimate, watch=watch)
+        for floor, seen in ((highest, True), (np.nextafter(highest, math.inf), False)):
+            at = dataclasses.replace(one, floor=float(floor))
+            made = qe.march(transport, at, place, spec.estimate)
+            assert made.detected.tolist() == [[seen]]
 
     @pytest.mark.parametrize(
         ("change", "match"),
