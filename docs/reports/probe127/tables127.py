@@ -50,7 +50,6 @@ SUITE_FILES = {
     "WSL2, the device's": "linux_cuda.xml",
     "CTest, all but the device's": "ctest_core.xml",
     "CTest, the `cuda` label": "ctest_cuda.xml",
-    "The device's parity modules": "parity_cuda.xml",
 }
 # docs/reports/probe108/tables108.md, R1's last row.
 PHASE_6_COVERAGE = (8395, 8395, 2996, 2996, 19)
@@ -194,6 +193,9 @@ def collect() -> dict:
         paths = sorted(folder.glob(pattern))
         if paths:
             suites.append({"name": name, **tally(list(outcomes(paths).values()))})
+    device = outcomes([folder / "linux_cuda.xml"])
+    parity = [got for test, got in device.items() if "test_core_cuda_" in test]
+    suites.append({"name": "Of the device's, its parity modules", **tally(parity)})
     by_tier = {}
     for system in ("linux", "windows"):
         got = outcomes(sorted(folder.glob(f"{system}_*.xml")))
