@@ -1,0 +1,29 @@
+# The changes to the hood bench the quick estimate compares (prompt 128, section 1).
+#
+# Each is the room as designed (configs/clean_room_vents.yaml) with one thing
+# changed: the bench's extent (metres; the keys not named stay the room's), or
+# one floor vent added behind it. A vent added here states no velocity, as the
+# room's floor returns state none, so the five share the flow and it is balanced.
+# The bench as designed stands on the floor, x 6.4 to 7.6 m, y 0 to 0.9 m, with a
+# gap of 0.4 m between it and the wall.
+#
+# The first entry is the one the full simulation tests (section 2).
+changes:
+  raised_20:
+    words: Bench raised 20 cm
+    bench: {y_start: 0.2, y_end: 1.1}
+  raised_10:
+    words: Bench raised 10 cm
+    bench: {y_start: 0.1, y_end: 1.0}
+  opened_20:
+    words: Bench opened 20 cm underneath, its top where it was
+    bench: {y_start: 0.2}
+  against_wall:
+    words: Bench against the wall
+    bench: {x_start: 6.8, x_end: 8.0}
+  vent_10:
+    words: Floor vent of 10 cm in the gap
+    vent: {x_start: 7.75, x_end: 7.85}
+  vent_30:
+    words: Floor vent of 30 cm in the gap
+    vent: {x_start: 7.65, x_end: 7.95}
