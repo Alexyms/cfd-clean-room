@@ -15,8 +15,8 @@ estimate ended, at about 600 s, before the room was clean and had stayed clean f
 What the records say:
 
 - **Raising the bench 20 cm clears the pocket, in this 2D slice.** By full simulation, none of the 13
-  spots that were never shown clean and that the bench does not cover is left: below 2 m, the slowest spot near
-  the bench clears in 73 s.
+  spots that were never shown clean and that the bench does not cover is left. The slowest spot near
+  the bench, below 2 m, clears in 73 s.
 - **It moves no comparable problem elsewhere, on what was run.** The air over the bench now turns down
   into the gap, so spots above and beside it clear up to 38 s later than before, all of them within
   70 s. The slow spots under the ceiling by the two side walls and on the left side of the room are
