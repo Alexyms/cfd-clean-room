@@ -3533,7 +3533,7 @@ def view_links(
     dict[str, tuple[str, frozenset[str]]], dict[str, tuple[str, frozenset[str]]]
 ]:
     """The kinds and satisfy links REQUIREMENTS.md shows, register and obligations."""
-    status = text.split("## Status and links")[1].split("## Obligations")[0]
+    status = text.split("## Status and links")[1].split("\n## ")[0]
     register = {
         cells[0]: (cells[2], frozenset(cells[3].split(", ")))
         for line in status.splitlines()
@@ -3553,12 +3553,12 @@ class TestTheClassification:
     """Every model requirement's kind and satisfy links as the design's table says (prompt 115)."""
 
     def test_the_tables_counts_are_its_own(self) -> None:
-        """The table as read: 75 rows, 56 capabilities and 19 design constraints, and REQ-V04."""
+        """The table as read: 76 rows, 57 capabilities and 19 design constraints, and REQ-V04."""
         rows, functions = classification(LOGICAL_LAYER.read_text(encoding="utf-8"))
         kinds = [
             kind for identifier, (kind, _) in rows.items() if identifier != "REQ-V04"
         ]
-        assert (len(kinds), kinds.count(st.KIND_CAPABILITY)) == (75, 56)
+        assert (len(kinds), kinds.count(st.KIND_CAPABILITY)) == (76, 57)
         assert rows["REQ-V04"] == (st.KIND_CAPABILITY, frozenset({"recordAndPresent"}))
         assert functions == {
             "defineTheRoom",
