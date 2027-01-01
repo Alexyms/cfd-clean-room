@@ -369,8 +369,9 @@ date. Everything else it held is in the phase reports, the ADRs and the change r
   the cavity's score keeps dropping the row beside the wall, which changes the 20x20 score alone;
   issue 58 was closed on 2026-10-12. Issue 53's last two items, recommended closed on 2026-10-16, and issue 69, an
   outlet that covers no face of the mesh, are open on GitHub.
-- **The retired review action's repository secret and GitHub App** are still installed (2026-09-23).
-  Removing them is Alex's.
+- The retired review action's repository secret is gone (checked
+  2026-12-31). The Claude GitHub App stays, since other Claude features
+  share it.
 
 ## Phase Gate Criteria
 

@@ -52,8 +52,7 @@ For Alex:
 
 - the Phase 7 verdict, and publishing the website's pages, which are a draft until he has read
   them;
-- the additions to the system model and the model feedback listed in the Phase 7 report;
-- removing the retired review action's repository secret and GitHub App.
+- the additions to the system model and the model feedback listed in the Phase 7 report.
 
 For a later phase, each with its record in the Phase 7 report's list of what is carried:
 
