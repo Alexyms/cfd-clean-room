@@ -13,7 +13,7 @@ A simulation of the air and the dust in a semiconductor clean room, and the deci
 
 ## What it found
 
-Coverage is the share of simulated small dust releases that at least one sensor of a layout detects.
+Coverage is the share of simulated small dust releases that at least one sensor of a layout detects. The first three results are for the room with two machines' own vents off, the server rack's fan and the etch chamber's exhaust (422 release spots). The last two start from the room as designed, with those vents running (407 release spots; the room after the two failures has five more).
 
 - **Four sensors placed by the tool detect 45.7% of releases, against 20.4% for the four first configured.** Measured on 422 release spots, scored on releases kept out of the choice. The layout is for this room: choose it from one half of the room and it sees almost nothing in the other. [Record](docs/reports/probe122/tables122.md)
 - **One reading narrows the source to a region, not a spot.** For a detected release, half the time 59 or more of the 422 spots fit the reading, spread over about 3 m. Every detection came from one sensor alone, so there was no second reading to compare. [Record](docs/reports/probe122/tables122.md)
@@ -66,7 +66,7 @@ python -m pytest tests/test_poiseuille.py -v
 python scripts/view_field.py val002_20x20
 ```
 
-The test solves channel flow and compares it with the exact answer; it takes one to two minutes. The last line solves the lid-driven cavity and writes a picture of the flow and its comparison with published values into `results/`.
+The test solves channel flow and compares it with the exact answer; it takes one to four minutes. The last line solves the lid-driven cavity and writes a picture of the flow and its comparison with published values into `results/`.
 
 The compiled C++ core and the CUDA device are optional and make long runs practical. They build under Linux or WSL2 with a C++20 compiler, CMake and Ninja, by `scripts/build_core.sh`, whose header explains the options. Tests that need them skip without them.
 

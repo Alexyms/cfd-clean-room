@@ -138,6 +138,9 @@ By tier, on each system:
 | none | Windows | 1 | 1 | 0 | 0 | 0 |
 <!-- end tiers -->
 
+The Windows tiers sum to 13 tests fewer than the Windows suite: 13 test modules of the compiled core
+skip whole there, and each counts as one skipped test with no tier.
+
 What is skipped on one system runs on the other: the decision page's tests need Node, which only
 Windows has here, and the compiled core's, the shell scripts' and the signal tests need Linux.
 The exception is 17 parity cases larger than any slice the budget sums, skipped everywhere, as at
