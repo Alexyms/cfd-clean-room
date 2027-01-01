@@ -2575,6 +2575,65 @@ package CFD_Verification {
         }
     }
 
+    verification def <'VC-U05-T'> VC_U05_UnseenFirstTrial {
+        doc /*
+         * The share of a layout the tool chose (prompt 128): at the settings the page's data hold a
+         * share on releases kept out of the choice for, that share before the best layout's own; at
+         * any other setting, and where the reader takes the best layout as their own, the share
+         * labelled as scored on the releases the layout was chosen on; and the unseen share read
+         * for its own records file alone. The 80x30 trial's runs, with made-up unseen shares, in CI.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::ci;
+            tests = (
+                "tests/test_decision_page.py::TestTheShareOfAChosenLayout[trial]",
+                "tests/test_decision_page.py::TestTheShareOfAChosenLayout::test_the_share_belongs_to_its_own_records"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u05;
+        }
+    }
+
+    verification def <'VC-U05-P'> VC_U05_UnseenFirstProduct {
+        doc /*
+         * The same page on the product's records with the shares measured on them, on the machine of
+         * record, which holds the records.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Test;
+            runsOn = RunsOn::machineOfRecord;
+            tests = "tests/test_decision_page.py::TestTheShareOfAChosenLayout[product]";
+            records = "docs/reports/bench_fix.md";
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u05;
+        }
+    }
+
+    verification def <'VC-U05-R'> VC_U05_UnseenFirstReports {
+        doc /*
+         * Each coverage of a chosen layout the README and a report written since REQ-U05 quote: the
+         * share on releases kept out of the choice first, and any share on the releases the layout
+         * was chosen on named as that.
+         */
+        @VerifyMeta {
+            method = VerificationMethod::Inspection;
+            runsOn = RunsOn::review;
+            records = (
+                "README.md",
+                "docs/reports/bench_fix.md"
+            );
+        }
+        subject system : CleanRoomSimulation;
+        objective {
+            verify u05;
+        }
+    }
+
     /* --- The flow solve (prompt 117) --- */
 
     verification def <'VC-S01'> VC_S01_Converged {

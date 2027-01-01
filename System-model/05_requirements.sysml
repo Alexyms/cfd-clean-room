@@ -1594,7 +1594,11 @@ package CFD_Requirements {
          * test (records of two rooms read by the reference and the page; the comparison's measures
          * equal the reference's for each room); inspection (the page names each room's class).
          */
-        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+        @ReqMeta {
+            status = RequirementStatus::deferred;
+            kind = RequirementKind::capability;
+            deferredTo = "Phase 8: comparing two rooms waits for a second room whose flow settles";
+        }
     }
 
     requirement def <'REQ-D09'> REQ_D09 {
@@ -1619,7 +1623,7 @@ package CFD_Requirements {
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
 
-    /* --- Usability (Alex, 2026-12-14): REQ-U01 to REQ-U04 --- */
+    /* --- Usability (Alex, 2026-12-14; REQ-U05 2027-01-01): REQ-U01 to REQ-U05 --- */
 
     requirement def <'REQ-U01'> REQ_U01 {
         doc /*
@@ -1684,6 +1688,24 @@ package CFD_Requirements {
          */
         doc verifiedBy /*
          * demonstration (timed on Alex's machine, the slowest control, recorded).
+         */
+        @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
+    }
+
+    requirement def <'REQ-U05'> REQ_U05 {
+        doc /*
+         * Where the page or a report quotes the coverage of a layout the tool chose, the share
+         * measured on releases kept out of the choice shall come first. A share measured on the
+         * releases used to choose the layout shall be labelled as such.
+         */
+        doc rationale /*
+         * The headline was 59.2, 50.2 and 46.9 percent before anyone scored a layout on releases it
+         * had not seen. Added 2027-01-01 (Alex; prompt 128). Reports written before it are records
+         * and keep their text.
+         */
+        doc verifiedBy /*
+         * test (the page: the share on unseen releases first at the settings the records hold one
+         * for, the label everywhere else); inspection (the README and the reports).
          */
         @ReqMeta { status = RequirementStatus::accepted; kind = RequirementKind::capability; }
     }
@@ -3369,6 +3391,7 @@ package CFD_Requirements {
     satisfy requirement u02 : REQ_U02 by tool.supportDecisions;
     satisfy requirement u03 : REQ_U03 by tool.supportDecisions;
     satisfy requirement u04 : REQ_U04 by tool.supportDecisions;
+    satisfy requirement u05 : REQ_U05 by tool.supportDecisions;
 
     satisfy requirement v04 : REQ_V04 by tool.recordAndPresent;
 

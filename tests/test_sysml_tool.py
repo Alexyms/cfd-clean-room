@@ -90,8 +90,9 @@ RAISED_REQUIREMENTS = [f"REQ-T{n:02d}" for n in range(15, 25)] + ["REQ-A08"]
 # The decision tools' requirements (Alex, 2026-12-11; prompt 112; REQ-D08
 # 2026-12-15, prompt 114; REQ-D09 2026-12-30, prompt 126): the model alone.
 DECISION_REQUIREMENTS = [f"REQ-D{n:02d}" for n in range(1, 10)]
-# The page's usability requirements (Alex, 2026-12-14; prompt 113): the model alone.
-USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 5)]
+# The page's usability requirements (Alex, 2026-12-14; prompt 113; REQ-U05
+# 2027-01-01, prompt 128): the model alone.
+USABILITY_REQUIREMENTS = [f"REQ-U{n:02d}" for n in range(1, 6)]
 # Approved with the logical layer (Alex, 2026-12-16; prompt 115): the model alone.
 RECORD_REQUIREMENTS = ["REQ-V04"]
 MODEL_ONLY_REQUIREMENTS = (
@@ -2216,6 +2217,77 @@ class TestPendingShown:
         assert "a second room (Phase 8, in 3D)" in text
         assert "| REQ-T05 | accepted | VC-1 | a second room (Phase 8, in 3D) |" in text
         assert "UNVERIFIED" in text
+
+
+@pytest.mark.unit
+class TestDeferred:
+    """Prompt 128: a requirement deferred to a later phase says so, and waits whole."""
+
+    WHEN = "Phase 8: a second room whose flow settles"
+
+    def facts(self, case_waits: bool = True, **changes: object) -> st.ModelFacts:
+        """One deferred requirement, its one case pending unless told otherwise."""
+        waiting = {"tests": (), "pending_on": "a second room"} if case_waits else {}
+        fields = {"status": st.STATUS_DEFERRED, "deferred_to": self.WHEN, **changes}
+        return model(
+            requirements=(requirement("REQ-T05", **fields),), cases=(case(**waiting),)
+        )
+
+    def found(self, facts: st.ModelFacts) -> list[str]:
+        return [f.message for f in st.check_deferred(facts)]
+
+    def test_a_deferred_requirement_that_says_to_when_passes(self) -> None:
+        """And an accepted one that says nothing, its case pending or not."""
+        assert self.found(self.facts()) == []
+        for waits in (True, False):
+            plain = self.facts(waits, status=st.STATUS_ACCEPTED, deferred_to="")
+            assert self.found(plain) == []
+
+    @pytest.mark.parametrize("said", ["", "  "])
+    def test_deferred_without_saying_to_when_is_found(self, said: str) -> None:
+        """The plant: the status alone."""
+        (message,) = self.found(self.facts(deferred_to=said))
+        assert message == "REQ-T05 is deferred and does not say to which phase"
+
+    def test_saying_to_when_without_being_deferred_is_found(self) -> None:
+        """The plant: the phase filled on an accepted requirement."""
+        (message,) = self.found(self.facts(status=st.STATUS_ACCEPTED))
+        assert message == (
+            "REQ-T05 says what it is deferred to, and its status is accepted"
+        )
+
+    def test_a_case_that_does_not_wait_is_found(self) -> None:
+        """The plant: one of a deferred requirement's two cases names a test."""
+        facts = self.facts()
+        settled = replace(case("VC-2"), pending_on="")
+        both = replace(
+            facts,
+            requirements=(replace(facts.requirements[0], cases=("VC-1", "VC-2")),),
+            cases=(*facts.cases, settled),
+        )
+        (message,) = self.found(both)
+        assert message == "REQ-T05 is deferred, and its case VC-2 is not pending"
+
+    def test_the_traceability_check_runs_it(self, tmp_path: Path) -> None:
+        known = st.KnownIdentifiers(frozenset(), frozenset())
+        facts = self.facts(deferred_to="")
+        messages = [f.message for f in st.check_traceability(facts, known)]
+        assert "REQ-T05 is deferred and does not say to which phase" in messages
+
+    def test_the_views_show_it_with_its_reason(self) -> None:
+        """In the register and the matrix; and it is not counted as accepted and unverified."""
+        facts = self.facts()
+        row = f"| REQ-T05 | deferred | {self.WHEN} | VC-1 |"
+        for text in (
+            st.render_requirements(facts),
+            st.render_traceability(facts),
+            st.render_reconciliation(facts, []),
+        ):
+            assert row in text.split("## Requirements deferred")[1]
+        assert st.unverified_requirements(facts) == []
+        plain = self.facts(status=st.STATUS_ACCEPTED, deferred_to="")
+        after = st.render_requirements(plain).split("## Requirements deferred")[1]
+        assert after.split("## Obligations")[0].strip().endswith("None.")
 
 
 @pytest.mark.unit
@@ -4722,6 +4794,18 @@ class TestThroughTheKernel:
         assert facts.part("decision_page").module == "site/decision_tools/decision.js"
         assert [(c.id, c.pending_on) for c in facts.cases if c.pending_on] == [
             ("VC-D08", "a second room (Phase 8, in 3D)"),
+        ]
+        # Its requirement is the one deferred (Alex, 2027-01-01; prompt 128).
+        assert [
+            (r.id, r.deferred_to)
+            for r in facts.requirements
+            if r.status == st.STATUS_DEFERRED or r.deferred_to
+        ] == [
+            (
+                "REQ-D08",
+                "Phase 8: comparing two rooms waits for a second room whose flow "
+                "settles",
+            )
         ]
         # The logical layer (prompt 115): eight functions, every part allocated
         # once, scalar_scheme twice since the flow slice (prompt 117: the

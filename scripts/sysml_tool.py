@@ -107,6 +107,8 @@ SYSTEM_INSTANCE = "sim"
 LOGICAL_INSTANCE = "tool"
 KIND_CAPABILITY = "capability"
 KIND_DESIGN_CONSTRAINT = "designConstraint"
+STATUS_ACCEPTED = "accepted"
+STATUS_DEFERRED = "deferred"
 INTERFACES_PACKAGE = "CFD_Interfaces"
 VERIFICATION_PACKAGE = "CFD_Verification"
 REQUIREMENT_PREFIX = "REQ-"
@@ -946,6 +948,7 @@ class RequirementFact:
     satisfied_by: tuple[str, ...]
     cases: tuple[str, ...]
     kind: str = ""
+    deferred_to: str = ""
 
     @property
     def is_obligation(self) -> bool:
@@ -1664,6 +1667,7 @@ class SyntaxTree:
                     "statement": docs.get("", ""),
                     "status": "".join(requirement.get("status", [])),
                     "kind": "".join(requirement.get("kind", [])),
+                    "deferred_to": "".join(requirement.get("deferredTo", [])),
                     "rationale": docs.get("rationale", ""),
                     "verified_by_text": docs.get("verifiedBy", ""),
                     "source": " ".join(obligation.get("source", [])),
@@ -2395,6 +2399,47 @@ class KnownIdentifiers:
         return cls(frozenset(validation), frozenset(decisions))
 
 
+def check_deferred(facts: ModelFacts) -> list[Finding]:
+    """A requirement is deferred if and only if it says to when, and then it waits whole.
+
+    ``deferredTo`` is filled for a deferred requirement and for no other, and
+    every case that verifies a deferred requirement is pending: one whose case
+    has a test or a record to show is not waiting for a later phase (Alex,
+    2027-01-01; prompt 128).
+    """
+    findings: list[Finding] = []
+    cases = {c.id: c for c in facts.cases}
+    for requirement in facts.requirements:
+        deferred = requirement.status == STATUS_DEFERRED
+        if deferred and not requirement.deferred_to.strip():
+            findings.append(
+                Finding(
+                    CHECK_TRACEABILITY,
+                    f"{requirement.id} is deferred and does not say to which phase",
+                )
+            )
+        if requirement.deferred_to.strip() and not deferred:
+            findings.append(
+                Finding(
+                    CHECK_TRACEABILITY,
+                    f"{requirement.id} says what it is deferred to, and its status is "
+                    f"{requirement.status or 'none'}",
+                )
+            )
+        if not deferred:
+            continue
+        for case_id in requirement.cases:
+            if case_id in cases and not cases[case_id].pending_on:
+                findings.append(
+                    Finding(
+                        CHECK_TRACEABILITY,
+                        f"{requirement.id} is deferred, and its case {case_id} is not "
+                        "pending",
+                    )
+                )
+    return findings
+
+
 def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Finding]:
     """Check 2: every requirement satisfied and verified, every cited identifier defined.
 
@@ -2492,6 +2537,7 @@ def check_traceability(facts: ModelFacts, known: KnownIdentifiers) -> list[Findi
                 )
 
     findings += check_kinds(facts)
+    findings += check_deferred(facts)
 
     for case in facts.cases:
         if not case.verifies:
@@ -3209,6 +3255,25 @@ def generated_header(title: str, facts: ModelFacts) -> str:
     )
 
 
+def deferred_section(facts: ModelFacts) -> list[str]:
+    """The deferred requirements, each with the phase it waits for and why."""
+    deferred = [r for r in facts.requirements if r.status == STATUS_DEFERRED]
+    lines = [
+        "\n## Requirements deferred\n\n"
+        "An approved requirement that waits for a later phase, with the reason. "
+        "Every case that verifies it is pending.\n\n"
+    ]
+    if not deferred:
+        return [*lines, "None.\n"]
+    lines.append("| Requirement | Status | Deferred to | Cases |\n|---|---|---|---|\n")
+    lines += [
+        f"| {r.id} | {r.status} | {_cell(r.deferred_to) or '**none**'} | "
+        f"{', '.join(r.cases) or '**none**'} |\n"
+        for r in deferred
+    ]
+    return lines
+
+
 def render_requirements(facts: ModelFacts) -> str:
     """The requirements register: the rows, then status and the obligations."""
     lines = [generated_header("Requirements register", facts)]
@@ -3236,6 +3301,7 @@ def render_requirements(facts: ModelFacts) -> str:
             f"{', '.join(requirement.satisfied_by) or '**none**'} | "
             f"{', '.join(requirement.cases) or '**none**'} | {', '.join(children) or '-'} |\n"
         )
+    lines += deferred_section(facts)
     lines.append("\n## Obligations\n\n")
     lines.append(
         "What a part takes on at a boundary, each derived from its parent requirement "
@@ -3291,6 +3357,7 @@ def render_traceability(facts: ModelFacts) -> str:
                 f"{case.runs_on} | {_cell(case.pending_on) or '-'} | {tests} | "
                 f"{records} |\n"
             )
+    lines += deferred_section(facts)
     unverified = unverified_requirements(facts)
     lines.append("\n## Requirements accepted and unverified\n\n")
     lines.append(
@@ -3541,7 +3608,7 @@ def unverified_requirements(
     cases = {c.id: c for c in facts.cases}
     found = []
     for requirement in facts.requirements:
-        if requirement.status != "accepted" or not requirement.cases:
+        if requirement.status != STATUS_ACCEPTED or not requirement.cases:
             continue
         own = [cases[c] for c in requirement.cases if c in cases]
         if own and all(c.pending_on for c in own):
@@ -3617,6 +3684,7 @@ def render_reconciliation(facts: ModelFacts, findings: Sequence[Finding]) -> str
         lines.append(f"\n{len(unverified)} requirement(s) UNVERIFIED.\n")
     else:
         lines.append("None.\n")
+    lines += deferred_section(facts)
     if findings:
         lines.append("\n## Findings\n\n")
         for finding in findings:
@@ -4059,6 +4127,8 @@ def print_query(facts: ModelFacts, topic: str, identifier: str | None) -> None:
                 f"{', '.join(requirement.cases) or 'NONE'}"
             )
             if identifier:
+                if requirement.deferred_to:
+                    print(f"  Deferred to {requirement.deferred_to}")
                 print(f"  {requirement.statement}")
                 print(f"  Rationale: {requirement.rationale}")
     elif topic == "cases":

@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 8bb5d238fa950526). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a540df1ba47fa766). Do not edit by hand. -->
 # Requirements register
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `8bb5d238fa950526`
+- Model hash: `a540df1ba47fa766`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The rows below are the model's requirements in the form of docs/SYSTEM.md section 2, which the model replaced (archived as docs/archive/SYSTEM_2026-12-18.md): the statement, the rationale with its dated history, and the register's own account of what verifies it.
@@ -81,6 +81,7 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-U02 | Every input that sets an answer (release size, noise floor, time budget, region weights, timing tolerance, the flow state, the 2D slice, the 10 minute cap) shall be visible beside the answers with its current value, its default, and where the default comes from. | A number without its assumptions invites the wrong decision; the floor's default is the ISO 14644-1 counting rule and the reader should see that. Added 2026-12-14 (Alex). | inspection. |
 | REQ-U03 | An answer that rests on a spot that reached the cap, or on a level outside the records' range, shall say so in words ("longer than 10 minutes"; "outside the range the runs cover"), never as a number that reads as measured. | 33 of 422 spots did not clear within the cap. Shown as 590 s they would read as a clean time. Added 2026-12-14 (Alex). | test (the page's output for a capped spot and for an out-of-range level). |
 | REQ-U04 | The page shall open from a single folder in a current desktop browser, double-clicked or served from the website, with nothing installed and no network, and shall show the updated answers within 1 s of any change of a control, on Alex's machine, for the product records. | A tool the reader cannot open, or that lags, is not used. The 1 s bound is what keeps moving a sensor feel like moving a sensor. Added 2026-12-14 (Alex). | demonstration (timed on Alex's machine, the slowest control, recorded). |
+| REQ-U05 | Where the page or a report quotes the coverage of a layout the tool chose, the share measured on releases kept out of the choice shall come first. A share measured on the releases used to choose the layout shall be labelled as such. | The headline was 59.2, 50.2 and 46.9 percent before anyone scored a layout on releases it had not seen. Added 2027-01-01 (Alex; prompt 128). Reports written before it are records and keep their text. | test (the page: the share on unseen releases first at the settings the records hold one for, the label everywhere else); inspection (the README and the reports). |
 | REQ-V01 | The system shall produce animated visualizations of contamination evolution over time for each scenario. | Primary portfolio deliverable. Visual demonstration of physics and system behavior. | Manual review |
 | REQ-V02 | Visualizations shall show one particle size channel in the air, and shall compare the smallest and largest size classes by the share that deposits on surfaces. | Amended 2026-12-10 (Alex). The earlier text asked for the sizes' different spatial patterns in the air; measured on the five product runs, the 0.1 and 5 um fields differ there by a few percent in the release events and by up to about 20% in the clean-out's trapped pocket, since the air carries both, and by two to three orders of magnitude in what deposits. | Manual review: `docs/reports/phase7_visualize.md` (prompt 109; the videos show the 0.5 um channel) and `docs/reports/phase7_deposition.png` (the deposited shares from the run files' last budgets) |
 | REQ-V03 | Visualizations shall overlay the configured and the searched sensor layouts, with status indicators that change state when the channel shown reaches its threshold. | Connects the physics simulation to the monitoring system visually. Amended 2026-12-10 (Alex): the configured sensors detect none of the four release events, so they alone would never change state there. | Manual review: `docs/reports/phase7_visualize.md` (prompt 109); `tests/test_visualize.py` (a sensor on at or above the channel's limit, read as the channel's sum) |
@@ -109,7 +110,7 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-D05 | accepted | capability | supportDecisions | VC-D05 | - |
 | REQ-D06 | accepted | capability | supportDecisions | VC-D06 | - |
 | REQ-D07 | accepted | designConstraint | decision_page | VC-D07 | - |
-| REQ-D08 | accepted | capability | supportDecisions | VC-D08 | - |
+| REQ-D08 | deferred | capability | supportDecisions | VC-D08 | - |
 | REQ-D09 | accepted | capability | supportDecisions | VC-D09, VC-D09-P | - |
 | REQ-N01 | accepted | designConstraint | solver_transport | VC-N01 | OBL-N01-1 |
 | REQ-N02 | accepted | capability | carryTheParticles | VAL-008 | - |
@@ -162,10 +163,19 @@ The rows below are the model's requirements in the form of docs/SYSTEM.md sectio
 | REQ-U02 | accepted | capability | supportDecisions | VC-U02, VC-U02-T | - |
 | REQ-U03 | accepted | capability | supportDecisions | VC-U03-P, VC-U03-T | - |
 | REQ-U04 | accepted | capability | supportDecisions | VC-U04 | - |
+| REQ-U05 | accepted | capability | supportDecisions | VC-U05-P, VC-U05-R, VC-U05-T | - |
 | REQ-V01 | accepted | capability | recordAndPresent | VC-V01 | OBL-V01-1, OBL-V01-2 |
 | REQ-V02 | accepted | capability | recordAndPresent | VC-V02 | OBL-V02-1 |
 | REQ-V03 | accepted | capability | recordAndPresent | VC-V03, VC-V03-T | OBL-V03-1 |
 | REQ-V04 | accepted | capability | recordAndPresent | VC-V04, VC-V04-D, VC-V04-M | - |
+
+## Requirements deferred
+
+An approved requirement that waits for a later phase, with the reason. Every case that verifies it is pending.
+
+| Requirement | Status | Deferred to | Cases |
+|---|---|---|---|
+| REQ-D08 | deferred | Phase 8: comparing two rooms waits for a second room whose flow settles | VC-D08 |
 
 ## Obligations
 
