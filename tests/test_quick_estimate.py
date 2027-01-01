@@ -434,6 +434,27 @@ class TestTheMarch:
         made = qe.march(transport, one, np.array([[59, 0]]), spec.estimate)
         assert made.clean.tolist() == [math.inf]
 
+    def test_a_room_at_the_class_limit_is_not_clean(
+        self, transport: qe.DustTransport, plan: qe.ReleasePlan, spec: qe.StatesSpec
+    ) -> None:
+        """The limit put at the air's highest reading, then just above it: clean from the start."""
+        one = few(plan, 1)
+        highest = 0.0
+
+        def watch(
+            time: float, step: float, active: np.ndarray, field: np.ndarray
+        ) -> None:
+            nonlocal highest
+            highest = max(highest, float(field.max()))
+
+        place = np.array([[59, 0]])
+        qe.march(transport, one, place, spec.estimate, watch=watch)
+        clean = []
+        for limit in (highest, np.nextafter(highest, math.inf)):
+            at = dataclasses.replace(one, limit=float(limit))
+            clean.append(qe.march(transport, at, place, spec.estimate).clean[0])
+        assert clean[0] > 0.0 and clean[1] == 0.0
+
     def test_a_reading_at_the_floor_detects(
         self, transport: qe.DustTransport, plan: qe.ReleasePlan, spec: qe.StatesSpec
     ) -> None:
@@ -710,6 +731,9 @@ class TestTheStates:
             (("gate", "pairs_agree"), None, TypeError, "pairs_agree must be a number"),
             (("gate", "seed"), 1.5, TypeError, "seed must be a whole number"),
             (("gate", "layouts"), 1, ValueError, "layouts must be at least 2"),
+            (("continued", "to"), True, TypeError, "to must be a whole number"),
+            (("gate", "sensors"), True, TypeError, "sensors must be a whole number"),
+            (("gate", "seed"), False, TypeError, "seed must be a whole number"),
             (("counts",), [], TypeError, "counts must be a list"),
             (("counts",), [0], ValueError, "counts.n must be at least 1"),
             (("normal",), "hood_off", ValueError, "normal must be a planned state"),
@@ -826,6 +850,18 @@ class TestTheChoice:
         seen = np.array([[False, True, True], [False, True, True]])
         assert qe.choose([seen], 1).places == (1,)
 
+    def test_a_release_counts_when_any_one_sensor_sees_it(self) -> None:
+        """Of three releases, each of two places sees one of its own; no place sees the third."""
+        seen = np.array([[True, False], [False, True], [False, False]])
+        assert qe.share(seen, [0, 1]) == pytest.approx(2 / 3)
+        assert qe.share(seen, [1]) == pytest.approx(1 / 3)
+
+    def test_no_place_is_used_twice(self) -> None:
+        """Place 0 sees every release, so no other place adds one; each is still a new place."""
+        seen = np.array([[True, False, False], [True, False, True]])
+        for count in (2, 3):
+            assert len(set(qe.choose([seen], count).places)) == count
+
     def test_what_it_cannot_choose_over_is_refused(self) -> None:
         states = self.states(1)
         for bad, match in (
@@ -849,6 +885,32 @@ class TestTheGate:
 
     def test_a_good_estimate_holds(self, spec: qe.StatesSpec) -> None:
         assert self.GOOD.fails(spec.gate) == []
+
+    def test_an_estimate_at_every_limit_holds(self, spec: qe.StatesSpec) -> None:
+        gate = spec.gate
+        at = qe.GateReading(
+            pairs_agree=gate.pairs_agree,
+            share_mean=-gate.share_mean,
+            share_sd=gate.share_sd,
+            share_worst=1.0,
+            median_full=1.0,
+            median_estimate=1.0,
+            not_clean_full=10,
+            not_clean_estimate=10 + gate.not_clean,
+        )
+        assert at.fails(gate) == []
+
+    @pytest.mark.parametrize(
+        ("times", "median"),
+        [
+            ([4.0, 1.0, 3.0], 3.0),
+            ([4.0, 1.0, 3.0, 2.0], 2.5),
+            ([1.0, 2.0, math.inf], 2.0),
+            ([1.0, 2.0, math.inf, math.inf], math.inf),
+        ],
+    )
+    def test_the_median_by_hand(self, times: list[float], median: float) -> None:
+        assert qe._median(np.array(times)) == median
 
     @pytest.mark.parametrize(
         ("change", "name"),
@@ -906,6 +968,14 @@ class TestTheGate:
                 left = ~detected[:, layout[:n]].any(axis=1)
                 gain = detected[left].sum(axis=0)
                 assert (gain > gain[layout[n]]).sum() < 60
+
+    def test_a_layout_is_drawn_from_as_many_places_as_asked(
+        self, spec: qe.StatesSpec
+    ) -> None:
+        """No place adds a release, so the best three are the first three, each drawn."""
+        gate = dataclasses.replace(spec.gate, layouts=60, sensors=2, drawn_from=3)
+        layouts = qe.varied_layouts(np.zeros((4, 6), dtype=bool), gate)
+        assert {second for _, second in layouts} == {0, 1, 2}
 
 
 @pytest.mark.unit

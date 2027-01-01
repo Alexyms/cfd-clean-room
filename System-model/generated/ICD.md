@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 467aa87473d7dbb3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 8bb5d238fa950526). Do not edit by hand. -->
 # Interface view
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `467aa87473d7dbb3`
+- Model hash: `8bb5d238fa950526`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 ## Parts and ports
@@ -82,6 +82,8 @@
 | `release_batch` | `src/release_batch.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `release_batch` | `src/release_batch.py` | modelled | `recordOut` | `ReleaseRecordPort` | out `ReleaseRecord`, read-only |
 | `release_batch_runner` | `scripts/run_release_batch.py` | modelled | - | - | - |
+| `room_states` | `scripts/room_states.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
+| `room_states` | `scripts/room_states.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `run_scenario` | `scripts/run_scenario.py` | modelled | `configIn` | `~ConfigurationPort` | in `Configuration`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `gridIn` | `~GridPort` | in `Grid`, read-only |
 | `scalar_scheme` | `src/scalar_scheme.py` | modelled | `scheme` | `ScalarSchemePort` | in `ClassField`, read-only; in `SchemeInputs`, read-only; out `AdvectiveFlux`; out `ImplicitResult` |

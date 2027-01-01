@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 467aa87473d7dbb3). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash 8bb5d238fa950526). Do not edit by hand. -->
 # Requirements register
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `467aa87473d7dbb3`
+- Model hash: `8bb5d238fa950526`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 The rows below are the model's requirements in the form of docs/SYSTEM.md section 2, which the model replaced (archived as docs/archive/SYSTEM_2026-12-18.md): the statement, the rationale with its dated history, and the register's own account of what verifies it.

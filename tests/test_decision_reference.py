@@ -840,6 +840,87 @@ def brute_interval(
 
 
 @pytest.mark.unit
+class TestTheArgumentsRefused:
+    """Arguments no records can answer are refused by name (prompt 127)."""
+
+    @pytest.mark.parametrize("level", [0.0, -1.0, math.inf, math.nan])
+    def test_a_level_that_is_not_positive(
+        self, synthetic: Synthetic, level: float
+    ) -> None:
+        with pytest.raises(ValueError, match="a level must be positive and finite"):
+            dr.reach_times(synthetic.records, level)
+
+    def test_a_regions_weight_below_zero(self, synthetic: Synthetic) -> None:
+        with pytest.raises(ValueError, match="weight must be non-negative, got -1"):
+            dr.region_weights(synthetic.records, [(0.0, 1.0, 0.0, 1.0, -1.0)])
+
+    @pytest.mark.parametrize("plant", ["short", "negative", "zero"])
+    def test_spot_weights_of_another_shape_or_sign(
+        self, synthetic: Synthetic, plant: str
+    ) -> None:
+        spots = synthetic.records.first_reach.shape[0]
+        weights = np.ones(spots)
+        if plant == "short":
+            weights = weights[:-1]
+        elif plant == "negative":
+            weights[0] = -1.0
+        else:
+            weights[:] = 0.0
+        with pytest.raises(ValueError, match="one non-negative value per spot"):
+            dr.coverage(synthetic.records, [0], 1.0, 1.0, weights=weights)
+
+    def test_a_page_with_no_candidate_rules(self, tmp_path: Path) -> None:
+        path = tmp_path / "page.yaml"
+        for text in ("page: {}\n", "page:\n"):
+            path.write_text(text, encoding="utf-8")
+            with pytest.raises(ValueError, match=r"page\.candidates is missing"):
+                dr.candidate_rules(path)
+
+    def test_records_with_no_centres(self, synthetic: Synthetic) -> None:
+        assert synthetic.records.point_centre is None
+        with pytest.raises(ValueError, match="carry no point centres"):
+            dr.usable_candidates(synthetic.records, {}, 0.5)
+
+    @pytest.mark.parametrize("beyond", [False, True])
+    def test_a_layout_of_none_or_more_than_the_candidates(
+        self, synthetic: Synthetic, beyond: bool
+    ) -> None:
+        points = synthetic.records.first_reach.shape[1]
+        with pytest.raises(ValueError, match=f"count must be 1 to {points}"):
+            dr.greedy(synthetic.records, points + 1 if beyond else 0, 1.0, 1.0)
+
+    def test_backtracking_from_no_sensor_or_one_not_placed(
+        self, synthetic: Synthetic
+    ) -> None:
+        for detections, named in (
+            ({}, "at least one detection"),
+            ({2: 5.0}, "one of the layout's"),
+        ):
+            with pytest.raises(ValueError, match=named):
+                dr.backtrack(
+                    synthetic.records, [0, 1], detections, 1.0, (0.1, 10.0), 10.0, 60.0
+                )
+
+    def test_a_recorded_clean_time_off_the_sizes_recorded(
+        self, synthetic: Synthetic
+    ) -> None:
+        """No recorded size reaches it: the ladder answers, as where none is recorded."""
+        spots = synthetic.records.first_reach.shape[0]
+        recorded = replace(
+            synthetic.records,
+            clean_sizes=np.array([1.0, 2.0]),
+            room_clean_since=np.zeros((spots, 2)),
+        )
+        for size in (0.5, 4.0):
+            assert np.array_equal(
+                dr.clean_times(recorded, size), dr.clean_times(synthetic.records, size)
+            )
+        assert (dr.clean_times(recorded, 1.0) == 0.0).all()
+        with pytest.raises(ValueError, match="release size must be positive"):
+            dr.clean_times(recorded, -1.0)
+
+
+@pytest.mark.unit
 class TestTheWindow:
     """Prompt 120, AUD-01 (2) to (4): silent sensors judged over the window watched."""
 

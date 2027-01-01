@@ -180,6 +180,8 @@ VIEWS: tuple[tuple[str, str], ...] = (
     ("view_site_data_record.svg", f"{VIEWS_PACKAGE}::SiteDataRecordView"),
     ("view_quick_estimate.svg", f"{VIEWS_PACKAGE}::QuickEstimateView"),
     ("view_quick_estimate_inputs.svg", f"{VIEWS_PACKAGE}::QuickEstimateInputsView"),
+    ("view_room_states.svg", f"{VIEWS_PACKAGE}::RoomStatesView"),
+    ("view_room_states_inputs.svg", f"{VIEWS_PACKAGE}::RoomStatesInputsView"),
 )
 # The functions and their links (prompt 115; directed since prompt 116): the
 # logical layer's own definition, drawn whole. It holds eight parts with no

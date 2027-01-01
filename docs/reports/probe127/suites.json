@@ -1,0 +1,588 @@
+{
+ "commit": "81f0b9bff34fa1401a3f8311651b404a111bc38f",
+ "suites": [
+  {
+   "name": "Windows",
+   "tests": 4560,
+   "passed": 4471,
+   "failed": 0,
+   "errors": 0,
+   "skipped": 89
+  },
+  {
+   "name": "WSL2, without the device",
+   "tests": 10658,
+   "passed": 10510,
+   "failed": 0,
+   "errors": 0,
+   "skipped": 148
+  },
+  {
+   "name": "WSL2, the device's",
+   "tests": 1877,
+   "passed": 1877,
+   "failed": 0,
+   "errors": 0,
+   "skipped": 0
+  },
+  {
+   "name": "CTest, all but the device's",
+   "tests": 274,
+   "passed": 274,
+   "failed": 0,
+   "errors": 0,
+   "skipped": 0
+  },
+  {
+   "name": "CTest, the `cuda` label",
+   "tests": 166,
+   "passed": 166,
+   "failed": 0,
+   "errors": 0,
+   "skipped": 0
+  },
+  {
+   "name": "Of the device's, its parity modules",
+   "tests": 1867,
+   "passed": 1867,
+   "failed": 0,
+   "errors": 0,
+   "skipped": 0
+  }
+ ],
+ "tiers": {
+  "linux": {
+   "unit": {
+    "tests": 3759,
+    "passed": 3759,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+   },
+   "integration": {
+    "tests": 8685,
+    "passed": 8537,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 148
+   },
+   "validation": {
+    "tests": 90,
+    "passed": 90,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+   },
+   "none": {
+    "tests": 1,
+    "passed": 1,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+   }
+  },
+  "windows": {
+   "unit": {
+    "tests": 3759,
+    "passed": 3717,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 42
+   },
+   "integration": {
+    "tests": 697,
+    "passed": 663,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 34
+   },
+   "validation": {
+    "tests": 90,
+    "passed": 90,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+   },
+   "none": {
+    "tests": 1,
+    "passed": 1,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+   }
+  }
+ },
+ "rows": {
+  "val001_80x40 staggered-cg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0004107622219108537,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1569,
+    "minutes": 0.10069870571654367
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0004107622219108537,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1569,
+    "minutes": 0.32563518653332724
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.00041076222191074847,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1569,
+    "minutes": 0.6828672244499709
+   }
+  },
+  "val001_80x40 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.00041076222193533167,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1569,
+    "minutes": 0.07856627373354665
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.00041076222193533167,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1569,
+    "minutes": 0.4672426017835581
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0004107622219353407,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1569,
+    "minutes": 0.5525708899168724
+   }
+  },
+  "val001_80x40_stretched staggered-cg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.003023672285443312,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1134,
+    "minutes": 0.07107697104996381
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.003023672285443312,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1134,
+    "minutes": 0.2984008014333085
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0030236722854431373,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1134,
+    "minutes": 0.43998291533304534
+   }
+  },
+  "val001_80x40_stretched staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0030236722855266156,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1134,
+    "minutes": 0.06931589663339158
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0030236722855266156,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1134,
+    "minutes": 0.27782502846675927
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "l2_relative_error_u_midchannel",
+    "value": 0.0030236722855266256,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1134,
+    "minutes": 0.4122652393169119
+   }
+  },
+  "val002_20x20 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.02143623302045894,
+    "stop": "error_estimate_and_continuity",
+    "outer": 979,
+    "minutes": 0.013072452199897574
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.02143623302045894,
+    "stop": "error_estimate_and_continuity",
+    "outer": 979,
+    "minutes": 0.13794594765010212
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.02143623302045916,
+    "stop": "error_estimate_and_continuity",
+    "outer": 979,
+    "minutes": 0.1607383861167667
+   }
+  },
+  "val002_40x40 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.004548696732796453,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3444,
+    "minutes": 0.13412614551683266
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.004548696732796453,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3444,
+    "minutes": 0.8272891695334692
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.004548696732796453,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3444,
+    "minutes": 1.1153968376500416
+   }
+  },
+  "val002_80x80 staggered-cg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.0010572093523633086,
+    "stop": "error_estimate_and_continuity",
+    "outer": 12823,
+    "minutes": 2.1737121998002595
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.0010572093523633086,
+    "stop": "error_estimate_and_continuity",
+    "outer": 12823,
+    "minutes": 2.647029875466736
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.0010572093523586457,
+    "stop": "error_estimate_and_continuity",
+    "outer": 12823,
+    "minutes": 8.834390077166608
+   }
+  },
+  "val002_80x80 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.0010572093521393766,
+    "stop": "error_estimate_and_continuity",
+    "outer": 12823,
+    "minutes": 0.9005560515831651
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.0010572093521393766,
+    "stop": "error_estimate_and_continuity",
+    "outer": 12823,
+    "minutes": 3.450233733166533
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "max_normalized_centerline_error_cubic",
+    "value": 0.0010572093521392656,
+    "stop": "error_estimate_and_continuity",
+    "outer": 12823,
+    "minutes": 6.498297961133358
+   }
+  },
+  "val017_216x72 staggered-cg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "rms_u_over_published_rms_scored_lines",
+    "value": 0.8275184892654889,
+    "stop": "error_estimate_and_continuity",
+    "outer": 11466,
+    "minutes": 9.064526560799761
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "rms_u_over_published_rms_scored_lines",
+    "value": 0.8275184892654889,
+    "stop": "error_estimate_and_continuity",
+    "outer": 11466,
+    "minutes": 3.6191182080001454
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "rms_u_over_published_rms_scored_lines",
+    "value": 0.8275184892654892,
+    "stop": "error_estimate_and_continuity",
+    "outer": 11466,
+    "minutes": 53.66997371105002
+   }
+  },
+  "val017_216x72 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "rms_u_over_published_rms_scored_lines",
+    "value": 0.8275184893211299,
+    "stop": "error_estimate_and_continuity",
+    "outer": 11465,
+    "minutes": 3.912008694583589
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "rms_u_over_published_rms_scored_lines",
+    "value": 0.8275184893211299,
+    "stop": "error_estimate_and_continuity",
+    "outer": 11465,
+    "minutes": 1.8916942361334805
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "rms_u_over_published_rms_scored_lines",
+    "value": 0.827518489321129,
+    "stop": "error_estimate_and_continuity",
+    "outer": 11465,
+    "minutes": 19.131193525883525
+   }
+  },
+  "val018_320x120 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "outer_iterations_over_cap_report_only",
+    "value": 0.38106666666666666,
+    "stop": "error_estimate_and_continuity",
+    "outer": 5716,
+    "minutes": 4.627854602966788
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "outer_iterations_over_cap_report_only",
+    "value": 0.38106666666666666,
+    "stop": "error_estimate_and_continuity",
+    "outer": 5716,
+    "minutes": 0.8302551956832758
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "outer_iterations_over_cap_report_only",
+    "value": 0.38106666666666666,
+    "stop": "error_estimate_and_continuity",
+    "outer": 5716,
+    "minutes": 32.465656146150046
+   }
+  },
+  "val019_656x60 staggered-cg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "x_r_relative_departure_report_only",
+    "value": 0.22374788525846762,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3373,
+    "minutes": 26.55520093064988
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "x_r_relative_departure_report_only",
+    "value": 0.22374788525846762,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3373,
+    "minutes": 2.531601576283477
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "x_r_relative_departure_report_only",
+    "value": 0.22374788525936773,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3399,
+    "minutes": 80.14061038723351
+   }
+  },
+  "val019_656x60 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "x_r_relative_departure_report_only",
+    "value": 0.2237478852610069,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3337,
+    "minutes": 2.6725261742001747
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "x_r_relative_departure_report_only",
+    "value": 0.2237478852610069,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3337,
+    "minutes": 0.44638672376653027
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "x_r_relative_departure_report_only",
+    "value": 0.22374788526100658,
+    "stop": "error_estimate_and_continuity",
+    "outer": 3337,
+    "minutes": 17.211242937599796
+   }
+  },
+  "val020_272x90 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "centreline_rms_v_over_v0_report_only",
+    "value": 0.06752576198721291,
+    "stop": "error_estimate_and_continuity",
+    "outer": 18989,
+    "minutes": 11.57601595381663
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "centreline_rms_v_over_v0_report_only",
+    "value": 0.06752576198721291,
+    "stop": "error_estimate_and_continuity",
+    "outer": 18989,
+    "minutes": 2.744982936916737
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": null,
+    "metric": "centreline_rms_v_over_v0_report_only",
+    "value": 0.06752576198721294,
+    "stop": "error_estimate_and_continuity",
+    "outer": 18989,
+    "minutes": 82.38404333831664
+   }
+  },
+  "val024_280x50 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "largest_scored_width_departure",
+    "value": 0.14774429140185508,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1389,
+    "minutes": 0.25089110268357523
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "largest_scored_width_departure",
+    "value": 0.14774429140185508,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1389,
+    "minutes": 0.09897473525003685
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "largest_scored_width_departure",
+    "value": 0.1477442914018553,
+    "stop": "error_estimate_and_continuity",
+    "outer": 1389,
+    "minutes": 1.8993254860998907
+   }
+  },
+  "val024_560x100 staggered-mgcg": {
+   "core": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "largest_scored_width_departure",
+    "value": 0.14843022308534515,
+    "stop": "error_estimate_and_continuity",
+    "outer": 2602,
+    "minutes": 2.8535719968165116
+   },
+   "cuda": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "largest_scored_width_departure",
+    "value": 0.14843022308534515,
+    "stop": "error_estimate_and_continuity",
+    "outer": 2602,
+    "minutes": 0.32235267245026383
+   },
+   "reference": {
+    "commit": "bf363f7c71458ab78c9773f6a6ef1abfc31aeb5d",
+    "passed": true,
+    "metric": "largest_scored_width_departure",
+    "value": 0.14843022310279053,
+    "stop": "error_estimate_and_continuity",
+    "outer": 2602,
+    "minutes": 10.528021421366914
+   }
+  }
+ },
+ "coverage": {
+  "covered_lines": 10124,
+  "num_statements": 10124,
+  "covered_branches": 3478,
+  "num_branches": 3478,
+  "excluded_lines": 19
+ }
+}

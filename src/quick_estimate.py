@@ -612,9 +612,12 @@ class DustTransport:
         V_i dC_i/dt + sum_f (q_f C_f - G_f (C_j - C_i)) = S_i
 
     over its faces f, with q_f the outward flow and C_f the face value. Written
-    face by face, what one cell loses its neighbour gains, so the matrix's
-    columns sum to ``outflow`` and dust is conserved to the solve's rounding
-    whatever the flow's continuity error. The conductance is
+    face by face, what one cell loses its neighbour gains, so between cells dust
+    is conserved to the solve's rounding whatever the flow's continuity error. A
+    fan returns the air of its discharge at the mean concentration of the air it
+    draws, so the dust it returns is the dust it draws only as far as the flow
+    discharges what it draws, and the matrix's columns sum to ``outflow`` only
+    then. The conductance is
     G_f = A_f / (d_i / D_i + d_j / D_j) with D = nu_t / Sc_t, the harmonic face
     value the transport solver takes, and there is none through a wall or an
     opening.

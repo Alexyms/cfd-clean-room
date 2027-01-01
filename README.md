@@ -1,58 +1,82 @@
-# CFD Clean Room Simulation
+# CFD Clean Room
 
-A from-scratch Computational Fluid Dynamics engine simulating clean room airflow and contamination transport. Built in Python with a NumPy reference solver for validation and a compiled C++ core, then its CUDA port, for production runs (ADR-017).
+A simulation of the air and the dust in a semiconductor clean room, and the decisions it supports. It answers four questions about a room:
 
-The simulation models a vertical cross-section of a semiconductor clean room, solving incompressible Navier-Stokes for the velocity field using the Finite Volume method, then solving advection-diffusion equations for particle contamination transport across five size classes. An alert monitoring layer tracks contamination against ISO 14644 thresholds for detection and sensor placement analysis.
+1. Where should the particle sensors go?
+2. When a sensor reads high, where did the dust come from?
+3. How long until the room is clean again?
+4. What does a failure, such as a blocked floor return, change?
 
-**Status:** Phases 0 to 6 are complete. The 2D model is built, and its validation results, with their stated limits, are in the phase reports under `docs/reports/`. Phase 7, visualization and the portfolio pages, is in progress.
+![Dust released on top of the lithography tool, 25 seconds into the run](docs/images/dust_release.png)
 
-## Architecture
+*Dust released on the lithography tool, seen from the side. Clean air enters through the ceiling and leaves through the floor. The four sensors first configured for the room (circles) never light. One of the four the tool chose (squares) lights 4.04 s after the release began. [How the picture was made](docs/reports/phase7_site_assets.md).*
 
-- **Solver:** Finite Volume discretization, SIMPLE algorithm for pressure-velocity coupling
-- **Transport:** Eulerian multi-class particle transport with gravitational settling and Cunningham slip correction
-- **Particle sizes:** 0.1, 0.3, 0.5, 1.0, 5.0 um (spanning diffusion-dominated to settling-dominated regimes)
-- **Implementation:** Python orchestration with NumPy reference solver; a C++ core through nanobind, then CUDA, for production runs (Phase 6, ADR-017)
-- **Alert system:** Configurable sensor placement, ISO 14644-1 threshold monitoring, detection latency analysis
+## What it found
 
-## Development Approach
+Coverage is the share of simulated small dust releases that at least one sensor of a layout detects. The first three results are for the room with two machines' own vents off, the server rack's fan and the etch chamber's exhaust (422 release spots). The last two start from the room as designed, with those vents running (407 release spots; the room after the two failures has five more).
 
-This project is planned before built. Architecture decisions, requirements, validation test cases, and module interfaces are defined before solver code is written. Development follows a phase-gated process with validation at each stage. Before each pull request opens, the branch is reviewed and tested in separate Claude Code sessions that did not build it (`/cfd-review` and `/cfd-test`, in `.claude/commands/`), against the policy in `docs/REVIEW_POLICY.md`, and their reports are posted on the pull request as its record.
+- **Four sensors placed by the tool detect 45.7% of releases, against 20.4% for the four first configured.** Measured on 422 release spots, scored on releases kept out of the choice. The layout is for this room: choose it from one half of the room and it sees almost nothing in the other. [Record](docs/reports/probe122/tables122.md)
+- **One reading narrows the source to a region, not a spot.** For a detected release, half the time 59 or more of the 422 spots fit the reading, spread over about 3 m. Every detection came from one sensor alone, so there was no second reading to compare. [Record](docs/reports/probe122/tables122.md)
+- **After a 30 s release, the room is clean again within 42.7 s of its start for half the spots, and within 224.4 s for nine in ten.** For 16 of the 422 the run did not show it clean within 600 s. [Record](docs/reports/probe122/tables122.md)
+- **Two failures can still the air in an aisle.** With one stretch of ceiling filters missing and two floor returns blocked, the air near the floor beside the lithography tool falls from 0.75 m/s to almost nothing, and the spots not shown clean rise from 16 of 407 to 93 of 412. [Record](docs/reports/failed_room.md)
+- **One layout can be chosen for failures planned in advance.** Chosen over twelve states of the room, four sensors detect 16.0 points more after those two failures than four chosen for normal running, and cost 1.5 points in normal running. It promises nothing about failures left off the list, and two states had no answer because their air never settled. [Record](docs/reports/planned_failures.md)
 
-See `docs/` for the system architecture, project plan, and development phasing.
+## What it does not do
 
-## Validation
+- It is a 2D slice of the room, so real plumes will differ.
+- The air is at one temperature. Heat is left out.
+- The flow and the dust transport are checked against published experiments and exact solutions. The dust results have never been compared with a real clean room.
+- It needs air that settles to a steady flow. Where the flow keeps changing it gives no answer.
 
-Each phase passes a validation gate before the next begins. Test cases include:
+## How it is built and checked
 
-- Poiseuille flow (analytical parabolic velocity profile)
-- Lid-driven cavity (Marchi, Suero and Araki 2009 benchmark, with Ghia et al. 1982 reported beside it)
-- Pure diffusion (analytical Gaussian spreading)
-- Pulse advection (transport without distortion)
-- Stokes settling velocity with Cunningham correction
-- Mass conservation across all timesteps
-- Grid convergence at expected order of accuracy
-
-## Project Context
-
-Third project in a portfolio series demonstrating systems engineering across domains:
-
-1. **Stock Transformer** -- ML system with MBSE documentation (quantitative finance)
-2. **NYC Taxi Network** -- Network analysis with data visualization (urban infrastructure)
-3. **CFD Clean Room** -- Physics simulation with alert system (semiconductor manufacturing)
-
-Portfolio: [alexyms.github.io](https://alexyms.github.io)
+- **The solver** is written from scratch: finite volumes, a k-epsilon turbulence model, and five particle sizes from 0.1 to 5 micrometres with settling and deposition. There are three implementations of it. The NumPy one is the reference, the C++ one must match it, and the CUDA one must match the C++ one. [Phase 6 report](docs/reports/phase6_gate_report.md)
+- **Validation** runs against published cases, among them the lid-driven cavity, the backward-facing step, the impinging jet and the Annex 20 room. Results outside their criterion are recorded so. [Validation cases](System-model/generated/RTM.md)
+- **A system model** in SysML v2 holds the requirements and links each to the code and the test that verifies it. A check in CI fails when they disagree. [Requirements](System-model/generated/REQUIREMENTS.md)
+- **Predictions come first.** In the later phases the expected numbers are committed before a run, then scored, misses included.
+- **It was built using Claude.** One session builds a change, a second reviews it and a third tests it, each without the builder's context. I set the goals, approve every requirement and physics choice, and decide every merge. [The working rules](docs/CHARTER.md)
 
 ## Setup
+
+You need Git and Python 3.12 or later. This is all the reference solver and the tests need.
+
+Windows, in PowerShell:
+
+```powershell
+git clone https://github.com/Alexyms/cfd-clean-room.git
+cd cfd-clean-room
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+Linux or WSL2 (Ubuntu also needs the `python3-venv` package):
 
 ```bash
 git clone https://github.com/Alexyms/cfd-clean-room.git
 cd cfd-clean-room
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
 ```
+
+If PowerShell refuses the activation script, run `Set-ExecutionPolicy -Scope Process RemoteSigned` first. Then on either:
+
+```
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests/test_poiseuille.py -v
+python scripts/view_field.py val002_20x20
+```
+
+The test solves channel flow and compares it with the exact answer; it takes one to four minutes. The last line solves the lid-driven cavity and writes a picture of the flow and its comparison with published values into `results/`.
+
+The compiled C++ core and the CUDA device are optional and make long runs practical. They build under Linux or WSL2 with a C++20 compiler, CMake and Ninja, by `scripts/build_core.sh`, whose header explains the options. Tests that need them skip without them.
+
+## Where to read next
+
+- [Where the project stands](docs/STATUS.md)
+- [The sensor and failure decisions](docs/reports/planned_failures.md), and [the Phase 7 report](docs/reports/phase7_gate_report.md) with what went wrong along the way
+- [Why each design choice was made](docs/ADR/INDEX.md)
+- [The plan](docs/PROJECT_PLAN.md), with 3D next
 
 ## License
 
-TBD
+MIT. See [LICENSE](LICENSE).

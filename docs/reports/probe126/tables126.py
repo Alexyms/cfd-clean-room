@@ -204,6 +204,20 @@ def layout_values(rooms: Rooms, choice: qe.Choice) -> dict:
     }
 
 
+def flow_seconds(record: rs.Record, capped: dict | None) -> float | None:
+    """The time of a state's flow solve, seconds; None when a part of it was not timed.
+
+    A continued flow's file times the continuation alone, so the time to the cap
+    is added from the state's entry in ``capped.json``. That time is None there
+    when an earlier call of ``scripts/room_states.py`` had taken the flow to the
+    cap, and then the whole is not known.
+    """
+    if capped is None:
+        return record.flow_seconds
+    first = capped["seconds"]
+    return None if first is None else record.flow_seconds + first
+
+
 def compute(out: Path = rs.OUT) -> dict:
     """Every number of the report.
 
@@ -265,9 +279,7 @@ def compute(out: Path = rs.OUT) -> dict:
             "words": state.words,
             "group": state.group,
             "outer": record.outer,
-            # A continued flow's file times the continuation alone.
-            "flow_seconds": record.flow_seconds
-            + capped.get(state.name, {"seconds": 0.0})["seconds"],
+            "flow_seconds": flow_seconds(record, capped.get(state.name)),
             "estimate_seconds": record.matrix_seconds + record.march_seconds,
             "threads": record.threads,
             "median": t124.finite(dr.median(clean)),
@@ -556,7 +568,9 @@ def render(values: dict) -> dict[str, str]:
             [
                 state["words"],
                 f"{state['outer']:,}",
-                f"{state['flow_seconds']:.0f}",
+                "not timed"
+                if state["flow_seconds"] is None
+                else f"{state['flow_seconds']:.0f}",
                 f"{state['estimate_seconds']:.0f}",
                 seconds(state["median"]),
                 f"{state['not_clean']} of {values['spots']}",

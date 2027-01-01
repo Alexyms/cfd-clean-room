@@ -15,6 +15,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -187,6 +188,21 @@ class TestTheTables:
     ) -> None:
         with pytest.raises(ValueError, match=re.escape(words)):
             tb.predictions(self.written(tmp_path / "p.md", row))
+
+    def test_a_flow_continued_later_has_no_whole_time(self, values: dict) -> None:
+        """Its time to the cap was an earlier call's and is not known; the table says so."""
+        flow = SimpleNamespace(flow_seconds=120.0)
+        assert tb.flow_seconds(flow, None) == 120.0
+        assert tb.flow_seconds(flow, {"seconds": 30.0}) == 150.0
+        assert tb.flow_seconds(flow, {"seconds": None}) is None
+        changed = copy.deepcopy(values)
+        changed["states"]["normal"]["flow_seconds"] = None
+        (row,) = [
+            line
+            for line in tb.render(changed)["times"].splitlines()
+            if line.startswith(f"| {values['states']['normal']['words']} |")
+        ]
+        assert row.split("|")[3].strip() == "not timed"
 
     def test_the_best_pair_by_hand(self) -> None:
         """Places 0 and 2 see three of four in one state and all in the other."""

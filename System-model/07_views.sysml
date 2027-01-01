@@ -824,4 +824,40 @@ package CFD_Views {
         interface recordToSiteData : ReleaseRecordContract
             connect release_batch.recordOut to site_data.recordIn;
     }
+
+    part def RoomStatesView {
+        doc /*
+         * The script that takes a list of room states to their estimates
+         * (prompt 126), and what it reads of the other parts.
+         */
+        part room_states;
+        part quick_estimate;
+        part release_batch;
+        part io_manager;
+        part scenarios;
+        part solver_staggered;
+
+        dependency roomStatesRunTheEstimate from room_states to quick_estimate;
+        dependency roomStatesReleaseAsTheBatch from room_states to release_batch;
+        dependency roomStatesReadRunFiles from room_states to io_manager;
+        dependency roomStatesReadFlowFingerprint from room_states to scenarios;
+        dependency roomStatesReadTheCheckpoint from room_states to solver_staggered;
+    }
+
+    part def RoomStatesInputsView {
+        doc /*
+         * What the room states' script is given: the configuration and the mesh.
+         */
+        part config { port configOut : ConfigurationPort; }
+        part mesh { port gridOut : GridPort; }
+        part room_states {
+            port configIn : ~ConfigurationPort;
+            port gridIn : ~GridPort;
+        }
+
+        interface configToRoomStates : ConfigurationContract
+            connect config.configOut to room_states.configIn;
+        interface gridToRoomStates : GridContract
+            connect mesh.gridOut to room_states.gridIn;
+    }
 }

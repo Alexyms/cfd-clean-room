@@ -149,12 +149,50 @@ class TestTheGaps:
 
 @pytest.mark.integration
 def test_the_numbers_are_the_batches() -> None:
-    """``rooms.json`` from the batch files and run files; skipped where they are absent."""
+    """``rooms.json`` from the batch files and run files; skipped where they are absent.
+
+    The numbers are held to 1e-12 of themselves, not to their bytes: the file
+    was written on Windows, and Linux's math library differs in a last digit.
+    """
     needed = [f for n in tb.ROOMS for f in _files(n)]
     absent = [f.name for f in needed if not f.is_file()]
     if absent:
         pytest.skip(f"not here: {', '.join(absent)}")
-    assert json.dumps(tb.compute(), indent=1) + "\n" == tb.VALUES.read_text("utf-8")
+    _assert_close(tb.compute(), json.loads(tb.VALUES.read_text("utf-8")), "rooms")
+
+
+def _assert_close(got: object, want: object, where: str) -> None:
+    """Two JSON values alike: the same keys, lengths and words, and numbers within 1e-12."""
+    if isinstance(want, dict):
+        assert isinstance(got, dict) and list(got) == list(want), where
+        for key in want:
+            _assert_close(got[key], want[key], f"{where}.{key}")
+    elif isinstance(want, list):
+        assert isinstance(got, list) and len(got) == len(want), where
+        for n, (one, other) in enumerate(zip(got, want, strict=True)):
+            _assert_close(one, other, f"{where}[{n}]")
+    elif isinstance(want, float):
+        assert got == pytest.approx(want, rel=1e-12, abs=0.0), where
+    else:
+        assert got == want, where
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "got",
+    [
+        {"a": [1.0, 2.0 * (1 + 1e-9)], "b": "x"},
+        {"a": [1.0], "b": "x"},
+        {"a": [1.0, 2.0], "b": "y"},
+        {"a": [1.0, 2.0]},
+    ],
+    ids=["a number", "a length", "a word", "a key"],
+)
+def test_a_changed_number_length_word_or_key_is_not_alike(got: dict) -> None:
+    want = {"a": [1.0, 2.0], "b": "x"}
+    _assert_close({"a": [1.0, 2.0 * (1 + 2e-16)], "b": "x"}, want, "same")
+    with pytest.raises(AssertionError):
+        _assert_close(got, want, "changed")
 
 
 def _files(name: str) -> tuple[Path, Path]:
@@ -164,7 +202,7 @@ def _files(name: str) -> tuple[Path, Path]:
 
 
 @pytest.mark.unit
-def test_the_two_rooms_share_their_usable_places() -> None:
+def test_the_failed_room_holds_every_recorded_point_of_the_designed() -> None:
     """The failed room's points hold every point of the room as designed."""
     cells = []
     for name in ("designed", "failed"):

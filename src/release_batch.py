@@ -740,9 +740,9 @@ def candidate_exclusions(
     ``_stand_to_door``). Prompt 124: no sensor on a machine's vent (a point
     within the placement's standoff of an obstacle's opening, ``_on_vents``);
     the mounting search already leaves these out of a room's own candidates
-    (``placement.candidates``), so the rule bites where points come from
-    another room's records. The names are ``decision_reference``'s rules; the
-    height rule is the reference's own.
+    (``placement.candidates``), so in those the rule leaves out nothing more;
+    it is stated for points that come from elsewhere. The names are
+    ``decision_reference``'s rules; the height rule is the reference's own.
 
     Parameters
     ----------

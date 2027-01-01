@@ -3267,11 +3267,13 @@ def test_class_step_restores_budgets_as_the_reference_does() -> None:
     good = [MassBudget() for _ in range(STEP_CLASSES)]
     wrong_keys = MassBudget(deposited={"floor": 0.0})
     unknown = MassBudget(leftover=None)
+    unknown_sum = MassBudget(leftover_absolute=None)
     for budgets in (
         good[:2],
         [*good[:2], object()],
         [*good[:2], wrong_keys],
         [*good[:2], unknown],
+        [*good[:2], unknown_sum],
     ):
         expected = _outcome(lambda b=budgets: inputs.reference.restore_budgets(b))
         got = _outcome(lambda b=budgets: core_backend.restore_budgets(inputs.core, b))
