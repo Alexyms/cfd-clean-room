@@ -291,10 +291,17 @@ PRODUCT_FLOW = {"require_flow": False}
 
 
 def converted(
-    records: Path, spec: page_data.PageSpec, out: Path, *, require_flow: bool = True
+    records: Path,
+    spec: page_data.PageSpec,
+    out: Path,
+    *,
+    require_flow: bool = True,
+    held_out: Path = page_data.HELD_OUT,
 ) -> Path:
     """Run the converter into ``out``; the data file."""
-    meta, blob = page_data.build(records, spec, require_flow=require_flow)
+    meta, blob = page_data.build(
+        records, spec, require_flow=require_flow, held_out=held_out
+    )
     page_data.write(out, page_data.render(meta, blob))
     return out / page_data.DATA_FILE
 
@@ -1500,6 +1507,8 @@ MESSAGES = {
     "budget": "Time budget (seconds) must be a positive number when it is ticked.",
 }
 ANSWERS = ("placement", "coverage", "backtrack", "clean")
+# The label of a share scored on the releases its layout was chosen on (REQ-U05).
+IN_SAMPLE = "scored on the releases they were chosen on"
 DETAILS = ("placement-detail", "backtrack-detail", "clean-detail")
 OUTSIDE = "outside the range the runs cover"
 LADDER = "For a release of this size at this noise floor"
@@ -1589,9 +1598,10 @@ def scope_words() -> dict[str, tuple[str, ...]]:
             "a counter's 60 second sample, which averages a passing plume, is not modelled",
         ),
         "scope-coverage": (
-            "scored on the same simulated releases the best layout is chosen on",
-            f"the best four detect {100.0 * in_sample:.1f}% of the releases they are "
-            f"chosen on and {100.0 * held_out:.1f}% of releases held out from the choice",
+            # The share on releases kept out of the choice comes first (REQ-U05).
+            f"layouts of four sensors detect {100.0 * held_out:.1f}% of releases kept "
+            "out of their choice (5-fold cross-validation, 20 repeats), and the best "
+            f"four detect {100.0 * in_sample:.1f}% of the releases they were chosen on",
             "does not carry to another",
         ),
     }
@@ -1658,6 +1668,8 @@ class Shown:
     left_out: int
     back_link: str
     floor_returns: int
+    held_out: dict[int, float]  # by count, on releases kept out of the choice
+    held_out_at: tuple[float, float]  # the noise floor and release size of those
 
     @property
     def lowest_floor_text(self) -> str:
@@ -1714,9 +1726,18 @@ class Shown:
 
 
 def read_shown(
-    name: str, data: Path, records_path: Path, batch_path: Path, page_path: Path
+    name: str,
+    data: Path,
+    records_path: Path,
+    batch_path: Path,
+    page_path: Path,
+    held_out: Path = page_data.HELD_OUT,
 ) -> Shown:
     """The data set's records and the defaults its configuration files give."""
+    held = json.loads(held_out.read_text(encoding="utf-8"))
+    sha256 = hashlib.sha256(records_path.read_bytes()).hexdigest()
+    if held["source"]["records_sha256"] != sha256:
+        held["held_out"] = []  # another records file's shares
     # The page's points: every point but the stands below the lowest
     # (prompt 114, preamble e), found here, so a point's index is the page's.
     low = left_out_points(records_path, batch_path, page_path)
@@ -1823,11 +1844,27 @@ def read_shown(
         ],
         left_out=int(low.sum()),
         back_link=str(page_section["back_link"]),
+        held_out={row["sensors"]: row["mean"] for row in held["held_out"]},
+        held_out_at=(held["noise_floor_per_m3"], held["release_units"]),
         floor_returns=sum(
             b.get("location") == "bottom" and str(b["type"]).endswith("_outlet")
             for b in base["boundaries"].values()
         ),
     )
+
+
+def write_held_out(path: Path, records: Path, floor: float) -> None:
+    """Made-up shares on releases kept out of the choice, as the trial records' own."""
+    document = {
+        "source": {"records_sha256": hashlib.sha256(records.read_bytes()).hexdigest()},
+        "noise_floor_per_m3": floor,
+        "release_units": 1.0,
+        "held_out": [
+            {"sensors": 4, "mean": 0.1234, "in_training": 0.9},
+            {"sensors": 8, "mean": 0.2345, "in_training": 0.9},
+        ],
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
 
 
 @pytest.fixture(scope="module", params=["trial", "product"])
@@ -1837,13 +1874,21 @@ def shown(
     """The page's data and what the configuration says, on the 80x30 trial and the product."""
     if request.param == "trial":
         trial = request.getfixturevalue("trial")
-        data = converted(trial["records"], trial["page"], trial["folder"] / "shown")
+        held_out = trial["folder"] / "held_out.json"
+        write_held_out(held_out, trial["records"], trial["done"].spec.default_floor)
+        data = converted(
+            trial["records"],
+            trial["page"],
+            trial["folder"] / "shown",
+            held_out=held_out,
+        )
         return read_shown(
             "trial",
             data,
             trial["records"],
             trial["folder"] / "batch.yaml",
             trial["folder"] / "page.yaml",
+            held_out,
         )
     if not PRODUCT.is_file():
         pytest.skip("the product records are local")
@@ -1855,7 +1900,12 @@ def shown(
         **PRODUCT_FLOW,
     )
     return read_shown(
-        "product", data, PRODUCT, CONFIGS / "decision" / "release_batch.yaml", page_path
+        "product",
+        data,
+        PRODUCT,
+        CONFIGS / "decision" / "release_batch.yaml",
+        page_path,
+        page_data.HELD_OUT,
     )
 
 
@@ -2078,17 +2128,28 @@ def expect(shown: Shown, state: dict) -> tuple[dict[str, str], dict[str, int]]:
         within = "" if budget is None else f" within {js_round(budget)} s"
         missed = int((~cov.detected).sum())
         by = ", weighted by region" if len(set(weights.tolist())) > 1 else ""
-        texts["placement"] = (
-            f"The best {state['count']} places for sensors, marked on the map, detect "
-            f"{percent(best.shares[-1])} of simulated releases{within}{by}."
-        )
+        held = shown.held_out.get(state["count"])
+        if (floor, size, within, by) != (*shown.held_out_at, "", "") or held is None:
+            texts["placement"] = (
+                f"The best {state['count']} places for sensors, marked on the map, detect "
+                f"{percent(best.shares[-1])} of simulated releases{within}{by}, {IN_SAMPLE}."
+            )
+        else:
+            texts["placement"] = (
+                f"Layouts of {state['count']} sensors chosen this way detect "
+                f"{percent(held)} of simulated releases kept out of the choice. "
+                f"The best {state['count']} places, marked on the map, detect "
+                f"{percent(best.shares[-1])} of the releases they were chosen on."
+            )
+        given = [set(best.sensors), set(state.get("chosen", ()))]
+        own = f", {IN_SAMPLE}" if sensors and set(sensors) in given else ""
         texts["coverage"] = (
             f"These {n} sensor{'' if n == 1 else 's'} detect {percent(cov.share)} "
-            f"of simulated releases{within}{by}; {missed} of {every} release spots go unseen."
+            f"of simulated releases{within}{by}{own}; {missed} of {every} release spots go unseen."
         )
         texts["placement-detail"] = (
             f"Your layout: {n} sensor{'' if n == 1 else 's'}. The best {state['count']} "
-            f"detect, as each is added: {', '.join(percent(s) for s in best.shares)}."
+            f"detect, {IN_SAMPLE}, as each is added: {', '.join(percent(s) for s in best.shares)}."
         )
         drawn.update(detected=every - missed, missed=missed, best=state["count"])
     demonstration = state["mode"] == "spot"
@@ -2839,6 +2900,102 @@ def current_texts() -> list[Path]:
         for pattern in patterns
         for path in sorted((ROOT / folder).glob(pattern))
     ]
+
+
+@pytest.mark.integration
+class TestTheShareOfAChosenLayout:
+    """REQ-U05: the share on unseen releases first, any other labelled as what it is."""
+
+    def test_the_share_on_unseen_releases_comes_first(
+        self, shown: Shown, default: dict
+    ) -> None:
+        """At the settings it was measured at, before the best layout's own share."""
+        words = default["texts"]["answer-placement"]
+        held = (
+            f"{percent(shown.held_out[4])} of simulated releases kept out of the choice"
+        )
+        own = "of the releases they were chosen on"
+        assert held in words and own in words
+        assert words.index(held) < words.index(own)
+        scope = default["texts"]["scope-coverage"]
+        assert scope.index("kept out of their choice") < scope.index(own)
+
+    def test_every_other_share_is_labelled(self, shown: Shown) -> None:
+        """Each setting the unseen share was not measured at, and the count it lacks."""
+        out = drive(
+            shown,
+            [
+                set_box("count", "5"),
+                snap("count"),
+                set_box("count", "4"),
+                set_box("size", "2"),
+                snap("size"),
+                set_box("size", "1"),
+                set_box("floor", "900"),
+                snap("floor"),
+            ],
+        )
+        budgeted = drive(
+            shown, [{"do": "check", "id": "budget-on", "value": True}, snap("budget")]
+        )
+        out["snapshots"] += budgeted["snapshots"]
+        weighted = drive(shown, [set_box("weight-0", "3"), snap("weights")])
+        out["snapshots"] += weighted["snapshots"]
+        for view in out["snapshots"]:
+            words = view["texts"]["answer-placement"]
+            assert words.endswith(f", {IN_SAMPLE}."), view["name"]
+            assert "kept out" not in words, view["name"]
+            assert IN_SAMPLE in view["texts"]["placement-detail"], view["name"]
+
+    def test_a_layout_taken_from_the_tool_is_labelled_until_it_is_changed(
+        self, shown: Shown
+    ) -> None:
+        """The best layout used as the reader's own, at other settings too; then one sensor moved."""
+        r = shown.records
+        best = list(dr.greedy(r, 4, shown.floor, 1.0).sensors)
+        out = drive(
+            shown,
+            [
+                snap("original"),
+                {"do": "click", "id": "use-best"},
+                snap("taken"),
+                set_box("size", "0.5"),
+                snap("another size"),
+                {"do": "point", "map": "map-placement", "point": best[0]},
+                snap("one removed"),
+            ],
+        )
+        labelled = {
+            v["name"]: IN_SAMPLE in v["texts"]["answer-coverage"]
+            for v in out["snapshots"]
+        }
+        assert labelled == {
+            "original": False,
+            "taken": True,
+            "another size": True,
+            "one removed": False,
+        }
+
+    def test_the_share_belongs_to_its_own_records(self, trial: dict) -> None:
+        """Another records file, a thinned page or no file at all holds none."""
+        own = trial["folder"] / "own.json"
+        write_held_out(own, trial["records"], 700.0)
+        sha256 = hashlib.sha256(trial["records"].read_bytes()).hexdigest()
+        page = trial["page"]
+        read = page_data.held_out_shares(own, sha256, page)
+        assert read == {
+            "floor": 700.0,
+            "size": 1.0,
+            "shares": [
+                {"sensors": 4, "share": 0.1234},
+                {"sensors": 8, "share": 0.2345},
+            ],
+        }
+        assert page_data.held_out_shares(own, "0" * 64, page) is None
+        assert (
+            page_data.held_out_shares(own, sha256, replace(page, spacing=0.2)) is None
+        )
+        assert page_data.held_out_shares(trial["folder"] / "none", sha256, page) is None
 
 
 @pytest.mark.unit

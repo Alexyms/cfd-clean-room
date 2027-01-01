@@ -378,7 +378,7 @@
       "placement-detail",
       res.greedy
         ? `Your layout: ${n} sensor${n === 1 ? "" : "s"}. The best ${page.state.count} ` +
-            `detect, as each is added: ${res.greedy.shares.map(D.percent).join(", ")}.`
+            `detect, scored on the releases they were chosen on, as each is added: ${res.greedy.shares.map(D.percent).join(", ")}.`
         : ""
     );
     const bt = res.simulated;
@@ -699,7 +699,8 @@
     );
     $("use-best").addEventListener("click", () => {
       if (page.result && page.result.greedy) {
-        update("sensors", { sensors: [...page.result.greedy.sensors], detections: new Map() });
+        const best = page.result.greedy.sensors;
+        update("sensors", { sensors: [...best], chosen: [...best], detections: new Map() });
       }
     });
     $("clear-sensors").addEventListener("click", () => update("sensors", { sensors: [], detections: new Map() }));

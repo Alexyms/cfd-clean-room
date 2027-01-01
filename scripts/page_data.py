@@ -70,6 +70,9 @@ EXIT_DONE = 0
 EXIT_REFUSED = 2
 DATA_FILE = "records.js"
 HASH_FILE = "records.sha256"
+# The shares chosen layouts detect of releases kept out of their choice, measured
+# once on the product's records (scripts/site_figures.py).
+HELD_OUT = ROOT / "docs" / "reports" / "probe123" / "site_figures.json"
 # Each surface's bit in ``point_surface``, and the direction its points are
 # thinned along: the cell index (j for a row, i for a column) that must sit on
 # the spacing's lattice. A stand's point is thinned in both.
@@ -428,8 +431,47 @@ def _sections(arrays: Sequence[tuple[str, np.ndarray]]) -> tuple[bytes, list[dic
     return b"".join(parts), table
 
 
+def held_out_shares(path: Path, records_sha256: str, spec: PageSpec) -> dict | None:
+    """The shares measured on releases kept out of the choice (REQ-U05), or None.
+
+    They belong to one records file, with every candidate kept: for any other
+    the page has no such share and says so by its label.
+
+    Parameters
+    ----------
+    path : Path
+        ``scripts/site_figures.py``'s numbers.
+    records_sha256 : str
+        The records file the page is built from.
+    spec : PageSpec
+
+    Returns
+    -------
+    dict or None
+        ``floor`` and ``size``, the settings they were measured at, and
+        ``shares``, one ``sensors`` and ``share`` a count.
+    """
+    if spec.spacing is not None or not path.is_file():
+        return None
+    read = json.loads(path.read_text(encoding="utf-8"))
+    if read["source"]["records_sha256"] != records_sha256:
+        return None
+    return {
+        "floor": read["noise_floor_per_m3"],
+        "size": read["release_units"],
+        "shares": [
+            {"sensors": row["sensors"], "share": row["mean"]}
+            for row in read["held_out"]
+        ],
+    }
+
+
 def build(
-    records_path: Path, spec: PageSpec, *, require_flow: bool = True
+    records_path: Path,
+    spec: PageSpec,
+    *,
+    require_flow: bool = True,
+    held_out: Path = HELD_OUT,
 ) -> tuple[dict, bytes]:
     """The page's description and its arrays, from the batch file.
 
@@ -443,6 +485,9 @@ def build(
         Refuse records that do not show their flow state converged
         (``release_batch.check_flow_provenance``). The command always requires it; only a test of the
         page's arithmetic on records made before prompt 120 passes False.
+    held_out : Path
+        Where the shares on releases kept out of the choice are read
+        (``held_out_shares``).
 
     Raises
     ------
@@ -573,11 +618,13 @@ def build(
     if len(keep) > np.iinfo(np.uint16).max:
         raise PageDataError("more points than a uint16 index holds")
     blob, table = _sections(arrays)
+    sha256 = file_sha256(records_path)
     meta = {
         "format": FORMAT,
+        "held_out": held_out_shares(held_out, sha256, spec),
         "source": {
             "file": records_path.name,
-            "sha256": file_sha256(records_path),
+            "sha256": sha256,
             "attributes": attrs,
         },
         "thinning": {
