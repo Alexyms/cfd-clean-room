@@ -26,7 +26,7 @@ sys.path[:0] = [str(HERE)]
 
 import bench  # noqa: E402 -- follows sys.path
 
-from src import decision_reference as dr  # noqa: E402 -- bench puts the root on sys.path
+from src import decision_reference as dr  # noqa: E402 -- follows sys.path
 
 qe, rb, rs = bench.qe, bench.rb, bench.rs
 VALUES = HERE / "spots.json"
