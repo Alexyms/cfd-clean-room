@@ -106,8 +106,9 @@ A fix can move a problem. These are the spots each change makes more than 20 s s
 With the bench raised, opened, or given a vent of 10 cm, they are over and beside the bench, where air
 now turns down into the gap, and all of them still clear in under 90 s. The 30 cm vent is different:
 it takes air from the other returns, and four of the spots it slows are by the left wall, where they
-clear in 150 to 234 s; two of the four were under 120 s before. Against the wall there is no gap left, no spot of the designed room gets slower, and the spots
-the move uncovers clear in 33 to 106 s.
+clear in 150 to 234 s; two of the four were under 120 s before. Against the wall there is no gap left
+and no spot of the designed room gets more than 20 s slower: 64 of them do get slower, by up to 15 s.
+The spots the move uncovers clear in 33 to 106 s.
 
 ### What each fix costs
 
@@ -162,6 +163,12 @@ ever too early on the spots that were:
 | The largest loss among them, by the estimate | 19.5 s |
 | The most a full run was later than the estimate, of the 83 run | 2.0 s, at (6.6, 2.8) |
 <!-- end unrun -->
+
+The estimate has missed by more than that elsewhere. In the designed room it reads the spot at
+(6.8, 2), above the bench, as clean at 39.5 s, and that room's full batch says 109.2 s, 70 s later; it
+is the estimate's largest miss there. With the bench raised the estimate gives the spot 43.5 s, so it
+was not on the list and is one of the 324. The tester of this prompt ran it afterwards by the full
+simulation on the processor, with the bench raised, and it clears in 45.2 s.
 
 Predicted before the runs (`probe128/predictions_full_runs.md`, with the reasons):
 
