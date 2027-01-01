@@ -1,7 +1,7 @@
 # Phase 7 Completion Report: the Decision Tools and the Portfolio
 
 **Date:** 2026-12-31
-**Phase Gate Verdict:** CONDITIONAL PASS proposed (The proposed verdict, at the end). The decision is Alex's.
+**Phase Gate Verdict:** CONDITIONAL PASS (Alex, 2026-12-31), with two conditions (The decision, at the end).
 **Branches Merged:** 21 pull requests, #140 to #160 (Scope, Delivered; #159 is Phase 8's evidence), and this branch, `phase7/close`
 **Prompt:** 127, branch `phase7/close` off main at `9942696`
 
@@ -239,9 +239,9 @@ near-wall turbulence, deposition or why a flow cycles.
 - **The README's picture** is the dust release's still from the website's assets, copied to
   `docs/images/dust_release.png` with the hash [its record](phase7_site_assets.md) gives.
 
-### Additions to the system model, for Alex to approve
+### Additions to the system model
 
-No requirement's text changed.
+Alex approved all four on 2026-12-31. No requirement's text changed.
 
 1. The part `room_states` (`scripts/room_states.py`), its two inputs (the configuration and the
    grid), its five dependencies, its allocation to the function that supports decisions, and two
@@ -293,6 +293,8 @@ No requirement's text changed.
 | 2026-12-20 | The dust limiter's cycle recorded for Phase 8, not chased in 2D | ADR-011 |
 | 2026-12-30 | No sensor on a machine's vent; the failed room does not close REQ-D08 | [failed room](failed_room.md) |
 | 2026-12-31 | The code is under the MIT license | `LICENSE` |
+| 2026-12-31 | The four additions to the system model approved | this report, Additions to the system model |
+| 2026-12-31 | Phase 7's verdict: CONDITIONAL PASS, with two conditions | this report, The decision |
 
 ## What is carried
 
@@ -419,7 +421,7 @@ One requirement of the phase is unverified: REQ-D08, the comparison of two rooms
 
 ## The proposed verdict
 
-**CONDITIONAL PASS**, for Alex to decide. The tool does what the phase asked of it, the tests and the
+**CONDITIONAL PASS**. The tool does what the phase asked of it, the tests and the
 validation pass on all three implementations, and the coverage is whole. Two things are not met, and
 no further work on this branch would meet them:
 
@@ -432,4 +434,10 @@ The first condition closes when the site is published. The second closes in Phas
 
 ## The decision
 
-Alex's. Not yet made.
+Alex, 2026-12-31: CONDITIONAL PASS, with the two conditions above:
+
+1. The website is published.
+2. REQ-D08, the comparison of two rooms, is verified. It waits for 3D.
+
+The four additions to the system model are approved. The model feedback stays open for the next
+prompt.

@@ -1,8 +1,9 @@
 # Where the project stands
 
-Phases 0 to 6 are complete. Phase 7, the decision tools and the portfolio, is built, and its
-[gate report](reports/phase7_gate_report.md) waits for Alex's verdict. Phase 8, the room in 3D,
-has not started.
+Phases 0 to 7 are complete. Phase 7, the decision tools and the portfolio, closed with a
+conditional pass (Alex, 2026-12-31, [gate report](reports/phase7_gate_report.md)). Its two
+conditions, the website and the comparison of two rooms, are under What is open. Phase 8, the room
+in 3D, has not started.
 
 This page is rewritten, not appended to; `git log` on it gives its history. It points at records
 and does not restate their numbers. [The plan](PROJECT_PLAN.md) holds each phase's deliverables
@@ -50,13 +51,17 @@ Phase 7 in its parts:
 
 For Alex:
 
-- the Phase 7 verdict, and publishing the website's pages, which are a draft until he has read
-  them;
-- the additions to the system model and the model feedback listed in the Phase 7 report.
+- publishing the website's pages, which are a draft until he has read them (Phase 7's first
+  condition).
+
+For the next prompt:
+
+- the model feedback listed in the Phase 7 report.
 
 For a later phase, each with its record in the Phase 7 report's list of what is carried:
 
-- comparing two different rooms (REQ-D08), which waits for a second room in 3D;
+- comparing two different rooms (REQ-D08), which waits for a second room in 3D (Phase 7's second
+  condition);
 - where a sensor that declares the room clean should stand, and what clearing late costs;
 - a real counter's sample time, until a counter is chosen;
 - flows that cycle instead of settling, the parked room's and the ones in

@@ -2,7 +2,7 @@
 
 **Project:** CFD Clean Room Simulation
 **Last Updated:** 2026-12-31
-**Current Phase:** Phase 7 GATE REVIEW (prompt 127, 2026-12-31, `docs/reports/phase7_gate_report.md`; the verdict is Alex's); Phases 0 to 6 COMPLETE; Phase 8, the 3D model, opens with its ECR
+**Current Phase:** Phases 0 to 7 COMPLETE (Phase 7: CONDITIONAL PASS, Alex, 2026-12-31, `docs/reports/phase7_gate_report.md`); Phase 8, the 3D model, is next and opens with its ECR
 
 This document tracks development progress by phase. Code review reads this document to determine the current phase and verify that PRs are in scope; the policy is `docs/REVIEW_POLICY.md`. Update this document as work progresses.
 
@@ -19,7 +19,7 @@ This document tracks development progress by phase. Code review reads this docum
 | 4 | Scenarios & Time Integration | COMPLETE | CONDITIONAL PASS (Alex, 2026-10-29; three conditions, the report's "The decision"; conditions 2 and 3 met by Phase 5 step 1, 2026-10-31) | phase4_scenarios_report.md |
 | 5 | Alert Monitoring System | COMPLETE | CONDITIONAL PASS (Alex, 2026-11-10; Phase 4's condition 1 carried, met 2026-11-12 (prompt 77), the report's "The decision") | phase5_alert_system_report.md |
 | 6 | The Compiled Core and CUDA (renamed 2026-11-15, ADR-017; the 3D model moved to Phase 8, Alex 2026-11-16) | COMPLETE (PASS, Alex, 2026-12-09; prompts 108 and 108b, PR 139: ADR-018 K's ninth item and the gate report; before it, steps 0 to 6 done; step 7, CUDA, its first pass done 2026-11-28 by prompt 98, ADR-018 Accepted 2026-11-29; its second pass, the sweep counts and the `cuda` key, built 2026-11-29 by prompt 99; its third pass, the device's run object, built 2026-11-29 by prompt 100; its fourth pass, the class step on the device, built 2026-11-30 by prompt 101; its fifth pass, the march on the device, built 2026-12-01 by prompt 102; the passes after it, prompts 103 to 107, in the steps table) | PASS (Alex, 2026-12-09) | phase6_gate_report.md |
-| 7 | Visualization & Portfolio | GATE REVIEW (prompt 127, 2026-12-31) | CONDITIONAL PASS proposed; Alex decides | phase7_gate_report.md |
+| 7 | Visualization & Portfolio | COMPLETE | CONDITIONAL PASS (Alex, 2026-12-31; two conditions, the report's "The decision": the website is published, and REQ-D08 is verified in 3D) | phase7_gate_report.md |
 | 8 | The 3D Model (added 2026-11-16, Alex; opened by an ECR after Phase 7) | NOT STARTED | -- | -- |
 | 9 | People in the Room (added 2026-12-10, Alex; opened by an ECR after Phase 8) | NOT STARTED | -- | -- |
 
@@ -667,4 +667,4 @@ Phase 3 completion is the minimum viable portfolio artifact. A working, validate
 | 2026-12-19 | The system model's migration closed and `docs/SYSTEM.md` retired (prompts 115 to 119, PRs 147 to 152); an outside audit committed (PR 153, `docs/reports/audit_2026-12.md`). |
 | 2026-12-28 | The audit's three rounds (prompts 120 to 122, PRs 154 to 156): the decision tools corrected, the walls' treatment, deposition and the stopping rule changed in all three implementations, the release batch run again and the headline restated on held-out releases. |
 | 2026-12-30 | The website's assets (prompt 123, PR 157), the room after two failures (prompt 124, PR 158), Phase 8's speed probe (prompt 125, PR 159) and one layout for planned failures (prompt 126, PR 160; REQ-D09). |
-| 2026-12-31 | Phase 7 closed for its gate (prompt 127, branch phase7/close): the README and the status page rewritten, the small items of prompts 124 to 126, and the gate report. The verdict is Alex's. |
+| 2026-12-31 | Phase 7 closed for its gate (prompt 127, branch phase7/close): the README and the status page rewritten, the small items of prompts 124 to 126, and the gate report. Alex's verdict the same day: CONDITIONAL PASS, on two conditions (the website is published; REQ-D08 waits for 3D). Phase 7 COMPLETE; Phase 8 next. |

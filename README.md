@@ -34,7 +34,7 @@ Coverage is the share of simulated small dust releases that at least one sensor 
 - **Validation** runs against published cases, among them the lid-driven cavity, the backward-facing step, the impinging jet and the Annex 20 room. Results outside their criterion are recorded so. [Validation cases](System-model/generated/RTM.md)
 - **A system model** in SysML v2 holds the requirements and links each to the code and the test that verifies it. A check in CI fails when they disagree. [Requirements](System-model/generated/REQUIREMENTS.md)
 - **Predictions come first.** In the later phases the expected numbers are committed before a run, then scored, misses included.
-- **It was built using Claude.** One session builds a change, a second reviews it and a third tests it, each without the builder's context. The requirements, the physics and every merge are my decisions. [The working rules](docs/CHARTER.md)
+- **It was built using Claude.** One session builds a change, a second reviews it and a third tests it, each without the builder's context. I set the goals, approve every requirement and physics choice, and decide every merge. [The working rules](docs/CHARTER.md)
 
 ## Setup
 
