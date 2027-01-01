@@ -38,6 +38,9 @@ Phase 7 in its parts:
   [one layout for planned failures](reports/planned_failures.md);
 - [a room that would not settle](reports/phase7_adapted_room.md), parked until 3D.
 
+Since its gate: [what fixes the hood bench's pocket](reports/bench_fix.md), by the estimate for six
+changes and by full simulation for the cheapest.
+
 ## What holds today
 
 - The answers are for one room, in a 2D slice, with air at one temperature.
@@ -60,8 +63,8 @@ For the next prompt:
 
 For a later phase, each with its record in the Phase 7 report's list of what is carried:
 
-- comparing two different rooms (REQ-D08), which waits for a second room in 3D (Phase 7's second
-  condition);
+- comparing two different rooms (REQ-D08, deferred to Phase 8 in the model), which waits for a
+  second room in 3D (Phase 7's second condition);
 - where a sensor that declares the room clean should stand, and what clearing late costs;
 - a real counter's sample time, until a counter is chosen;
 - flows that cycle instead of settling, the parked room's and the ones in
