@@ -1,8 +1,8 @@
-<!-- GENERATED from System-model/*.sysml (model hash 8bb5d238fa950526). Do not edit by hand. -->
+<!-- GENERATED from System-model/*.sysml (model hash a540df1ba47fa766). Do not edit by hand. -->
 # Traceability matrix
 
 - Model: `System-model/` (00_types.sysml, 01_context.sysml, 02_interfaces.sysml, 03_architecture.sysml, 03_logical.sysml, 04_behavior.sysml, 05_requirements.sysml, 06_verification.sysml, 07_views.sysml)
-- Model hash: `8bb5d238fa950526`
+- Model hash: `a540df1ba47fa766`
 - Regenerate: `scripts/sysml.ps1 all` (Windows) or `bash scripts/sysml_wsl.sh all` (WSL2)
 
 A result is never written here or in the model (ADR-019 D.3). A case that runs in CI is settled by the test run's own JUnit XML, which `sysml_tool.py reconcile --junit FILE` reads; a case run on the machine of record names the report that holds its result.
@@ -124,6 +124,9 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | REQ-U03 | supportDecisions | VC-U03-P | Test | machineOfRecord | - | `tests/test_decision_page.py::TestWhatThePageShows[product]`<br>`tests/test_decision_page.py::TestSizesOutsideTheRecords[product]`<br>`tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[product]`<br>`tests/test_decision_page.py::TestTracingBelowTheRecords[product]`<br>`tests/test_decision_page.py::TestFiredSensorsNeedTimes[product]`<br>`tests/test_decision_page.py::TestTheEdgesOfTheRules[product]`<br>`tests/test_decision_page.py::TestTheWindow[product]` | `docs/reports/phase7_decision_page.md` |
 | REQ-U03 | supportDecisions | VC-U03-T | Test | ci | - | `tests/test_decision_page.py::TestWhatThePageShows[trial]`<br>`tests/test_decision_page.py::TestSizesOutsideTheRecords[trial]`<br>`tests/test_decision_page.py::TestNoAnswerFromAnInputItCannotUse[trial]`<br>`tests/test_decision_page.py::TestTracingBelowTheRecords[trial]`<br>`tests/test_decision_page.py::TestFiredSensorsNeedTimes[trial]`<br>`tests/test_decision_page.py::TestTheEdgesOfTheRules[trial]`<br>`tests/test_decision_page.py::TestTheWindow[trial]`<br>`tests/test_decision_page.py::TestParity::test_every_answer_is_the_references`<br>`tests/test_site_figures.py::TestTheCommittedFigures::test_the_clean_times_hold_their_summary` | - |
 | REQ-U04 | supportDecisions | VC-U04 | Demonstration | review | - | - | `docs/reports/probe113/records/browser_file.json`<br>`docs/reports/probe113/records/browser_served.json` |
+| REQ-U05 | supportDecisions | VC-U05-P | Test | machineOfRecord | - | `tests/test_decision_page.py::TestTheShareOfAChosenLayout[product]` | `docs/reports/bench_fix.md` |
+| REQ-U05 | supportDecisions | VC-U05-R | Inspection | review | - | - | `README.md`<br>`docs/reports/bench_fix.md` |
+| REQ-U05 | supportDecisions | VC-U05-T | Test | ci | - | `tests/test_decision_page.py::TestTheShareOfAChosenLayout[trial]`<br>`tests/test_decision_page.py::TestTheShareOfAChosenLayout::test_the_share_belongs_to_its_own_records` | - |
 | REQ-V01 | recordAndPresent | VC-V01 | Inspection | review | - | - | `docs/reports/phase7_visualize.md` |
 | REQ-V02 | recordAndPresent | VC-V02 | Inspection | review | - | - | `docs/reports/phase7_visualize.md`<br>`docs/reports/phase7_deposition.png` |
 | REQ-V03 | recordAndPresent | VC-V03 | Inspection | review | - | - | `docs/reports/phase7_visualize.md` |
@@ -261,13 +264,19 @@ A result is never written here or in the model (ADR-019 D.3). A case that runs i
 | OBL-V02-1 | recordAndPresent | VC-V02-1 | Test | ci | - | `tests/test_visualize.py::TestTable`<br>`tests/test_visualize.py::TestDeposition` | - |
 | OBL-V03-1 | recordAndPresent | VC-V03-1 | Test | ci | - | `tests/test_visualize.py::TestChannel`<br>`tests/test_visualize.py::TestLatency` | - |
 
+## Requirements deferred
+
+An approved requirement that waits for a later phase, with the reason. Every case that verifies it is pending.
+
+| Requirement | Status | Deferred to | Cases |
+|---|---|---|---|
+| REQ-D08 | deferred | Phase 8: comparing two rooms waits for a second room whose flow settles | VC-D08 |
+
 ## Requirements accepted and unverified
 
 An accepted requirement every case of which is pending on later work names no test and no record yet: it is unverified, whatever the checks say of the rest (prompt 120).
 
-| Requirement | Status | Case | Pending on |
-|---|---|---|---|
-| REQ-D08 | accepted | VC-D08 | a second room (Phase 8, in 3D) |
+None.
 
 ## Verification cases
 
@@ -483,6 +492,9 @@ An accepted requirement every case of which is pending on later work names no te
 | VC-U03-P | The same classes on the product's records ([product]), which are local: they skip in CI and run on the machine of record, where the reconciliation reads a failure of any run and the report holds the product's results. | REQ-U03 |
 | VC-U03-T | The words the page shows, read from the page running in a stand-in for the browser's document (tests/js/page.mjs) and compared with text made from the batch file and the configuration files: a capped spot not shown clean within the run and only the bound its run confirms, its end less the hold (prompt 114, "longer than" before it); a release size outside the records' range, a traced range reaching outside it, a level below the ladder, and (prompt 120) a time watched shorter than the detections' span each refused in words with no number from the records; and an input no answer can use shown as no answer, with a visible message naming it. The 80x30 trial's runs of these classes ([trial]), run in CI; the product's are VC-U03-P (prompt 120, AUD-22: the case was one, on the machine of record, which read no pass of the trial's runs in CI). Prompt 124: the website's figures hold no number for a spot not shown clean. | REQ-U03 |
 | VC-U04 | The page opened in Chrome with its networking refused, double-clicked from its folder and served from a local static server, and every control timed from its change to the next frame painted, on Alex's machine. | REQ-U04 |
+| VC-U05-P | The same page on the product's records with the shares measured on them, on the machine of record, which holds the records. | REQ-U05 |
+| VC-U05-R | Each coverage of a chosen layout the README and a report written since REQ-U05 quote: the share on releases kept out of the choice first, and any share on the releases the layout was chosen on named as that. | REQ-U05 |
+| VC-U05-T | The share of a layout the tool chose (prompt 128): at the settings the page's data hold a share on releases kept out of the choice for, that share before the best layout's own; at any other setting, and where the reader takes the best layout as their own, the share labelled as scored on the releases the layout was chosen on; and the unseen share read for its own records file alone. The 80x30 trial's runs, with made-up unseen shares, in CI. | REQ-U05 |
 | VC-V01 | Manual review: the reviewer watches each scenario's video and checks that it shows the contamination's evolution over the run (docs/reports/phase7_visualize.md, prompt 109). | REQ-V01 |
 | VC-V01-1 | The tests that pin OBL-V01-1. | OBL-V01-1 |
 | VC-V01-2 | The tests that pin OBL-V01-2. | OBL-V01-2 |

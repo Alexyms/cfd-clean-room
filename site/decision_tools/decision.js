@@ -34,6 +34,8 @@
   "use strict";
 
   const OUTSIDE = "outside the range the runs cover";
+  // The label of a share scored on the releases its layout was chosen on (REQ-U05).
+  const IN_SAMPLE = "scored on the releases they were chosen on";
 
   /** A level below the ladder's lowest: the records do not read it (REQ-U03). */
   class OutsideRange extends RangeError {
@@ -144,6 +146,7 @@
       defaultFloor: attrs.default_floor,
       lowestFloor: attrs.lowest_floor,
       maxCount: meta.page.max_count,
+      heldOut: meta.held_out,
       window: meta.page.window,
       tolerance: attrs.tolerance,
       sizeRange: [attrs.size_range[0], attrs.size_range[1]],
@@ -852,6 +855,25 @@
   }
 
   /**
+   * The share layouts of this many sensors detect of releases kept out of
+   * their choice, where the data hold it for this state's settings; null
+   * elsewhere (REQ-U05). It was measured at one noise floor and one release
+   * size, with every spot weighted alike and no time budget.
+   */
+  function heldOutShare(R, state, weighted) {
+    const held = R.heldOut;
+    if (!held || weighted || state.budget != null) return null;
+    if (state.floor !== held.floor || state.size !== held.size) return null;
+    const row = held.shares.find(({ sensors }) => sensors === state.count);
+    return row ? row.share : null;
+  }
+
+  /** Whether two lists hold the same sensors, in any order; an empty one matches nothing. */
+  function sameSensors(a, b) {
+    return a.length > 0 && a.length === b.length && a.every((p) => b.includes(p));
+  }
+
+  /**
    * Everything the page shows for one state of its controls: the four
    * answers' arithmetic and their sentences. An answer the records do not
    * cover is said in words, never computed (REQ-U03): a release size outside
@@ -862,7 +884,12 @@
    * with no ladder size in the traced range are refused, not counted
    * (`tracingWords`). `refused` says which answers were refused.
    *
-   * state: {sensors, count, floor, size, budget, regions, tolerance,
+   * A share scored on the releases its layout was chosen on says so, and a
+   * share measured on releases kept out of the choice comes first where the
+   * data hold one (REQ-U05). `chosen` is the layout the page last gave the
+   * reader, which stays a chosen one when a setting changes.
+   *
+   * state: {sensors, chosen, count, floor, size, budget, regions, tolerance,
    *         sizeRange, mode: "spot" | "detections", releaseSpot, detections,
    *         cleanSpot}
    */
@@ -891,14 +918,23 @@
       let missed = 0;
       for (let s = 0; s < R.nSpots; s++) if (!out.coverage.detected[s]) missed++;
       const within = state.budget == null ? "" : ` within ${Math.round(state.budget)} s`;
-      const by = weights.some((w) => w !== weights[0]) ? ", weighted by region" : "";
+      const weighted = weights.some((w) => w !== weights[0]);
+      const by = weighted ? ", weighted by region" : "";
       const n = state.sensors.length;
+      const best = percent(out.greedy.shares[state.count - 1]);
+      const held = heldOutShare(R, state, weighted);
       out.sentences.placement =
-        `The best ${state.count} places for sensors, marked on the map, detect ` +
-        `${percent(out.greedy.shares[state.count - 1])} of simulated releases${within}${by}.`;
+        held === null
+          ? `The best ${state.count} places for sensors, marked on the map, detect ` +
+            `${best} of simulated releases${within}${by}, ${IN_SAMPLE}.`
+          : `Layouts of ${state.count} sensors chosen this way detect ${percent(held)} of simulated ` +
+            `releases kept out of the choice. The best ${state.count} places, marked on the map, ` +
+            `detect ${best} of the releases they were chosen on.`;
+      const given = [out.greedy.sensors, state.chosen || []];
+      const own = given.some((layout) => sameSensors(state.sensors, layout)) ? `, ${IN_SAMPLE}` : "";
       out.sentences.coverage =
         `These ${n} sensor${n === 1 ? "" : "s"} detect ${percent(out.coverage.share)} ` +
-        `of simulated releases${within}${by}; ${missed} of ${R.nSpots} release spots go unseen.`;
+        `of simulated releases${within}${by}${own}; ${missed} of ${R.nSpots} release spots go unseen.`;
     }
     out.sentences.backtrack = tracingWords(R, state, out, sized, level);
     if (!sized) {

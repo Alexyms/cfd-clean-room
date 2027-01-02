@@ -1,0 +1,23 @@
+# The run that solves the raised bench's flow on the device (prompt 128, section 2):
+# prompt 124's run of the room as designed (docs/reports/probe124/dust_vents.yaml)
+# with its own base. The run holds the flow state the spots' runs start from.
+scenario:
+  base: room_raised_20.yaml
+  events:
+    - name: litho_dust
+      start: 10.0
+      duration: 30.0
+      source:
+        x_start: 3.80
+        x_end: 3.90
+        y_start: 2.00
+        y_end: 2.10
+        emission: [1.0e+4, 1.0e+4, 1.0e+4, 1.0e+4, 1.0e+4]
+
+solver:
+  t_end: 120.0
+  output_interval: 100
+  backend: cuda
+
+transport:
+  cfl_number: 0.4

@@ -1,0 +1,40 @@
+# The release batch's settings for the room with its hood bench raised 20 cm
+# (prompt 128, section 2), from which the spots of spots.json are run alone
+# (scripts/run_release_batch.py --only). No full batch of this room is made.
+#
+# The designed room's batch (configs/decision/release_batch_vents.yaml), with its
+# own base and with the two extra spots that lay on the bench's top at y 0.9 m,
+# inside the raised bench, moved to its new top at y 1.1 m. Every other value is
+# that file's, so a spot's run here is read beside its run there.
+batch:
+  base: room_raised_20.yaml
+  scenario: ../../../configs/scenario_equipment_dust.yaml
+  backend: cuda
+  spacing: 0.2
+  extra_spots:
+    - [3.3, 2.0]
+    - [3.8, 2.0]
+    - [4.3, 2.0]
+    - [5.1, 2.0]
+    - [5.4, 2.0]
+    - [6.5, 1.1]
+    - [7.4, 1.1]
+  channel_diameter: 0.5e-6
+  ladder:
+    lowest_floor: 1.0
+    sizes: [0.01, 100.0]
+    levels_per_decade: 8
+  counter:
+    flow_rate: 4.71667e-4
+    sample_time: 60.0
+    count: 20
+  run:
+    first_end: 120.0
+    extension: 120.0
+    cap: 600.0
+    hold: 60.0
+    output_interval: 100
+    release_size: 1.0
+  backtracking:
+    tolerance: 60.0
+  device_retries: 2

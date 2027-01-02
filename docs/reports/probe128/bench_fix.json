@@ -1,0 +1,2023 @@
+{
+ "changes": {
+  "designed": {
+   "words": "As designed",
+   "spots": 407,
+   "after": {
+    "never": 18,
+    "late": 69,
+    "median": 42.0,
+    "shares": {
+     "planned": 0.4152334152334152,
+     "normal": 0.4398034398034398
+    }
+   }
+  },
+  "raised_20": {
+   "words": "Bench raised 20 cm",
+   "outer": 6860,
+   "stop_reason": "error_estimate_and_continuity",
+   "spots": 399,
+   "before": {
+    "never": 15,
+    "late": 64,
+    "median": 41.0,
+    "shares": {
+     "planned": 0.41102756892230574,
+     "normal": 0.43609022556390975
+    }
+   },
+   "after": {
+    "never": 0,
+    "late": 41,
+    "median": 44.5,
+    "shares": {
+     "planned": 0.43859649122807015,
+     "normal": 0.46365914786967416
+    }
+   },
+   "slower": [
+    {
+     "x": 7.6,
+     "y": 1.0,
+     "before": 33.5,
+     "after": 76.0
+    },
+    {
+     "x": 7.8,
+     "y": 1.0,
+     "before": 32.0,
+     "after": 61.5
+    },
+    {
+     "x": 6.6,
+     "y": 1.2,
+     "before": 46.0,
+     "after": 72.0
+    },
+    {
+     "x": 7.2,
+     "y": 1.2,
+     "before": 35.5,
+     "after": 65.5
+    },
+    {
+     "x": 7.4,
+     "y": 1.2,
+     "before": 34.5,
+     "after": 61.0
+    },
+    {
+     "x": 6.6,
+     "y": 1.4,
+     "before": 46.0,
+     "after": 72.0
+    },
+    {
+     "x": 7.0,
+     "y": 1.4,
+     "before": 37.5,
+     "after": 58.5
+    },
+    {
+     "x": 6.6,
+     "y": 1.6,
+     "before": 47.0,
+     "after": 74.0
+    },
+    {
+     "x": 6.4,
+     "y": 2.2,
+     "before": 46.0,
+     "after": 72.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.6,
+     "before": 43.5,
+     "after": 64.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.8,
+     "before": 45.5,
+     "after": 69.0
+    }
+   ],
+   "freed": [
+    32.0,
+    33.0,
+    36.0,
+    38.5,
+    40.0,
+    41.0,
+    52.0,
+    70.0
+   ]
+  },
+  "raised_10": {
+   "words": "Bench raised 10 cm",
+   "outer": 6864,
+   "stop_reason": "error_estimate_and_continuity",
+   "spots": 405,
+   "before": {
+    "never": 17,
+    "late": 68,
+    "median": 42.0,
+    "shares": {
+     "planned": 0.4148148148148148,
+     "normal": 0.43950617283950616
+    }
+   },
+   "after": {
+    "never": 0,
+    "late": 41,
+    "median": 44.5,
+    "shares": {
+     "planned": 0.43950617283950616,
+     "normal": 0.4641975308641975
+    }
+   },
+   "slower": [
+    {
+     "x": 6.6,
+     "y": 1.0,
+     "before": 46.5,
+     "after": 70.0
+    },
+    {
+     "x": 7.6,
+     "y": 1.0,
+     "before": 33.5,
+     "after": 86.0
+    },
+    {
+     "x": 6.6,
+     "y": 1.2,
+     "before": 46.0,
+     "after": 72.0
+    },
+    {
+     "x": 7.2,
+     "y": 1.2,
+     "before": 35.5,
+     "after": 66.5
+    },
+    {
+     "x": 6.6,
+     "y": 1.4,
+     "before": 46.0,
+     "after": 78.0
+    },
+    {
+     "x": 7.0,
+     "y": 1.4,
+     "before": 37.5,
+     "after": 60.0
+    },
+    {
+     "x": 6.6,
+     "y": 1.6,
+     "before": 47.0,
+     "after": 88.0
+    },
+    {
+     "x": 6.4,
+     "y": 2.2,
+     "before": 46.0,
+     "after": 78.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.8,
+     "before": 45.5,
+     "after": 69.0
+    }
+   ],
+   "freed": [
+    37.5,
+    37.5,
+    38.0,
+    38.5,
+    38.5,
+    39.0
+   ]
+  },
+  "opened_20": {
+   "words": "Bench opened 20 cm underneath, its top where it was",
+   "outer": 6864,
+   "stop_reason": "error_estimate_and_continuity",
+   "spots": 407,
+   "before": {
+    "never": 18,
+    "late": 69,
+    "median": 42.0,
+    "shares": {
+     "planned": 0.4152334152334152,
+     "normal": 0.4398034398034398
+    }
+   },
+   "after": {
+    "never": 0,
+    "late": 41,
+    "median": 45.5,
+    "shares": {
+     "planned": 0.3955773955773956,
+     "normal": 0.4201474201474201
+    }
+   },
+   "slower": [
+    {
+     "x": 7.6,
+     "y": 1.0,
+     "before": 33.5,
+     "after": 54.5
+    },
+    {
+     "x": 6.6,
+     "y": 1.2,
+     "before": 46.0,
+     "after": 66.5
+    },
+    {
+     "x": 6.6,
+     "y": 1.4,
+     "before": 46.0,
+     "after": 67.5
+    },
+    {
+     "x": 6.4,
+     "y": 2.0,
+     "before": 43.0,
+     "after": 64.5
+    },
+    {
+     "x": 6.4,
+     "y": 2.2,
+     "before": 46.0,
+     "after": 68.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.6,
+     "before": 43.5,
+     "after": 66.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.8,
+     "before": 45.5,
+     "after": 68.0
+    }
+   ],
+   "freed": [
+    31.5,
+    32.5,
+    34.5,
+    37.0,
+    38.5,
+    39.5
+   ]
+  },
+  "against_wall": {
+   "words": "Bench against the wall",
+   "outer": 6868,
+   "stop_reason": "error_estimate_and_continuity",
+   "spots": 397,
+   "before": {
+    "never": 8,
+    "late": 59,
+    "median": 40.5,
+    "shares": {
+     "planned": 0.4005037783375315,
+     "normal": 0.4256926952141058
+    }
+   },
+   "after": {
+    "never": 0,
+    "late": 41,
+    "median": 39.5,
+    "shares": {
+     "planned": 0.3904282115869018,
+     "normal": 0.4156171284634761
+    }
+   },
+   "slower": [],
+   "freed": [
+    84.0,
+    106.0,
+    62.5,
+    102.0,
+    33.0,
+    98.0,
+    33.5,
+    92.0,
+    34.0,
+    78.0
+   ]
+  },
+  "vent_10": {
+   "words": "Floor vent of 10 cm in the gap",
+   "outer": 5556,
+   "stop_reason": "error_estimate_and_continuity",
+   "spots": 407,
+   "before": {
+    "never": 18,
+    "late": 69,
+    "median": 42.0,
+    "shares": {
+     "planned": 0.4152334152334152,
+     "normal": 0.4398034398034398
+    }
+   },
+   "after": {
+    "never": 0,
+    "late": 23,
+    "median": 44.5,
+    "shares": {
+     "planned": 0.3882063882063882,
+     "normal": 0.4226044226044226
+    }
+   },
+   "slower": [
+    {
+     "x": 6.6,
+     "y": 1.2,
+     "before": 46.0,
+     "after": 67.0
+    },
+    {
+     "x": 6.6,
+     "y": 1.4,
+     "before": 46.0,
+     "after": 72.0
+    },
+    {
+     "x": 6.6,
+     "y": 1.6,
+     "before": 47.0,
+     "after": 78.0
+    },
+    {
+     "x": 6.4,
+     "y": 2.2,
+     "before": 46.0,
+     "after": 76.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.6,
+     "before": 43.5,
+     "after": 69.0
+    },
+    {
+     "x": 6.2,
+     "y": 2.8,
+     "before": 45.5,
+     "after": 74.0
+    }
+   ],
+   "freed": []
+  },
+  "vent_30": {
+   "words": "Floor vent of 30 cm in the gap",
+   "outer": 4103,
+   "stop_reason": "error_estimate_and_continuity",
+   "spots": 407,
+   "before": {
+    "never": 18,
+    "late": 69,
+    "median": 42.0,
+    "shares": {
+     "planned": 0.4152334152334152,
+     "normal": 0.4398034398034398
+    }
+   },
+   "after": {
+    "never": 0,
+    "late": 25,
+    "median": 44.5,
+    "shares": {
+     "planned": 0.4004914004914005,
+     "normal": 0.4152334152334152
+    }
+   },
+   "slower": [
+    {
+     "x": 4.6,
+     "y": 0.8,
+     "before": 37.5,
+     "after": 60.0
+    },
+    {
+     "x": 4.6,
+     "y": 1.0,
+     "before": 39.5,
+     "after": 63.0
+    },
+    {
+     "x": 0.2,
+     "y": 1.4,
+     "before": 35.5,
+     "after": 57.5
+    },
+    {
+     "x": 0.0,
+     "y": 1.8,
+     "before": 84.0,
+     "after": 178.0
+    },
+    {
+     "x": 0.2,
+     "y": 2.0,
+     "before": 78.0,
+     "after": 150.0
+    },
+    {
+     "x": 0.2,
+     "y": 2.2,
+     "before": 212.0,
+     "after": 234.0
+    },
+    {
+     "x": 0.4,
+     "y": 2.4,
+     "before": 126.0,
+     "after": 160.0
+    }
+   ],
+   "freed": []
+  }
+ },
+ "full": [
+  {
+   "name": "dust_x760_y000",
+   "x": 7.6,
+   "y": 0.0,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 41.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 39.6004800240012,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x780_y000",
+   "x": 7.8,
+   "y": 0.0,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 50.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 48.000900045002254,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x760_y020",
+   "x": 7.6,
+   "y": 0.2,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 80.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 72.80214010700536,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x780_y020",
+   "x": 7.8,
+   "y": 0.2,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 67.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 62.401620081004054,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x760_y040",
+   "x": 7.6,
+   "y": 0.4,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 80.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 73.2021601080054,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x780_y040",
+   "x": 7.8,
+   "y": 0.4,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 76.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 70.002000100005,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x120_y060",
+   "x": 1.2,
+   "y": 0.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 120.80436014533817,
+   "estimate_before": 130.0,
+   "estimate_after": 130.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 120.80436014533817,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x760_y060",
+   "x": 7.6,
+   "y": 0.6,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 80.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 72.80214010700536,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x780_y060",
+   "x": 7.8,
+   "y": 0.6,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 76.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 70.8020401020051,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x100_y080",
+   "x": 1.0,
+   "y": 0.8,
+   "reasons": [
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 117.60425347511584,
+   "estimate_before": 128.0,
+   "estimate_after": 128.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 117.60425347511584,
+   "run_end": 350.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x120_y080",
+   "x": 1.2,
+   "y": 0.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 122.00440014667154,
+   "estimate_before": 132.0,
+   "estimate_after": 132.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 122.00440014667154,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x760_y080",
+   "x": 7.6,
+   "y": 0.8,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 78.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 71.60208010400521,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x780_y080",
+   "x": 7.8,
+   "y": 0.8,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 76.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 70.002000100005,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x100_y100",
+   "x": 1.0,
+   "y": 1.0,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 121.20437347911596,
+   "estimate_before": 132.0,
+   "estimate_after": 132.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 121.20437347911596,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x120_y100",
+   "x": 1.2,
+   "y": 1.0,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 123.20444014800492,
+   "estimate_before": 132.0,
+   "estimate_after": 132.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 123.20444014800492,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x760_y100",
+   "x": 7.6,
+   "y": 1.0,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 31.200060003000146,
+   "estimate_before": 33.5,
+   "estimate_after": 76.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 68.80194009700486,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x780_y100",
+   "x": 7.8,
+   "y": 1.0,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 30.800040002000102,
+   "estimate_before": 32.0,
+   "estimate_after": 61.5,
+   "groups": [
+    "b"
+   ],
+   "full_after": 58.8014400720036,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x100_y120",
+   "x": 1.0,
+   "y": 1.2,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 122.00440014667154,
+   "estimate_before": 132.0,
+   "estimate_after": 132.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 122.00440014667154,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x120_y120",
+   "x": 1.2,
+   "y": 1.2,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 124.0044668155605,
+   "estimate_before": 134.0,
+   "estimate_after": 134.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 124.0044668155605,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x660_y120",
+   "x": 6.6,
+   "y": 1.2,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 43.6006800340017,
+   "estimate_before": 46.0,
+   "estimate_after": 72.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 65.20176008800439,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x680_y120",
+   "x": 6.8,
+   "y": 1.2,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 72.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 67.20186009300465,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x700_y120",
+   "x": 7.0,
+   "y": 1.2,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 274.80949364978835,
+   "estimate_before": 300.0,
+   "estimate_after": 69.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 64.80174008700436,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x720_y120",
+   "x": 7.2,
+   "y": 1.2,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 32.80014000700035,
+   "estimate_before": 35.5,
+   "estimate_after": 65.5,
+   "groups": [
+    "b"
+   ],
+   "full_after": 62.401620081004054,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x740_y120",
+   "x": 7.4,
+   "y": 1.2,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 32.00010000500025,
+   "estimate_before": 34.5,
+   "estimate_after": 61.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 58.8014400720036,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x100_y140",
+   "x": 1.0,
+   "y": 1.4,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 122.00440014667154,
+   "estimate_before": 132.0,
+   "estimate_after": 132.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 122.00440014667154,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x120_y140",
+   "x": 1.2,
+   "y": 1.4,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 125.20450681689388,
+   "estimate_before": 134.0,
+   "estimate_after": 134.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 125.20450681689388,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x660_y140",
+   "x": 6.6,
+   "y": 1.4,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 43.6006800340017,
+   "estimate_before": 46.0,
+   "estimate_after": 72.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 66.8018400920046,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x680_y140",
+   "x": 6.8,
+   "y": 1.4,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 68.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 64.80174008700436,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x700_y140",
+   "x": 7.0,
+   "y": 1.4,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 34.40022001100055,
+   "estimate_before": 37.5,
+   "estimate_after": 58.5,
+   "groups": [
+    "b"
+   ],
+   "full_after": 57.201360068003396,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x100_y160",
+   "x": 1.0,
+   "y": 1.6,
+   "reasons": [
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 119.204306810227,
+   "estimate_before": 130.0,
+   "estimate_after": 130.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 119.204306810227,
+   "run_end": 350.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x120_y160",
+   "x": 1.2,
+   "y": 1.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 125.20450681689388,
+   "estimate_before": 136.0,
+   "estimate_after": 136.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 125.20450681689388,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x140_y160",
+   "x": 1.4,
+   "y": 1.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 126.80456015200508,
+   "estimate_before": 136.0,
+   "estimate_after": 136.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 126.80456015200508,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x660_y160",
+   "x": 6.6,
+   "y": 1.6,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 44.4007200360018,
+   "estimate_before": 47.0,
+   "estimate_after": 74.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 68.4019200960048,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x680_y160",
+   "x": 6.8,
+   "y": 1.6,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 510.8173605786859,
+   "estimate_before": null,
+   "estimate_after": 62.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 60.401520076003806,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x120_y180",
+   "x": 1.2,
+   "y": 1.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 123.60445348178271,
+   "estimate_before": 134.0,
+   "estimate_after": 134.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 123.60445348178271,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x140_y180",
+   "x": 1.4,
+   "y": 1.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 126.0045334844495,
+   "estimate_before": 136.0,
+   "estimate_after": 136.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 126.0045334844495,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x660_y180",
+   "x": 6.6,
+   "y": 1.8,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 295.21017367245577,
+   "estimate_before": 282.0,
+   "estimate_after": 74.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 67.6018800940047,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x680_y180",
+   "x": 6.8,
+   "y": 1.8,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 358.412280409347,
+   "estimate_before": 374.0,
+   "estimate_after": 54.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 54.001200060003,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x000_y200",
+   "x": 0.0,
+   "y": 2.0,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 212.00740024667488,
+   "estimate_before": 238.0,
+   "estimate_after": 238.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 212.00740024667488,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x120_y200",
+   "x": 1.2,
+   "y": 2.0,
+   "reasons": [
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 112.80409346978233,
+   "estimate_before": 122.0,
+   "estimate_after": 122.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 112.80409346978233,
+   "run_end": 350.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x140_y200",
+   "x": 1.4,
+   "y": 2.0,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 123.20444014800492,
+   "estimate_before": 132.0,
+   "estimate_after": 132.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 123.20444014800492,
+   "run_end": 350.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x660_y200",
+   "x": 6.6,
+   "y": 2.0,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 487.2165738857962,
+   "estimate_before": 498.0,
+   "estimate_after": 68.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 64.80174008700436,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x780_y200",
+   "x": 7.8,
+   "y": 2.0,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 229.60798693289775,
+   "estimate_before": 250.0,
+   "estimate_after": 200.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 183.20644021467382,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x000_y220",
+   "x": 0.0,
+   "y": 2.2,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 227.60792026400878,
+   "estimate_before": 254.0,
+   "estimate_after": 254.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 227.60792026400878,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x020_y220",
+   "x": 0.2,
+   "y": 2.2,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 190.0066668888963,
+   "estimate_before": 212.0,
+   "estimate_after": 212.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 190.0066668888963,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x160_y220",
+   "x": 1.6,
+   "y": 2.2,
+   "reasons": [
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 113.20410680356012,
+   "estimate_before": 122.0,
+   "estimate_after": 122.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 113.20410680356012,
+   "run_end": 350.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x180_y220",
+   "x": 1.8,
+   "y": 2.2,
+   "reasons": [
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 113.60412013733792,
+   "estimate_before": 124.0,
+   "estimate_after": 124.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 113.60412013733792,
+   "run_end": 350.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x640_y220",
+   "x": 6.4,
+   "y": 2.2,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 43.6006800340017,
+   "estimate_before": 46.0,
+   "estimate_after": 72.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 67.20186009300465,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x660_y220",
+   "x": 6.6,
+   "y": 2.2,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 62.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 60.401520076003806,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x760_y220",
+   "x": 7.6,
+   "y": 2.2,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 212.80742691423046,
+   "estimate_before": 230.0,
+   "estimate_after": 186.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 175.60618687289576,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x780_y220",
+   "x": 7.8,
+   "y": 2.2,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 256.00886696223205,
+   "estimate_before": 278.0,
+   "estimate_after": 274.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 250.00866695556516,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x000_y240",
+   "x": 0.0,
+   "y": 2.4,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 226.8078935964532,
+   "estimate_before": 254.0,
+   "estimate_after": 254.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 226.8078935964532,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x020_y240",
+   "x": 0.2,
+   "y": 2.4,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 222.0077335911197,
+   "estimate_before": 250.0,
+   "estimate_after": 250.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 222.0077335911197,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x040_y240",
+   "x": 0.4,
+   "y": 2.4,
+   "reasons": [
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 118.8042934764492,
+   "estimate_before": 126.0,
+   "estimate_after": 126.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 118.8042934764492,
+   "run_end": 350.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x660_y240",
+   "x": 6.6,
+   "y": 2.4,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 497.6169205640188,
+   "estimate_before": null,
+   "estimate_after": 55.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 55.20126006300315,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x760_y240",
+   "x": 7.6,
+   "y": 2.4,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 246.00853361778724,
+   "estimate_before": 268.0,
+   "estimate_after": 260.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 237.20824027467583,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x780_y240",
+   "x": 7.8,
+   "y": 2.4,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 256.00886696223205,
+   "estimate_before": 278.0,
+   "estimate_after": 276.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 252.00873362445412,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x000_y260",
+   "x": 0.0,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 224.40781359378644,
+   "estimate_before": 252.0,
+   "estimate_after": 252.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 224.40781359378644,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x020_y260",
+   "x": 0.2,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 226.8078935964532,
+   "estimate_before": 254.0,
+   "estimate_after": 254.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 226.8078935964532,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x040_y260",
+   "x": 0.4,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 191.60672022400746,
+   "estimate_before": 212.0,
+   "estimate_after": 212.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 191.60672022400746,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x620_y260",
+   "x": 6.2,
+   "y": 2.6,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 42.0006000300015,
+   "estimate_before": 43.5,
+   "estimate_after": 64.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 61.60158007900395,
+   "run_end": 230.0,
+   "called_right": false
+  },
+  {
+   "name": "dust_x640_y260",
+   "x": 6.4,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 354.01213373779126,
+   "estimate_before": 338.0,
+   "estimate_after": 72.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 67.20186009300465,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x660_y260",
+   "x": 6.6,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 422.81442714757156,
+   "estimate_before": 482.0,
+   "estimate_after": 49.5,
+   "groups": [
+    "a"
+   ],
+   "full_after": 50.801040052002605,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x740_y260",
+   "x": 7.4,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 174.80616020534018,
+   "estimate_before": 184.0,
+   "estimate_after": 170.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 160.80569352311744,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x760_y260",
+   "x": 7.6,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 251.20870695689854,
+   "estimate_before": 272.0,
+   "estimate_after": 272.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 247.2085736191206,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x780_y260",
+   "x": 7.8,
+   "y": 2.6,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 254.00880029334309,
+   "estimate_before": 276.0,
+   "estimate_after": 274.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 250.80869362312075,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x000_y280",
+   "x": 0.0,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 220.8076935897863,
+   "estimate_before": 248.0,
+   "estimate_after": 248.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 220.8076935897863,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x020_y280",
+   "x": 0.2,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 222.0077335911197,
+   "estimate_before": 248.0,
+   "estimate_after": 248.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 222.0077335911197,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x040_y280",
+   "x": 0.4,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 208.00726690889695,
+   "estimate_before": 234.0,
+   "estimate_after": 234.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 208.00726690889695,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x620_y280",
+   "x": 6.2,
+   "y": 2.8,
+   "reasons": [
+    "estimated slower with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 43.6006800340017,
+   "estimate_before": 45.5,
+   "estimate_after": 69.0,
+   "groups": [
+    "b"
+   ],
+   "full_after": 65.60178008900445,
+   "run_end": 230.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x640_y280",
+   "x": 6.4,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 431.2147071569052,
+   "estimate_before": 424.0,
+   "estimate_after": 70.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 66.40182009100455,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x660_y280",
+   "x": 6.6,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before"
+   ],
+   "designed": true,
+   "full_before": 365.21250708356945,
+   "estimate_before": 404.0,
+   "estimate_after": 46.0,
+   "groups": [
+    "a"
+   ],
+   "full_after": 48.000900045002254,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x740_y280",
+   "x": 7.4,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 198.40694689822993,
+   "estimate_before": 212.0,
+   "estimate_after": 206.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 192.40674689156305,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x760_y280",
+   "x": 7.6,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 245.60852028400947,
+   "estimate_before": 268.0,
+   "estimate_after": 266.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 242.40841361378713,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x780_y280",
+   "x": 7.8,
+   "y": 2.8,
+   "reasons": [
+    "late or not shown clean before",
+    "estimated late with the bench raised"
+   ],
+   "designed": true,
+   "full_before": 247.2085736191206,
+   "estimate_before": 268.0,
+   "estimate_after": 268.0,
+   "groups": [
+    "a",
+    "b"
+   ],
+   "full_after": 244.0084669488983,
+   "run_end": 470.0,
+   "called_right": true
+  },
+  {
+   "name": "dust_x640_y000",
+   "x": 6.4,
+   "y": 0.0,
+   "reasons": [
+    "under the raised bench"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 32.0,
+   "groups": [
+    "c"
+   ],
+   "full_after": 30.800040002000102,
+   "run_end": 110.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x660_y000",
+   "x": 6.6,
+   "y": 0.0,
+   "reasons": [
+    "under the raised bench"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 33.0,
+   "groups": [
+    "c"
+   ],
+   "full_after": 32.80014000700035,
+   "run_end": 110.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x680_y000",
+   "x": 6.8,
+   "y": 0.0,
+   "reasons": [
+    "under the raised bench"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 36.0,
+   "groups": [
+    "c"
+   ],
+   "full_after": 34.8002400120006,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x700_y000",
+   "x": 7.0,
+   "y": 0.0,
+   "reasons": [
+    "under the raised bench"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 38.5,
+   "groups": [
+    "c"
+   ],
+   "full_after": 36.80034001700085,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x720_y000",
+   "x": 7.2,
+   "y": 0.0,
+   "reasons": [
+    "under the raised bench"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 40.0,
+   "groups": [
+    "c"
+   ],
+   "full_after": 38.000400020001,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x740_y000",
+   "x": 7.4,
+   "y": 0.0,
+   "reasons": [
+    "under the raised bench"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 41.0,
+   "groups": [
+    "c"
+   ],
+   "full_after": 39.20046002300115,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x650_y110",
+   "x": 6.5,
+   "y": 1.1,
+   "reasons": [
+    "on the raised bench's top"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 52.0,
+   "groups": [
+    "d"
+   ],
+   "full_after": 49.2009600480024,
+   "run_end": 230.0,
+   "called_right": null
+  },
+  {
+   "name": "dust_x740_y110",
+   "x": 7.4,
+   "y": 1.1,
+   "reasons": [
+    "on the raised bench's top"
+   ],
+   "designed": false,
+   "full_before": null,
+   "estimate_before": null,
+   "estimate_after": 70.0,
+   "groups": [
+    "d"
+   ],
+   "full_after": 65.60178008900445,
+   "run_end": 230.0,
+   "called_right": null
+  }
+ ],
+ "unrun": {
+  "spots": 324,
+  "slowest": 120.0,
+  "largest_loss": 19.5
+ }
+}

@@ -1,7 +1,7 @@
 # Project Plan
 
 **Project:** CFD Clean Room Simulation
-**Last Updated:** 2026-12-31
+**Last Updated:** 2027-01-01
 **Current Phase:** Phases 0 to 7 COMPLETE (Phase 7: CONDITIONAL PASS, Alex, 2026-12-31, `docs/reports/phase7_gate_report.md`); Phase 8, the 3D model, is next and opens with its ECR
 
 This document tracks development progress by phase. Code review reads this document to determine the current phase and verify that PRs are in scope; the policy is `docs/REVIEW_POLICY.md`. Update this document as work progresses.
@@ -668,3 +668,4 @@ Phase 3 completion is the minimum viable portfolio artifact. A working, validate
 | 2026-12-28 | The audit's three rounds (prompts 120 to 122, PRs 154 to 156): the decision tools corrected, the walls' treatment, deposition and the stopping rule changed in all three implementations, the release batch run again and the headline restated on held-out releases. |
 | 2026-12-30 | The website's assets (prompt 123, PR 157), the room after two failures (prompt 124, PR 158), Phase 8's speed probe (prompt 125, PR 159) and one layout for planned failures (prompt 126, PR 160; REQ-D09). |
 | 2026-12-31 | Phase 7 closed for its gate (prompt 127, branch phase7/close): the README and the status page rewritten, the small items of prompts 124 to 126, and the gate report. Alex's verdict the same day: CONDITIONAL PASS, on two conditions (the website is published; REQ-D08 waits for 3D). Phase 7 COMPLETE; Phase 8 next. |
+| 2027-01-01 | The hood bench's fix on record (prompt 128, branch feature/bench-fix, `docs/reports/bench_fix.md`): six changes by the quick estimate, the bench raised 20 cm by 83 full runs, and the planned layout scored on releases kept out of its choice. REQ-U05 added, and REQ-D08 deferred to Phase 8 by a new requirement status (both Alex, 2027-01-01). The decision page puts the share on unseen releases first. No change under `core/`, `configs/` or `src/`. |

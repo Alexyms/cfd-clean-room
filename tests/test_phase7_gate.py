@@ -12,6 +12,7 @@ import copy
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -53,6 +54,28 @@ class TestTheLostSensor:
         changed["rooms"]["designed"]["without"][0] += 0.001
         for path, text in tb.outputs(changed).items():
             assert path.read_text(encoding="utf-8") != text, path.name
+
+    @pytest.mark.parametrize("times", [0, 1, 2])
+    def test_a_sensor_must_stand_on_one_usable_place(
+        self, monkeypatch: pytest.MonkeyPatch, values: dict, times: int
+    ) -> None:
+        """The layout's last position listed once is read; listed never or twice, refused."""
+        *others, last = values["positions"]
+        places = [*others, *[last] * times]
+        detected = np.zeros((3, len(places)), dtype=bool)
+        rooms = SimpleNamespace(
+            usable=np.arange(len(places)),
+            position=lambda place: places[place],
+            spots=[None] * 3,
+            full={name: SimpleNamespace(detected=detected) for name in tb.ROOMS},
+        )
+        monkeypatch.setattr(tb.t126, "Rooms", lambda: rooms)
+        if times == 1:
+            assert tb.compute()["positions"] == values["positions"]
+            return
+        with pytest.raises(ValueError, match="is not one usable place") as refusal:
+            tb.compute()
+        assert str(last) in str(refusal.value)
 
 
 @pytest.mark.unit
@@ -98,6 +121,40 @@ class TestTheSuites:
             "unit": ["passed", "failure"],
             "validation": ["skipped"],
         }
+
+
+@pytest.mark.unit
+class TestAHarnessRow:
+    """What the report states of a row, which every run of it must repeat."""
+
+    def written(self, path: Path, *runs: tuple[float, int]) -> Path:
+        """A row's runs, each its accuracy's value and its outer iterations."""
+        rows = [
+            {
+                "git_commit": "abc1234",
+                "accuracy": {"metric": "error", "value": value, "passed": True},
+                "outcome": {"stop_reason": "error_estimate"},
+                "work": {"outer_iterations": outer},
+                "time": {"wall_seconds": 90.0},
+            }
+            for value, outer in runs
+        ]
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        return path
+
+    def test_runs_that_repeat_are_one_row(self, tmp_path: Path) -> None:
+        row = tb.row_of(self.written(tmp_path / "row.jsonl", (0.5, 70), (0.5, 70)))
+        assert (row["value"], row["outer"], row["minutes"]) == (0.5, 70, 1.5)
+
+    @pytest.mark.parametrize("second", [(0.25, 70), (0.5, 71)])
+    def test_runs_that_differ_are_refused(
+        self, tmp_path: Path, second: tuple[float, int]
+    ) -> None:
+        """In the value alone, or in the iterations alone."""
+        path = self.written(tmp_path / "row.jsonl", (0.5, 70), second)
+        with pytest.raises(ValueError, match="the row's runs differ") as refusal:
+            tb.row_of(path)
+        assert str(path) in str(refusal.value) and str(second) in str(refusal.value)
 
 
 @pytest.mark.integration

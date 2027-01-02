@@ -1,0 +1,193 @@
+# clean_room_vents.yaml with one change: Bench raised 20 cm.
+# Written by docs/reports/probe128/bench.py from changes.yaml; the room's
+# own file holds the comments and the sources of every other value.
+domain:
+  width: 8.0
+  height: 3.0
+  nx: 320
+  ny: 120
+mesh:
+  x:
+    stretch_ratio: 1.0
+  y:
+    stretch_ratio: 1.0
+fluid:
+  density: 1.2
+  viscosity: 1.81e-05
+  temperature: 293.0
+particles:
+  density: 1000.0
+  sizes:
+  - 1.0e-07
+  - 3.0e-07
+  - 5.0e-07
+  - 1.0e-06
+  - 5.0e-06
+  mean_free_path: 6.7e-08
+  hepa_reference:
+    diameters:
+    - 1.0e-07
+    - 3.0e-07
+    - 5.0e-07
+    - 1.0e-06
+    - 5.0e-06
+    efficiencies:
+    - 0.99999
+    - 0.9997
+    - 0.9999
+    - 0.99999
+    - 0.99999
+solver:
+  dt: 0.01
+  t_end: 60.0
+  output_interval: 10
+  convergence_tol: 1.0e-06
+  stopping_rule: error_estimate
+  iteration_error_tol: 1.0e-06
+  mass_imbalance_tol: 1.25e-09
+  max_simple_iter: 15000
+  momentum_sweeps: 10
+  pressure_rtol: 0.0001
+  alpha_velocity: 0.5
+  alpha_pressure: 0.3
+  max_pressure_iter: 5000
+  pressure_preconditioner: multigrid
+transport:
+  cfl_number: 0.1
+  advection_scheme: umist
+  max_diffusion_iter: 200
+  diffusion_tol: 1.0e-08
+  conservation_limit: 0.0001
+  leftover_share: 0.1
+  turbulent_schmidt: 0.7
+turbulence:
+  model: k_epsilon
+  variant: standard
+  wall_treatment: scalable_wall_functions
+  cfl_number: 0.25
+  advection_scheme: upwind
+  alpha_turbulence: 0.7
+  max_iter: 500
+  tol: 1.0e-10
+boundaries:
+  hepa_supply:
+    type: velocity_inlet
+    location: top
+    x_start: 0.5
+    x_end: 7.5
+    velocity: 0.45
+    hepa_filtered: true
+    turbulence_intensity: 0.05
+    dissipation_length: 0.1
+  door:
+    type: wall
+    location: left
+    y_start: 0.0
+    y_end: 2.1
+  floor_return_1:
+    type: fixed_flow_outlet
+    location: bottom
+    x_start: 0.5
+    x_end: 1.25
+  floor_return_2:
+    type: fixed_flow_outlet
+    location: bottom
+    x_start: 2.4
+    x_end: 2.95
+  floor_return_3:
+    type: fixed_flow_outlet
+    location: bottom
+    x_start: 4.6
+    x_end: 4.9
+  floor_return_4:
+    type: fixed_flow_outlet
+    location: bottom
+    x_start: 5.7
+    x_end: 6.3
+  hood_exhaust:
+    type: fixed_flow_outlet
+    location: right
+    y_start: 0.9
+    y_end: 1.8
+    velocity: 0.5
+  rack_intake:
+    type: fixed_flow_outlet
+    location: obstacle
+    obstacle: server_rack
+    face: left
+    y_start: 0.2
+    y_end: 1.4
+    velocity: 0.25
+  rack_discharge:
+    type: velocity_inlet
+    location: obstacle
+    obstacle: server_rack
+    face: top
+    x_start: 1.6
+    x_end: 2.2
+    velocity: 0.5
+    recirculate_from: rack_intake
+    turbulence_intensity: 0.1
+    dissipation_length: 0.06
+  etch_exhaust:
+    type: fixed_flow_outlet
+    location: obstacle
+    obstacle: etch_chamber
+    face: right
+    y_start: 1.0
+    y_end: 1.4
+    velocity: 0.25
+obstacles:
+- name: server_rack
+  x_start: 1.5
+  x_end: 2.3
+  y_start: 0.0
+  y_end: 2.0
+- name: litho_tool
+  x_start: 3.2
+  x_end: 4.5
+  y_start: 0.0
+  y_end: 2.0
+- name: etch_chamber
+  x_start: 5.0
+  x_end: 5.6
+  y_start: 0.0
+  y_end: 2.0
+- name: hood_bench
+  x_start: 6.4
+  x_end: 7.6
+  y_start: 0.2
+  y_end: 1.1
+sensors:
+- name: near_door
+  x: 1.0
+  y: 1.5
+- name: above_gap_1
+  x: 2.7
+  y: 2.5
+- name: above_gap_2
+  x: 4.8
+  y: 2.5
+- name: hood_entry
+  x: 6.2
+  y: 1.2
+thresholds:
+  '0.1e-6': 100000.0
+  '0.3e-6': 10200.0
+  '0.5e-6': 3520.0
+  '1.0e-6': 832.0
+  '5.0e-6': 29.3
+placement:
+  mount:
+  - walls
+  - ceiling
+  - obstacle_tops
+  - obstacle_sides
+  - stand
+  standoff: 0.05
+  stand_height:
+  - 0.1
+  - 1.2
+  count: 4
+  all_clear: 0
+  rule: worst_case

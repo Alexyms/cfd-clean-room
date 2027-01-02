@@ -28,8 +28,11 @@ package CFD_Types {
         doc /*
          * Where a requirement stands. A requirement keeps the status it had in
          * docs/SYSTEM.md when it is carried into the model (ADR-019 H.3).
+         * A deferred one is approved and waits for a later phase, which
+         * ReqMeta's deferredTo names with the reason (Alex, 2027-01-01).
          */
         enum accepted;
+        enum deferred;
         enum proposed;
         enum retired;
     }
@@ -106,9 +109,13 @@ package CFD_Types {
          * The status of a requirement of the register, and its kind. The kind
          * is optional while the migration to the two-layer model is under way
          * (prompt 115); every requirement carries one when it ends.
+         * deferredTo says, in words, the later phase a deferred requirement
+         * waits for and why. It is filled if and only if the status is
+         * deferred, and every case of a deferred requirement is pending.
          */
         attribute status : RequirementStatus;
         attribute kind : RequirementKind[0..1];
+        attribute deferredTo : String[0..1];
     }
 
     metadata def ObligationMeta {

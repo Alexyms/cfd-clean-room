@@ -679,7 +679,7 @@ package CFD_Architecture {
          * The page that computes the four answers in the browser from the
          * release record, loading nothing from the network (REQ-D07), and
          * states them first, with their assumptions and limits in words, at
-         * once on any change (REQ-U01 to REQ-U04). Its arithmetic is
+         * once on any change (REQ-U01 to REQ-U05). Its arithmetic is
          * site/decision_tools/decision.js, a browser script that follows the
          * reference line by line; the record reaches it through
          * scripts/page_data.py, which writes the record's own values for the
